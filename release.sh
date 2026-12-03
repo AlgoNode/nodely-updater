@@ -20,6 +20,11 @@ while (($#)); do
 done
 [[ $platform =~ ^(linux|darwin|windows)-(amd64|arm64)-(deb|rpm|archive|brew|func)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $output && $urls != '[]' ]] || die "invalid release arguments"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+root=$(cd -P -- "$(dirname -- "$0")" && pwd)
+policy=$root/release-sources.json
+# shellcheck source=lib/sources.sh
+source "$root/lib/sources.sh"
+source_paths "$platform" "$version"
 kind=${platform##*-}; pkg='' recipe='' commit=''
 case $kind in
   deb) pkg=$(dpkg-deb -f "$file" Version); dpkg-deb -x "$file" "$tmp/tree"; target=$(sha < "$tmp/tree/usr/bin/algod");;
@@ -47,6 +52,13 @@ jq -e --arg k "$platform" --arg v "$version" --arg t "$target" --arg sum "$(sha 
    select(.schema==1 and (.artifacts|type)=="object")|.artifacts[$k]=({version:$v,channel:"stable",algod_sha256:$t,sha256:$sum,urls:$u}
    +(if $p!="" then {package_version:$p} else {} end)+(if $sig!="" then {signature:{sha256:$sig,urls:$su}} else {} end)
    +(if $f!="" then {formula_sha256:$f,tap_commit:$c} else {} end))' "$tmp/base" > "$tmp/manifest"
+# Validate every entry, including ones inherited through --extend.
+jq -er '.artifacts|keys[]' "$tmp/manifest" > "$tmp/keys"
+while IFS= read -r key; do
+    jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
+    source_paths "$key" "$(jq -er .version "$tmp/item")"
+    check_source_urls "$tmp/item"
+done < "$tmp/keys"
 manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"
 for what in algod manifest; do
     val=$manifest; [[ $what != algod ]] || val=$target

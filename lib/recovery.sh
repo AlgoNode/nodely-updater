@@ -33,7 +33,7 @@ health() {
 recover() {
     local p wanted build baseline h pv status current cfgsum
     cfgsum=$(hash_file "$config")
-    jq -e --arg h "$cfgsum" '.native==1 and .config==$h' "$journal" >/dev/null || die "unknown transaction or configuration changed; inspect journal"
+    jq -e --arg h "$cfgsum" '.native==2 and .config==$h' "$journal" >/dev/null || die "pre-whitelist transaction or configuration changed; inspect journal"
     p=$(jq -er .phase "$journal"); baseline=$(jq -er .round "$journal")
     if [[ $p == swapping ]]; then
         if [[ -e $data/algod.pid ]] && kill -0 "$(cat "$data/algod.pid")" 2>/dev/null; then die "node restarted during interrupted swap; inspect journal"; fi

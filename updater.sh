@@ -8,6 +8,9 @@ log() { echo "$*"; }
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=lib/install.sh
 source "$root/lib/install.sh"
+policy=$root/release-sources.json
+# shellcheck source=lib/sources.sh
+source "$root/lib/sources.sh"
 os=$(uname -s)
 case "$os" in Linux|Darwin) ;; *) die "use updater.ps1 on Windows";; esac
 case $(uname -m) in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported architecture";; esac
@@ -149,6 +152,7 @@ layout() {
 
 # shellcheck source=lib/ledger.sh
 source "$root/lib/ledger.sh"
+jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="array")' "$policy" >/dev/null || die "missing local release whitelist for this installation"
 if [[ $action == configure ]]; then layout; decision; cat "$config"; exit 0; fi
 # Use a dedicated, private work root. Never remove an operator's existing work directory.
 mkdir -p "$state"
@@ -182,12 +186,15 @@ if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0
 previous=$version; selected=$target; ticket=$binding
 manifest=${binding:64}
 fetch "$manifest" "$(jq -c --arg m "$manifest" '[.manifest_mirrors[]|rtrimstr("/")+"/"+$m+".json"]' "$config")" 1048576
-jq -e --arg k "$platform-$arch-$adapter" 'select(.schema==1)|.artifacts[$k] // error("missing platform")' "$cache/$manifest" > "$tmp/item"
+jq -se --arg k "$platform-$arch-$adapter" 'select(length==1)|.[0]|select(.schema==1)|.artifacts[$k] // error("missing platform")' "$cache/$manifest" > "$tmp/item"
 jq -e --arg t "$target" --arg c "$channel" --arg old "$version" '
   .algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) and
   ((.version|split(".")|map(tonumber))>($old|split(".")|map(tonumber)))' "$tmp/item" >/dev/null || die "release mismatch or downgrade"
 newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
-fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912; artifact=$cache/$sum
+source_paths "$platform-$arch-$adapter" "$newver"
+check_source_urls "$tmp/item"
+official_record
+fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum
 rm -rf "$work"; mkdir "$work"
 size=$(wc -c < "$artifact"); avail=$(df -Pk "$work" | awk 'END{print $4}')
 ((avail*1024 > size*3+134217728)) || die "insufficient staging space"
@@ -204,7 +211,7 @@ avail=$(df -Pk "$bin" | awk 'END{print $4}'); ((avail*1024 > size*2+134217728)) 
 oldpid=$pid
 jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
   --argjson r "$round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
-  '{native:1,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+  '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 phase stopping
 set +e
 (

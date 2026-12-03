@@ -1,5 +1,5 @@
 # Runs without Windows services; exercises the production ledger, download and file primitives.
-param([string]$Archive)
+param([string]$Archive,[switch]$LiveSources)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 foreach ($p in 'updater.ps1','lib/windows.ps1','examples/windows/register.ps1') {
@@ -23,6 +23,30 @@ try {
     $sum=Get-Sha $path; Copy-Item $path (Join-Path $tmp $sum)
     Assert-That ((Get-VerifiedFile $tmp $sum @('https://invalid.invalid') 4096) -eq (Join-Path $tmp $sum)) 'Offline cache failed'
     Expect-Failure { Test-DownloadUrl 'http://example.invalid' } 'HTTPS'
+    $policy=Read-JsonFile (Join-Path $root 'release-sources.json')
+    $rules=Get-SourceRules $policy 'windows-amd64-func' '5.1.1'
+    $url='https://github.com/GalaxyPay/go-algo-win/releases/download/v5.1.1-stable/node.tar.gz'
+    $published='ceb4571a8a07e11eeeefc6cd22c3400282347b43ddbc60172744b61c7d781e3b'
+    $release=@{sha256=$published;urls=@($url)}
+    Test-SourceList $release.urls $rules.assets
+    foreach ($bad in @($url.Replace('GalaxyPay','other'),$url.Replace('stable','beta'),$url.Replace('node.tar.gz','../node.tar.gz'),($url+'?x=1'),$url.Replace('github.com','github.com:444'))) {
+        Expect-Failure { Test-SourceList @($url,$bad) $rules.assets } 'whitelist'
+    }
+    Expect-Failure { Test-SourceList @('https://unlisted.invalid/node.sig') $rules.signatures } 'whitelist'
+    Test-AssetRedirect ($rules.cdn+'a-b?sig=test') $rules.cdn
+    foreach ($bad in @('https://example.invalid/x',($rules.cdn.Replace($rules.id,'999')+'a-b?sig=test'),($rules.cdn+'../x?sig=test'))) {
+        Expect-Failure { Test-AssetRedirect $bad $rules.cdn } 'Redirect'
+    }
+    Expect-Failure { Test-AssetRedirect ($rules.cdn+'a-b?sig=test') '' } 'Redirect'
+    $record=@{tag_name=$rules.tag;draft=$false;prerelease=$false;assets=@(@{state='uploaded';browser_download_url=$url;digest=('sha256:'+$published)})}
+    Test-OfficialRecord $record $rules $release
+    Expect-Failure { Test-OfficialRecord $record $rules @{urls=@($url);sha256=$sum} } 'official repository'
+    $record.prerelease=$true
+    Expect-Failure { Test-OfficialRecord $record $rules $release } 'published stable'
+    if ($LiveSources) {
+        Confirm-OfficialRelease $tmp $rules $release
+        $Archive=Get-VerifiedFile $tmp $published $release.urls 512MB $rules.cdn
+    }
     $bytes=[Text.Encoding]::ASCII.GetBytes('abc')
     $res=New-Object Net.Http.HttpResponseMessage
     $res.Content=New-Object Net.Http.ByteArrayContent(,$bytes)

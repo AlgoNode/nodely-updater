@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "repositories": {
+    "algorand": { "slug": "algorand/go-algorand", "id": "191266671" },
+    "func-windows": { "slug": "GalaxyPay/go-algo-win", "id": "898634024" }
+  },
+  "release_api": "https://api.github.com/repos/{repo}/releases/tags/v{version}-stable",
+  "asset_base": "https://github.com/{repo}/releases/download/v{version}-stable/",
+  "delivery_base": "https://release-assets.githubusercontent.com/github-production-release-asset/{id}/",
+  "signature_suffix": ".sig",
+  "platforms": {
+    "linux-amd64-deb": ["algorand", "algorand_stable_linux-amd64_{version}.deb"],
+    "linux-arm64-deb": ["algorand", "algorand_stable_linux-arm64_{version}.deb"],
+    "linux-amd64-rpm": ["algorand", "algorand-{version}-1.x86_64.rpm"],
+    "linux-arm64-rpm": ["algorand", "algorand-{version}-1.aarch64.rpm"],
+    "linux-amd64-archive": ["algorand", "node_stable_linux-amd64_{version}.tar.gz"],
+    "linux-arm64-archive": ["algorand", "node_stable_linux-arm64_{version}.tar.gz"],
+    "linux-amd64-func": ["algorand", "node_stable_linux-amd64_{version}.tar.gz"],
+    "linux-arm64-func": ["algorand", "node_stable_linux-arm64_{version}.tar.gz"],
+    "darwin-amd64-archive": ["algorand", "node_stable_darwin-universal_{version}.tar.gz", "node_stable_darwin-amd64_{version}.tar.gz"],
+    "darwin-arm64-archive": ["algorand", "node_stable_darwin-universal_{version}.tar.gz", "node_stable_darwin-arm64_{version}.tar.gz"],
+    "darwin-amd64-func": ["algorand", "node_stable_darwin-universal_{version}.tar.gz", "node_stable_darwin-amd64_{version}.tar.gz"],
+    "darwin-arm64-func": ["algorand", "node_stable_darwin-universal_{version}.tar.gz", "node_stable_darwin-arm64_{version}.tar.gz"],
+    "darwin-amd64-brew": ["algorand", "node_stable_darwin-universal_{version}.tar.gz"],
+    "darwin-arm64-brew": ["algorand", "node_stable_darwin-universal_{version}.tar.gz"],
+    "windows-amd64-func": ["func-windows", "node.tar.gz"]
+  },
+  "homebrew": {
+    "repository": "https://github.com/algorandfoundation/homebrew-node.git",
+    "branch": "main",
+    "formula": "Formula/algorand.rb"
+  }
+}

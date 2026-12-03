@@ -1,6 +1,6 @@
 # Installing the hourly job
 
-Run one scheduler per installation. The interpreter, scripts, configuration, node manager and all their parent directories must be writable only by trusted administrators or the dedicated installation owner. A privileged scheduled job must use an administrator-owned copy of NodeKit. Use absolute paths throughout. Keep the local admin token inside the node data directory. Restrict its read access to the scheduled identity.
+Run one scheduler per installation. The interpreter, scripts, release whitelist, configuration, node manager and all their parent directories must be writable only by trusted administrators or the dedicated installation owner. A privileged scheduled job must use an administrator-owned copy of NodeKit. Use absolute paths throughout. Keep the local admin token inside the node data directory. Restrict its read access to the scheduled identity.
 
 ## Linux and WSL with systemd
 
@@ -43,7 +43,7 @@ The example runs at load and on the hour. launchd coalesces missed calendar trig
 
 ## Native Windows FUNC
 
-Use the system Windows PowerShell 5.1 and copy `updater.ps1` and the `lib` directory into a protected machine directory such as `C:\Program Files\Nodely Updater`. Create a **new dedicated** configuration directory from an elevated PowerShell. Use NTFS for staging. The following ACL grants SYSTEM and local Administrators control and protects child files by inheritance.
+Use the system Windows PowerShell 5.1 and copy `updater.ps1`, `release-sources.json` and the `lib` directory into a protected machine directory such as `C:\Program Files\Nodely Updater`. Create a **new dedicated** configuration directory from an elevated PowerShell. Use NTFS for staging. The following ACL grants SYSTEM and local Administrators control and protects child files by inheritance.
 
 ```powershell
 $cfgDir = 'C:\ProgramData\Nodely Updater'

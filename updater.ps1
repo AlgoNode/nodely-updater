@@ -31,6 +31,9 @@ function Invoke-Update {
     }
     Assert-That (@($cfg.manifest_mirrors).Count -in (1..8)) 'Supply one to eight mirrors'
     foreach ($url in $cfg.manifest_mirrors) { Test-DownloadUrl $url }
+    $arch=switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' {'amd64'} 'ARM64' {'arm64'} default {throw 'Use native 64-bit PowerShell'} }
+    $policy=Read-JsonFile (Join-Path $PSScriptRoot 'release-sources.json')
+    Assert-That ($policy.schema -eq 1 -and $policy.platforms."windows-$arch-func") 'Missing local release whitelist for this installation'
     if ($Action -eq 'configure') { Test-Layout; $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
     $state=$cfg.state_dir.TrimEnd('\')
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
@@ -60,13 +63,14 @@ function Invoke-Update {
         $digest=$gate.binding.Substring(64)
         $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
         $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
-        $arch=switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' {'amd64'} 'ARM64' {'arm64'} default {throw 'Use native 64-bit PowerShell'} }
         $item=$manifest.artifacts."windows-$arch-func"
         Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $gate.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
-        $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB
+        $rules=Get-SourceRules $policy "windows-$arch-func" $item.version
+        Confirm-OfficialRelease $state $rules $item
+        $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
         if ($item.signature -or $cfg.require_signature) {
             Assert-That ($item.signature -and [IO.File]::Exists($cfg.release_keyring)) 'Signature and trusted keyring required'
-            $sig=Get-VerifiedFile $cache $item.signature.sha256 $item.signature.urls 1MB
+            $sig=Get-VerifiedFile $cache $item.signature.sha256 $item.signature.urls 1MB $rules.cdn
             $status=& gpgv.exe --status-fd 1 --keyring $cfg.release_keyring $sig $archive
             Assert-That ($LASTEXITCODE -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
         }
@@ -94,7 +98,7 @@ function Invoke-Update {
         Assert-That ($LASTEXITCODE -eq 0 -and $banner.Count -ge 2 -and ($banner[1] -split ' ')[0] -ceq ($item.version+'.stable')) 'Unexpected staged daemon build'
         Test-Layout; $fresh=Get-Decision
         Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq 'stable' -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
-        $tx=@{native=1;config=(Get-Sha $Config);phase='stopping';names=$names;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
+        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())

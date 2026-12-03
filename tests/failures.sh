@@ -4,6 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/lib/install.sh"
+source "$root/lib/sources.sh"
 source "$root/lib/recovery.sh"
 die() { echo "Stopped: $*" >&2; exit 1; }
 log() { echo "$*"; }
@@ -45,6 +46,7 @@ GOAL
         local out='' url=''
         while (($#)); do case "$1" in -o) out=$2; shift 2;; --) url=$2; shift 2;; *) shift;; esac; done
         case "$url" in */dns) return 6;; */partial) echo short > "$out"; return 18;; */bad) echo corrupt > "$out";; */good) cp "$tmp/source" "$out";; esac
+        echo '200 '
     }
     urls='["https://fixture/dns","https://fixture/partial","https://fixture/bad","https://fixture/good"]'
     case $scenario in dns) urls='["https://fixture/dns"]';; truncated) urls='["https://fixture/partial"]';; unsafe) urls='["http://fixture/good"]';; esac
@@ -65,7 +67,7 @@ GOAL
  rollback|changed|after-activation)
     mkdir "$work/backup"; echo old > "$work/backup/algod"; echo new > "$bin/algod"; echo algod > "$work/names"
     wanted=$(hash_file "$work/backup/algod")
-    jq -n --arg c "$(hash_file "$config")" --arg o "$wanted" '{native:1,config:$c,old:$o,previous:"1.0.0",target:("a"*64),version:"2.0.0",round:3}' > "$work/plan"
+    jq -n --arg c "$(hash_file "$config")" --arg o "$wanted" '{native:2,config:$c,old:$o,previous:"1.0.0",target:("a"*64),version:"2.0.0",round:3}' > "$work/plan"
     phase swapping
     if [[ $scenario == changed ]]; then echo changed >> "$config"; fi
     if [[ $scenario == after-activation ]]; then phase starting; fi

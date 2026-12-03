@@ -7,7 +7,7 @@ An hourly shell updater for Algorand validators. A release authority publishes a
 Setup and hourly polling require no Python installation. The Unix entry point is `updater.sh`. Native Windows uses `updater.ps1`.
 
 1. Deploy or select the immutable application on your network. Obtain its app ID, creator address, network genesis hash and an HTTPS manifest mirror through your own trusted channel. See [application and release operations](OPERATIONS.md).
-2. On Linux, WSL and macOS copy `updater.sh` and `lib/` into the same administrator-controlled directory. The script runs under Bash 3.2+ and uses `jq` 1.6+, curl, OpenSSL, tar, gzip and standard OS utilities. Linux uses `flock`, and macOS uses `shlock` and `lsof`. On native Windows copy `updater.ps1` and the adjacent `lib/` directory and run with Windows PowerShell 5.1+. DEB and RPM installations also use their existing package tools and a dedicated release signing keyring.
+2. On Linux, WSL and macOS copy `updater.sh`, `release-sources.json` and `lib/` into the same administrator-controlled directory. The script runs under Bash 3.2+ and uses `jq` 1.6+, curl, OpenSSL, tar, gzip and standard OS utilities. Linux uses `flock`, and macOS uses `shlock` and `lsof`. On native Windows copy `updater.ps1`, `release-sources.json` and the adjacent `lib/` directory and run with Windows PowerShell 5.1+. DEB and RPM installations also use their existing package tools and a dedicated release signing keyring.
 3. Identify the **data directory for the running service**. Select the corresponding adapter below. Remove overlapping hourly update jobs and exclude Algorand from unattended package upgrades. In FUNC choose its notification/manual update mode. An independent updater can otherwise change the same executables without consulting the contract.
 4. Generate the configuration as the identity that will run the scheduled job. The generator checks the local API, contract, participation keys, live executable and service. The following example is for a NodeKit installation on Debian or Ubuntu. Replace the variables with your values. For a plain packaged systemd service omit the NodeKit option.
 
@@ -24,7 +24,13 @@ umask 077
 
 5. Install the [hourly schedule](SCHEDULING.md). Use one configuration, scheduler and private state directory per binary installation. A gate opened just after a successful poll is picked up on the next hourly tick when the host is awake, the node is synchronized and the release can be verified. Downloads, installation and health verification take additional time.
 
-Existing JSON configurations and on-chain approvals can be reused. Complete any outstanding transaction with the version that created its journal before switching schedulers. The new scripts reject an unfamiliar journal format.
+Existing configurations can be reused. Previously approved manifests must satisfy the local source policy. For a manifest containing third-party artifact mirrors, replace those URLs, publish and approve the new manifest digest, then open a fresh validator gate. Complete any outstanding transaction with the version that created its journal before switching schedulers. The new scripts reject an unfamiliar journal format.
+
+### Release sources
+
+The contract approves a release for rollout. Each host independently looks up the published stable release in the repository selected by its local whitelist and compares the upstream SHA-256 with the manifest, including for preseeded files. The policy lists exact asset filenames by OS, architecture and install type. Unix packages and archives come from `algorand/go-algorand`. Native Windows FUNC uses GalaxyPay’s Windows distribution. Homebrew also checks that the formula commit belongs to the official tap’s main branch. Install the policy beside the updater and protect it with the same permissions as the script. [Bundled release whitelist](release-sources.json)
+
+The configured manifest mirror serves JSON at a digest-derived path. The updater declines redirects there and at the release metadata API. Official artifact URLs may redirect once to the GitHub asset store under the listed repository’s numeric ID. New repositories, filenames or delivery hosts require a local policy update.
 
 ### Installation matrix
 

@@ -74,14 +74,14 @@ service_action() {
     esac
 } 9>&-  # Daemons must not inherit the updater lock.
 fetch() {
-    local sum=$1 urls=$2 limit=$3 targetfile part url size
+    local sum=$1 urls=$2 limit=$3 kind=${4:-manifest} targetfile part url size
     hex64 "$sum" || die "invalid content digest"
     targetfile=$cache/$sum
     if [[ -f $targetfile && ! -L $targetfile && $(wc -c < "$targetfile") -le $limit && $(hash_file "$targetfile") == "$sum" ]]; then return; fi
     jq -er 'select(type=="array" and length>=1 and length<=8 and all(.[];type=="string" and test("^https://[^[:space:]#@]+$")))[]' <<< "$urls" > "$tmp/mirrors" || die "invalid HTTPS mirrors"
     part=$(mktemp "$cache/.download.XXXXXXXX")
     while IFS= read -r url; do
-        if (ulimit -f "$((limit/1024+1))"; curl -q --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 12 --max-time 300 --max-filesize "$limit" -o "$part" -- "$url"); then
+        if (ulimit -f "$((limit/1024+1))"; download_file "$url" "$part" "$limit" "$kind"); then
             size=$(wc -c < "$part")
             if ((size > 0 && size <= limit)) && [[ $(hash_file "$part") == "$sum" ]]; then mv -f "$part" "$targetfile"; return; fi
         fi
@@ -91,7 +91,7 @@ fetch() {
 verify_sig() {
     local sig verifier
     sig=$(jq -er '.signature.sha256' "$tmp/item")
-    fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576
+    fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
     verifier=$(command -v gpgv || command -v gpgv2) || die "missing gpgv"
     [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"
     "$verifier" --status-fd 1 --keyring "$ring" "$cache/$sig" "$artifact" > "$tmp/sig-status"
@@ -125,18 +125,27 @@ stage_archive() {
 prepare_brew() {
     local tap expected commit name=algorandfoundation/node/algorand cached
     export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-    tap=$(brew --repository algorandfoundation/node); formula=$tap/Formula/algorand.rb
+    local upstream branch recipe head
+    upstream=$(jq -er .homebrew.repository "$policy"); branch=$(jq -er .homebrew.branch "$policy")
+    recipe=$(jq -er .homebrew.formula "$policy")
+    tap=$(brew --repository algorandfoundation/node); formula=$tap/$recipe
     expected=$(jq -er .formula_sha256 "$tmp/item"); hex64 "$expected" || die "bad recipe digest"
+    commit=$(jq -er .tap_commit "$tmp/item")
+    [[ $commit =~ ^[0-9a-f]{40}$ && -z $(git -C "$tap" status --porcelain) && $(git -C "$tap" branch --show-current) == "$branch" ]] || die "tap has changed"
+    git -C "$tap" -c http.followRedirects=false fetch --no-tags --no-recurse-submodules "$upstream" "refs/heads/$branch"
+    head=$(git -C "$tap" rev-parse FETCH_HEAD)
+    git -C "$tap" merge-base --is-ancestor "$commit" "$head" || die "recipe commit is outside the official branch"
+    git -C "$tap" merge-base --is-ancestor HEAD "$head" || die "local tap is outside the official branch"
+    git -C "$tap" show "$commit:$recipe" > "$tmp/formula"
+    [[ $(hash_file "$tmp/formula") == "$expected" ]] || die "incorrect pinned recipe"
     if [[ $(hash_file "$formula") != "$expected" ]]; then
-        commit=$(jq -er .tap_commit "$tmp/item"); [[ $commit =~ ^[0-9a-f]{40}$ && -z $(git -C "$tap" status --porcelain) && $(git -C "$tap" branch --show-current) == main ]] || die "tap has changed"
-        git -C "$tap" fetch --no-tags https://github.com/algorandfoundation/homebrew-node.git "$commit"
-        git -C "$tap" show "$commit:Formula/algorand.rb" > "$tmp/formula"
-        [[ $(hash_file "$tmp/formula") == "$expected" ]] || die "incorrect pinned recipe"
         git -C "$tap" merge-base --is-ancestor HEAD "$commit"
         git -C "$tap" merge --ff-only "$commit"
     fi
     [[ $(hash_file "$formula") == "$expected" ]] || die "incorrect Homebrew formula"
-    brew info --json=v2 --formula "$name" | jq -e --arg v "$newver" --arg s "$sum" '.formulae[0]|.versions.stable==$v and .urls.stable.checksum==$s and (.installed|length)>0' >/dev/null
+    brew info --json=v2 --formula "$name" | jq -e --arg v "$newver" --arg s "$sum" --slurpfile rules "$tmp/paths" '
+        .formulae[0] | .urls.stable.url as $url | .versions.stable==$v and .urls.stable.checksum==$s and
+        ($rules[0].assets | index($url)!=null) and (.installed|length)>0' >/dev/null || die "unexpected Homebrew source"
     cached=$(brew --cache --build-from-source "$name")
     if [[ ! -f $cached || $(hash_file "$cached") != "$sum" ]]; then
         local t; mkdir -p "$(dirname "$cached")"; t=$(mktemp "${cached}.XXXXXXXX"); cp "$artifact" "$t"; mv -f "$t" "$cached"

@@ -11,12 +11,13 @@ The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** re
 | macOS / Windows assets | PowerShell on Linux extracted the GalaxyPay 5.1.1 Windows x64 archive and verified the daemon digest. Native service, file-lock, ACL, scheduling and Homebrew execution require the target hosts. |
 | WSL | Shared Linux code paths and a Windows-host scheduler recipe. Distro cold start and sleep/resume require a Windows host. |
 
-The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. Mirror transport faults have separate injected tests. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
+The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. The private ledger also approves a manifest containing an unlisted URL while the official package is cached. The poll must refuse it without restarting the node or creating a journal. The fixtures need HTTPS access to the official release API for the initial provenance check. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
 
 ## Local checks
 
 ```sh
 bash tests/failures.sh
+bash tests/sources.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 goal clerk compile -n contract/approval.teal
 goal clerk compile -n contract/clear.teal
@@ -24,6 +25,8 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 ```
 
 The Bash failure suite covers partial transfers, DNS errors, mirror fallback, corrupted cache, insecure URLs, pacman ownership, lock inheritance, an interrupted file replacement and a configuration change during recovery. The expired-key case signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier. The PowerShell suite checks bounded downloads, HTTPS policy, cached content, journal writes, and expired and revoked gates. Pass `-Archive PATH` to include the GalaxyPay 5.1.1 archive check.
+
+Run `bash tests/sources.sh --live` to verify a real Algorand release record and follow the repository-scoped download redirect for its DEB signature. Run `pwsh -NoProfile -File tests/windows-logic.ps1 -LiveSources` to verify the GalaxyPay release record, download the official Windows archive and check its daemon digest. The offline checks cover other repositories, wrong versions, mismatched hashes, signatures and disallowed redirects.
 
 ## Reproduce the package runs on a disposable Linux host
 

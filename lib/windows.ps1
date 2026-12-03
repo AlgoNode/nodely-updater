@@ -62,7 +62,72 @@ function Copy-Bounded($Response, $Output, [long]$Limit, $Cancellation) {
         Assert-That ($null -eq $len -or $total -eq $len) 'Truncated response'
     } finally { $stream.Dispose() }
 }
-function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit) {
+function Get-SourceRules($Policy, [string]$Platform, [string]$Version) {
+    Assert-That ($Policy.schema -eq 1 -and $Version -cmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') 'Invalid policy or stable version'
+    $entry=$Policy.platforms.$Platform
+    Assert-That ($entry -is [array] -and $entry.Count -ge 2) 'Platform missing from local release whitelist'
+    $repo=$Policy.repositories.($entry[0])
+    function Expand-Rule([string]$Template) {
+        return $Template.Replace('{version}',$Version).Replace('{repo}',$repo.slug).Replace('{id}',$repo.id)
+    }
+    $base=Expand-Rule $Policy.asset_base
+    $assets=@(foreach ($name in $entry[1..($entry.Count-1)]) { $base+(Expand-Rule $name) })
+    return @{assets=$assets; signatures=@($assets|ForEach-Object {$_+$Policy.signature_suffix})
+        api=(Expand-Rule $Policy.release_api); cdn=(Expand-Rule $Policy.delivery_base); id=$repo.id; tag="v$Version-stable"}
+}
+function Test-SourceList($Urls,$Allowed) {
+    Assert-That ($Urls -is [array] -and $Urls.Count -in (1..8)) 'Invalid source URL list'
+    foreach ($url in $Urls) {
+        Assert-That ($url -is [string] -and [Array]::IndexOf($Allowed,$url) -ge 0) 'URL is outside the local release whitelist'
+    }
+}
+function Test-OfficialRecord($Record,$Rules,$Item) {
+    Assert-That ([string]::Equals($Record.tag_name,$Rules.tag,[StringComparison]::Ordinal) -and
+        $Record.draft -is [bool] -and !$Record.draft -and $Record.prerelease -is [bool] -and !$Record.prerelease) 'Expected a published stable release'
+    foreach ($blob in @($Item,$Item.signature)) {
+        if ($null -eq $blob) { continue }
+        Assert-That ($blob.sha256 -cmatch '\A[0-9a-f]{64}\z') 'Invalid release digest'
+        foreach ($url in $blob.urls) {
+            $match=@($Record.assets | Where-Object {
+                $_.state -ceq 'uploaded' -and [string]::Equals($_.browser_download_url,$url,[StringComparison]::Ordinal) -and
+                [string]::Equals($_.digest,('sha256:'+$blob.sha256),[StringComparison]::Ordinal)
+            })
+            Assert-That ($match.Count -eq 1) 'Hash does not match the official repository release record'
+        }
+    }
+}
+function Confirm-OfficialRelease($State,$Rules,$Item) {
+    Test-SourceList $Item.urls $Rules.assets
+    if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures }
+    $dir=Join-Path $State 'official-records-v1'
+    $null=[IO.Directory]::CreateDirectory($dir)
+    $file=Join-Path $dir ($Rules.id+'-'+$Rules.tag+'.json')
+    if ([IO.File]::Exists($file)) {
+        Test-OfficialRecord (Read-JsonFile $file) $Rules $Item
+        return
+    }
+    $cancel=New-Object Threading.CancellationTokenSource(30000)
+    $req=New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,$Rules.api)
+    $req.Headers.UserAgent.ParseAdd('Nodely-Updater/1')
+    try {
+        $res=$downloadClient.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+        try {
+            Assert-That ([int]$res.StatusCode -eq 200) "Official release API returned HTTP $([int]$res.StatusCode)"
+            $memory=New-Object IO.MemoryStream
+            try {
+                Copy-Bounded $res $memory 2MB $cancel
+                $record=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($memory.ToArray()))
+            } finally { $memory.Dispose() }
+        } finally { $res.Dispose() }
+    } finally { $req.Dispose(); $cancel.Dispose() }
+    Test-OfficialRecord $record $Rules $Item
+    Write-AtomicJson $file $record
+}
+function Test-AssetRedirect([string]$Location,[string]$DeliveryBase) {
+    Assert-That ($DeliveryBase -and $Location.StartsWith($DeliveryBase,[StringComparison]::Ordinal) -and
+        $Location.Substring($DeliveryBase.Length) -cmatch '\A[A-Za-z0-9-]+\?[^\s#\\]+\z') 'Redirect outside official release asset storage'
+}
+function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string]$DeliveryBase) {
     Assert-That ($Digest -cmatch '^[0-9a-f]{64}$') 'Invalid content digest'
     $dest = Join-Path $Cache $Digest
     if ([IO.File]::Exists($dest)) {
@@ -75,12 +140,14 @@ function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit) {
         $cancel = New-Object Threading.CancellationTokenSource(300000)
         try {
             $uri = [uri]$url
-            for ($redirects=0; $redirects -lt 8; $redirects++) {
+            for ($redirects=0; $redirects -lt 2; $redirects++) {
                 Test-DownloadUrl $uri
                 $res = $downloadClient.GetAsync($uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
                 try {
                     if ([int]$res.StatusCode -in @(301,302,303,307,308)) {
-                        $uri = New-Object Uri($uri,$res.Headers.Location)
+                        Assert-That ($redirects -eq 0 -and $res.Headers.Location.IsAbsoluteUri) 'Unexpected redirect'
+                        Test-AssetRedirect $res.Headers.Location.OriginalString $DeliveryBase
+                        $uri = $res.Headers.Location
                         continue
                     }
                     $null = $res.EnsureSuccessStatusCode()
@@ -291,7 +358,7 @@ function Install-FileSet($Source,$Names) {
     }
 }
 function Resume-Transaction($Tx) {
-    Assert-That ($Tx.native -eq 1 -and $Tx.config -ceq (Get-Sha $Config)) 'Unknown journal or configuration changed'
+    Assert-That ($Tx.native -eq 2 -and $Tx.config -ceq (Get-Sha $Config)) 'Pre-whitelist transaction or configuration changed; inspect journal'
     if ($Tx.phase -eq 'swapping') {
         Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during file swap; inspect journal'
         Install-FileSet (Join-Path $work backup) $Tx.names

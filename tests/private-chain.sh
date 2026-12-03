@@ -9,7 +9,7 @@ accounts=$(goal account list | awk '/^\[online\]/{print $2}')
 creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
 app=$(goal app create --creator "$creator" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" --global-byteslices 32 --global-ints 0 --local-byteslices 2 --local-ints 1 | awk '/Created app with app index/{print $NF}')
 [[ $app =~ ^[0-9]+$ ]]
-url=https://fixture.invalid/${artifact##*/}
+url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
@@ -33,8 +33,19 @@ call() { local acct=$1; shift; local args=(); for arg in "$@"; do args+=(--app-a
 for acct in "$val" "$val2"; do goal app optin --app-id "$app" --from "$acct"; done
 poll apply | grep 'No currently'
 if call "$val" str:approve "$target" "$manifest"; then exit 1; fi
-call "$creator" str:approve "$target" "$manifest"
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
+# A genuine validator gate and cached official package cannot authorize a different origin.
+jq --arg k "linux-amd64-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
+bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
+cp "$lab/other-origin.json" "$lab/state/cache/$bad"
+badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
+initial_pid=$(cat "$data/algod.pid")
+call "$creator" str:approve "$target" "$badarg"
+call "$val" str:gate "$target" "int:$expiry"
+if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
+grep 'outside the local release whitelist' "$lab/refusal"
+[[ $(cat "$data/algod.pid") == "$initial_pid" && ! -f $lab/state/transaction.json ]]
+call "$creator" str:approve "$target" "$manifest"
 call "$val" str:gate "$target" "int:$expiry"
 call "$creator" str:remove "$target"
 poll apply | grep 'No currently'
