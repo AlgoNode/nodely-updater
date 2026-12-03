@@ -5,5 +5,5 @@ After=network-online.target
 Type=oneshot
 UMask=0077
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/bin/python3 -EsB /opt/nodely-updater/updater.py apply /etc/nodely-updater/node.json
+ExecStart=/bin/bash /opt/nodely-updater/updater.sh apply /etc/nodely-updater/node.json
 TimeoutStartSec=45min

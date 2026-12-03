@@ -27,7 +27,7 @@ UNIT
 systemctl daemon-reload
 systemctl start algorand
 sleep 5
-python3 src/tests/private_chain.py /lab /usr/bin /fixtures/algorand_stable_linux-amd64_5.1.1.deb deb nodekit
+bash src/tests/private-chain.sh /lab /usr/bin /fixtures/algorand_stable_linux-amd64_5.1.1.deb deb nodekit
 systemctl stop algorand
 fi
 # Re-create the service layout from FUNC's Linux node.service template.
@@ -57,4 +57,4 @@ systemctl start algorand
 sleep 5
 systemctl status --no-pager algorand || { journalctl -u algorand -n 40; exit 1; }
 /usr/share/func/bin/goal node status -d /labfunc/net/Primary
-python3 src/tests/private_chain.py /labfunc /usr/share/func/bin /fixtures/node_stable_linux-amd64_5.1.1.tar.gz func systemd
+bash src/tests/private-chain.sh /labfunc /usr/share/func/bin /fixtures/node_stable_linux-amd64_5.1.1.tar.gz func systemd

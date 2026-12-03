@@ -1,0 +1,55 @@
+#!/bin/bash
+# Run on a release workstation after authenticating the upstream artifact.
+set -euo pipefail
+export LC_ALL=C
+die() { echo "$*" >&2; exit 1; }
+sha() { openssl dgst -sha256 -binary | od -An -v -tx1 | tr -d ' \n'; }
+[[ $# -ge 1 ]] || die 'Usage: release.sh ARTIFACT --platform PLATFORM --version VERSION --url URL --output DIR'
+file=$1; shift
+platform='' version='' output='' signature='' formula='' extend='' urls='[]' sigurls='[]'
+while (($#)); do
+    [[ $# -ge 2 ]] || die "missing value for $1"
+    case $1 in
+      --platform) platform=$2;; --version) version=$2;; --output) output=$2;; --signature) signature=$2;;
+      --formula) formula=$2;; --extend) extend=$2;;
+      --url|--signature-url) [[ $2 =~ ^https://[^[:space:]#@]+$ ]] || die "immutable HTTPS URL required"
+        if [[ $1 == --url ]]; then urls=$(jq -c --arg u "$2" '.+[$u]' <<< "$urls"); else sigurls=$(jq -c --arg u "$2" '.+[$u]' <<< "$sigurls"); fi;;
+      *) die "unknown option $1";;
+    esac
+    shift 2
+done
+[[ $platform =~ ^(linux|darwin|windows)-(amd64|arm64)-(deb|rpm|archive|brew|func)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $output && $urls != '[]' ]] || die "invalid release arguments"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+kind=${platform##*-}; pkg='' recipe='' commit=''
+case $kind in
+  deb) pkg=$(dpkg-deb -f "$file" Version); dpkg-deb -x "$file" "$tmp/tree"; target=$(sha < "$tmp/tree/usr/bin/algod");;
+  rpm) pkg=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$file"); target=$(rpm -qp --qf '[%{FILENAMES} %{FILEDIGESTS}\n]' "$file" | awk '$1=="/usr/bin/algod"{print $2}');;
+  *) name=algod; [[ $platform != windows-* ]] || name=algod.exe
+     member=$(tar -tzf "$file" | awk -v n="bin/$name" '$0==n || $0=="./"n{print}')
+     [[ -n $member && $member != *$'\n'* ]] || die "expected a single daemon member"
+     target=$(tar -xzOf "$file" "$member" | sha);;
+esac
+[[ $target =~ ^[0-9a-f]{64}$ ]] || die "invalid daemon digest"
+sigsum=''
+if [[ $kind == rpm || $kind == deb || -n $signature ]]; then
+    [[ -f $signature && $sigurls != '[]' ]] || die "detached signature and URL required"
+    sigsum=$(sha < "$signature")
+fi
+if [[ $kind == brew ]]; then
+    [[ -f $formula ]] || die "pass --formula"
+    dir=$(dirname "$formula"); commit=$(git -C "$dir" rev-parse HEAD)
+    [[ -z $(git -C "$dir" status --porcelain -- "$(basename "$formula")") ]] || die "uncommitted formula"
+    recipe=$(sha < "$formula")
+fi
+if [[ -n $extend ]]; then cp "$extend" "$tmp/base"; else echo '{"schema":1,"artifacts":{}}' > "$tmp/base"; fi
+jq -e --arg k "$platform" --arg v "$version" --arg t "$target" --arg sum "$(sha < "$file")" --argjson u "$urls" \
+   --arg sig "$sigsum" --argjson su "$sigurls" --arg p "$pkg" --arg f "$recipe" --arg c "$commit" '
+   select(.schema==1 and (.artifacts|type)=="object")|.artifacts[$k]=({version:$v,channel:"stable",algod_sha256:$t,sha256:$sum,urls:$u}
+   +(if $p!="" then {package_version:$p} else {} end)+(if $sig!="" then {signature:{sha256:$sig,urls:$su}} else {} end)
+   +(if $f!="" then {formula_sha256:$f,tap_commit:$c} else {} end))' "$tmp/base" > "$tmp/manifest"
+manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"
+for what in algod manifest; do
+    val=$manifest; [[ $what != algod ]] || val=$target
+    b64=$(printf '%s' "$val" | sed 's/../\\x&/g' | { IFS= read -r bytes || :; printf '%b' "$bytes"; } | openssl base64 -A)
+    echo "$what $val b64:$b64"
+done

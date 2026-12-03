@@ -1,0 +1,124 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply')][string]$Action,
+    [Parameter(Position=1)][string]$Config,
+    [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
+    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile
+)
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'lib/windows.ps1')
+function Invoke-Update {
+    if ($Action -eq 'configure') {
+        Assert-That ($DataDir -and $StateDir -and $AppId -and $Creator -and $GenesisHash -and $Mirror) 'Supply DataDir, StateDir, AppId, Creator, GenesisHash and Mirror'
+        $rootDir=if ($env:FUNC_DATA_DIR) { $env:FUNC_DATA_DIR } else { Join-Path $env:ProgramData 'func' }
+        $dataPath=[IO.Path]::GetFullPath($DataDir)
+        $net=[IO.File]::ReadAllText((Join-Path $dataPath 'algod.net')).Trim()
+        Assert-That ($net -match ':([0-9]{1,5})$') 'Invalid algod.net'
+        $defaultUrl="http://127.0.0.1:$($Matches[1])"
+        $cfg=[ordered]@{
+            adapter='func';controller='windows';binary_dir=(Join-Path $rootDir 'bin')
+            data_dir=$dataPath;state_dir=[IO.Path]::GetFullPath($StateDir)
+            app_id=$AppId;creator=$Creator;genesis_hash=$GenesisHash;manifest_mirrors=$Mirror
+            algod_url=$(if ($AlgodUrl) {$AlgodUrl} else {$defaultUrl});follow_algod_port=(!$AlgodUrl)
+            token_file=(Join-Path $dataPath 'algod.admin.token')
+        }
+        if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
+    } else { $cfg=Read-JsonFile $Config }
+    Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
+    foreach ($p in @($cfg.binary_dir,$cfg.data_dir,$cfg.state_dir,$cfg.token_file)) {
+        Assert-That ($p -match '^[A-Z]:[\\/]' -and [IO.Path]::GetFullPath($p).TrimEnd('\') -eq $p.TrimEnd('\')) 'Use normalized absolute local paths'
+    }
+    Assert-That (@($cfg.manifest_mirrors).Count -in (1..8)) 'Supply one to eight mirrors'
+    foreach ($url in $cfg.manifest_mirrors) { Test-DownloadUrl $url }
+    if ($Action -eq 'configure') { Test-Layout; $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
+    $state=$cfg.state_dir.TrimEnd('\')
+    foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
+        $dir=$p.TrimEnd('\')+'\'
+        Assert-That (!(($state+'\').StartsWith($dir,[StringComparison]::OrdinalIgnoreCase)) -and !($dir.StartsWith($state+'\',[StringComparison]::OrdinalIgnoreCase))) 'State must be separate from the node installation'
+    }
+    $null=[IO.Directory]::CreateDirectory($state)
+    Test-PrivateDirectory $state
+    $lock=[IO.File]::Open((Join-Path $state 'lock'),'OpenOrCreate','ReadWrite','None')
+    try {
+        $marker=Join-Path $state 'nodely-state-v1'
+        if (!(Test-Path -LiteralPath $marker)) {
+            foreach ($f in Get-ChildItem -Force -LiteralPath $state) { Assert-That ($f.Name -in 'cache','lock') 'Select an empty dedicated state directory' }
+            Write-AtomicJson $marker @{format=1}
+        }
+        Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
+        $work=Join-Path $state work; $journal=Join-Path $state transaction.json; $binary=Join-Path $cfg.binary_dir algod.exe
+        if (Test-Path -LiteralPath $journal) {
+            Assert-That ($Action -eq 'apply') 'Interrupted transaction; use apply for recovery'
+            Resume-Transaction (Read-JsonFile $journal); return
+        }
+        Test-Layout; $gate=Get-Decision
+        if (!$gate.target) { 'No currently authorized release'; return }
+        $old=Get-Sha $binary
+        if ($old -ceq $gate.target) { 'Approved daemon already installed'; return }
+        $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
+        $digest=$gate.binding.Substring(64)
+        $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
+        $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
+        $arch=switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' {'amd64'} 'ARM64' {'arm64'} default {throw 'Use native 64-bit PowerShell'} }
+        $item=$manifest.artifacts."windows-$arch-func"
+        Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $gate.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
+        $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB
+        if ($item.signature -or $cfg.require_signature) {
+            Assert-That ($item.signature -and [IO.File]::Exists($cfg.release_keyring)) 'Signature and trusted keyring required'
+            $sig=Get-VerifiedFile $cache $item.signature.sha256 $item.signature.urls 1MB
+            $status=& gpgv.exe --status-fd 1 --keyring $cfg.release_keyring $sig $archive
+            Assert-That ($LASTEXITCODE -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
+        }
+        if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+        $stage=Join-Path $work files; $backup=Join-Path $work backup
+        $null=[IO.Directory]::CreateDirectory($stage); $null=[IO.Directory]::CreateDirectory($backup)
+        $size=(Get-Item -LiteralPath $archive).Length
+        foreach ($p in $state,$cfg.binary_dir) {
+            $drive=New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))
+            Assert-That ($drive.AvailableFreeSpace -gt 3*$size+128MB) 'Insufficient free space'
+        }
+        Expand-NodeTools $archive $stage
+        $candidate=Join-Path $stage algod.exe
+        Assert-That ((Get-Sha $candidate) -ceq $gate.target) 'Archive daemon digest mismatch'
+        $names=@(foreach ($f in Get-ChildItem -LiteralPath $stage -File) {
+            $dest=Join-Path $cfg.binary_dir $f.Name
+            if ([IO.File]::Exists($dest)) {
+                Assert-That (!((Get-Item -LiteralPath $dest).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected binary reparse point'
+                Copy-Durable $dest (Join-Path $backup $f.Name)
+                $f.Name
+            }
+        })
+        if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; "Verified $($item.version); ready to apply"; return }
+        $banner=@(& $candidate -v)
+        Assert-That ($LASTEXITCODE -eq 0 -and $banner.Count -ge 2 -and ($banner[1] -split ' ')[0] -ceq ($item.version+'.stable')) 'Unexpected staged daemon build'
+        Test-Layout; $fresh=Get-Decision
+        Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq 'stable' -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
+        $tx=@{native=1;config=(Get-Sha $Config);phase='stopping';names=$names;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
+        Write-AtomicJson $journal $tx
+        try {
+            $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+            $oldProcess=Get-Process -Id $oldId
+            Set-NodeService stop
+            Assert-That ($oldProcess.WaitForExit(60000)) 'Previous daemon is still running'
+            $tx.phase='swapping'; Write-AtomicJson $journal $tx
+            Install-FileSet $stage $names
+            Assert-That ((Get-Sha $binary) -ceq $tx.target) 'Installed daemon mismatch'
+            $tx.phase='starting'; Write-AtomicJson $journal $tx
+        } catch { $failure=$_; Resume-Transaction (Read-JsonFile $journal); throw $failure }
+        Resume-Transaction $tx
+    } finally { $lock.Dispose() }
+}
+try {
+    if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
+    $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
+    if ($LogFile) {
+        if ([IO.File]::Exists($LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -Force -LiteralPath $LogFile -Destination "$LogFile.1" }
+        $null=Start-Transcript -Append -Path $LogFile
+    }
+    Invoke-Update
+} catch { [Console]::Error.WriteLine("Stopped: "+$_.Exception.Message); exit 1 }
+finally {
+    if ($localClient) { $localClient.Dispose() }; if ($downloadClient) { $downloadClient.Dispose() }
+    if ($LogFile) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
+}

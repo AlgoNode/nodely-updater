@@ -1,0 +1,325 @@
+# PowerShell 5.1 / .NET Framework. No external JSON or hashing tools.
+function Assert-That($Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+function Get-Sha([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+function ConvertTo-Hex([byte[]]$Bytes) {
+    return [BitConverter]::ToString($Bytes).Replace('-','').ToLowerInvariant()
+}
+function Get-ProgramDigest([string]$Encoded) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return ConvertTo-Hex ($hasher.ComputeHash([Convert]::FromBase64String($Encoded))) }
+    finally { $hasher.Dispose() }
+}
+function Write-AtomicJson($Path, $Value) {
+    $temp = "$Path.$([Guid]::NewGuid().ToString('N'))"
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($Value | ConvertTo-Json -Depth 10 -Compress))
+        $f = [IO.File]::Open($temp,'CreateNew','Write','None')
+        try { $f.Write($bytes,0,$bytes.Length); $f.Flush($true) } finally { $f.Dispose() }
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp,$Path,"$temp.bak"); [IO.File]::Delete("$temp.bak") }
+        else { [IO.File]::Move($temp,$Path) }
+    } finally { [IO.File]::Delete($temp) }
+}
+function Read-JsonFile($Path) {
+    return (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path)))
+}
+function Test-PrivateDirectory($Path) {
+    $item = Get-Item -LiteralPath $Path
+    Assert-That (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'State directory is a reparse point'
+    $acl = Get-Acl -LiteralPath $Path
+    $sid = [Security.Principal.SecurityIdentifier]
+    $trusted = @('S-1-5-18','S-1-5-32-544',[Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    Assert-That ($acl.GetOwner($sid).Value -in $trusted) 'Untrusted state directory owner'
+    foreach ($rule in $acl.GetAccessRules($true,$true,$sid)) {
+        Assert-That ($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -in $trusted) 'Restrict state ACL to SYSTEM, Administrators and updater identity'
+    }
+}
+function Test-DownloadUrl([uri]$Uri) {
+    Assert-That ($Uri.IsAbsoluteUri -and $Uri.Scheme -eq 'https' -and !$Uri.UserInfo -and !$Uri.Fragment) 'HTTPS artifact URL required'
+}
+function New-HttpClient([bool]$UseProxy) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    $handler.UseProxy = $UseProxy
+    return (New-Object Net.Http.HttpClient($handler))
+}
+function Copy-Bounded($Response, $Output, [long]$Limit, $Cancellation) {
+    $len = $Response.Content.Headers.ContentLength
+    Assert-That ($null -eq $len -or $len -le $Limit) 'Response exceeds size limit'
+    $stream = $Response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+    try {
+        $buffer = New-Object byte[] 65536
+        [long]$total = 0
+        while (($n = $stream.ReadAsync($buffer,0,$buffer.Length,$Cancellation.Token).GetAwaiter().GetResult()) -gt 0) {
+            $total += $n
+            Assert-That ($total -le $Limit) 'Transfer exceeds size limit'
+            $Output.Write($buffer,0,$n)
+        }
+        Assert-That ($null -eq $len -or $total -eq $len) 'Truncated response'
+    } finally { $stream.Dispose() }
+}
+function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit) {
+    Assert-That ($Digest -cmatch '^[0-9a-f]{64}$') 'Invalid content digest'
+    $dest = Join-Path $Cache $Digest
+    if ([IO.File]::Exists($dest)) {
+        if ((Get-Item -LiteralPath $dest).Length -le $Limit -and (Get-Sha $dest) -ceq $Digest) { return $dest }
+        [IO.File]::Delete($dest)
+    }
+    Assert-That (@($Urls).Count -in (1..8)) 'One to eight mirrors required'
+    foreach ($url in $Urls) {
+        $part = Join-Path $Cache ([Guid]::NewGuid().ToString('N')+'.part')
+        $cancel = New-Object Threading.CancellationTokenSource(300000)
+        try {
+            $uri = [uri]$url
+            for ($redirects=0; $redirects -lt 8; $redirects++) {
+                Test-DownloadUrl $uri
+                $res = $downloadClient.GetAsync($uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+                try {
+                    if ([int]$res.StatusCode -in @(301,302,303,307,308)) {
+                        $uri = New-Object Uri($uri,$res.Headers.Location)
+                        continue
+                    }
+                    $null = $res.EnsureSuccessStatusCode()
+                    $outFile = [IO.File]::Open($part,'CreateNew','Write','None')
+                    try { Copy-Bounded $res $outFile $Limit $cancel; $outFile.Flush($true) } finally { $outFile.Dispose() }
+                    Assert-That ((Get-Sha $part) -ceq $Digest) 'Content digest mismatch'
+                    [IO.File]::Move($part,$dest)
+                    return $dest
+                } finally { $res.Dispose() }
+            }
+        } catch { Write-Warning "Mirror failed: $($_.Exception.Message)" }
+        finally { $cancel.Dispose(); [IO.File]::Delete($part) }
+    }
+    throw 'All mirrors failed'
+}
+function Get-AlgodJson([string]$Route, [switch]$Optional) {
+    $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,($script:endpoint+$Route))
+    $cancel = New-Object Threading.CancellationTokenSource(12000)
+    try {
+        $req.Headers.Add('X-Algo-API-Token',[IO.File]::ReadAllText($cfg.token_file).Trim())
+        $res = $localClient.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+        try {
+            $memory = New-Object IO.MemoryStream
+            try {
+                Copy-Bounded $res $memory 8388608 $cancel
+                $raw = [Text.Encoding]::UTF8.GetString($memory.ToArray())
+                if ($Optional -and [int]$res.StatusCode -eq 404 -and (ConvertFrom-Json $raw).message -ceq 'account application info not found') { return $null }
+                $null = $res.EnsureSuccessStatusCode()
+                # Preserve an empty or single-element participation JSON array on PS 5.1 as well.
+                $wrapped = ConvertFrom-Json -InputObject ('{"result":'+$raw+'}')
+                return ,$wrapped.result
+            } finally { $memory.Dispose() }
+        } finally { $res.Dispose() }
+    } finally { $req.Dispose(); $cancel.Dispose() }
+}
+function Test-Layout {
+    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+    $daemon = Get-Process -Id $daemonId
+    Assert-That ($daemon.Path -eq (Join-Path $cfg.binary_dir 'algod.exe')) 'Unexpected daemon executable'
+    $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
+    Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
+    $listen = [IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.net')).Trim()
+    Assert-That ($listen -match ':([0-9]{1,5})$') 'Invalid algod.net'
+    $port = [int]$Matches[1]
+    $uri = [uri]$cfg.algod_url
+    Assert-That ($cfg.algod_url -match '^http://(127\.0\.0\.1|\[::1\]):[0-9]+/?$' -and ($port -eq $uri.Port -or $cfg.follow_algod_port -eq $true)) 'Unexpected API address'
+    $owners = @(Get-NetTCPConnection -State Listen -LocalPort $port | Select-Object -ExpandProperty OwningProcess -Unique)
+    Assert-That ($owners.Count -eq 1 -and $owners[0] -eq $daemonId) 'Unexpected API listener'
+    $script:endpoint = 'http://'+$uri.Host+':'+$port
+    $rootDir = Split-Path $cfg.binary_dir
+    foreach ($file in 'algorand.json','voi','voi.data') {
+        Assert-That (!(Test-Path -LiteralPath (Join-Path $rootDir $file))) 'Adopted or shared FUNC installation'
+    }
+    Assert-That (!(Get-Service -Name 'Voi Node' -ErrorAction SilentlyContinue)) 'Voi shares the FUNC installation'
+    $settings = Join-Path $rootDir 'node-update.json'
+    if (Test-Path -LiteralPath $settings) { Assert-That ((Read-JsonFile $settings).mode -cin 'notify','manual') 'Disable FUNC automatic updates' }
+}
+function Get-UInt($Value) {
+    Assert-That ($null -ne $Value -and ($Value -is [int] -or $Value -is [long] -or $Value -is [uint64]) -and $Value -ge 0) 'Invalid ledger integer'
+    return [uint64]$Value
+}
+function Get-Tip {
+    $ver = Get-AlgodJson '/versions'
+    Assert-That ($ver.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected genesis hash'
+    $status = Get-AlgodJson '/v2/status'
+    $r = Get-UInt $status.'last-round'
+    Assert-That ($r -gt 0 -and !$status.catchpoint -and (Get-UInt $status.'catchup-time') -eq 0 -and (Get-UInt $status.'time-since-last-round') -lt 120000000000) 'Stalled or catching up'
+    $block = (Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true").block
+    $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
+    Assert-That ($block.rnd -eq $r -and $age -ge -30 -and $age -le 120) 'Stale ledger'
+    return @{round=$r; version=('{0}.{1}.{2}' -f (Get-UInt $ver.build.major),(Get-UInt $ver.build.minor),(Get-UInt $ver.build.build_number)); channel=$ver.build.channel}
+}
+function Get-StateMap($Entries) {
+    # Base64 is case-sensitive. PowerShell's default hashtable is case-insensitive.
+    $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($e in $Entries) {
+        Assert-That ($e.value.type -in 1,2 -and !$map.ContainsKey($e.key)) 'Invalid or duplicate app state'
+        $map.Add($e.key,$e.value)
+    }
+    return ,$map
+}
+function Get-Decision {
+    for ($attempt=0; $attempt -lt 4; $attempt++) {
+        $tip = Get-Tip
+        $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)"
+        Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
+        Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq '08e9474a9a36438f25e4ba8ba8002e2e41a9da00803ba6046ecb4ef27820d198' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq '231654048e28b40e1a7d043b5ebd2f998843458fba11c2bc5891bb97bfc27c0b') 'Unrecognized application code'
+        $approved = Get-StateMap $app.params.'global-state'
+        $accounts = @{}
+        $keys = Get-AlgodJson '/v2/participation'
+        Assert-That ($keys -is [Array]) 'Invalid participation list'
+        foreach ($k in $keys) {
+            $addr = $k.address
+            Assert-That ($addr -cmatch '^[A-Z2-7]{58}$') 'Invalid participation address'
+            $eligible = (Get-UInt $k.key.'vote-first-valid') -le $tip.round -and (Get-UInt $k.key.'vote-last-valid') -ge $tip.round
+            if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $tip.round }
+            if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
+            $accounts[$addr] = $eligible -or $accounts[$addr]
+        }
+        $tip.target = ''; $tip.binding = ''; $conflict = $false
+        foreach ($addr in $accounts.Keys) {
+            $info = Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional
+            $localState = $info.'app-local-state'
+            if (!$accounts[$addr] -or !$localState) { continue }
+            Assert-That ($localState.id -eq $cfg.app_id -and (Get-UInt $info.round) -ge $tip.round) 'Invalid local state'
+            $kv = Get-StateMap $localState.'key-value'
+            $target = $kv['dGFyZ2V0']; if (!$target) { continue }
+            $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
+            Assert-That ($target.type -eq 1 -and $binding.type -eq 1 -and $until.type -eq 2) 'Malformed gate'
+            $globalEntry = $approved[$target.bytes]
+            if ((Get-UInt $until.uint) -lt $info.round -or $globalEntry.type -ne 1 -or $globalEntry.bytes -cne $binding.bytes) { continue }
+            $t = ConvertTo-Hex ([Convert]::FromBase64String($target.bytes))
+            $b = ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes))
+            Assert-That ($t.Length -eq 64 -and $b.Length -eq 128) 'Invalid gate sizes'
+            if ($tip.target -and ($tip.target -cne $t -or $tip.binding -cne $b)) { $conflict=$true }
+            $tip.target=$t; $tip.binding=$b
+        }
+        if ((Get-AlgodJson '/v2/status').'last-round' -eq $tip.round) {
+            Assert-That (!$conflict) 'Conflicting validator gates'
+            return $tip
+        }
+    }
+    throw 'Could not read a consistent ledger round'
+}
+function Read-Fully($Stream, [byte[]]$Buffer, [int]$Count) {
+    $pos=0
+    while ($pos -lt $Count) {
+        $n=$Stream.Read($Buffer,$pos,$Count-$pos)
+        Assert-That ($n -gt 0) 'Truncated archive'
+        $pos += $n
+    }
+}
+function Expand-NodeTools($Archive,$Directory) {
+    # Only emit fixed local filenames. Never extract paths or links supplied by a tar.
+    $allow = @('algod','goal','algoh','algotmpl','kmd','algokey','algocfg','diagcfg','carpenter','catchpointdump','netgoal','catchupsrv','msgpacktool','node_exporter','tealcut','tealdbg')
+    $stream=[IO.File]::OpenRead($Archive)
+    try {
+        $gzip=New-Object IO.Compression.GZipStream($stream,[IO.Compression.CompressionMode]::Decompress)
+        try {
+            $header=New-Object byte[] 512
+            $buffer=New-Object byte[] 65536
+            [long]$expanded=0
+            for ($count=0; $count -lt 4096; $count++) {
+                Read-Fully $gzip $header 512
+                if ($header[0] -eq 0) {
+                    Assert-That (([BitConverter]::ToString($header) -replace '[-0]','') -eq '') 'Invalid end of tar'
+                    break
+                }
+                $stored=[Convert]::ToInt32([Text.Encoding]::ASCII.GetString($header,148,8).Trim([char]0,' '),8)
+                $checksum=0
+                for ($i=0;$i -lt 512;$i++) { if ($i -ge 148 -and $i -lt 156) { $checksum+=32 } else { $checksum+=$header[$i] } }
+                Assert-That ($stored -eq $checksum) 'Invalid tar header checksum'
+                $name=[Text.Encoding]::ASCII.GetString($header,0,100).TrimEnd([char]0)
+                $prefix=[Text.Encoding]::ASCII.GetString($header,345,155).TrimEnd([char]0)
+                if ($prefix) { $name="$prefix/$name" }
+                if ($name.StartsWith('./')) { $name=$name.Substring(2) }
+                [long]$size=[Convert]::ToInt64([Text.Encoding]::ASCII.GetString($header,124,12).Trim([char]0,' '),8)
+                $expanded += $size
+                Assert-That ($size -ge 0 -and $expanded -le 1536MB) 'Archive expansion limit'
+                $dest=$null
+                try {
+                    if ($name -cmatch '^bin/([a-z0-9_]+)\.exe$' -and $Matches[1] -cin $allow) {
+                        Assert-That ($header[156] -in 0,48 -and $size -gt 0 -and $size -le 384MB) 'Invalid executable member'
+                        $dest=[IO.File]::Open((Join-Path $Directory ($Matches[1]+'.exe')),'CreateNew','Write','None')
+                    }
+                    $remaining=$size
+                    while ($remaining -gt 0) {
+                        $n=[int][Math]::Min([long]$buffer.Length,$remaining)
+                        Read-Fully $gzip $buffer $n
+                        if ($dest) { $dest.Write($buffer,0,$n) }
+                        $remaining -= $n
+                    }
+                    if ($dest) { $dest.Flush($true) }
+                } finally { if ($dest) { $dest.Dispose() } }
+                Read-Fully $gzip $buffer ([int]((512-($size%512))%512))
+            }
+            Assert-That ($count -lt 4096 -and [IO.File]::Exists((Join-Path $Directory 'algod.exe')) -and [IO.File]::Exists((Join-Path $Directory 'goal.exe'))) 'Missing binaries or archive limit exceeded'
+        } finally { $gzip.Dispose() }
+    } finally { $stream.Dispose() }
+}
+function Set-NodeService($Action) {
+    $svc=Get-Service -Name 'Algorand Node'
+    if ($Action -eq 'stop') {
+        if ($svc.Status -ne 'Stopped') { $svc.Stop(); $svc.WaitForStatus('Stopped',[timespan]::FromSeconds(60)) }
+    } elseif ($svc.Status -ne 'Running') { $svc.Start(); $svc.WaitForStatus('Running',[timespan]::FromSeconds(60)) }
+}
+function Copy-Durable($From,$To) {
+    $src=[IO.File]::OpenRead($From)
+    try {
+        $dst=[IO.File]::Open($To,'CreateNew','Write','None')
+        try { $src.CopyTo($dst); $dst.Flush($true) } finally { $dst.Dispose() }
+    } finally { $src.Dispose() }
+}
+function Install-FileSet($Source,$Names) {
+    foreach ($n in $Names) {
+        Assert-That ($n -cmatch '^[a-z][a-z0-9_]*\.exe$') 'Invalid journal member'
+        $dest=Join-Path $cfg.binary_dir $n
+        $src=Join-Path $Source $n
+        if ((Get-Sha $src) -ceq (Get-Sha $dest)) { continue }
+        $tmpFile=Join-Path $cfg.binary_dir ([Guid]::NewGuid().ToString('N')+'.part')
+        try {
+            Copy-Durable $src $tmpFile
+            # ReplaceFile preserves the destination DACL and operates on the same volume.
+            [IO.File]::Replace($tmpFile,$dest,"$tmpFile.bak")
+            [IO.File]::Delete("$tmpFile.bak")
+        } finally { [IO.File]::Delete($tmpFile) }
+    }
+}
+function Resume-Transaction($Tx) {
+    Assert-That ($Tx.native -eq 1 -and $Tx.config -ceq (Get-Sha $Config)) 'Unknown journal or configuration changed'
+    if ($Tx.phase -eq 'swapping') {
+        Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during file swap; inspect journal'
+        Install-FileSet (Join-Path $work backup) $Tx.names
+        $Tx.phase='stopping'; Write-AtomicJson $journal $Tx
+    }
+    if ($Tx.phase -eq 'stopping') { $expected=$Tx.old; $version=$Tx.previous }
+    elseif ($Tx.phase -eq 'starting') { $expected=$Tx.target; $version=$Tx.version }
+    else { throw 'Unknown transaction phase' }
+    Assert-That ((Get-Sha $binary) -ceq $expected) 'Unexpected installed daemon; inspect journal'
+    Set-NodeService start
+    $first=$null
+    $end=[DateTime]::UtcNow.AddSeconds(120)
+    do {
+        try {
+            Test-Layout
+            $tip=Get-Tip
+            if ($tip.channel -ceq 'stable' -and $tip.version -ceq $version -and $tip.round -gt $Tx.round) {
+                if ($null -ne $first -and $tip.round -gt $first) {
+                    Assert-That ((Get-Sha $binary) -ceq $expected) 'Installed daemon changed'
+                    [IO.File]::Delete($journal)
+                    Remove-Item -Recurse -Force -LiteralPath $work
+                    Write-Output "Verified the installed daemon and advancing ledger ($version)"
+                    return
+                }
+                $first=$tip.round
+            }
+        } catch { $reason=$_.Exception.Message }
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $end)
+    throw "Node health check failed; journal retained. $reason"
+}

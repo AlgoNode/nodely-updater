@@ -3,8 +3,8 @@
 <plist version="1.0"><dict>
   <key>Label</key><string>org.nodely.updater</string>
   <key>ProgramArguments</key><array>
-    <string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3</string><string>-EsB</string>
-    <string>/opt/nodely-updater/updater.py</string><string>apply</string>
+    <string>/bin/bash</string>
+    <string>/opt/nodely-updater/updater.sh</string><string>apply</string>
     <string>/etc/nodely-updater/node.json</string>
   </array>
   <key>EnvironmentVariables</key><dict>

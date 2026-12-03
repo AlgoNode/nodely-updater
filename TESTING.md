@@ -5,10 +5,10 @@ The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** re
 | Environment | Coverage |
 |---|---|
 | Ubuntu 24.04 x86-64 on testbox | Official tarball, standalone `goal` controller, three real participation accounts on a private ledger. |
-| Debian 12 disposable container | Real signed DEB install, APT simulation, dpkg database, local signature verification, process restart and idempotent subsequent poll. |
+| Debian 12 disposable container | Setup and upgrade with Python absent, real signed DEB install, APT simulation, dpkg database, local signature verification, process restart and idempotent subsequent poll. |
 | Rocky Linux 9 disposable container | Real signed RPM, embedded and detached signature verification, package transaction and advancing ledger. |
 | Ubuntu 24.04 KVM guest on testbox | NodeKit v1.7.1 controlling a real systemd service across an exact DEB update. The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory. |
-| macOS / Windows assets | The release tool processed the official Darwin universal archive and the GalaxyPay Windows x64 archive on Linux. Native service, file-lock, ACL, scheduling and Homebrew execution require the target hosts. |
+| macOS / Windows assets | PowerShell on Linux extracted the GalaxyPay 5.1.1 Windows x64 archive and verified the daemon digest. Native service, file-lock, ACL, scheduling and Homebrew execution require the target hosts. |
 | WSL | Shared Linux code paths and a Windows-host scheduler recipe. Distro cold start and sleep/resume require a Windows host. |
 
 The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. Mirror transport faults have separate injected tests. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
@@ -16,13 +16,14 @@ The network fixtures preseed the exact manifest, archive and package signatures 
 ## Local checks
 
 ```sh
-python3 -m unittest discover -s tests -v
+bash tests/failures.sh
+pwsh -NoProfile -File tests/windows-logic.ps1
 goal clerk compile -n contract/approval.teal
 goal clerk compile -n contract/clear.teal
 systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/nodely-updater.timer
 ```
 
-The failure suite covers partial transfers, DNS errors, mirror fallback, corrupted cache, size limits, redirect policy, listener ownership, duplicate participation keys, expiry, revoked approvals, inconsistent rounds, gate cancellation during staging, downgrade refusal, lock contention and journal recovery. The expired-key case signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier.
+The Bash failure suite covers partial transfers, DNS errors, mirror fallback, corrupted cache, insecure URLs, pacman ownership, lock inheritance, an interrupted file replacement and a configuration change during recovery. The expired-key case signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier. The PowerShell suite checks bounded downloads, HTTPS policy, cached content, journal writes, and expired and revoked gates. Pass `-Archive PATH` to include the GalaxyPay 5.1.1 archive check.
 
 ## Reproduce the package runs on a disposable Linux host
 

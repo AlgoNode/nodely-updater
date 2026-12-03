@@ -24,12 +24,12 @@ v=5.1.1
 file=algorand_stable_linux-amd64_${v}.deb
 base=https://github.com/algorand/go-algorand/releases/download/v${v}-stable
 gpgv --keyring /etc/nodely-updater/algorand-release.gpg "$file.sig" "$file"
-python3 release.py "$file" --version "$v" --platform linux-amd64-deb \
+./release.sh "$file" --version "$v" --platform linux-amd64-deb \
   --url "$base/$file" --signature "$file.sig" --signature-url "$base/$file.sig" \
   --output catalog
 ```
 
-Platform keys use `linux`, `darwin` or `windows`, then `amd64` or `arm64`, then `deb`, `rpm`, `brew`, `func` or `archive`. WSL uses its Linux architecture. Use a matching architecture for Windows Python and the node. Generate RPM entries on a machine with RPM. For Homebrew pass the upstream node tarball plus `--formula /path/to/clean/homebrew-node/Formula/algorand.rb`. The output for each release includes the raw daemon digest and manifest digest in hex and as a `b64:` goal argument.
+Platform keys use `linux`, `darwin` or `windows`, then `amd64` or `arm64`, then `deb`, `rpm`, `brew`, `func` or `archive`. WSL uses its Linux architecture. Run native 64-bit PowerShell for the node architecture. Generate RPM entries on a machine with RPM. For Homebrew pass the upstream node tarball plus `--formula /path/to/clean/homebrew-node/Formula/algorand.rb`. The output for each release includes the raw daemon digest and manifest digest in hex and as a `b64:` goal argument.
 
 3. When supporting several install formats, pass `--extend catalog/<previous-digest>.json` on successive invocations. Publish the **final** JSON file under `<manifest-sha256>.json` on each configured HTTPS mirror. Every byte, including the final newline, contributes to its hash. One global entry per daemon digest can point to the same final multi-platform manifest. This matters when an archive and a package contain byte-identical daemons. For validators using different daemon hashes on separate machines, issue a gate for each digest in turn and allow its hosts to poll.
 4. Set `TARGET_ARG` and `MANIFEST_ARG` to the corresponding printed `b64:...` values. Submit as creator.

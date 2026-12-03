@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+lab=$1 bin=$2 artifact=$3 adapter=$4 controller=${5:-goal}
+src=$(cd "$(dirname "$0")/.." && pwd)
+data=$lab/net/Primary
+[[ $(jq -r .network "$data/genesis.json") == updaterqa ]] || exit 1
+goal() { "$bin/goal" "$@" -d "$data"; }
+accounts=$(goal account list | awk '/^\[online\]/{print $2}')
+creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
+app=$(goal app create --creator "$creator" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" --global-byteslices 32 --global-ints 0 --local-byteslices 2 --local-ints 1 | awk '/Created app with app index/{print $NF}')
+[[ $app =~ ^[0-9]+$ ]]
+url=https://fixture.invalid/${artifact##*/}
+release_args=(); config_args=(--controller "$controller")
+if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
+if [[ $adapter == deb || $adapter == rpm ]]; then
+    ring=release; [[ $adapter != rpm ]] || ring=rpm
+    release_args+=(--signature "$artifact.sig" --signature-url "$url.sig")
+    config_args+=(--keyring "$lab/$ring.gpg")
+fi
+# Bash 3 / nounset compatibility for an empty array.
+"$src/release.sh" "$artifact" --version 5.1.1 --platform "linux-amd64-$adapter" --url "$url" --output "$lab/catalog" \
+    ${release_args[@]+"${release_args[@]}"} > "$lab/args"
+target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest"{print $3}' "$lab/args")
+genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
+"$src/updater.sh" configure --data-dir "$data" --state-dir "$lab/state" --creator "$creator" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid "${config_args[@]}" > "$lab/node.json"
+mkdir -p "$lab/state/cache"; chmod 700 "$lab/state"
+for path in "$lab"/catalog/*.json "$artifact" "$artifact.sig"; do
+    [[ -f $path ]] || continue
+    sum=$(sha256sum "$path" | cut -d' ' -f1); cp "$path" "$lab/state/cache/$sum"
+done
+poll() { "$src/updater.sh" "$1" "$lab/node.json"; }
+call() { local acct=$1; shift; local args=(); for arg in "$@"; do args+=(--app-arg "$arg"); done; goal app call --app-id "$app" --from "$acct" "${args[@]}"; }
+for acct in "$val" "$val2"; do goal app optin --app-id "$app" --from "$acct"; done
+poll apply | grep 'No currently'
+if call "$val" str:approve "$target" "$manifest"; then exit 1; fi
+call "$creator" str:approve "$target" "$manifest"
+expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
+call "$val" str:gate "$target" "int:$expiry"
+call "$creator" str:remove "$target"
+poll apply | grep 'No currently'
+call "$creator" str:approve "$target" "$manifest"
+poll apply | grep 'No currently'
+call "$val" str:gate "$target" "int:$expiry"
+other=b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+call "$creator" str:approve "$other" "$manifest"; call "$val2" str:gate "$other" "int:$expiry"
+if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
+grep 'conflicting' "$lab/refusal"
+call "$val2" str:cancel
+poll check | grep 'ready to apply'
+poll apply | grep 'Verified the installed'
+poll apply | grep 'already installed'
+test ! -f "$lab/state/transaction.json"
