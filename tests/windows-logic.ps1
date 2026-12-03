@@ -62,11 +62,12 @@ try {
     $t=[Convert]::ToBase64String((New-Object byte[] 32))
     $b=[Convert]::ToBase64String((New-Object byte[] 64))
     $address='A'*58; $script:until=15; $script:revoked=$false
+    $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
     function Get-AlgodJson([string]$Route,[switch]$Optional) {
         switch -Wildcard ($Route) {
             '/versions' {return @{genesis_hash_b64='test';build=@{major=5;minor=1;build_number=1;channel='stable'}}}
-            '/v2/status' {return @{'last-round'=10;'catchup-time'=0;'time-since-last-round'=10}}
-            '/v2/blocks/*' {return @{block=@{rnd=10;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()}}}
+            '/v2/status' {return @{'last-round'=$script:fixtureRound;'catchup-time'=$script:catchupTime;'time-since-last-round'=10}}
+            '/v2/blocks/*' {return @{block=@{rnd=$script:fixtureRound;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$script:blockAge}}}
             '/v2/applications/1' {
                 $globalEntries=@()
                 if (!$script:revoked) { $globalEntries+=@{key=$t;value=@{type=1;bytes=$b}} }
@@ -84,6 +85,28 @@ try {
     Assert-That ((Get-Decision).target -ceq '') 'Revoked target accepted'
     $script:revoked=$false; $script:until=9
     Assert-That ((Get-Decision).target -ceq '') 'Expired gate accepted'
+    # Exercise journal recovery without a native service or a two-minute wait.
+    $Config=$path; $binary=$path; $journal=Join-Path $tmp transaction.json; $work=Join-Path $tmp work
+    $null=[IO.Directory]::CreateDirectory($work)
+    $tx=@{native=2;config=$sum;target=$sum;old=$sum;version='5.1.1';previous='5.1.1';round=9;phase='starting'}
+    Write-AtomicJson $journal $tx
+    function Set-NodeService($Action) {}
+    function Test-Layout {}
+    $script:advance=$false
+    function Start-Sleep($Seconds) { if ($script:advance) { $script:fixtureRound++ } }
+    Expect-Failure { Resume-Transaction $tx 0 } 'last verified fresh round 10.*https://g\.nodely\.io'
+    $script:catchupTime=100
+    Expect-Failure { Resume-Transaction $tx 0 } 'Stalled or catching up.*https://g\.nodely\.io'
+    $script:catchupTime=0; $script:blockAge=300
+    Expect-Failure { Resume-Transaction $tx 0 } 'Stale ledger.*https://g\.nodely\.io'
+    $script:blockAge=0
+    Assert-That ([IO.File]::Exists($journal)) 'Stalled sync cleared the journal'
+    $tx.phase='stopping'
+    Expect-Failure { Resume-Transaction $tx 0 } '^Node health check failed; journal retained\.[ ]*$'
+    $tx.phase='starting'
+    $script:advance=$true
+    $message=Resume-Transaction $tx
+    Assert-That ($message -like '*advancing ledger*' -and ![IO.File]::Exists($journal)) 'Successful sync recovery failed'
     if ($Archive) {
         $stage=Join-Path $tmp stage; $null=[IO.Directory]::CreateDirectory($stage)
         Expand-NodeTools $Archive $stage

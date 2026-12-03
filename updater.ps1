@@ -121,7 +121,7 @@ try {
         $null=Start-Transcript -Append -Path $LogFile
     }
     Invoke-Update
-} catch { [Console]::Error.WriteLine("Stopped: "+$_.Exception.Message); exit 1 }
+} catch { Write-Error -Message ("Stopped: "+$_.Exception.Message) -ErrorAction Continue; exit 1 }
 finally {
     if ($localClient) { $localClient.Dispose() }; if ($downloadClient) { $downloadClient.Dispose() }
     if ($LogFile) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }

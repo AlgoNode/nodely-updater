@@ -68,4 +68,6 @@ The manual installation guide covers package managers, the official tarball/upda
 
 `check` evaluates the same release and preflight checks while the daemon stays online. It writes staging/cache data and may refresh the pinned Homebrew tap and download cache. With a closed gate both commands return successfully without downloading a release. `apply` also resumes an interrupted transaction. Exit code 1 records a refusal or operational failure. Configure monitoring for consecutive nonzero exits and for a missing hourly run.
 
+If the upgraded daemon responds but the updater cannot verify advancing, fresh rounds during its two-minute startup check, the job logs the pre-upgrade round and the last fresh round it observed. Open the link in that message for interactive troubleshooting. [NoA agent](https://g.nodely.io)
+
 See [failure handling and recovery](OPERATIONS.md#failure-handling) and [validation coverage](TESTING.md).

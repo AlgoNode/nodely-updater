@@ -210,16 +210,24 @@ function Get-UInt($Value) {
     Assert-That ($null -ne $Value -and ($Value -is [int] -or $Value -is [long] -or $Value -is [uint64]) -and $Value -ge 0) 'Invalid ledger integer'
     return [uint64]$Value
 }
-function Get-Tip {
+function Get-NodeBuild {
     $ver = Get-AlgodJson '/versions'
     Assert-That ($ver.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected genesis hash'
+    return @{version=('{0}.{1}.{2}' -f (Get-UInt $ver.build.major),(Get-UInt $ver.build.minor),(Get-UInt $ver.build.build_number)); channel=$ver.build.channel}
+}
+function Get-SyncedRound {
     $status = Get-AlgodJson '/v2/status'
     $r = Get-UInt $status.'last-round'
     Assert-That ($r -gt 0 -and !$status.catchpoint -and (Get-UInt $status.'catchup-time') -eq 0 -and (Get-UInt $status.'time-since-last-round') -lt 120000000000) 'Stalled or catching up'
     $block = (Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true").block
     $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
     Assert-That ($block.rnd -eq $r -and $age -ge -30 -and $age -le 120) 'Stale ledger'
-    return @{round=$r; version=('{0}.{1}.{2}' -f (Get-UInt $ver.build.major),(Get-UInt $ver.build.minor),(Get-UInt $ver.build.build_number)); channel=$ver.build.channel}
+    return $r
+}
+function Get-Tip {
+    $tip=Get-NodeBuild
+    $tip.round=Get-SyncedRound
+    return $tip
 }
 function Get-StateMap($Entries) {
     # Base64 is case-sensitive. PowerShell's default hashtable is case-insensitive.
@@ -357,7 +365,7 @@ function Install-FileSet($Source,$Names) {
         } finally { [IO.File]::Delete($tmpFile) }
     }
 }
-function Resume-Transaction($Tx) {
+function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=120) {
     Assert-That ($Tx.native -eq 2 -and $Tx.config -ceq (Get-Sha $Config)) 'Pre-whitelist transaction or configuration changed; inspect journal'
     if ($Tx.phase -eq 'swapping') {
         Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during file swap; inspect journal'
@@ -370,23 +378,32 @@ function Resume-Transaction($Tx) {
     Assert-That ((Get-Sha $binary) -ceq $expected) 'Unexpected installed daemon; inspect journal'
     Set-NodeService start
     $first=$null
-    $end=[DateTime]::UtcNow.AddSeconds(120)
+    $observed='unavailable'
+    $end=[DateTime]::UtcNow.AddSeconds($HealthTimeoutSeconds)
     do {
+        $checkingSync=$false
+        $reason=''
         try {
             Test-Layout
-            $tip=Get-Tip
-            if ($tip.channel -ceq 'stable' -and $tip.version -ceq $version -and $tip.round -gt $Tx.round) {
-                if ($null -ne $first -and $tip.round -gt $first) {
-                    Assert-That ((Get-Sha $binary) -ceq $expected) 'Installed daemon changed'
-                    [IO.File]::Delete($journal)
-                    Remove-Item -Recurse -Force -LiteralPath $work
-                    Write-Output "Verified the installed daemon and advancing ledger ($version)"
-                    return
-                }
-                $first=$tip.round
+            $build=Get-NodeBuild
+            Assert-That ($build.channel -ceq 'stable' -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
+            $checkingSync=$true
+            $observed=Get-SyncedRound
+            if ($observed -gt $Tx.round) {
+                if ($null -ne $first -and $observed -gt $first) { break }
+                $first=$observed
             }
         } catch { $reason=$_.Exception.Message }
         Start-Sleep -Seconds 2
-    } while ([DateTime]::UtcNow -lt $end)
-    throw "Node health check failed; journal retained. $reason"
+        if ([DateTime]::UtcNow -ge $end) {
+            if ($Tx.phase -eq 'starting' -and $checkingSync) {
+                throw "Could not confirm post-upgrade sync for algod $version in $HealthTimeoutSeconds seconds (pre-upgrade round $($Tx.round), last verified fresh round $observed). $reason Journal retained. Open https://g.nodely.io for interactive diagnostics with the NoA agent."
+            }
+            throw "Node health check failed; journal retained. $reason"
+        }
+    } while ($true)
+    Assert-That ((Get-Sha $binary) -ceq $expected) 'Installed daemon changed'
+    [IO.File]::Delete($journal)
+    Remove-Item -Recurse -Force -LiteralPath $work
+    Write-Output "Verified the installed daemon and advancing ledger ($version)"
 }

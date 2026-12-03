@@ -7,16 +7,19 @@ api() {
     if [[ $status == 404 && ${3:-} == optional ]] && jq -e '.message=="account application info not found"' "$out" >/dev/null; then echo '{}' > "$out"
     elif [[ $status != 200 ]]; then die "algod returned HTTP $status for $route"; fi
 }
-tip() {
+read_build() {
     api /versions "$tmp/ver"
     jq -e --arg g "$genesis" '.genesis_hash_b64==$g and (.build|[.major,.minor,.build_number]|all(.[];type=="number" and .>=0 and floor==.))' "$tmp/ver" >/dev/null || die "unexpected network/build"
     version=$(jq -r '.build|[.major,.minor,.build_number]|join(".")' "$tmp/ver")
     channel=$(jq -er '.build.channel' "$tmp/ver")
+}
+read_synced_round() {
     api /v2/status "$tmp/status"
     round=$(jq -er 'select((.catchpoint//"")=="" and ."catchup-time"==0 and (."time-since-last-round"|type=="number" and .>=0 and .<120000000000))|."last-round"|select(type=="number" and .>0 and floor==.)' "$tmp/status") || die "node stalled or catching up"
     api "/v2/blocks/$round?format=json&header-only=true" "$tmp/block"
     jq -e --argjson r "$round" --argjson t "$(date +%s)" '.block|.rnd==$r and (.ts|type=="number" and .>=$t-120 and .<=$t+30)' "$tmp/block" >/dev/null || die "stale ledger"
 }
+tip() { read_build; read_synced_round; }
 decision() {
     local attempt acct eligible last rows code encoded field
     for attempt in 1 2 3 4; do

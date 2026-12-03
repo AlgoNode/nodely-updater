@@ -12,23 +12,36 @@ start_if_needed() {
     service_action start
 }
 health() {
-    local wanted=$1 build=$2 baseline=$3 end=$((SECONDS+120)) observed='' first='' rc
+    local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+120)) observed='' first='' rc
     while ((SECONDS < end)); do
         # Run probes in a separate strict subshell so a failed assertion can be retried.
         set +e
-        (set -e; layout; tip; [[ $version == "$build" && $channel == stable && $round -gt $baseline ]]; echo "$round") > "$tmp/healthy" 2>"$tmp/probe-error"
+        (
+            set -e
+            layout; read_build
+            [[ $version == "$build" && $channel == stable ]] || die "unexpected running build $version ($channel)"
+            echo "checking sync"
+            read_synced_round
+            echo "$round"
+        ) > "$tmp/healthy" 2>"$tmp/probe-error"
         rc=$?; set -e
         if ((rc==0)); then
-            observed=$(cat "$tmp/healthy")
-            if [[ -n $first && $observed -gt $first ]]; then
-                [[ $(hash_file "$bin/algod") == "$wanted" ]] || die "installed digest differs"
-                return
+            observed=$(tail -n 1 "$tmp/healthy")
+            if ((observed > baseline)); then
+                if [[ -n $first && $observed -gt $first ]]; then
+                    [[ $(hash_file "$bin/algod") == "$wanted" ]] || die "installed digest differs"
+                    return
+                fi
+                first=$observed
             fi
-            first=$observed
         fi
         sleep 2
     done
-    cat "$tmp/probe-error" >&2; die "node health check failed; journal retained"
+    cat "$tmp/probe-error" >&2
+    if [[ $recovery_phase != stopping ]] && grep -Fxq 'checking sync' "$tmp/healthy"; then
+        die "Could not confirm post-upgrade sync for algod $build in 120 seconds (pre-upgrade round $baseline, last verified fresh round ${observed:-unavailable}). Journal retained. Open https://g.nodely.io for interactive diagnostics with the NoA agent."
+    fi
+    die "node health check failed; journal retained"
 }
 recover() {
     local p wanted build baseline h pv status current cfgsum
@@ -64,7 +77,7 @@ recover() {
       *) die "unknown transaction phase";;
     esac
     [[ $h == "$wanted" ]] || die "incomplete installation; inspect package and journal"
-    start_if_needed; health "$wanted" "$build" "$baseline"
+    start_if_needed; health "$wanted" "$build" "$baseline" "$p"
     rm -f "$journal"; sync; rm -rf "$work"
     if [[ $p == stopping ]]; then log "Previous installation restored"; else log "Verified the installed daemon and advancing ledger"; fi
 }

@@ -6,6 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/lib/install.sh"
 source "$root/lib/sources.sh"
 source "$root/lib/recovery.sh"
+source "$root/lib/ledger.sh"
 die() { echo "Stopped: $*" >&2; exit 1; }
 log() { echo "$*"; }
 hash_file() { openssl dgst -sha256 -binary < "$1" | od -An -v -tx1 | tr -d ' \n'; }
@@ -17,6 +18,20 @@ if [[ $# == 0 ]]; then
         if bash "$0" "$negative" "$tmp" > "$tmp/result" 2>&1; then die "$negative unexpectedly passed"; fi
         grep -Eq 'Stopped:|expired|BAD signature' "$tmp/result" || { cat "$tmp/result"; exit 1; }
     done
+    for probe in stalled stale catching-up; do
+        if bash "$0" "$probe" "$tmp" > "$tmp/result" 2>&1; then die "$probe unexpectedly passed"; fi
+        grep -Fq 'https://g.nodely.io' "$tmp/result"
+        [[ -f $tmp/$probe/transaction.json ]]
+    done
+    grep -Fq 'stalled or catching up' "$tmp/result"
+    for probe in restored-stall wrong-build; do
+        if bash "$0" "$probe" "$tmp" > "$tmp/result" 2>&1; then die "$probe unexpectedly passed"; fi
+        grep -Fq 'node health check failed' "$tmp/result"
+        if grep -Fq 'https://g.nodely.io' "$tmp/result"; then die "unexpected NoA referral"; fi
+    done
+    bash "$0" advancing "$tmp" > "$tmp/result"
+    grep -Fq 'Verified the installed daemon and advancing ledger' "$tmp/result"
+    [[ ! -e $tmp/advancing/transaction.json ]]
     echo 'Shell failure scenarios passed'; exit 0
 fi
 scenario=$1; tmp=$2/$1; mkdir "$tmp"; cache=$tmp/cache; mkdir "$cache"
@@ -25,6 +40,27 @@ mkdir "$work" "$bin" "$data"; printf '%s\n' '{}' > "$config"
 echo approved > "$tmp/source"; sum=$(hash_file "$tmp/source")
 os=Linux; adapter=archive
 case $scenario in
+ stalled|stale|catching-up|restored-stall|wrong-build|advancing)
+    cp "$tmp/source" "$bin/algod"
+    jq -n --arg c "$(hash_file "$config")" --arg s "$sum" '{native:2,config:$c,old:$s,target:$s,version:"2.0.0",previous:"2.0.0",round:50}' > "$work/plan"
+    phase starting; [[ $scenario != restored-stall ]] || phase stopping
+    start_if_needed() { :; }
+    layout() { :; }
+    genesis=test; SECONDS=0
+    sleep() { SECONDS=$((SECONDS+60)); }
+    api() {
+        local r=51 ts catchup=0 build=2
+        [[ $scenario != advancing ]] || r=$((51+SECONDS))
+        [[ $scenario != wrong-build ]] || build=3
+        [[ $scenario != catching-up ]] || catchup=100
+        ts=$(date +%s); [[ $scenario != stale ]] || ts=$((ts-300))
+        case $1 in
+            /versions) jq -n --argjson m "$build" '{genesis_hash_b64:"test",build:{major:$m,minor:0,build_number:0,channel:"stable"}}';;
+            /v2/status) jq -n --argjson r "$r" --argjson c "$catchup" '{"last-round":$r,"catchup-time":$c,"time-since-last-round":0}';;
+            /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$ts" '{block:{rnd:$r,ts:$t}}';;
+        esac > "$2"
+    }
+    recover;;
  service-lock)
     controller=goal
     cat > "$bin/goal" <<'GOAL'
