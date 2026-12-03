@@ -1,0 +1,58 @@
+# Validation
+
+The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** releases, a fresh private network and disposable funded accounts. It deploys the actual TEAL contract using `goal`, opts in two validators, rejects an unauthorized publisher, removes and reapproves a release, verifies that the old gate stays closed, detects conflicting gates, cancels one, stages the approved artifact, upgrades the node and runs the next poll. Success requires the new binary hash, the expected build on the original genesis, and further rounds after startup.
+
+| Environment | Coverage |
+|---|---|
+| Ubuntu 24.04 x86-64 on testbox | Official tarball, standalone `goal` controller, three real participation accounts on a private ledger. |
+| Debian 12 disposable container | Real signed DEB install, APT simulation, dpkg database, local signature verification, process restart and idempotent subsequent poll. |
+| Rocky Linux 9 disposable container | Real signed RPM, embedded and detached signature verification, package transaction and advancing ledger. |
+| Ubuntu 24.04 KVM guest on testbox | NodeKit v1.7.1 controlling a real systemd service across an exact DEB update. The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory. |
+| macOS / Windows assets | The release tool processed the official Darwin universal archive and the GalaxyPay Windows x64 archive on Linux. Native service, file-lock, ACL, scheduling and Homebrew execution require the target hosts. |
+| WSL | Shared Linux code paths and a Windows-host scheduler recipe. Distro cold start and sleep/resume require a Windows host. |
+
+The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. Mirror transport faults have separate injected tests. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
+
+## Local checks
+
+```sh
+python3 -m unittest discover -s tests -v
+goal clerk compile -n contract/approval.teal
+goal clerk compile -n contract/clear.teal
+systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/nodely-updater.timer
+```
+
+The failure suite covers partial transfers, DNS errors, mirror fallback, corrupted cache, size limits, redirect policy, listener ownership, duplicate participation keys, expiry, revoked approvals, inconsistent rounds, gate cancellation during staging, downgrade refusal, lock contention and journal recovery. The expired-key case signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier.
+
+## Reproduce the package runs on a disposable Linux host
+
+From a checkout with `gh`, Docker, GnuPG and network access, create a new scratch directory. The scripts mount the fixtures read-only and use separate disposable containers.
+
+```sh
+fixtures=$(mktemp -d)
+mkdir "$fixtures/src"
+git archive HEAD | tar -x -C "$fixtures/src"
+for version in 5.0.5 5.1.1; do
+  gh release download "v${version}-stable" -R algorand/go-algorand -D "$fixtures" \
+    -p "algorand_stable_linux-amd64_${version}.deb*" -p "algorand-${version}-1.x86_64.rpm*"
+done
+curl -fsSL https://raw.githubusercontent.com/algorand/go-algorand/v5.0.5-stable/test/testdata/nettemplates/SingleNodeNetwork.json -o "$fixtures/template.json"
+curl -fsSL https://releases.algorand.com/key.pub -o "$fixtures/release.asc"
+curl -fsSL https://releases.algorand.com/rpm/rpm_algorand.pub -o "$fixtures/rpm.asc"
+gpg --show-keys --with-fingerprint "$fixtures/release.asc" "$fixtures/rpm.asc"
+```
+
+Compare primary fingerprints with your independent trust records before continuing. For the tested releases they were `611DE94A396F01359C72AF56EDACD29DA10A4EA6` for the developers' key and `1393C1B569ED363091FDBB6622999ED991A8BA41` for RPM.
+
+```sh
+gpg --dearmor -o "$fixtures/release.gpg" "$fixtures/release.asc"
+gpg --dearmor -o "$fixtures/rpm.gpg" "$fixtures/rpm.asc"
+docker run --rm -v "$fixtures:/fixtures:ro" debian:bookworm-slim sh /fixtures/src/tests/container-packages.sh deb
+docker run --rm -v "$fixtures:/fixtures:ro" rockylinux/rockylinux:9-minimal sh /fixtures/src/tests/container-packages.sh rpm
+```
+
+The systemd runner is `tests/systemd-vm.sh`. Use a fresh disposable Ubuntu KVM guest with the same fixtures at `/fixtures`, both official node tarballs and the NodeKit v1.7.1 Linux amd64 executable named `nodekit`. Create `/run/nodely-disposable-vm` inside that guest and run the script as root. It creates private ledgers and replaces the guest's Algorand service definition. Destroy the guest after the run.
+
+## Native host acceptance
+
+For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.

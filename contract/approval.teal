@@ -1,0 +1,126 @@
+#pragma version 8
+// Global raw algod digest -> (approval transaction ID, manifest digest).
+// The release authority is the immutable creator, which can be a multisig.
+txn RekeyTo
+global ZeroAddress
+==
+assert
+txn ApplicationID
+bz accept
+txn OnCompletion
+int OptIn
+==
+bnz accept
+txn OnCompletion
+int CloseOut
+==
+bnz accept
+txn OnCompletion
+int NoOp
+==
+assert
+txna ApplicationArgs 0
+byte "cancel"
+==
+bnz cancel
+txna ApplicationArgs 1
+len
+int 32
+==
+assert
+txna ApplicationArgs 0
+byte "gate"
+==
+bnz gate
+txn Sender
+global CreatorAddress
+==
+assert
+txna ApplicationArgs 0
+byte "remove"
+==
+bnz remove
+txna ApplicationArgs 0
+byte "approve"
+==
+assert
+txn NumAppArgs
+int 3
+==
+assert
+txna ApplicationArgs 2
+len
+int 32
+==
+assert
+txna ApplicationArgs 1
+txn TxID
+txna ApplicationArgs 2
+concat
+app_global_put
+b accept
+remove:
+txn NumAppArgs
+int 2
+==
+assert
+txna ApplicationArgs 1
+app_global_del
+b accept
+gate:
+txn NumAppArgs
+int 3
+==
+assert
+txna ApplicationArgs 1
+app_global_get
+dup
+len
+int 64
+==
+assert
+store 0
+txna ApplicationArgs 2
+len
+int 8
+==
+assert
+txna ApplicationArgs 2
+btoi
+dup
+global Round
+>
+assert
+dup
+global Round
+int 30000
++
+<=
+assert
+store 1
+int 0
+byte "until"
+load 1
+app_local_put
+int 0
+byte "target"
+txna ApplicationArgs 1
+app_local_put
+int 0
+byte "approval"
+load 0
+app_local_put
+b accept
+cancel:
+int 0
+byte "target"
+app_local_del
+int 0
+byte "approval"
+app_local_del
+int 0
+byte "until"
+app_local_del
+accept:
+int 1
+return

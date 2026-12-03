@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply validator-authorized Algorand node update
+After=network-online.target
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -EsB /opt/nodely-updater/updater.py apply /etc/nodely-updater/node.json
+TimeoutStartSec=45min

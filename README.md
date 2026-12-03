@@ -1,0 +1,49 @@
+# Nodely Updater
+
+An hourly Python script for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding a currently valid participation key for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine.
+
+## Operator quick start
+
+1. Deploy or select the immutable application on your network. Obtain its app ID, creator address, network genesis hash and an HTTPS manifest mirror through your own trusted channel. See [application and release operations](OPERATIONS.md).
+2. Use Python **3.9 or later** with OpenSSL SHA-512/256 support. Copy the root-level Python scripts together into an administrator-controlled directory. The updater uses the Python standard library. Package installs also use their existing system tools and a dedicated release signing keyring.
+3. Identify the **data directory for the running service**. Select the corresponding adapter below. Remove overlapping hourly update jobs and exclude Algorand from unattended package upgrades. In FUNC choose its notification/manual update mode. An independent updater can otherwise change the same executables without consulting the contract.
+4. Generate the configuration as the identity that will run the scheduled job. The generator checks the local API, contract, participation keys, live executable and service. The following example is for a NodeKit installation on Debian or Ubuntu. Replace the variables with your values. For a plain packaged systemd service omit the NodeKit option.
+
+```sh
+umask 077
+python3 /opt/nodely-updater/configure.py \
+  --data-dir /var/lib/algorand --state-dir /var/lib/nodely-updater \
+  --nodekit /usr/local/bin/nodekit --keyring /etc/nodely-updater/algorand-release.gpg \
+  --app-id "$APP_ID" --creator "$CREATOR" --genesis-hash "$GENESIS_HASH" \
+  --mirror "$MANIFEST_BASE_URL" > node.json.new &&
+  install -m 600 node.json.new /etc/nodely-updater/node.json
+python3 /opt/nodely-updater/updater.py check /etc/nodely-updater/node.json
+```
+
+5. Install the [hourly schedule](SCHEDULING.md). Use one configuration, scheduler and private state directory per binary installation. A gate opened just after a successful poll is picked up on the next hourly tick when the host is awake, the node is synchronized and the release can be verified. Downloads, installation and health verification take additional time.
+
+### Installation matrix
+
+| Running installation | Identification and update path |
+|---|---|
+| Debian / Ubuntu, including WSL | Discover ownership of `/usr/bin/algod` with `dpkg-query`. Verify the detached release signature and daemon inside the exact DEB, simulate dependency changes with APT, then install the local file with dpkg. Holds, outstanding configuration work and additional package changes block the update. |
+| Fedora / RHEL family | Discover ownership with RPM. Verify the detached release signature, embedded RPM signature, architecture, identity and signed payload digest. Run an RPM transaction test before upgrading the local package. |
+| NodeKit on Linux or macOS | Pass `--nodekit /absolute/path/to/nodekit`. NodeKit stops and starts its managed service. Use its underlying DEB, RPM or Homebrew installation for the pinned artifact. NodeKit v1.7.1's own `upgrade` accepts neither an artifact nor a digest and can self-update. [NodeKit upgrade implementation](https://github.com/algorandfoundation/nodekit/blob/v1.7.1/cmd/upgrade.go) |
+| macOS Homebrew | Use the Foundation tap and the stable `opt` path. Run as the Homebrew owner. The release manifest pins the source tarball, formula and tap commit. A clean tap can fast-forward to that commit. Homebrew consumes the preverified source archive. A tap already ahead of a mismatching recipe requires a newly approved release. [Official formula](https://github.com/algorandfoundation/homebrew-node/blob/main/Formula/algorand.rb) |
+| FUNC native Linux / macOS / Windows | The default binary roots are `/usr/share/func/bin`, `/usr/local/share/func/bin`, and `%ProgramData%\func\bin`. FUNC can relocate its data. Pass the actual node data directory, normally the `algorand` directory under the FUNC data root. The updater stages the release tarball, backs up and replaces installed supported tools, and controls `algorand.service`, `func.algorand` or the Windows **Algorand Node** service. Native Windows uses the GalaxyPay go-algo-win release. Adopted installations use their original manager. Dedicated Algorand installations are supported. A shared Voi installation requires separate binaries before enabling unattended updates. [FUNC documentation](https://github.com/GalaxyPay/func) · [service implementation](https://github.com/GalaxyPay/func/blob/main/FUNC/Node.cs) |
+| Official updater-script / archive install on Linux or macOS | Point at the actual data directory, commonly `~/node/data`. Use `--controller goal` for a standalone node owned by the updater identity, or explicitly select its systemd unit or system launch daemon. The adapter replaces existing supported executables from the approved `bin/` members. Configuration, genesis, key and ledger files stay in the data directory. |
+| Docker images, source builds, multiservice shared prefixes | Image-backed nodes should use an image deployment process. A custom installation requires confirming its ownership, executable layout and service lifecycle before using an archive adapter. The project targets the packaged and standalone installations above. |
+
+The manual installation guide covers package managers, the official tarball/updater layout and Windows options. The software update guide describes the normal lifecycle for each manager. [Algorand installation guide](https://dev.algorand.co/nodes/installation/manual-installation/) · [Algorand software updates](https://dev.algorand.co/nodes/management/software-updates/)
+
+### What an hourly poll does
+
+- Checks that the configured live algod owns the API listener and uses numeric loopback with proxies and redirects disabled. Generated configurations follow port changes recorded in `algod.net`; an explicit URL pins the port. Checks genesis hash, catchup status, round age and recent block timestamp. The app ID, creator, approval program and clear program must match.
+- Enumerates all participation keys, deduplicates parent addresses and reads each account's app state. Expired and future participation intervals cannot authorize an upgrade. One eligible validator gate is sufficient for a shared node. Multiple different live targets block installation. Only the specific missing-account-app response counts as an absent opt-in.
+- Reads the allowlist and account gates within a consistent ledger round. Changing the allowlist entry invalidates existing gates. A gate specifies an inclusive expiry round. Downloads and verification happen while the node stays online.
+- Rechecks authorization, installed hash, running process and service immediately before stopping. A matching installed digest is a no-op. A version must strictly increase on the stable channel.
+- Journals the operation, installs, checks the exact digest on disk, reconciles service startup and verifies the expected build on the expected network across advancing rounds.
+
+`check` evaluates the same release and preflight checks while the daemon stays online. It writes staging/cache data and may refresh the pinned Homebrew tap and download cache. With a closed gate both commands return successfully without downloading a release. `apply` also resumes an interrupted transaction. Exit code 1 records a refusal or operational failure. Configure monitoring for consecutive nonzero exits and for a missing hourly run.
+
+See [failure handling and recovery](OPERATIONS.md#failure-handling) and [validation coverage](TESTING.md).
