@@ -2,6 +2,23 @@
 
 An hourly shell updater for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding a currently valid participation key for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine.
 
+## How your node decides what to install
+
+**The smart contract cannot direct your updater to an unofficial repository.** The list of permitted repositories and release filenames lives on your node, beside the script. Changing it requires access to that local file. You can inspect the policy before enabling the hourly job. [Bundled release whitelist](release-sources.json)
+
+1. **The release authority approves a build for rollout.** It records two SHA-256 hashes on-chain, one for the `algod` executable and one for the manifest describing the release files. The updater checks the configured network, application ID, creator and contract code against the local configuration and script. [Contract source](contract/approval.teal)
+2. **Your validator authorizes that specific approval.** You sign an app call with your validator account and choose an expiry round. The updater reads that permission through your local `algod` for accounts with valid participation keys on the node. A closed gate means the poll ends before contacting GitHub. On a shared node, one eligible account can authorize the update, but conflicting requests stop it. [Authorize or cancel an update](OPERATIONS.md#authorize-away-from-the-node)
+3. **Your node verifies the files while it keeps running.** It checks the manifest against its on-chain hash, then checks every package and signature URL for your installation against the local whitelist. On first use it asks GitHub for the official stable release and compares the published SHA-256 with the manifest. It saves that release record for later polls and hashes the actual file, including a file already in the cache. DEB and RPM installations also verify release signatures.
+4. **The updater checks again before stopping the service.** The selected release must still be approved, the validator authorization must still be live, and the new version must be newer than the running one. After restart, the updater checks the installed executable’s hash, the reported build and network, and that the ledger advances.
+
+### Release sources
+
+Linux and macOS binaries come from `algorand/go-algorand`. Homebrew also checks that the formula commit belongs to the official tap’s main branch. Native Windows FUNC uses `GalaxyPay/go-algo-win`, the Windows build distributed by the FUNC project. The manifest mirror serves JSON. Only an official artifact URL can redirect a download, and only once, to GitHub’s asset storage for that specific repository.
+
+For example, suppose an approved manifest names a fork on GitHub and supplies the correct hash for the file in that fork. Even if you sign the gate, the repository path fails the local check. The updater leaves `algod` running. The private-ledger test exercises this case with an unlisted URL and a genuine package already in the cache. [Private-ledger test](tests/private-chain.sh)
+
+These checks establish who published the bytes and who authorized their installation. You still trust the upstream maintainers to publish sound builds, GitHub to report their release records accurately, and the administrator who installs the updater and protects its local policy. To see the decision on your own node before scheduling updates, run the `check` command in the quick start below.
+
 ## Operator quick start
 
 Setup and hourly polling require no Python installation. The Unix entry point is `updater.sh`. Native Windows uses `updater.ps1`.
@@ -25,12 +42,6 @@ umask 077
 5. Install the [hourly schedule](SCHEDULING.md). Use one configuration, scheduler and private state directory per binary installation. A gate opened just after a successful poll is picked up on the next hourly tick when the host is awake, the node is synchronized and the release can be verified. Downloads, installation and health verification take additional time.
 
 Existing configurations can be reused. Previously approved manifests must satisfy the local source policy. For a manifest containing third-party artifact mirrors, replace those URLs, publish and approve the new manifest digest, then open a fresh validator gate. Complete any outstanding transaction with the version that created its journal before switching schedulers. The new scripts reject an unfamiliar journal format.
-
-### Release sources
-
-The contract approves a release for rollout. Each host independently looks up the published stable release in the repository selected by its local whitelist and compares the upstream SHA-256 with the manifest, including for preseeded files. The policy lists exact asset filenames by OS, architecture and install type. Unix packages and archives come from `algorand/go-algorand`. Native Windows FUNC uses GalaxyPay’s Windows distribution. Homebrew also checks that the formula commit belongs to the official tap’s main branch. Install the policy beside the updater and protect it with the same permissions as the script. [Bundled release whitelist](release-sources.json)
-
-The configured manifest mirror serves JSON at a digest-derived path. The updater declines redirects there and at the release metadata API. Official artifact URLs may redirect once to the GitHub asset store under the listed repository’s numeric ID. New repositories, filenames or delivery hosts require a local policy update.
 
 ### Installation matrix
 
