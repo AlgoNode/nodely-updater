@@ -75,7 +75,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
-    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH]'
+    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH] [--mainnet-recovery]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
@@ -83,7 +83,9 @@ case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
+    local recovery=false
     while (( $# )); do
+        if [[ $1 == --mainnet-recovery ]]; then recovery=true; shift; continue; fi
         [[ $# -ge 2 && -n $2 ]] || die "missing value for $1"
         case "$1" in
             --data-dir) data_dir=$2;; --state-dir) state_dir=$2;; --creator) creator=$2;;
@@ -118,9 +120,10 @@ configure() {
     fi
     jq -n --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
       --arg cr "$creator" --argjson id "$app_id" --arg g "$genesis" --argjson m "$mirrors" --arg u "$url" \
-      --argjson f "$follow" --arg n "$nodekit" --arg k "$ring" --arg unit "$unit" --arg joblabel "${label:-func.algorand}" \
+      --argjson recovery "$recovery" --argjson f "$follow" --arg n "$nodekit" --arg k "$ring" --arg unit "$unit" --arg joblabel "${label:-func.algorand}" \
       '{data_dir:$d,state_dir:$s,binary_dir:$b,adapter:$a,controller:$c,creator:$cr,app_id:$id,genesis_hash:$g,
         manifest_mirrors:$m,algod_url:$u,follow_algod_port:$f,token_file:($d+"/algod.admin.token")}
+        + (if $recovery then {mainnet_recovery:true} else {} end)
         + (if $n!="" then {nodekit:$n} else {} end)
         + (if $k!="" then {release_keyring:$k,require_signature:true} else {} end)
         + (if $c=="systemd" then {unit:$unit} elif $c=="launchd" then {label:$joblabel} else {} end)' > "$tmp/config"
@@ -174,6 +177,12 @@ fi
 if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true ]]; then
     [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
     command -v gpgv >/dev/null || command -v gpgv2 >/dev/null || die "missing gpgv"
+fi
+
+mainnet_recovery=$(jq -r 'if has("mainnet_recovery") then .mainnet_recovery | select(type=="boolean") else false end' "$config")
+[[ $mainnet_recovery == true || $mainnet_recovery == false ]] || die "mainnet_recovery must be a boolean"
+if [[ $mainnet_recovery == true ]]; then
+    recovery_endpoint=$(jq -er --arg g "$genesis" '.mainnet_recovery | select(.genesis_hash==$g) | .algod_url | select(test("^https://[a-zA-Z0-9.-]+\\z"))' "$policy") || die "missing matching mainnet recovery endpoint in the local whitelist"
 fi
 
 health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config") || die "health_timeout must be 1 to 86400 seconds"
@@ -278,7 +287,7 @@ layout; decision
 avail=$(df -Pk "$bin" | awk 'END{print $4}'); ((avail*1024 > size*2+134217728)) || die "insufficient installation space"
 oldpid=$pid
 jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
-  --argjson r "$round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
+  --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
   '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 if [[ $adapter == brew ]]; then check_brew_formula; fi
 phase stopping

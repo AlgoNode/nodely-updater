@@ -3,12 +3,26 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 mkdir "$tmp/data" "$tmp/bin"
+genesis=$(jq -er .mainnet_recovery.genesis_hash "$root/release-sources.json")
+echo "$genesis" > "$tmp/data/genesis-hash"
 cp "$(command -v python3)" "$tmp/bin/algod"
 "$tmp/bin/algod" "$root/tests/offline-node.py" "$tmp/data" &
 fixture=$!
 trap 'kill "$fixture" 2>/dev/null || :; wait "$fixture" 2>/dev/null || :; rm -rf "$tmp"' EXIT
 for ((i=0;i<100;i++)); do [[ ! -s $tmp/data/algod.net ]] || break; sleep .05; done
-"$root/updater.sh" configure --controller goal --data-dir "$tmp/data" --state-dir "$tmp/state" --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$(printf 'A%.0s' {1..43})=" --mirror https://fixture.invalid > "$tmp/config"
+configure=("$root/updater.sh" configure --controller goal --data-dir "$tmp/data" --state-dir "$tmp/state"
+    --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$genesis" --mirror https://fixture.invalid)
+"${configure[@]}" > "$tmp/config"
+jq -e 'has("mainnet_recovery")|not' "$tmp/config" >/dev/null
+"${configure[@]}" --mainnet-recovery > "$tmp/recovery"
+jq -e '.mainnet_recovery==true' "$tmp/recovery" >/dev/null
+"$root/updater.sh" check "$tmp/recovery" | grep -F 'No currently authorized release'
+jq '.mainnet_recovery="true"' "$tmp/config" > "$tmp/bad-flag"
+if "$root/updater.sh" check "$tmp/bad-flag" > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'mainnet_recovery must be a boolean' "$tmp/result"
+jq '.genesis_hash=("A"*43+"=")' "$tmp/recovery" > "$tmp/wrong-network"
+if "$root/updater.sh" check "$tmp/wrong-network" > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'missing matching mainnet recovery endpoint' "$tmp/result"
 jq -e --arg b "$tmp/bin" '.adapter=="archive" and .controller=="goal" and .binary_dir==$b' "$tmp/config" >/dev/null
 "$root/updater.sh" check "$tmp/config" | grep -F 'No currently authorized release'
 # A different executable cannot take over an already configured instance.

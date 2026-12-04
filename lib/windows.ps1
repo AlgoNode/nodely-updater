@@ -215,12 +215,14 @@ function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string[
     }
     throw 'All mirrors failed'
 }
-function Get-AlgodJson([string]$Route, [switch]$Optional) {
-    $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,($script:endpoint+$Route))
+function Get-AlgodJson([string]$Route, [switch]$Optional, [switch]$Public) {
+    $base=$script:endpoint; $client=$localClient
+    if ($Public) { $base=$policy.mainnet_recovery.algod_url; $client=$downloadClient }
+    $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,($base+$Route))
     $cancel = New-Object Threading.CancellationTokenSource(12000)
     try {
-        $req.Headers.Add('X-Algo-API-Token',[IO.File]::ReadAllText($cfg.token_file).Trim())
-        $res = $localClient.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+        if (!$Public) { $req.Headers.Add('X-Algo-API-Token',[IO.File]::ReadAllText($cfg.token_file).Trim()) }
+        $res = $client.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
         try {
             $memory = New-Object IO.MemoryStream
             try {
@@ -267,18 +269,43 @@ function Get-NodeBuild {
     Assert-That ($ver.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected genesis hash'
     return @{version=('{0}.{1}.{2}' -f (Get-UInt $ver.build.major),(Get-UInt $ver.build.minor),(Get-UInt $ver.build.build_number)); channel=$ver.build.channel}
 }
+function Get-RoundStatus([switch]$Public) {
+    $status=Get-AlgodJson '/v2/status' -Public:$Public
+    $r=Get-UInt $status.'last-round'
+    $catchup=Get-UInt $status.'catchup-time'
+    $elapsed=Get-UInt $status.'time-since-last-round'
+    Assert-That (($null -eq $status.catchpoint -or $status.catchpoint -is [string]) -and
+        ($null -eq $status.'stopped-at-unsupported-round' -or $status.'stopped-at-unsupported-round' -is [bool])) 'Invalid algod status'
+    if ($r -eq 0 -or $status.catchpoint -or $catchup -gt 0 -or $elapsed -ge 120000000000 -or $status.'stopped-at-unsupported-round') {
+        return @{round=$r;problem='Stalled or catching up'}
+    }
+    $block=(Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true" -Public:$Public).block
+    Assert-That ((Get-UInt $block.rnd) -eq $r) 'Invalid block header'
+    $age=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
+    Assert-That ($age -ge -30) 'Block timestamp is in the future'
+    $problem=if ($age -gt 120) { 'Stale ledger' }
+    return @{round=$r;problem=$problem}
+}
 function Get-SyncedRound {
-    $status = Get-AlgodJson '/v2/status'
-    $r = Get-UInt $status.'last-round'
-    Assert-That ($r -gt 0 -and !$status.catchpoint -and (Get-UInt $status.'catchup-time') -eq 0 -and (Get-UInt $status.'time-since-last-round') -lt 120000000000) 'Stalled or catching up'
-    $block = (Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true").block
-    $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
-    Assert-That ($block.rnd -eq $r -and $age -ge -30 -and $age -le 120) 'Stale ledger'
-    return $r
+    $probe=Get-RoundStatus
+    Assert-That (!$probe.problem) $probe.problem
+    return $probe.round
 }
 function Get-Tip {
     $tip=Get-NodeBuild
-    $tip.round=Get-SyncedRound
+    $probe=Get-RoundStatus
+    $tip.localRound=$probe.round
+    $tip.public=$false
+    if ($probe.problem) {
+        Assert-That ($cfg.mainnet_recovery -eq $true) $probe.problem
+        [Console]::Error.WriteLine("Local round $($probe.round): $($probe.problem); consulting $($policy.mainnet_recovery.algod_url) for mainnet authorization")
+        $remote=Get-AlgodJson '/versions' -Public
+        Assert-That ($remote.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected public network'
+        $probe=Get-RoundStatus -Public
+        Assert-That (!$probe.problem -and $probe.round -ge $tip.localRound) 'Public recovery ledger is stale or behind the node'
+        $tip.public=$true
+    }
+    $tip.round=$probe.round
     return $tip
 }
 function Get-StateMap($Entries) {
@@ -294,7 +321,7 @@ function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
     for ($attempt=0; $attempt -lt 4; $attempt++) {
         $tip = Get-Tip
-        $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)"
+        $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -Public:$tip.public
         Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
         Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
         $approved = Get-StateMap $app.params.'global-state'
@@ -311,7 +338,7 @@ function Get-Decision {
         }
         $tip.target = ''; $tip.binding = ''; $conflict = $false
         foreach ($addr in $accounts.Keys) {
-            $info = Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional
+            $info = Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional -Public:$tip.public
             $localState = $info.'app-local-state'
             if (!$accounts[$addr] -or !$localState) { continue }
             Assert-That ($localState.id -eq $cfg.app_id -and (Get-UInt $info.round) -ge $tip.round) 'Invalid local state'
@@ -327,7 +354,7 @@ function Get-Decision {
             if ($tip.target -and ($tip.target -cne $t -or $tip.binding -cne $b)) { $conflict=$true }
             $tip.target=$t; $tip.binding=$b
         }
-        if ((Get-AlgodJson '/v2/status').'last-round' -eq $tip.round) {
+        if ((Get-AlgodJson '/v2/status' -Public:$tip.public).'last-round' -eq $tip.round) {
             Assert-That (!$conflict) 'Conflicting validator gates'
             return $tip
         }

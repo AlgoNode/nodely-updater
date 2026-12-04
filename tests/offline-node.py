@@ -8,7 +8,7 @@ from pathlib import Path
 
 data = Path(sys.argv[1])
 programs = json.loads((Path(__file__).parent / "fixtures/programs.json").read_text())
-genesis = "A" * 43 + "="
+genesis = (data / "genesis-hash").read_text().strip()
 creator = "A" * 58
 
 

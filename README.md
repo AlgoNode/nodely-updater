@@ -7,7 +7,7 @@ An hourly shell updater for Algorand validators. A release authority publishes a
 **The smart contract cannot direct your updater to an unofficial repository.** The list of permitted repositories and release filenames lives on your node, beside the script. Changing it requires access to that local file. You can inspect the policy before enabling the hourly job. [Bundled release whitelist](release-sources.json)
 
 1. **The release authority approves a build for rollout.** It records two SHA-256 hashes on-chain, one for the `algod` executable and one for the manifest describing the release files. The updater checks the configured network, application ID, creator and contract code against the local configuration and script. [Contract source](contract/approval.teal)
-2. **Your validator authorizes that specific approval.** You sign an app call with your validator account and choose an expiry round. The updater reads that permission through your local `algod` for accounts with valid participation keys on the node. A closed gate means the poll ends before contacting GitHub. On a shared node, one eligible account can authorize the update, but conflicting requests stop it. [Authorize or cancel an update](OPERATIONS.md#authorize-away-from-the-node)
+2. **Your validator authorizes that specific approval.** You sign an app call with your validator account and choose an expiry round. By default, the updater reads that permission through your local `algod` for accounts with valid participation keys on the node. A closed gate means the poll ends before contacting GitHub. On a shared node, one eligible account can authorize the update, but conflicting requests stop it. [Authorize or cancel an update](OPERATIONS.md#authorize-away-from-the-node)
 3. **Your node verifies the files while it keeps running.** It checks the manifest against its on-chain hash, then checks every package and signature URL for your installation against the local whitelist. On first use it asks GitHub for the official stable release and compares the published SHA-256 with the manifest. It saves that release record for later polls and hashes the actual file, including a file already in the cache. DEB and RPM installations also verify release signatures.
 4. **The updater checks again before stopping the service.** The selected release must still be approved, the validator authorization must still be live, and the new version must be newer than the running one. After restart, the updater checks the installed executable’s hash, the reported build and network, and that the ledger advances.
 
@@ -43,6 +43,14 @@ umask 077
 
 Existing configurations can be reused. Previously approved manifests must satisfy the local source policy. For a manifest containing third-party artifact mirrors, replace those URLs, publish and approve the new manifest digest, then open a fresh validator gate. Complete any outstanding transaction with the version that created its journal before switching schedulers. The new scripts reject an unfamiliar journal format.
 
+### Optional mainnet recovery
+
+Use `--mainnet-recovery` with `updater.sh configure`, or `-MainnetRecovery` with `updater.ps1 configure`. For an existing mainnet configuration set `"mainnet_recovery": true`. The default is off.
+
+When the running local daemon reports catchup, stops at an unsupported consensus round, or has a stale tip, this mode reads the current round, release approval and validator gate from the HTTPS algod endpoint in the installed `release-sources.json`. Enabling it trusts that provider to report current mainnet state and reveals the queried validator addresses to it. The updater verifies the mainnet genesis and contract pins, checks gate expiry at the public round, and repeats the decision immediately before stopping the node. Healthy nodes use their local ledger.
+
+The running binary's build and participation-key inventory always come from the local node. A locally eligible account can authorize recovery through its open gate even while it cannot participate in consensus. An absent, expired or canceled gate grants no release. After installation, the local daemon must itself serve fresh, advancing rounds before the updater clears the journal.
+
 ### Installation matrix
 
 | Running installation | Identification and update path |
@@ -70,6 +78,6 @@ The manual installation guide covers package managers, the official tarball/upda
 
 `check` evaluates the same release and preflight checks while the daemon stays online. It writes staging/cache data and may refresh the pinned Homebrew tap and download cache. With a closed gate both commands return successfully without downloading a release. `apply` also resumes an interrupted transaction. Exit code 1 records a refusal or operational failure. Configure monitoring for consecutive nonzero exits and for a missing hourly run.
 
-If the upgraded daemon responds but the updater cannot verify advancing, fresh rounds during its two-minute startup check, the job logs the pre-upgrade round and the last fresh round it observed. Open the link in that message for interactive troubleshooting. [NoA agent](https://g.nodely.io)
+If the upgraded daemon responds but the updater cannot verify advancing, fresh rounds during its configured startup health window, the job logs the pre-upgrade round and the last fresh round it observed. Open the link in that message for interactive troubleshooting. [NoA agent](https://g.nodely.io)
 
 See [failure handling and recovery](OPERATIONS.md#failure-handling) and [validation coverage](TESTING.md).
