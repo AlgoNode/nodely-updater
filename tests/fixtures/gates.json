@@ -53,6 +53,11 @@
     }
   },
   "cases": [
+    {"name": "duplicate_key_same_account", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}], "expect": "target"},
+    {"name": "duplicate_key_older_first", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "target"},
+    {"name": "no_local_keys", "keys": [], "expect": "closed"},
+    {"name": "future_key", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 11, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "closed"},
+    {"name": "effective_suspension", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 9}], "expect": "closed"},
     {
       "name": "active",
       "expect": "target"
