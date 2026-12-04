@@ -116,8 +116,12 @@ verify_sig() {
     local sig
     sig=$(jq -er '.signature.sha256' "$tmp/item")
     fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
-    verify_detached_signature "$ring" "$cache/$sig" "$artifact"
-
+    local key_url=''
+    case ${adapter:-} in
+        deb) key_url=$(jq -er .signing_keys.release "$policy");;
+        rpm) key_url=$(jq -er .signing_keys.rpm "$policy");;
+    esac
+    verify_detached_signature "$ring" "$cache/$sig" "$artifact" "$key_url"
 }
 stage_archive() {
     local raw=$work/source.tar n name mode
