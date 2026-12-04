@@ -44,7 +44,11 @@ function Invoke-Update {
         Assert-That ($cfg.mainnet_recovery -is [bool]) 'mainnet_recovery must be a boolean'
     }
     if ($cfg.mainnet_recovery) {
-        Assert-That ($policy.mainnet_recovery.genesis_hash -ceq $cfg.genesis_hash -and $policy.mainnet_recovery.algod_url -cmatch '\Ahttps://[a-zA-Z0-9.-]+\z') 'Missing matching mainnet recovery endpoint in the local whitelist'
+        $urls=$policy.mainnet_recovery.algod_urls
+        Assert-That ($policy.mainnet_recovery.genesis_hash -ceq $cfg.genesis_hash -and $urls -is [array] -and $urls.Count -eq 2 -and $urls[0] -ne $urls[1]) 'Missing matching mainnet recovery endpoints in the local whitelist'
+        foreach ($url in $urls) {
+            Assert-That ($url -is [string] -and $url -cmatch '\Ahttps://[a-zA-Z0-9.-]+[a-zA-Z0-9]\z') 'Invalid recovery endpoint in the local whitelist'
+        }
     }
     if ($Action -eq 'configure') { Test-Layout; $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
     $state=$cfg.state_dir.TrimEnd('\')
