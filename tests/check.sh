@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 shellcheck -x updater.sh release.sh
 bash tests/failures.sh
+bash tests/key-rotation.sh
 bash tests/sources.sh
 bash tests/configure.sh
 bash tests/gates.sh

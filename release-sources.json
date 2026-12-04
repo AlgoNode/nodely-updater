@@ -5,6 +5,10 @@
     "genesis_hash": "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8="
   },
   "release_channel": "https://releases.algorand.com/channel",
+  "signing_keys": {
+    "release": "https://releases.algorand.com/key.pub",
+    "rpm": "https://releases.algorand.com/rpm/rpm_algorand.pub"
+  },
   "repositories": {
     "algorand": { "slug": "algorand/go-algorand", "id": "191266671" },
     "func-windows": { "slug": "GalaxyPay/go-algo-win", "id": "898634024" }

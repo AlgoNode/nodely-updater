@@ -19,7 +19,7 @@ while (($#)); do
     shift 2
 done
 [[ $platform =~ ^(linux|darwin|windows)-(amd64|arm64)-(deb|rpm|archive|brew|func)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $output && $urls != '[]' ]] || die "invalid release arguments"
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d); state=$tmp; trap 'rm -rf "$tmp"' EXIT
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 policy=$root/release-sources.json
 # shellcheck source=lib/sources.sh
@@ -38,7 +38,12 @@ esac
 sigsum=''
 if [[ $kind == rpm || $kind == deb || -n $signature ]]; then
     [[ -f $signature && $sigurls != '[]' ]] || die "detached signature and URL required"
-    verify_detached_signature "$ring" "$signature" "$file"
+    key_url=''
+    case $kind in
+        deb) key_url=$(jq -er .signing_keys.release "$policy");;
+        rpm) key_url=$(jq -er .signing_keys.rpm "$policy");;
+    esac
+    verify_detached_signature "$ring" "$signature" "$file" "$key_url"
     sigsum=$(sha < "$signature")
 fi
 if [[ $kind == brew ]]; then
@@ -55,7 +60,6 @@ jq -e --arg k "$platform" --arg v "$version" --arg t "$target" --arg sum "$(sha 
    +(if $f!="" then {formula_sha256:$f,tap_commit:$c} else {} end))' "$tmp/base" > "$tmp/manifest"
 # Validate every entry, including ones inherited through --extend.
 jq -er '.artifacts|keys[]' "$tmp/manifest" > "$tmp/keys"
-state=$tmp
 while IFS= read -r key; do
     jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
     source_paths "$key" "$(jq -er .version "$tmp/item")"
