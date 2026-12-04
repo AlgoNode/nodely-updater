@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile
+    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
@@ -23,6 +23,7 @@ function Invoke-Update {
             algod_url=$(if ($AlgodUrl) {$AlgodUrl} else {$defaultUrl});follow_algod_port=(!$AlgodUrl)
             token_file=(Join-Path $dataPath 'algod.admin.token')
         }
+        if ($MainnetRecovery) { $cfg.mainnet_recovery=$true }
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
     } else { $cfg=Read-JsonFile $Config }
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
@@ -39,6 +40,12 @@ function Invoke-Update {
     $arch=switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' {'amd64'} 'ARM64' {'arm64'} default {throw 'Use native 64-bit PowerShell'} }
     $policy=Read-JsonFile (Join-Path $PSScriptRoot 'release-sources.json')
     Assert-That ($policy.schema -eq 1 -and $policy.platforms."windows-$arch-func") 'Missing local release whitelist for this installation'
+    if ($null -ne $cfg.PSObject.Properties['mainnet_recovery'] -or ($cfg -is [Collections.IDictionary] -and $cfg.Contains('mainnet_recovery'))) {
+        Assert-That ($cfg.mainnet_recovery -is [bool]) 'mainnet_recovery must be a boolean'
+    }
+    if ($cfg.mainnet_recovery) {
+        Assert-That ($policy.mainnet_recovery.genesis_hash -ceq $cfg.genesis_hash -and $policy.mainnet_recovery.algod_url -cmatch '\Ahttps://[a-zA-Z0-9.-]+\z') 'Missing matching mainnet recovery endpoint in the local whitelist'
+    }
     if ($Action -eq 'configure') { Test-Layout; $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
     $state=$cfg.state_dir.TrimEnd('\')
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
@@ -110,7 +117,7 @@ function Invoke-Update {
         Assert-That ($LASTEXITCODE -eq 0 -and $banner.Count -ge 2 -and ($banner[1] -split ' ')[0] -ceq ($item.version+'.stable')) 'Unexpected staged daemon build'
         Test-Layout; $fresh=Get-Decision
         Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq 'stable' -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
-        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
+        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.localRound}
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
