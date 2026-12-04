@@ -70,6 +70,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Updater check failed' }
 Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater'
 ```
 
+For a relocated Windows FUNC installation, set `$env:FUNC_DATA_DIR` to the physical root before running `configure` and pass the actual node directory to `-DataDir`. FUNC 5.5.4 launches `algod.exe` through `%ProgramData%\func\bin`. When the whole installation has moved, that default root can be an NTFS directory junction pointing to the physical root. Protect both paths from untrusted writers. If the data path contains spaces, check the running daemon’s command line for a quoted `-d` argument. The updater verifies the running executable, service parent and API listener before accepting the layout. [Windows run evidence](tests/results/windows-x64-2026-12-05.txt)
+
 The task uses SYSTEM, starts when a missed trigger becomes available and ignores overlapping invocations. It writes a rotating log beside its configuration. Verify the SYSTEM identity can read the local token, access the approved files and control the FUNC service. Test the first live update on a canary. If SYSTEM’s effective PowerShell execution policy is Restricted, pass `-RemoteSigned` to `register.ps1` for locally provisioned scripts. This selects RemoteSigned for the task process. Domain Group Policy takes precedence.
 
 For a local failure notification, install `examples/systemd/nodely-updater-alert@.service` alongside the updater service and add `OnFailure=nodely-updater-alert@%n.service` in its `[Unit]` section. Reload systemd. The example uses `wall` to notify logged-in operators. Substitute your monitored notification command for unattended hosts. Keep the service start timeout longer than your configured health window plus staging time.

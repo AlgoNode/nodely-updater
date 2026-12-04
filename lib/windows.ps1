@@ -309,7 +309,14 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
 function Test-Layout {
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
     $daemon = Get-Process -Id $daemonId
-    Assert-That ($daemon.Path -eq (Join-Path $cfg.binary_dir 'algod.exe')) 'Unexpected daemon executable'
+    if ($daemon.Path -ne (Join-Path $cfg.binary_dir 'algod.exe')) {
+        # FUNC 5.5 starts the daemon through ProgramData even when that root
+        # is a directory junction to the configured physical installation.
+        $root=Get-Item -LiteralPath (Join-Path $env:ProgramData 'func') -Force -ErrorAction SilentlyContinue
+        Assert-That ($root.LinkType -eq 'Junction' -and @($root.Target).Count -eq 1 -and
+            $daemon.Path -eq (Join-Path $root.FullName 'bin\algod.exe') -and
+            $cfg.binary_dir -eq (Join-Path $root.Target[0] 'bin')) 'Unexpected daemon executable'
+    }
     $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
     Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
