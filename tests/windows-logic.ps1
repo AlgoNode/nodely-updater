@@ -180,19 +180,22 @@ public class RangeFixture : HttpMessageHandler {
 
             }
         }
+        $view=$vector
+        if ($secondView -and $PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) { $view=$secondView }
         if ($Route -like '/v2/blocks/*/hash') { return @{blockHash=$hash} }
         switch -Wildcard ($Route) {
             '/versions' {return @{genesis_hash_b64=$g;build=@{major=5;minor=1;build_number=1;channel='stable'}}}
             '/v2/status' {return @{'stopped-at-unsupported-round'=$stopped;'last-round'=$r;'catchup-time'=$catchup;'time-since-last-round'=10}}
             '/v2/blocks/*' {return @{block=@{rnd=$r;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$age}}}
-            '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$vector.approved}} }
+            '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$view.approved}} }
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' {
                 $addr=$Route.Split('/')[3]
-                $localInfo=$vector.accounts.$addr
+                $localInfo=$view.accounts.$addr
                 if (!$PublicEndpoint) { return $localInfo }
                 Assert-That ($Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
                 $info=@{address=$addr;round=$r;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                if (!$localInfo.'app-local-state') { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
                 if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
                     switch ($secondFault) {
                         'future' { $info.round++ }
@@ -240,6 +243,33 @@ public class RangeFixture : HttpMessageHandler {
         Expect-Failure { Get-Decision } $errorPattern
     }
     $secondFault=''
+    foreach ($change in 'account','target','binding') {
+        $vector=$vectors.base | ConvertTo-Json -Depth 15 | ConvertFrom-Json
+        $a=$vector.keys[0].address
+        $b='B'*58
+        $otherKey=$vector.keys[0] | ConvertTo-Json | ConvertFrom-Json
+        $otherKey.address=$b
+        $vector.keys+=@($otherKey)
+        $secondView=$vector | ConvertTo-Json -Depth 15 | ConvertFrom-Json
+        $fields=$secondView.accounts.$a.'app-local-state'.'key-value'
+        switch ($change) {
+            'account' {
+                $secondView.accounts | Add-Member -NotePropertyName $b -NotePropertyValue $secondView.accounts.$a
+                $secondView.accounts.PSObject.Properties.Remove($a)
+            }
+            'target' {
+                $secondView.approved[0].key=$secondView.approved[0].key -replace '^A','B'
+                ($fields | Where-Object key -eq 'dGFyZ2V0').value.bytes=$secondView.approved[0].key
+            }
+            'binding' {
+                $secondView.approved[0].value.bytes=$secondView.approved[0].value.bytes -replace '^A','B'
+                ($fields | Where-Object key -eq 'YXBwcm92YWw=').value.bytes=$secondView.approved[0].value.bytes
+            }
+        }
+        Expect-Failure { Get-Decision } 'disagree on validator authorization'
+    }
+    $secondView=$null
+    $vector=$vectors.base
     $script:publicGenesis='other'
     Expect-Failure { Get-Decision } 'Unexpected public network'
     $script:publicGenesis='test'; $script:publicRound=3

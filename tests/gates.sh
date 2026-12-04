@@ -39,15 +39,17 @@ fixture_api() {
             round) r=11;;
         esac
     fi
+    local view="$tmp/case"
+    if [[ $source == "${recovery_endpoints[1]}" && -f $tmp/second-view ]]; then view="$tmp/second-view"; fi
     case $route in
         /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
         /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($(date +%s)-age))" '{block:{rnd:$r,ts:$t}}';;
-        /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$tmp/case";;
-        /v2/participation) jq .keys "$tmp/case";;
+        /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
+        /v2/participation) jq .keys "$view";;
         /v2/accounts/*/applications/1)
             [[ $source == local ]] || die 'unsupported public subresource'
-            local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$tmp/case";;
+            local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$view";;
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
@@ -56,7 +58,7 @@ fixture_api() {
               {address:$a,round:10,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
-              elif $f=="partial" then ."apps-local-state"=[] else . end' "$tmp/case";;
+              elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
         /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" '{"last-round":$r,"catchup-time":0,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
         *) die "unexpected route $route";;
     esac > "$out"
@@ -99,6 +101,22 @@ for second_fault in offline round hash expiry revoked future partial; do
     esac
 done
 second_fault=
+for change in account target binding; do
+    jq '.base | .keys += [(.keys[0] | .address=("B"*58))]' "$root/tests/fixtures/gates.json" > "$tmp/case"
+    jq --arg change "$change" '
+      .keys[0].address as $a | .keys[1].address as $b |
+      if $change=="account" then .accounts[$b]=.accounts[$a] | del(.accounts[$a])
+      elif $change=="target" then
+        .approved[0].key |= sub("^A";"B") |
+        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="dGFyZ2V0").value.bytes)=.approved[0].key
+      else
+        .approved[0].value.bytes |= sub("^A";"B") |
+        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="YXBwcm92YWw=").value.bytes)=.approved[0].value.bytes
+      end' "$tmp/case" > "$tmp/second-view"
+    if (decision) > "$tmp/result" 2>&1; then die "accepted disagreement on $change"; fi
+    grep -Fq 'disagree on validator authorization' "$tmp/result"
+done
+rm "$tmp/second-view"
 grep -Fxq 'local /v2/participation' "$tmp/requests"
 if grep -Eq '^local /v2/(applications|accounts)/' "$tmp/requests"; then die 'mixed ledger sources'; fi
 jq '.base + (.cases[]|select(.name=="revoked"))' "$root/tests/fixtures/gates.json" > "$tmp/case"
