@@ -9,16 +9,17 @@ accounts=$(goal account list | awk '/^\[online\]/{print $2}')
 creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
 app=$(goal app create --creator "$creator" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" --global-byteslices 32 --global-ints 0 --local-byteslices 2 --local-ints 1 | awk '/Created app with app index/{print $NF}')
 [[ $app =~ ^[0-9]+$ ]]
-url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/${artifact##*/}
+release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
+url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
-    release_args+=(--signature "$artifact.sig" --signature-url "$url.sig")
+    release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$lab/$ring.gpg")
     config_args+=(--keyring "$lab/$ring.gpg")
 fi
 # Bash 3 / nounset compatibility for an empty array.
-"$src/release.sh" "$artifact" --version 5.1.1 --platform "linux-amd64-$adapter" --url "$url" --output "$lab/catalog" \
+"$src/release.sh" "$artifact" --version "$release_version" --platform "linux-amd64-$adapter" --url "$url" --output "$lab/catalog" \
     ${release_args[@]+"${release_args[@]}"} > "$lab/args"
 target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest"{print $3}' "$lab/args")
 genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
@@ -39,6 +40,7 @@ jq --arg k "linux-amd64-$adapter" '.artifacts[$k].urls+=["https://unlisted.inval
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
+initial_digest=$(sha256sum "$bin/algod" | cut -d' ' -f1)
 initial_pid=$(cat "$data/algod.pid")
 call "$creator" str:approve "$target" "$badarg"
 call "$val" str:gate "$target" "int:$expiry"
@@ -58,6 +60,18 @@ if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'conflicting' "$lab/refusal"
 call "$val2" str:cancel
 poll check | grep 'ready to apply'
-poll apply | grep 'Verified the installed'
+if [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
+    bash "$src/tests/goal-timer.sh" "$lab/node.json"
+else
+    poll apply | grep 'Verified the installed'
+fi
 poll apply | grep 'already installed'
 test ! -f "$lab/state/transaction.json"
+if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
+    call "$val" str:cancel
+    poll rollback | grep -F 'Previous installation restored'
+    [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
+    goal node status
+    poll apply | grep 'No currently'
+    test ! -f "$lab/state/transaction.json"
+fi

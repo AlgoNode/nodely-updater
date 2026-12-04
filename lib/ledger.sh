@@ -30,12 +30,12 @@ decision() {
             encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
             printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
             code=$(hash_file "$tmp/program")
-            case "$field:$code" in approval-program:08e9474a9a36438f25e4ba8ba8002e2e41a9da00803ba6046ecb4ef27820d198|clear-state-program:231654048e28b40e1a7d043b5ebd2f998843458fba11c2bc5891bb97bfc27c0b) ;; *) die "unrecognized contract";; esac
+            [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
         done
         api /v2/participation "$tmp/keys"
         jq -r --argjson r "$round" '
           def uint: type=="number" and .>=0 and floor==.;
-          if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}$")|not) or
+          if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
             ([.key."vote-first-valid",.key."vote-last-valid", (."effective-first-valid"//0),(."effective-last-valid"//0)] | all(.[];uint)|not))
           then error("invalid participation response") else group_by(.address)[] |
             [.[0].address,any(.[]; .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r

@@ -4,13 +4,13 @@ set -euo pipefail
 export LC_ALL=C
 die() { echo "$*" >&2; exit 1; }
 sha() { openssl dgst -sha256 -binary | od -An -v -tx1 | tr -d ' \n'; }
-[[ $# -ge 1 ]] || die 'Usage: release.sh ARTIFACT --platform PLATFORM --version VERSION --url URL --output DIR'
+[[ $# -ge 1 ]] || die 'Usage: release.sh ARTIFACT --platform PLATFORM --version VERSION --url URL --output DIR [--signature FILE --signature-url URL --keyring ABSOLUTE_PATH] [--formula FILE] [--extend MANIFEST]'
 file=$1; shift
-platform='' version='' output='' signature='' formula='' extend='' urls='[]' sigurls='[]'
+platform='' version='' output='' signature='' ring='' formula='' extend='' urls='[]' sigurls='[]'
 while (($#)); do
     [[ $# -ge 2 ]] || die "missing value for $1"
     case $1 in
-      --platform) platform=$2;; --version) version=$2;; --output) output=$2;; --signature) signature=$2;;
+      --platform) platform=$2;; --version) version=$2;; --output) output=$2;; --signature) signature=$2;; --keyring) ring=$2;;
       --formula) formula=$2;; --extend) extend=$2;;
       --url|--signature-url) [[ $2 =~ ^https://[^[:space:]#@]+$ ]] || die "immutable HTTPS URL required"
         if [[ $1 == --url ]]; then urls=$(jq -c --arg u "$2" '.+[$u]' <<< "$urls"); else sigurls=$(jq -c --arg u "$2" '.+[$u]' <<< "$sigurls"); fi;;
@@ -38,6 +38,7 @@ esac
 sigsum=''
 if [[ $kind == rpm || $kind == deb || -n $signature ]]; then
     [[ -f $signature && $sigurls != '[]' ]] || die "detached signature and URL required"
+    verify_detached_signature "$ring" "$signature" "$file"
     sigsum=$(sha < "$signature")
 fi
 if [[ $kind == brew ]]; then
@@ -54,10 +55,12 @@ jq -e --arg k "$platform" --arg v "$version" --arg t "$target" --arg sum "$(sha 
    +(if $f!="" then {formula_sha256:$f,tap_commit:$c} else {} end))' "$tmp/base" > "$tmp/manifest"
 # Validate every entry, including ones inherited through --extend.
 jq -er '.artifacts|keys[]' "$tmp/manifest" > "$tmp/keys"
+state=$tmp
 while IFS= read -r key; do
     jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
     source_paths "$key" "$(jq -er .version "$tmp/item")"
     check_source_urls "$tmp/item"
+    official_record
 done < "$tmp/keys"
 manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"
 for what in algod manifest; do

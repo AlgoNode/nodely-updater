@@ -33,11 +33,13 @@ try {
         Expect-Failure { Test-SourceList @($url,$bad) $rules.assets } 'whitelist'
     }
     Expect-Failure { Test-SourceList @('https://unlisted.invalid/node.sig') $rules.signatures } 'whitelist'
-    Test-AssetRedirect ($rules.cdn+'a-b?sig=test') $rules.cdn
-    foreach ($bad in @('https://example.invalid/x',($rules.cdn.Replace($rules.id,'999')+'a-b?sig=test'),($rules.cdn+'../x?sig=test'))) {
+    Test-AssetRedirect ($rules.cdn[0]+'a-b?sig=test') $rules.cdn
+    $alternate='https://alternate.invalid/repo/'
+    Test-AssetRedirect ($alternate+'a-b?sig=test') @($rules.cdn[0],$alternate)
+    foreach ($bad in @('https://example.invalid/x',($rules.cdn[0].Replace($rules.id,'999')+'a-b?sig=test'),($rules.cdn[0]+'../x?sig=test'))) {
         Expect-Failure { Test-AssetRedirect $bad $rules.cdn } 'Redirect'
     }
-    Expect-Failure { Test-AssetRedirect ($rules.cdn+'a-b?sig=test') '' } 'Redirect'
+    Expect-Failure { Test-AssetRedirect ($rules.cdn[0]+'a-b?sig=test') '' } 'Redirect'
     $record=@{tag_name=$rules.tag;draft=$false;prerelease=$false;assets=@(@{state='uploaded';browser_download_url=$url;digest=('sha256:'+$published)})}
     Test-OfficialRecord $record $rules $release
     Expect-Failure { Test-OfficialRecord $record $rules @{urls=@($url);sha256=$sum} } 'official repository'
@@ -47,6 +49,43 @@ try {
         Confirm-OfficialRelease $tmp $rules $release
         $Archive=Get-VerifiedFile $tmp $published $release.urls 512MB $rules.cdn
     }
+    # Exercise HTTP Range through the production HttpClient, including a scoped redirect.
+    Add-Type -ReferencedAssemblies @(if ($PSVersionTable.PSEdition -eq 'Core') {
+        (Get-ChildItem (Join-Path $PSHOME 'ref') -Filter '*.dll').FullName
+    } else { 'System.Net.Http.dll' }) -TypeDefinition @'
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
+public class RangeFixture : HttpMessageHandler {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token) {
+        var res = new HttpResponseMessage();
+        if (req.RequestUri.Host == "canonical.invalid") {
+            res.StatusCode = HttpStatusCode.Redirect;
+            res.Headers.Location = new Uri("https://cdn.invalid/repo/asset?sig=yes");
+        } else if (req.RequestUri.Host == "cdn.invalid" && req.Headers.Range.ToString() == "bytes=3-") {
+            res.StatusCode = HttpStatusCode.PartialContent;
+            res.Content = new ByteArrayContent(new byte[]{4,5,6});
+            res.Content.Headers.ContentRange = new ContentRangeHeaderValue(3,5,6);
+        } else { throw new Exception("Unexpected range or destination"); }
+        return Task.FromResult(res);
+    }
+}
+'@
+    $realClient=$downloadClient
+    $downloadClient=[Net.Http.HttpClient]::new([RangeFixture]::new())
+    try {
+        $full=Join-Path $tmp complete; [IO.File]::WriteAllBytes($full,[byte[]](1,2,3,4,5,6))
+        $digest=Get-Sha $full
+        [IO.File]::WriteAllBytes((Join-Path $tmp "$digest.part"),[byte[]](1,2,3))
+        $downloaded=Get-VerifiedFile $tmp $digest @('https://canonical.invalid/asset') 6 @('https://cdn.invalid/repo/')
+        Assert-That ((Get-Sha $downloaded) -ceq $digest) 'Resumed transfer differs'
+        [IO.File]::SetLastWriteTimeUtc($downloaded,[DateTime]::UtcNow.AddDays(-40))
+        Remove-StaleCache $tmp
+        Assert-That (![IO.File]::Exists($downloaded)) 'Stale cache entry survived pruning'
+    } finally { $downloadClient.Dispose(); $downloadClient=$realClient }
     $bytes=[Text.Encoding]::ASCII.GetBytes('abc')
     $res=New-Object Net.Http.HttpResponseMessage
     $res.Content=New-Object Net.Http.ByteArrayContent(,$bytes)
@@ -57,34 +96,36 @@ try {
     Expect-Failure { Copy-Bounded $res $outStream 2 $cancel } 'exceeds'
     $res.Dispose(); $outStream.Dispose(); $cancel.Dispose()
     # Identical on-chain bytecode to the compiled repository programs.
-    $approval='CCAFAAECIAMmAwV1bnRpbAZ0YXJnZXQIYXBwcm92YWwxIDIDEkQxGEEAyjEZIxJAAMMxGSQSQAC8MRkiEkQ2GgCABmNhbmNlbBJAAJ82GgEVJRJENhoAgARnYXRlEkAASTEAMgkSRDYaAIAGcmVtb3ZlEkAAKDYaAIAHYXBwcm92ZRJEMRshBBJENhoCFSUSRDYaATEXNhoCUGdCAFcxGyQSRDYaAWlCAEsxGyEEEkQ2GgFkSRWBQBJENQA2GgIVgQgSRDYaAhdJMgYNREkyBoGw6gEIDkQ1ASIoNAFmIik2GgFmIio0AGZCAAkiKWgiKmgiKGgjQw=='
+    $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/programs.json')
     $cfg=@{app_id=1;creator='fixture';genesis_hash='test'}
-    $t=[Convert]::ToBase64String((New-Object byte[] 32))
-    $b=[Convert]::ToBase64String((New-Object byte[] 64))
-    $address='A'*58; $script:until=15; $script:revoked=$false
+    foreach ($entry in (Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/source-urls.json'))) {
+        if ($entry.allowed) { Test-SourceList $entry.urls $rules.assets }
+        else { Expect-Failure { Test-SourceList $entry.urls $rules.assets } 'whitelist' }
+    }
+    $vectors=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/gates.json')
     $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
     function Get-AlgodJson([string]$Route,[switch]$Optional) {
         switch -Wildcard ($Route) {
             '/versions' {return @{genesis_hash_b64='test';build=@{major=5;minor=1;build_number=1;channel='stable'}}}
             '/v2/status' {return @{'last-round'=$script:fixtureRound;'catchup-time'=$script:catchupTime;'time-since-last-round'=10}}
             '/v2/blocks/*' {return @{block=@{rnd=$script:fixtureRound;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$script:blockAge}}}
-            '/v2/applications/1' {
-                $globalEntries=@()
-                if (!$script:revoked) { $globalEntries+=@{key=$t;value=@{type=1;bytes=$b}} }
-                return @{id=1;params=@{creator='fixture';'approval-program'=$approval;'clear-state-program'='CIEB';'global-state'=$globalEntries}}
-            }
-            '/v2/participation' {return ,@(@{address=$address;key=@{'vote-first-valid'=1;'vote-last-valid'=20}})}
-            '/v2/accounts/*' {return @{round=10;'app-local-state'=@{id=1;'key-value'=@(
-                @{key='dGFyZ2V0';value=@{type=1;bytes=$t}},@{key='YXBwcm92YWw=';value=@{type=1;bytes=$b}},
-                @{key='dW50aWw=';value=@{type=2;uint=$script:until}})}}}
+            '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$vector.approved}} }
+            '/v2/participation' { return ,$vector.keys }
+            '/v2/accounts/*' { return $vector.accounts.($Route.Split('/')[3]) }
             default {throw $Route}
         }
     }
-    Assert-That ((Get-Decision).target -ceq ('0'*64)) 'Gate lookup failed'
-    $script:revoked=$true
-    Assert-That ((Get-Decision).target -ceq '') 'Revoked target accepted'
-    $script:revoked=$false; $script:until=9
-    Assert-That ((Get-Decision).target -ceq '') 'Expired gate accepted'
+    foreach ($case in $vectors.cases) {
+        $vector=@{}
+        foreach ($obj in @($vectors.base,$case)) {
+            foreach ($prop in $obj.PSObject.Properties) { $vector[$prop.Name]=$prop.Value }
+        }
+        switch ($case.expect) {
+            'target' { Assert-That ((Get-Decision).target -ceq ('0'*64)) $case.name }
+            'closed' { Assert-That ((Get-Decision).target -ceq '') $case.name }
+            'error' { Expect-Failure { Get-Decision } $case.error }
+        }
+    }
     # Exercise journal recovery without a native service or a two-minute wait.
     $Config=$path; $binary=$path; $journal=Join-Path $tmp transaction.json; $work=Join-Path $tmp work
     $null=[IO.Directory]::CreateDirectory($work)
@@ -107,6 +148,28 @@ try {
     $script:advance=$true
     $message=Resume-Transaction $tx
     Assert-That ($message -like '*advancing ledger*' -and ![IO.File]::Exists($journal)) 'Successful sync recovery failed'
+    # Retain a verified backup after activation, then restore it through the operator action.
+    $state=$tmp; $healthTimeout=10
+    $cfg.binary_dir=Join-Path $tmp bin
+    $null=[IO.Directory]::CreateDirectory($cfg.binary_dir)
+    $binary=Join-Path $cfg.binary_dir 'algod.exe'
+    $null=[IO.Directory]::CreateDirectory((Join-Path $work backup))
+    $null=[IO.Directory]::CreateDirectory((Join-Path $work files))
+    $saved=Join-Path (Join-Path $work backup) 'algod.exe'
+    [IO.File]::WriteAllText($binary,'new'); [IO.File]::WriteAllText($saved,'old')
+    $tx.old=Get-Sha $saved; $tx.target=Get-Sha $binary; $tx.previous='5.0.5'; $tx.names=@('algod.exe')
+    $tx.backup_hashes=@{'algod.exe'=$tx.old}; $tx.phase='starting'
+    function Get-Service($Name) { @{Status='Stopped'} }
+    $previousHash=$tx.old
+    function Get-NodeBuild {
+        $v=if ((Get-Sha $binary) -ceq $previousHash) {'5.0.5'} else {'5.1.1'}
+        return @{version=$v;channel='stable'}
+    }
+    Write-AtomicJson $journal $tx
+    $null=Resume-Transaction $tx
+    Assert-That ([IO.File]::Exists((Join-Path $state 'previous/installed.json'))) 'Missing retained snapshot'
+    $message=Start-OperatorRollback
+    Assert-That ($message -eq 'Previous installation restored' -and (Get-Sha $binary) -ceq $tx.old -and ![IO.File]::Exists($journal)) 'Explicit rollback failed'
     if ($Archive) {
         $stage=Join-Path $tmp stage; $null=[IO.Directory]::CreateDirectory($stage)
         Expand-NodeTools $Archive $stage

@@ -1,0 +1,21 @@
+[
+  {
+    "urls": [
+      "https://github.com/GalaxyPay/go-algo-win/releases/download/v5.1.1-stable/node.tar.gz"
+    ],
+    "allowed": true
+  },
+  {
+    "urls": [
+      "https://github.com/GalaxyPay/go-algo-win/releases/download/v5.1.1-stable/node.tar.gz",
+      "https://github.com/GalaxyPay/go-algo-win/releases/download/v5.1.1-stable/node.tar.gz?x=1"
+    ],
+    "allowed": false
+  },
+  {
+    "urls": [
+      "https://github.com/other/go-algo-win/releases/download/v5.1.1-stable/node.tar.gz"
+    ],
+    "allowed": false
+  }
+]

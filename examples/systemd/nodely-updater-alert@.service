@@ -1,0 +1,5 @@
+[Unit]
+Description=Report updater failure for %i
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/wall "Validator update failed in %i. Inspect the service journal."

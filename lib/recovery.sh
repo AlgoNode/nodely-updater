@@ -3,16 +3,89 @@ phase() {
     jq --arg p "$1" '.phase=$p' "$work/plan" > "$journal.new"
     sync; mv -f "$journal.new" "$journal"; sync
 }
-start_if_needed() {
+running_daemon() {
     local p exe
-    if [[ -f $data/algod.pid ]]; then
-        p=$(cat "$data/algod.pid")
-        if [[ $p =~ ^[1-9][0-9]*$ ]] && exe=$(process_path "$p" 2>/dev/null) && [[ "$exe" -ef "$bin/algod" ]]; then return; fi
+    [[ -f $data/algod.pid ]] || return 1
+    p=$(cat "$data/algod.pid")
+    [[ $p =~ ^[1-9][0-9]*$ ]] || return 1
+    if exe=$(process_path "$p" 2>/dev/null); then [[ "$exe" -ef "$bin/algod" ]]; return; fi
+    if [[ $os == Linux && -d /proc/$p ]]; then die "cannot verify process identity for PID $p"; fi
+    if [[ $os == Darwin ]]; then
+        local command_name
+        command_name=$(ps -p "$p" -o comm=) || return 1
+        if [[ ${command_name##*/} == algod ]]; then die "cannot verify process identity for PID $p"; fi
     fi
-    service_action start
+    return 1
+}
+start_if_needed() {
+    if ! running_daemon; then service_action start; fi
+}
+# The journal records which backup belongs to an explicitly requested rollback.
+rollback_phase() {
+    jq --arg p "$1" '.phase=$p' "$journal" > "$journal.new"
+    sync; mv -f "$journal.new" "$journal"; sync
+}
+check_backup() {
+    local n digest
+    [[ -s $work/names && -s $work/backup-digests ]] || die "missing verified rollback set"
+    while IFS= read -r n; do
+        [[ $n =~ ^[a-z][a-z0-9_]*$ ]] || die "invalid backup member"
+        digest=$(awk -v n="$n" '$2==n {print $1}' "$work/backup-digests")
+        hex64 "$digest" && [[ $(hash_file "$work/backup/$n") == "$digest" ]] || die "backup digest mismatch: $n"
+    done < "$work/names"
+    [[ $(hash_file "$work/backup/algod") == "$(jq -er .old "$work/plan")" ]] || die "backup daemon differs"
+}
+begin_rollback() {
+    [[ $adapter == archive || $adapter == func ]] || die "rollback requires archive or FUNC installation"
+    local source=previous p
+    if [[ -f $journal ]]; then
+        p=$(jq -er .phase "$journal")
+        case $p in rollback-*) recover; return;; starting) source=work;; *) die "apply must first recover the interrupted transaction";; esac
+    fi
+    work=$state/$source
+    [[ -f $work/plan ]] || die "no retained rollback set"
+    jq -e --arg c "$(hash_file "$config")" '.native==2 and .config==$c' "$work/plan" >/dev/null || die "rollback configuration changed"
+    if [[ $source == work ]]; then
+        jq -e --slurpfile plan "$work/plan" 'del(.phase)==$plan[0]' "$journal" >/dev/null || die "rollback plan differs from journal"
+    fi
+    [[ $(hash_file "$bin/algod") == "$(jq -er .target "$work/plan")" ]] || die "installed daemon differs from rollback plan"
+    check_backup
+    jq --arg source "$source" '.phase="rollback-stopping" | .rollback_source=$source' "$work/plan" > "$journal.new"
+    sync; mv -f "$journal.new" "$journal"; sync
+    recover
+}
+resume_rollback() {
+    local p=$1 source end
+    source=$(jq -er .rollback_source "$journal")
+    [[ $source == work || $source == previous ]] || die "invalid rollback source"
+    work=$state/$source
+    check_backup
+    if [[ $p == rollback-stopping ]]; then
+        [[ $(hash_file "$bin/algod") == "$(jq -er .target "$journal")" ]] || die "installed daemon differs from rollback plan"
+        if running_daemon; then
+            layout
+            service_action stop
+            end=$((SECONDS+60))
+            while running_daemon; do (( SECONDS < end )) || die "service failed to stop"; sleep 1; done
+        fi
+        rollback_phase rollback-swapping; p=rollback-swapping
+    fi
+    if [[ $p == rollback-swapping ]]; then
+        if running_daemon; then die "node restarted during interrupted rollback"; fi
+        swap_files backup
+        rollback_phase rollback-starting; p=rollback-starting
+    fi
+    [[ $p == rollback-starting ]] || die "unknown rollback phase"
+    local oldsum
+    oldsum=$(jq -er .old "$journal")
+    [[ $(hash_file "$bin/algod") == "$oldsum" ]] || die "restored daemon differs"
+    start_if_needed
+    health "$oldsum" "$(jq -er .previous "$journal")" "$(jq -er .round "$journal")" stopping
+    rm -f "$journal"; sync; rm -rf "$work"
+    log "Previous installation restored"
 }
 health() {
-    local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+120)) observed='' first='' rc
+    local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+${health_timeout:-600})) observed='' first='' rc
     while ((SECONDS < end)); do
         # Run probes in a separate strict subshell so a failed assertion can be retried.
         set +e
@@ -39,7 +112,7 @@ health() {
     done
     cat "$tmp/probe-error" >&2
     if [[ $recovery_phase != stopping ]] && grep -Fxq 'checking sync' "$tmp/healthy"; then
-        die "Could not confirm post-upgrade sync for algod $build in 120 seconds (pre-upgrade round $baseline, last verified fresh round ${observed:-unavailable}). Journal retained. Open https://g.nodely.io for interactive diagnostics with the NoA agent."
+        die "Could not confirm post-upgrade sync for algod $build in ${health_timeout:-600} seconds (pre-upgrade round $baseline, last verified fresh round ${observed:-unavailable}). Journal retained. Open https://g.nodely.io for interactive diagnostics with the NoA agent."
     fi
     die "node health check failed; journal retained"
 }
@@ -48,11 +121,13 @@ recover() {
     cfgsum=$(hash_file "$config")
     jq -e --arg h "$cfgsum" '.native==2 and .config==$h' "$journal" >/dev/null || die "pre-whitelist transaction or configuration changed; inspect journal"
     p=$(jq -er .phase "$journal"); baseline=$(jq -er .round "$journal")
+    if [[ $p == rollback-* ]]; then resume_rollback "$p"; return; fi
     if [[ $p == swapping ]]; then
-        if [[ -e $data/algod.pid ]] && kill -0 "$(cat "$data/algod.pid")" 2>/dev/null; then die "node restarted during interrupted swap; inspect journal"; fi
+        if running_daemon; then die "node restarted during interrupted swap; inspect journal"; fi
         swap_files backup; phase stopping; p=stopping
     fi
     h=$(hash_file "$bin/algod")
+    if [[ $p == package && $adapter == brew && $h == "$(jq -er .old "$journal")" ]]; then p=stopping; fi
     if [[ $p == package && $h == "$(jq -r .old "$journal")" && -f $work/old-package ]]; then
         if [[ $adapter == deb ]]; then
             current=$(dpkg-query -W '-f=${Status} ${Version}' algorand)
@@ -78,6 +153,11 @@ recover() {
     esac
     [[ $h == "$wanted" ]] || die "incomplete installation; inspect package and journal"
     start_if_needed; health "$wanted" "$build" "$baseline" "$p"
+    if [[ $p == starting && ( $adapter == archive || $adapter == func ) && -s $work/backup-digests ]]; then
+        rm -rf "$state/previous"
+        mv "$work" "$state/previous"; sync
+        rm -rf "$state/previous/files"
+    fi
     rm -f "$journal"; sync; rm -rf "$work"
     if [[ $p == stopping ]]; then log "Previous installation restored"; else log "Verified the installed daemon and advancing ledger"; fi
 }

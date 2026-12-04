@@ -15,6 +15,8 @@ The network fixtures preseed the exact manifest, archive and package signatures 
 
 ## Local checks
 
+Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerShell, TEAL compilation and the loopback configure fixture).
+
 ```sh
 bash tests/failures.sh
 bash tests/sources.sh
@@ -54,6 +56,10 @@ gpg --dearmor -o "$fixtures/rpm.gpg" "$fixtures/rpm.asc"
 docker run --rm -v "$fixtures:/fixtures:ro" debian:bookworm-slim sh /fixtures/src/tests/container-packages.sh deb
 docker run --rm -v "$fixtures:/fixtures:ro" rockylinux/rockylinux:9-minimal sh /fixtures/src/tests/container-packages.sh rpm
 ```
+
+With a standalone Linux archive fixture and a user systemd manager, set `NODELY_TEST_GOAL_TIMER=1` when running `tests/private-chain.sh`. The real example timer and service perform the authorized upgrade. The test checks the same daemon PID and advancing rounds 30 seconds after the job exits, then checks the next poll. Verified locally on systemd 259 with the official 5.0.5 and 5.1.1 archives.
+
+The compatible-patch rollback run used 5.0.4 → 5.0.5 with `NODELY_TEST_RELEASE_VERSION=5.0.5 NODELY_TEST_GOAL_TIMER=1 NODELY_TEST_ROLLBACK=1`. The timer upgraded the node, the validator canceled its gate, and explicit rollback restored the previous digest and an advancing ledger. The 5.1.1 → 5.0.5 return encountered an incompatible participation database and retained its recovery journal.
 
 The systemd runner is `tests/systemd-vm.sh`. Use a fresh disposable Ubuntu KVM guest with the same fixtures at `/fixtures`, both official node tarballs and the NodeKit v1.7.1 Linux amd64 executable named `nodekit`. Create `/run/nodely-disposable-vm` inside that guest and run the script as root. It creates private ledgers and replaces the guest's Algorand service definition. Destroy the guest after the run.
 

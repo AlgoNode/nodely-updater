@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+shellcheck -x updater.sh release.sh
+bash tests/failures.sh
+bash tests/sources.sh
+bash tests/configure.sh
+bash tests/gates.sh
+pwsh -NoProfile -File tests/windows-logic.ps1
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+for name in approval clear; do
+    goal clerk compile -o "$tmp/$name" "contract/$name.teal"
+    field=approval-program; [[ $name == approval ]] || field=clear-state-program
+    jq -er --arg k "$field" '.[$k]' tests/fixtures/programs.json | base64 -d | cmp - "$tmp/$name"
+done

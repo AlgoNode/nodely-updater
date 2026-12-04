@@ -15,9 +15,11 @@ systemctl list-timers nodely-updater.timer
 journalctl -u nodely-updater.service -n 40
 ```
 
-For a standalone archive owned by a non-root user, set `User=` in the service to its owner. Give that account a dedicated state directory, mode 0700, outside the binary and data trees. For an Algorand template service pass its actual unit name to `updater.sh configure --controller systemd --unit algorand@NAME.service`. Multiple running nodes sharing a binary directory require coordinated maintenance.
+The timer assigns a stable delay of up to 50 minutes per host. Use systemd 247 or newer for `FixedRandomDelay`.
 
-WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL is running. To wake a stopped distro, use Windows Task Scheduler under **the Windows account that registered that distro**. Create a trigger repeating every hour indefinitely, with “Run task as soon as possible after a scheduled start is missed”. Choose “Run whether user is logged on or not” if appropriate for that account. Use this action for a packaged systemd node, quoting paths with spaces.
+For a standalone archive owned by a non-root user, set `User=` in the service to its owner. For any `--controller goal` installation, run `sudo install -Dm644 examples/systemd/goal-controller.conf /etc/systemd/system/nodely-updater.service.d/goal-controller.conf` and reload systemd before enabling the timer. This sets `KillMode=process` so the daemon survives the job that started it. Give that account a dedicated state directory, mode 0700, outside the binary and data trees. For an Algorand template service pass its actual unit name to `updater.sh configure --controller systemd --unit algorand@NAME.service`. Multiple running nodes sharing a binary directory require coordinated maintenance.
+
+WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL is running. To wake a stopped distro, use Windows Task Scheduler under **the Windows account that registered that distro**. Choose a random starting minute for this installation and create a trigger repeating every hour indefinitely, with “Run task as soon as possible after a scheduled start is missed”. Choose “Run whether user is logged on or not” if appropriate for that account. Use this action for a packaged systemd node, quoting paths with spaces.
 
 ```text
 Program     C:\Windows\System32\wsl.exe
@@ -39,7 +41,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/org.nodely.updater.plist
 sudo launchctl print system/org.nodely.updater
 ```
 
-The example runs at load and on the hour. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. Native macOS service activation remains a host-acceptance item. [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
+Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and hourly. The updater waits a stable host-specific interval of up to 50 minutes before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. Native macOS service activation remains a host-acceptance item. [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
 
 ## Native Windows FUNC
 
@@ -67,3 +69,5 @@ Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater'
 ```
 
 The task uses SYSTEM, starts when a missed trigger becomes available and ignores overlapping invocations. It writes a rotating log beside its configuration. Verify the SYSTEM identity can read the local token, access the approved files and control the FUNC service. Test the first live update on a canary. Native Windows service and ACL behavior remain host-acceptance items.
+
+For a local failure notification, install `examples/systemd/nodely-updater-alert@.service` alongside the updater service and add `OnFailure=nodely-updater-alert@%n.service` in its `[Unit]` section. Reload systemd. The example uses `wall` to notify logged-in operators. Substitute your monitored notification command for unattended hosts. Keep the service start timeout longer than your configured health window plus staging time.

@@ -3,6 +3,7 @@ Description=Check the validator upgrade gate every hour
 [Timer]
 OnCalendar=hourly
 Persistent=true
-AccuracySec=1s
+RandomizedDelaySec=50min
+FixedRandomDelay=true
 [Install]
 WantedBy=timers.target
