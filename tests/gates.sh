@@ -19,7 +19,7 @@ hex_b64() { printf '%s' "$1" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \
 app=1; creator=fixture
 genesis=fixture-genesis
 recovery_endpoints=(https://first.example https://second.example)
-second_fault=
+first_offline=false; second_fault=; local_catchup=0; account_status=Online
 local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
 public_api() { fixture_api "$recovery_endpoint" "$@"; }
@@ -30,7 +30,9 @@ fixture_api() {
         [[ $route != /v2/participation ]] || die 'participation requested remotely'
         stalled=$public_stalled; age=0; network=$remote_genesis
     elif [[ $stalled == true ]]; then r=5; fi
-    local hash
+    local hash catchup=0
+    if [[ $source == local ]]; then catchup=$local_catchup; fi
+    if [[ $source == "${recovery_endpoints[0]}" && $first_offline == true ]]; then die 'first endpoint unavailable'; fi
     hash=$(printf 'A%.0s' {1..52})
     if [[ $source == "${recovery_endpoints[1]}" ]]; then
         case $second_fault in
@@ -53,13 +55,13 @@ fixture_api() {
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
-            jq --arg a "$addr" --arg f "$fault" '
+            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" '
               [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
+              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
               elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
-        /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" '{"last-round":$r,"catchup-time":0,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
+        /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" --argjson catchup "$catchup" '{"last-round":$r,"catchup-time":$catchup,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
         *) die "unexpected route $route";;
     esac > "$out"
 }
@@ -84,6 +86,14 @@ jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 : > "$tmp/requests"
 mainnet_recovery=true; decision
 if grep -q '^https:' "$tmp/requests"; then die 'healthy node used public endpoint'; fi
+local_catchup=100; account_status=Offline
+decision
+[[ $target == "$(printf '%064d' 0)" ]]
+for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done
+first_offline=true
+if (decision) > "$tmp/result" 2>&1; then die 'accepted unavailable first endpoint'; fi
+grep -Fq 'first endpoint unavailable' "$tmp/result"
+first_offline=false; local_catchup=0; account_status=Online
 local_stalled=true
 : > "$tmp/requests"; decision
 [[ $local_round == 5 && $round == 10 && $version == 5.0.5 && $target == "$(printf '%064d' 0)" ]]
