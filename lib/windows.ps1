@@ -100,16 +100,7 @@ function Test-OfficialRecord($Record,$Rules,$Item) {
         }
     }
 }
-function Confirm-OfficialRelease($State,$Rules,$Item) {
-    Test-SourceList $Item.urls $Rules.assets
-    if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures }
-    $dir=Join-Path $State 'official-records-v1'
-    $null=[IO.Directory]::CreateDirectory($dir)
-    $file=Join-Path $dir ($Rules.id+'-'+$Rules.tag+'.json')
-    if ([IO.File]::Exists($file)) {
-        Test-OfficialRecord (Read-JsonFile $file) $Rules $Item
-        return
-    }
+function Request-ReleaseRecord($Rules) {
     $cancel=New-Object Threading.CancellationTokenSource(30000)
     $req=New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,$Rules.api)
     $req.Headers.UserAgent.ParseAdd('Nodely-Updater/1')
@@ -125,8 +116,46 @@ function Confirm-OfficialRelease($State,$Rules,$Item) {
             } finally { $memory.Dispose() }
         } finally { $res.Dispose() }
     } finally { $req.Dispose(); $cancel.Dispose() }
+    return $record
+}
+function Confirm-OfficialRelease($State,$Rules,$Item) {
+    $discover=$null -eq $Item
+    if (!$discover) {
+        Test-SourceList $Item.urls $Rules.assets
+        if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures }
+    }
+    $dir=Join-Path $State 'official-records-v1'
+    $null=[IO.Directory]::CreateDirectory($dir)
+    $file=Join-Path $dir ($Rules.id+'-'+$Rules.tag+'.json')
+    $cached=[IO.File]::Exists($file)
+    $record=if ($cached) { Read-JsonFile $file } else { Request-ReleaseRecord $Rules }
+    if ($discover) {
+        Assert-That ($Rules.assets.Count -eq 1) 'Expected one Windows archive in source policy'
+        $asset=@($record.assets | Where-Object { $_.browser_download_url -ceq $Rules.assets[0] })
+        Assert-That ($asset.Count -eq 1 -and $asset[0].digest -cmatch '^sha256:([a-f0-9]{64})$') 'Missing official Windows archive digest'
+        $Item=@{sha256=$Matches[1];urls=$Rules.assets}
+    }
     Test-OfficialRecord $record $Rules $Item
-    Write-AtomicJson $file $record
+    if (!$cached) { Write-AtomicJson $file $record }
+    if ($discover) { return $Item }
+}
+function Confirm-InstalledFuncBuild($Build,$Digest,$Platform,$Directory) {
+    if ($Build.channel -ceq 'stable') { return }
+    Assert-That ($Build.channel -ceq 'dev') 'Unexpected installed FUNC build channel'
+    $receipt=Join-Path (Join-Path $state previous) installed.json
+    if ([IO.File]::Exists($receipt)) {
+        $tx=Read-JsonFile $receipt
+        if ($tx.native -eq 2 -and $tx.phase -ceq 'starting' -and $tx.target -ceq $Digest -and
+            $tx.version -ceq $Build.version -and $tx.channel -ceq $Build.channel -and $tx.config -ceq (Get-Sha $Config)) { return }
+    }
+    $rules=Get-SourceRules $policy $Platform $Build.version
+    $item=Confirm-OfficialRelease $state $rules
+    $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
+    $null=[IO.Directory]::CreateDirectory($Directory)
+    try {
+        Expand-NodeTools $archive $Directory -DaemonOnly
+        Assert-That ((Get-Sha (Join-Path $Directory 'algod.exe')) -ceq $Digest) 'Installed dev daemon differs from published stable release'
+    } finally { Remove-Item -LiteralPath $Directory -Recurse -Force }
 }
 function Test-AssetRedirect([string]$Location,[string[]]$DeliveryBase) {
     foreach ($base in $DeliveryBase) {
@@ -399,7 +428,7 @@ function Read-Fully($Stream, [byte[]]$Buffer, [int]$Count) {
 }
 # Parse headers directly to validate type, length, names and duplicates before writing allowlisted files.
 # This also covers FUNC hosts running Windows PowerShell 5.1 without tar.exe.
-function Expand-NodeTools($Archive,$Directory) {
+function Expand-NodeTools($Archive,$Directory,[switch]$DaemonOnly) {
     # Only emit fixed local filenames. Never extract paths or links supplied by a tar.
     $allow = @('algod','goal','algoh','algotmpl','kmd','algokey','algocfg','diagcfg','carpenter','catchpointdump','netgoal','catchupsrv','msgpacktool','node_exporter','tealcut','tealdbg')
     $stream=[IO.File]::OpenRead($Archive)
@@ -428,7 +457,7 @@ function Expand-NodeTools($Archive,$Directory) {
                 Assert-That ($size -ge 0 -and $expanded -le 1536MB) 'Archive expansion limit'
                 $dest=$null
                 try {
-                    if ($name -cmatch '^bin/([a-z0-9_]+)\.exe$' -and $Matches[1] -cin $allow) {
+                    if ($name -cmatch '^bin/([a-z0-9_]+)\.exe$' -and $Matches[1] -cin $allow -and (!$DaemonOnly -or $Matches[1] -ceq 'algod')) {
                         Assert-That ($header[156] -in 0,48 -and $size -gt 0 -and $size -le 384MB) 'Invalid executable member'
                         $dest=[IO.File]::Open((Join-Path $Directory ($Matches[1]+'.exe')),'CreateNew','Write','None')
                     }
@@ -443,7 +472,7 @@ function Expand-NodeTools($Archive,$Directory) {
                 } finally { if ($dest) { $dest.Dispose() } }
                 Read-Fully $gzip $buffer ([int]((512-($size%512))%512))
             }
-            Assert-That ($count -lt 4096 -and [IO.File]::Exists((Join-Path $Directory 'algod.exe')) -and [IO.File]::Exists((Join-Path $Directory 'goal.exe'))) 'Missing binaries or archive limit exceeded'
+            Assert-That ($count -lt 4096 -and [IO.File]::Exists((Join-Path $Directory 'algod.exe')) -and ($DaemonOnly -or [IO.File]::Exists((Join-Path $Directory 'goal.exe')))) 'Missing binaries or archive limit exceeded'
         } finally { $gzip.Dispose() }
     } finally { $stream.Dispose() }
 }
@@ -521,9 +550,12 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
         Install-FileSet (Join-Path $work backup) $Tx.names
         $Tx.phase='stopping'; Write-AtomicJson $journal $Tx
     }
-    if ($Tx.phase -in 'stopping','rollback-starting') { $expected=$Tx.old; $version=$Tx.previous }
-    elseif ($Tx.phase -eq 'starting') { $expected=$Tx.target; $version=$Tx.version }
+    if ($Tx.phase -in 'stopping','rollback-starting') { $expected=$Tx.old; $version=$Tx.previous; $channel=$Tx.previous_channel }
+    elseif ($Tx.phase -eq 'starting') { $expected=$Tx.target; $version=$Tx.version; $channel=$Tx.channel }
     else { throw 'Unknown transaction phase' }
+    # Journals from earlier versions only authorized stable-channel binaries.
+    if ($null -eq $channel) { $channel='stable' }
+    Assert-That ($channel -cin 'stable','dev') 'Invalid journal build channel'
     Assert-That ((Get-Sha $binary) -ceq $expected) 'Unexpected installed daemon; inspect journal'
     Set-NodeService start
     $first=$null
@@ -535,7 +567,7 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
         try {
             Test-Layout
             $build=Get-NodeBuild
-            Assert-That ($build.channel -ceq 'stable' -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
+            Assert-That ($build.channel -ceq $channel -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
             $checkingSync=$true
             $observed=Get-SyncedRound
             if ($observed -gt $Tx.round) {

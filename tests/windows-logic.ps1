@@ -45,6 +45,37 @@ try {
     Expect-Failure { Test-OfficialRecord $record $rules @{urls=@($url);sha256=$sum} } 'official repository'
     $record.prerelease=$true
     Expect-Failure { Test-OfficialRecord $record $rules $release } 'published stable'
+    # Resolve an already-installed dev-labelled build from its exact stable tag.
+    & {
+        $state=Join-Path $tmp 'installed-proof'
+        $dir=New-Item -ItemType Directory -Force (Join-Path $state 'official-records-v1')
+        $file=Join-Path $dir.FullName ($rules.id+'-'+$rules.tag+'.json')
+        Write-AtomicJson $file $record
+        Expect-Failure { Confirm-OfficialRelease $state $rules } 'published stable'
+        $record.prerelease=$false
+        Write-AtomicJson $file $record
+        $asset=Confirm-OfficialRelease $state $rules
+        Assert-That ($asset.sha256 -ceq $published -and $asset.urls.Count -eq 1 -and $asset.urls[0] -ceq $url) 'Wrong installed release asset'
+        $other=Join-Path $state 'current'
+        function Get-VerifiedFile { return $path }
+        function Expand-NodeTools($Archive,$Directory,[switch]$DaemonOnly) {
+            Assert-That $DaemonOnly 'Expected daemon-only extraction'
+            Copy-Item $Archive (Join-Path $Directory 'algod.exe')
+        }
+        $build=@{version='5.1.1';channel='dev'}
+        Confirm-InstalledFuncBuild $build $sum 'windows-amd64-func' $other
+        Expect-Failure { Confirm-InstalledFuncBuild $build ('0'*64) 'windows-amd64-func' $other } 'differs from published'
+        $Config=$path
+        $prev=New-Item -ItemType Directory (Join-Path $state previous)
+        Write-AtomicJson (Join-Path $prev.FullName installed.json) @{native=2;phase='starting';target=$sum;version=$build.version;channel='dev';config=(Get-Sha $Config)}
+        [IO.File]::Delete($file)
+        function Request-ReleaseRecord { throw 'Release record unavailable' }
+        Confirm-InstalledFuncBuild $build $sum 'windows-amd64-func' $other
+        Expect-Failure { Confirm-InstalledFuncBuild $build ('0'*64) 'windows-amd64-func' $other } 'record unavailable'
+        $build.channel='beta'
+        Expect-Failure { Confirm-InstalledFuncBuild $build $sum 'windows-amd64-func' $other } 'build channel'
+        Assert-That (!(Test-Path $other)) 'Installed proof scratch survived'
+    }
     if ($LiveSources) {
         Confirm-OfficialRelease $tmp $rules $release
         $Archive=Get-VerifiedFile $tmp $published $release.urls 512MB $rules.cdn

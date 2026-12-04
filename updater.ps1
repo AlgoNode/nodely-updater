@@ -85,7 +85,7 @@ function Invoke-Update {
         $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
         $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
         $item=$manifest.artifacts."windows-$arch-func"
-        Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $gate.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
+        Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
         $rules=Get-SourceRules $policy "windows-$arch-func" $item.version
         Confirm-OfficialRelease $state $rules $item
         $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
@@ -103,9 +103,15 @@ function Invoke-Update {
             $drive=New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))
             Assert-That ($drive.AvailableFreeSpace -gt 6*$size+128MB) 'Insufficient free space'
         }
+        Confirm-InstalledFuncBuild $gate $old "windows-$arch-func" (Join-Path $work current)
         Expand-NodeTools $archive $stage
         $candidate=Join-Path $stage algod.exe
         Assert-That ((Get-Sha $candidate) -ceq $gate.target) 'Archive daemon digest mismatch'
+        # The archive has passed the stable release record and validator digest checks.
+        $banner=@(& $candidate -v)
+        $buildToken=if ($banner.Count -ge 2) { ($banner[1] -split ' ')[0] }
+        Assert-That ($LASTEXITCODE -eq 0 -and $buildToken -cin ($item.version+'.stable'),($item.version+'.dev')) 'Unexpected staged daemon build'
+        $channel=$buildToken.Split('.')[-1]
         $backupHashes=@{}
         $names=@(foreach ($f in Get-ChildItem -LiteralPath $stage -File) {
             $dest=Join-Path $cfg.binary_dir $f.Name
@@ -117,11 +123,9 @@ function Invoke-Update {
             }
         })
         if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; "Verified $($item.version); ready to apply"; return }
-        $banner=@(& $candidate -v)
-        Assert-That ($LASTEXITCODE -eq 0 -and $banner.Count -ge 2 -and ($banner[1] -split ' ')[0] -ceq ($item.version+'.stable')) 'Unexpected staged daemon build'
         Test-Layout; $fresh=Get-Decision
-        Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq 'stable' -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
-        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.localRound}
+        Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq $gate.channel -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
+        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
