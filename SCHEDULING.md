@@ -28,6 +28,8 @@ Arguments   --distribution Ubuntu --user root --exec /bin/bash /opt/nodely-updat
 
 Use the installed distribution name from `wsl.exe --list --quiet`. For a standalone node, substitute its Linux user. If systemd is disabled, select `--controller goal` for a standalone daemon with its normal startup already configured. For an official Linux package owned by the algorand service account, schedule the updater as root. It uses `runuser` for `goal` service control and root for the exact package transaction. On a cold WSL start the local node needs time to sync before it can authorize upgrades. Use the Windows trigger or the in-distro timer as your regular scheduler. [Microsoft WSL systemd documentation](https://learn.microsoft.com/windows/wsl/systemd)
 
+For continuous participation, verify that the WSL distribution stays running between polls. On the tested Windows 11 host, a scheduled poll succeeded and the daemon answered immediately afterward, but Windows listed the distribution as stopped 65 seconds after the last client exited. This happened with both systemd and standalone `goal`. From Windows, `wsl.exe --list --running` checks the distribution without starting it. [Windows acceptance results](TESTING.md#wsl2-on-the-windows-11-x64-host)
+
 ## macOS launchd
 
 Use [the launchd template](examples/launchd/org.nodely.updater.plist). Apple Silicon Homebrew commonly uses `/opt/homebrew`; Intel Homebrew commonly uses `/usr/local`.

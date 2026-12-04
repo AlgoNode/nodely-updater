@@ -1,0 +1,318 @@
+Windows 11 x64 acceptance, 2026-12-04
+Selected output from the disposable private-ledger runs. Timestamps ending in Z are UTC.
+The two SHA-256 lines within each WSL case are the daemon before and after the run.
+
+W1 native FUNC
+PASS apply /Platform, digest or version mismatch/ PID=9616
+PASS apply /No currently authorized/ PID=9616
+PASS apply /No currently authorized/ PID=9616
+PASS check /Conflicting validator gates/ PID=9616
+PASS apply /No currently authorized/ PID=9616
+PASS check /No currently authorized/ PID=9616
+PASS check /No currently authorized/ PID=9616
+PASS check /Disable FUNC automatic updates/ PID=9616
+PASS check /Adopted or shared FUNC installation/ PID=9616
+PASS check /Adopted or shared FUNC installation/ PID=9616
+PASS check /Unexpected API address/ PID=9616
+PASS check /Restrict state ACL/ PID=9616
+PASS two agreeing validators reach release validation
+PASS expired validator gate refused at 261 (expiry 260)
+Space-containing data path: service=Stopped algod children=0
+Original private ledger resumed: 294 -> 295
+PASS real FUNC wrapper + relocated physical data directory: configure and closed-gate apply
+PASS journal survived Windows restart; real FUNC service restarted; failed build health retained journal
+
+Native PowerShell checks
+PowerShell logic checks passed
+PASS locked Windows executable, original bytes retained, successful retry after unlock
+PASS invalid archive refused
+PASS verified release record can be reused offline
+PASS wrong digest and unlisted artifact URL refused with cached official record
+PASS recovery no_local_keys
+PASS recovery future_vote
+PASS recovery expired_vote
+PASS recovery effective_suspension
+PASS recovery gate_at_expiry
+PASS recovery gate_after_expiry
+PASS optional recovery on private genesis refused
+PASS concurrent apply refused with state lock held
+PASS synthetic mirror outage, second mirror recovery, corrupted cache and bad download refusal
+PASS wrong daemon PID and wrong loopback listener rejected
+Confirmed real wrapper launches ProgramData binary even with a second verified copy under the configured FUNC_DATA_DIR.
+
+task
+Principal  : SYSTEM
+Overlap    : IgnoreNew
+MissedTick : True
+Task state=Ready result=1
+
+task-localpolicy
+Principal  : SYSTEM
+Overlap    : IgnoreNew
+MissedTick : True
+Task state=Ready result=0
+PASS SYSTEM scheduled apply, task-local RemoteSigned, rotated log
+
+W2  Nodeup-QA-Ubuntu deb-nodekit
+2026-12-04T18:50:08Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:51:02Z Stopped: conflicting validator gates
+2026-12-04T18:51:26Z Verified 5.1.1; ready to apply
+2026-12-04T18:52:07Z Verified the installed daemon and advancing ledger
+2026-12-04T18:52:09Z Approved daemon already installed
+deb nodekit
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 50
+Genesis hash: cmoJXxJjlkzEugWUXurGpmT2jC/veO/sAW80jje53Hw=
+
+W3  Nodeup-QA-Alma rpm-nodekit
+2026-12-04T18:50:20Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:51:21Z Stopped: conflicting validator gates
+2026-12-04T18:51:35Z Verified 5.1.1; ready to apply
+2026-12-04T18:52:08Z Verified the installed daemon and advancing ledger
+2026-12-04T18:52:10Z Approved daemon already installed
+rpm nodekit
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 47
+Genesis hash: Sc2+A7Ce3KWdfqK3ghJlXmKtZG/t1udAvjqRzVXgFok=
+
+W4  Nodeup-QA-Ubuntu deb-systemd
+2026-12-04T18:56:58Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:57:53Z Stopped: conflicting validator gates
+2026-12-04T18:58:12Z Verified 5.1.1; ready to apply
+2026-12-04T18:58:40Z Verified the installed daemon and advancing ledger
+2026-12-04T18:58:41Z Approved daemon already installed
+deb systemd algorand@qa.service
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 51
+Genesis hash: KU8uO0zS0QsuqlylUieJ0nBxhxfq6vTcfqA0fPzZ6Ts=
+
+W5  Nodeup-QA-Alma rpm-systemd
+2026-12-04T18:56:43Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:57:41Z Stopped: conflicting validator gates
+2026-12-04T18:57:52Z Verified 5.1.1; ready to apply
+2026-12-04T18:58:22Z Verified the installed daemon and advancing ledger
+2026-12-04T18:58:23Z Approved daemon already installed
+rpm systemd algorand.service
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 48
+Genesis hash: +MmMt5pYKCWwJjaVoNtVm4MkDcXL6xNplqjbhh96Hso=
+
+W6  Nodeup-QA-Ubuntu-NoInit deb-goal
+2026-12-04T18:53:57Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:54:43Z Stopped: conflicting validator gates
+2026-12-04T18:54:58Z Verified 5.1.1; ready to apply
+2026-12-04T18:55:35Z Verified the installed daemon and advancing ledger
+2026-12-04T18:55:37Z Approved daemon already installed
+deb goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 52
+Genesis hash: eS02sPRvqOFwNHkTu5MQWHuQsqmszXNha1yeazd4Zgk=
+
+W7  Nodeup-QA-Alma-NoInit rpm-goal
+2026-12-04T18:53:07Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:53:58Z Stopped: conflicting validator gates
+2026-12-04T18:54:07Z Verified 5.1.1; ready to apply
+2026-12-04T18:54:27Z Verified the installed daemon and advancing ledger
+2026-12-04T18:54:28Z Approved daemon already installed
+rpm goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 46
+Genesis hash: 8e9eMjrxr1HDnv7VKWukLJA6Cu26e5MK3VP+g9EV2qw=
+
+W8  Nodeup-QA-Ubuntu-NoInit archive-goal
+2026-12-04T18:57:48Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T18:58:50Z Stopped: conflicting validator gates
+2026-12-04T18:59:22Z Verified 5.1.1; ready to apply
+2026-12-04T19:00:01Z Verified the installed daemon and advancing ledger
+2026-12-04T19:00:03Z Approved daemon already installed
+archive goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-test-archive-goal/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-test-archive-goal/archive/bin/algod
+Last committed block: 54
+Genesis hash: B5ynzYq9xnipdTABxg654MwnseP56BvK6GsQeFv3yqQ=
+
+W9  Nodeup-QA-Ubuntu archive-systemd
+2026-12-04T19:00:49Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T19:01:55Z Stopped: conflicting validator gates
+2026-12-04T19:02:17Z Verified 5.1.1; ready to apply
+Result=success
+ExecMainStatus=0
+2026-12-04T19:02:49Z Verified the installed daemon and advancing ledger
+2026-12-04T19:02:51Z Approved daemon already installed
+archive systemd algorand.service
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+Last committed block: 49
+Genesis hash: R2An0UQtwbAHn5lvqvqgCT7gBY47e9jNfS0hVnF+8R8=
+
+W10  Nodeup-QA-Alma func-systemd
+2026-12-04T19:00:24Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T19:01:14Z Stopped: conflicting validator gates
+2026-12-04T19:01:39Z Verified 5.1.1; ready to apply
+2026-12-04T19:02:18Z Verified the installed daemon and advancing ledger
+2026-12-04T19:02:20Z Approved daemon already installed
+func systemd algorand.service
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/share/func/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/share/func/bin/algod
+Last committed block: 53
+Genesis hash: z32IX4W6JYu34t5FzgU3t5VZHkdM5JSH9OVb+o60JQs=
+
+Compatible rollback  Nodeup-QA-Alma-NoInit rollback
+2026-12-04T19:01:20Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-04T19:02:39Z Stopped: conflicting validator gates
+2026-12-04T19:02:59Z Verified 5.0.5; ready to apply
+2026-12-04T19:03:23Z Verified the installed daemon and advancing ledger
+2026-12-04T19:03:24Z Approved daemon already installed
+2026-12-04T19:03:43Z Previous installation restored
+archive goal
+5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0  /var/tmp/nodeup-rollback-archive-goal/archive/bin/algod
+5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0  /var/tmp/nodeup-rollback-archive-goal/archive/bin/algod
+Last committed block: 54
+Genesis hash: Ek5TWdN2G3O9PSnsdFjNvOgcakEGie2/MYjF2TMfT/I=
+
+Ubuntu APT hold
+2026-12-04T19:06:10Z Stopped: algorand is held
+2026-12-04T19:06:21Z Verified 5.1.1; ready to apply
+2026-12-04T19:06:46Z Verified the installed daemon and advancing ledger
+2026-12-04T19:06:47Z Approved daemon already installed
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Last committed block: 54
+Genesis hash: oGRwAbsYSfiritFDFI8pNNwfhi+5g51I29RrSXBXipY=
+
+deb-cold
+Nodeup-QA-Ubuntu cold task poll 1 exit=1 state=Ready
+Nodeup-QA-Ubuntu cold task poll 2 exit=0 state=Ready
+2026-12-04T18:53:16Z Approved daemon already installed
+
+rpm-cold
+Nodeup-QA-Alma cold task poll 1 exit=1 state=Ready
+Nodeup-QA-Alma cold task poll 2 exit=0 state=Ready
+2026-12-04T18:53:11Z Approved daemon already installed
+
+archive-cold
+Nodeup-QA-Ubuntu-NoInit cold task poll 1 exit=1 state=Ready
+Nodeup-QA-Ubuntu-NoInit cold task poll 2 exit=0 state=Ready
+2026-12-04T19:00:38Z Approved daemon already installed
+
+idle
+scheduled apply exit=0
+Immediately after task: init-start=82323 algod-pid=35 start=82738 71 (exit=0)
+Listed as running 65 seconds later: False
+
+idle-systemd
+scheduled apply exit=0
+Immediately after task: init-start=94247 algod-pid=174 start=94556 51 (exit=0)
+Listed as running 65 seconds later: False
+
+foreground-2
+2026-12-04T19:04:57Z Stopped: stale ledger
+2026-12-04T19:05:03Z Approved daemon already installed
+Foreground Windows client present. Before: init-start=98665 algod-pid=97 start=98846 53. After 65 seconds: init-start=98665 algod-pid=97 start=98846 76.
+
+historic
+Two live sources agreed on mainnet round 67576918, hash BAISBGIZW5FZBKW2DCT5CPLXU7PS273MHT3JKJGH6NSOCC7V3RHA, and the sample application's creator and programs.
+
+public-probe-2
+https://mainnet-api.4160.nodely.dev round=67576932 http=200 {"rnd":67576932}
+https://mainnet-api.4160.nodely.dev round=67576948 http=200 {"rnd":67576948}
+https://mainnet-api.4160.nodely.dev round=67576943 http=200 {"rnd":67576943}
+https://algorand.drpc.org round=67576932 http=200 {"rnd":67576932}
+https://algorand.drpc.org round=67576948 http=200 {"rnd":67576948}
+https://algorand.drpc.org round=67576943 http=200 {"rnd":67576943}
+
+native-live-decision
+PASS Windows PowerShell live agreement at round 67577000, sample application and absent gate.
+
+wsl-public-trace
+PASS Nodeup-QA-Alma-NoInit real remote consensus at round 67576988 (sample application, zero-address no gate)
+
+wsl-public-second
+algod returned HTTP 400 for /v2/blocks/67576932?format=json&header-only=true
+
+wsl-public-final
+could not read a consistent ledger round
+
+gate-vectors
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+
+fail-vectors
+Shell failure scenarios passed
+
+clean-native
+Native test node, FUNC, and private ledgers removed.
+
+clean-scratch
+Verified native services, node data, test tasks, registered test distributions and test scratch removed.
+
+clean-wsl
+WSL 3.0.5 uninstall exit=0
+Microsoft-Windows-Subsystem-Linux restartNeeded=True state=Disabled
+VirtualMachinePlatform restartNeeded=True state=Disabled
+
+clean-verify
+Current boot UTC: 2026-12-04T18:46:21.5000000Z
+Microsoft-Windows-Subsystem-Linux=Disabled
+VirtualMachinePlatform=Disabled
+Test WSL and FUNC uninstall entries absent
+
+SHA-256 of files in the tested source bundle
+f78e7c766e89c0964d0af5df074edab86a5a667f8d6befb3077184cf77ede016  updater.sh
+11c286eb0fe6f1ba159b02251246c93e19ac8b5d8e3c967fb1be038695994792  updater.ps1
+2c4374ea33ddb09d37921c3c5f4729a9f2c32dfbf20e3df046bfb37b1ff8d45a  release.sh
+cc1e583e2cee4e1ed158da4a0f72bbf23129b5156cce1ea4e281fe29dffa089e  release-sources.json
+c2ef39e09593cca70be98a0fb0ab435b53e2eb3c3d4e812cd7d43794eafa7728  lib/VERSION
+395e0d563deb75d35146f8e5bfffffdeb81afa15ac50606bf13f8323128a204f  lib/contract-pins.json
+9e41812ab1cbd65515b8a8af5cd95941e459e3f0ce8c08e63e55b70fb22bc8da  lib/install.sh
+41a80d61d76cf66b0eb632cc5471c39d8cfa8c44afa8e8b578d221f25a41261a  lib/ledger.sh
+f6da8e26fa675f43360ee334d9080f51ba953aecd951005b83ae747f759f8536  lib/recovery.sh
+4c547ee22e54f2b5601df94d432340425e2903c6f59caeff0356a4b9df03f9fc  lib/sources.sh
+dc1c5799f3e147cb30ca64c4a1365ecacadbb60091c16bdf64c601cac1ce3449  lib/windows.ps1
+74ebf5a8ede17c3a50f03bccca4eac1bbaf652da61f092874a97495f40cea9c0  tests/windows-logic.ps1
+bb1775d259147e4ada59074207a8e6e4c2f47d87a9b1ce5649d2383a53cfa9f6  tests/gates.sh
+a334f5b8f8350bec93bf730bce1af82354364e2d170e628d12534c2977fd3b66  tests/failures.sh
+dab90009979e4c18097edeb4c47182586f243bf0d09908c082b28358dcd5df3a  tests/private-chain.sh
+
+Native FUNC retest on DOMOWY, fresh updaterqa private network
+PASS live FUNC 5.0.4 PID=4848 round=11 genesis=jMgFiwlSvJt6CxqweAx6Q2++Vm4q9nl/JbNh7R/ObRM= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Verified 5.0.5; ready to apply
+Verified the installed daemon and advancing ledger (5.0.5)
+PASS live FUNC 5.0.5 PID=9284 round=76 genesis=jMgFiwlSvJt6CxqweAx6Q2++Vm4q9nl/JbNh7R/ObRM= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS idempotent apply 5.0.5 PID=9284
+Previous installation restored
+PASS live FUNC 5.0.4 PID=11192 round=86 genesis=jMgFiwlSvJt6CxqweAx6Q2++Vm4q9nl/JbNh7R/ObRM= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Verified the installed daemon and advancing ledger (5.0.5)
+PASS live FUNC 5.0.5 PID=756 round=120 genesis=jMgFiwlSvJt6CxqweAx6Q2++Vm4q9nl/JbNh7R/ObRM= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+Verified 5.1.1; ready to apply
+
+Package signing key recovery on the same Windows 11 host using isolated Cygwin tools
+Passed existing signer, rotation, offline retry, unrelated signer and tampered package
+PASS published 5.1.1 rpm verified with cold key cache
+PASS verified embedded signature after importing only the package signer in disposable RPM database
+PASS published 5.1.1 deb verified with cold key cache
+PASS signed RPM transaction preflight with initially missing key, fixture dependencies, Cygwin --ignoreos.
+
+Native FUNC scheduled upgrade completed 2026-12-05 local time
+Task principal SYSTEM, opt-in RemoteSigned. The six-minute observer timed out during the swap. The original process completed.
+Scheduled worker exit=0
+PASS live FUNC 5.1.1 PID=7340 round=274 genesis=jMgFiwlSvJt6CxqweAx6Q2++Vm4q9nl/JbNh7R/ObRM= SHA256=FCFC845918D303E650D30D978E0DDD24248EBA684AF1681E53062F7F2D8EE69B
+PASS idempotent apply 5.1.1 PID=7340
+
+Native FUNC reverse compatibility test after cancellation at round 280
+5.1.1 -> 5.0.5 restored daemon SHA256 5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D.
+Algod refused startup: database schema version is 2, but algod only supports up to 1.
+Rollback journal phase=rollback-starting, service=Stopped.
+
+Final regression results
+Windows PowerShell 5.1 logic and real 5.1.1 archive checks passed.
+Release source policy checks passed with fixtures and with live GitHub and Algorand release channel.
+Detached package signatures, cold key cache, new signer, offline reuse and expired signature refusal passed.
+Published detached and embedded signatures verified in an initially empty RPM database.
+Cleanup verified removal of the native test services, private ledger, scheduled task and isolated Cygwin directory.
