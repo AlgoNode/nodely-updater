@@ -109,11 +109,52 @@ download_file() {
     [[ ( $resumed == true && $status == 206 ) || ( $resumed == false && $status == 200 ) ]]
 }
 
+# Return 2 only for an unknown signer. Other verification failures are final.
+check_detached_key() {
+    local verifier=$1 keyring=$2 signature=$3 artifact=$4 rc=0
+    "$verifier" --status-fd 1 --keyring "$keyring" "$signature" "$artifact" > "$tmp/sig-status" || rc=$?
+    if grep -Eq '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG) ' "$tmp/sig-status"; then
+        die "expired or invalid signing key"
+    fi
+    if grep -q '^\[GNUPG:\] NO_PUBKEY ' "$tmp/sig-status"; then return 2; fi
+    ((rc == 0)) && grep -q '^\[GNUPG:\] VALIDSIG ' "$tmp/sig-status" && ! grep -q '^\[GNUPG:\] ERRSIG ' "$tmp/sig-status"
+}
+
+fetch_vendor_key() {
+    local key_url=$1
+    [[ $key_url == https://* ]] || die "missing vendor signing key source"
+    local status vendor_home
+    vendor_home=$(mktemp -d "$tmp/vendor-gpg.XXXXXXXX") || die "cannot create signing key directory"
+    status=$(curl -q --globoff --proto '=https' -fsS --connect-timeout 12 --max-time 30 --max-filesize 1048576 \
+        -o "$tmp/vendor.pub" -w '%{http_code}' -- "$key_url") || die "vendor signing key unavailable"
+    [[ $status == 200 ]] || die "vendor signing key returned HTTP $status"
+    gpg --no-options --homedir "$vendor_home" --batch --import-options import-minimal --import "$tmp/vendor.pub" || die "invalid vendor signing key"
+    gpg --no-options --homedir "$vendor_home" --batch --export > "$tmp/vendor.gpg"
+    rm -rf "$vendor_home"
+    [[ -s $tmp/vendor.gpg ]] || die "empty vendor signing key"
+}
+
 verify_detached_signature() {
-    local ring=$1 signature=$2 artifact=$3 verifier
+    local ring=$1 signature=$2 artifact=$3 key_url=${4:-} verifier rc file dir
     verifier=$(command -v gpgv || command -v gpgv2) || die "missing gpgv"
-    [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"
-    "$verifier" --status-fd 1 --keyring "$ring" "$signature" "$artifact" > "$tmp/sig-status"
-    grep -q '^\[GNUPG:\] VALIDSIG ' "$tmp/sig-status" || die "missing valid release signature"
-    if grep -Eq '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ' "$tmp/sig-status"; then die "expired or invalid signing key"; fi
+    if [[ -n $ring && -n $key_url && $ring == /* && ! -e $ring && ! -L $ring ]]; then ring=''; fi
+    if [[ -n $ring ]]; then
+        [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"
+        if check_detached_key "$verifier" "$ring" "$signature" "$artifact"; then verified_ring=$ring; return 0; else rc=$?; fi
+        ((rc == 2)) || die "invalid release signature"
+    fi
+    [[ -n $key_url ]] || die "missing trusted release signing key"
+    dir=$state/vendor-keys
+    mkdir -p "$dir"
+    file="$dir/$(printf '%s' "$key_url" | openssl dgst -sha256 -r | cut -d' ' -f1).gpg"
+    if [[ -f $file ]]; then
+        if check_detached_key "$verifier" "$file" "$signature" "$artifact"; then verified_ring=$file; return 0; else rc=$?; fi
+        ((rc == 2)) || die "invalid release signature"
+    fi
+    fetch_vendor_key "$key_url"
+    check_detached_key "$verifier" "$tmp/vendor.gpg" "$signature" "$artifact" || die "vendor key does not verify release signature"
+    local staged
+    staged=$(mktemp "$dir/.key.XXXXXXXX")
+    cp "$tmp/vendor.gpg" "$staged"; mv -f "$staged" "$file"
+    verified_ring=$file
 }

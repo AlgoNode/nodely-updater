@@ -175,7 +175,13 @@ if [[ $controller == nodekit ]]; then
     unit=algorand.service
 fi
 if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true ]]; then
-    [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
+    if [[ $adapter =~ ^(deb|rpm)$ ]]; then
+        [[ -z $ring || $ring == /* ]] || die "use an absolute release signing keyring path"
+        if [[ -n $ring && ! -e $ring && ! -L $ring ]]; then ring=''; fi
+        [[ -z $ring || -f $ring ]] || die "invalid release signing keyring"
+    else
+        [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
+    fi
     command -v gpgv >/dev/null || command -v gpgv2 >/dev/null || die "missing gpgv"
 fi
 
