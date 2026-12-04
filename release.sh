@@ -59,7 +59,6 @@ state=$tmp
 while IFS= read -r key; do
     jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
     source_paths "$key" "$(jq -er .version "$tmp/item")"
-    check_source_urls "$tmp/item"
     official_record
 done < "$tmp/keys"
 manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"

@@ -76,13 +76,20 @@ function Get-SourceRules($Policy, [string]$Platform, [string]$Version) {
     }
     $base=Expand-Rule $Policy.asset_base
     $assets=@(foreach ($name in $entry[1..($entry.Count-1)]) { $base+(Expand-Rule $name) })
-    return @{assets=$assets; signatures=@($assets|ForEach-Object {$_+$Policy.signature_suffix})
+    return @{channel=$Policy.release_channel; assets=$assets; signatures=@($assets|ForEach-Object {$_+$Policy.signature_suffix})
         api=(Expand-Rule $Policy.release_api); cdn=@(foreach ($baseUrl in $Policy.delivery_base) { Expand-Rule $baseUrl }); id=$repo.id; tag="v$Version-stable"}
 }
-function Test-SourceList($Urls,$Allowed) {
+function Test-SourceList($Urls,$Allowed,[string]$Channel) {
     Assert-That ($Urls -is [array] -and $Urls.Count -in (1..8)) 'Invalid source URL list'
     foreach ($url in $Urls) {
-        Assert-That ($url -is [string] -and [Array]::IndexOf($Allowed,$url) -ge 0) 'URL is outside the local release whitelist'
+        Assert-That ($url -is [string]) 'URL is outside the local release whitelist'
+        if ([Array]::IndexOf($Allowed,$url) -ge 0) { continue }
+        $prefix=$Channel+'/'
+        Assert-That ($Channel -and $url.StartsWith($prefix,[StringComparison]::Ordinal)) 'URL is outside the local release whitelist'
+        $relative=$url.Substring($prefix.Length)
+        $filenames=@($Allowed|ForEach-Object {$_.Split('/')[-1]})
+        Assert-That ($relative -cmatch '\A([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\z' -and
+            $relative.Split('/')[-1] -cin $filenames) 'URL is outside the local release whitelist'
     }
 }
 function Test-OfficialRecord($Record,$Rules,$Item) {
@@ -118,11 +125,42 @@ function Request-ReleaseRecord($Rules) {
     } finally { $req.Dispose(); $cancel.Dispose() }
     return $record
 }
+function Get-RepositoryBlob($State,$Rules,$Blob,[long]$Limit) {
+    Assert-That ($Blob.sha256 -cmatch '\A[a-f0-9]{64}\z') 'Invalid release digest'
+    $repositoryUrls=@()
+    foreach ($url in $Blob.urls) {
+        if (!$Rules.channel -or !$url.StartsWith($Rules.channel+'/',[StringComparison]::Ordinal)) {
+            $repositoryUrls+=$url
+            continue
+        }
+        $dir=Join-Path $State 'official-channel-v1'
+        $null=[IO.Directory]::CreateDirectory($dir)
+        $key=Get-ProgramDigest ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($url)))
+        $marker=Join-Path $dir $key
+        if ([IO.File]::Exists($marker) -and (Read-JsonFile $marker).sha256 -ceq $Blob.sha256) { return }
+        $part=Join-Path $dir ([Guid]::NewGuid().ToString('N')+'.part')
+        try {
+            Receive-Artifact $url $part $Limit @()
+            Assert-That ((Get-Sha $part) -ceq $Blob.sha256) 'Release channel digest differs'
+            $cacheDir=Join-Path $State cache
+            $null=[IO.Directory]::CreateDirectory($cacheDir)
+            Move-Item -LiteralPath $part -Destination (Join-Path $cacheDir $Blob.sha256) -Force
+            Write-AtomicJson $marker @{sha256=$Blob.sha256}
+            return
+        } catch { Write-Warning "Release channel verification failed: $($_.Exception.Message)" }
+        finally { [IO.File]::Delete($part) }
+    }
+    Assert-That ($repositoryUrls.Count -gt 0) 'Release channel could not verify digest'
+    return @{sha256=$Blob.sha256;urls=$repositoryUrls}
+}
 function Confirm-OfficialRelease($State,$Rules,$Item) {
     $discover=$null -eq $Item
     if (!$discover) {
-        Test-SourceList $Item.urls $Rules.assets
-        if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures }
+        Test-SourceList $Item.urls $Rules.assets $Rules.channel
+        if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures $Rules.channel }
+        $blobs=@(Get-RepositoryBlob $State $Rules $Item 512MB
+            if ($null -ne $Item.signature) { Get-RepositoryBlob $State $Rules $Item.signature 1MB })
+        if (!$blobs.Count) { return }
     }
     $dir=Join-Path $State 'official-records-v1'
     $null=[IO.Directory]::CreateDirectory($dir)
@@ -135,7 +173,8 @@ function Confirm-OfficialRelease($State,$Rules,$Item) {
         Assert-That ($asset.Count -eq 1 -and $asset[0].digest -cmatch '^sha256:([a-f0-9]{64})$') 'Missing official Windows archive digest'
         $Item=@{sha256=$Matches[1];urls=$Rules.assets}
     }
-    Test-OfficialRecord $record $Rules $Item
+    if ($discover) { $blobs=@($Item) }
+    foreach ($blob in $blobs) { Test-OfficialRecord $record $Rules $blob }
     if (!$cached) { Write-AtomicJson $file $record }
     if ($discover) { return $Item }
 }
@@ -173,6 +212,7 @@ function Remove-StaleCache($Cache) {
     }
 }
 function Receive-Artifact($Url,$Part,[long]$Limit,$DeliveryBase) {
+    if ($policy.release_channel -and $Url.StartsWith($policy.release_channel+'/',[StringComparison]::Ordinal)) { $DeliveryBase=@() }
     $cancel=New-Object Threading.CancellationTokenSource(3600000)
     try {
         $uri=[uri]$Url

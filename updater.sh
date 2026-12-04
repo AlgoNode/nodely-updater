@@ -272,7 +272,6 @@ jq -e --arg t "$target" --arg c "$channel" --arg old "$version" '
   ((.version|split(".")|map(tonumber))>($old|split(".")|map(tonumber)))' "$tmp/item" >/dev/null || die "release mismatch or downgrade"
 newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
 source_paths "$platform-$arch-$adapter" "$newver"
-check_source_urls "$tmp/item"
 official_record
 fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum
 rm -rf "$work"; mkdir "$work"

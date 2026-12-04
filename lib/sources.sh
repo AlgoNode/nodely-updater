@@ -8,18 +8,49 @@ source_paths() {
       select($entry|type=="array" and length>=2) | .repositories[$entry[0]] as $repo |
       def expand: split("{version}")|join($v)|split("{repo}")|join($repo.slug)|split("{id}")|join($repo.id);
       (.asset_base|expand) as $base | [$entry[1:][] | $base+expand] as $assets |
-      {api:(.release_api|expand),cdn:(.delivery_base | if type=="string" then [.] else . end | map(expand) | select(length>0 and all(.[];startswith("https://") and endswith("/")))),id:$repo.id,tag:("v"+$v+"-stable"),
+      {channel:((.release_channel // "") + "/"),api:(.release_api|expand),cdn:(.delivery_base | if type=="string" then [.] else . end | map(expand) | select(length>0 and all(.[];startswith("https://") and endswith("/")))),id:$repo.id,tag:("v"+$v+"-stable"),
        assets:$assets,signatures:[$assets[] + $policy.signature_suffix]}' "$policy" > "$tmp/paths" ||
         die "unsupported platform or invalid local release whitelist"
 }
 check_source_urls() {
     jq -e --slurpfile rules "$tmp/paths" '
-      def allowed($list): type=="array" and length>=1 and length<=8 and all(.[]; type=="string" and (. as $u | $list|index($u)!=null));
+      def allowed($list):
+        type=="array" and length>=1 and length<=8 and all(.[]; . as $url | type=="string" and
+          (($list|index($url)!=null) or ($rules[0].channel as $base | ($base|startswith("https://")) and
+            startswith($base) and (ltrimstr($base)|test("^([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\z")) and
+            (($url|split("/")|last) as $name | any($list[]; (split("/")|last)==$name)))));
       (.urls|allowed($rules[0].assets)) and
       (.signature==null or (.signature.urls|allowed($rules[0].signatures)))' "$1" >/dev/null ||
         die "asset or signature URL is outside the local release whitelist"
 }
 official_record() {
+    local channel blob channel_url digest limit marker name github_urls
+    check_source_urls "$tmp/item"
+    channel=$(jq -er .channel "$tmp/paths")
+    echo '[]' > "$tmp/repository-blobs"
+    while IFS= read -r blob; do
+        digest=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}\\z"))' <<< "$blob") || die "invalid release digest"
+        limit=$(jq -r .limit <<< "$blob")
+        github_urls=$(jq -c --arg c "$channel" '[.urls[]|select(startswith($c)|not)]' <<< "$blob")
+        while IFS= read -r channel_url; do
+            name=$(printf '%s' "$channel_url" | openssl dgst -sha256 -r | cut -d' ' -f1)
+            mkdir -p "$state/official-channel-v1" "$state/cache"
+            marker="$state/official-channel-v1/$name"
+            if [[ -f $marker && $(cat "$marker") == "$digest" ]]; then continue 2; fi
+            rm -f "$tmp/channel-download"
+            if (ulimit -f "$((limit/1024+1))"; download_file "$channel_url" "$tmp/channel-download" "$limit" channel) &&
+               [[ -s $tmp/channel-download && $(wc -c < "$tmp/channel-download") -le $limit ]] &&
+               [[ $(openssl dgst -sha256 -r "$tmp/channel-download" | cut -d' ' -f1) == "$digest" ]]; then
+                mv -f "$tmp/channel-download" "$state/cache/$digest"
+                printf '%s\n' "$digest" > "$marker.tmp"; mv -f "$marker.tmp" "$marker"
+                continue 2
+            fi
+        done < <(jq -r --arg c "$channel" '.urls[]|select(startswith($c))' <<< "$blob")
+        [[ $github_urls != '[]' ]] || die "release channel could not verify $digest"
+        jq --arg s "$digest" --argjson u "$github_urls" '.+[{sha256:$s,urls:$u}]' "$tmp/repository-blobs" > "$tmp/next-blobs"
+        mv "$tmp/next-blobs" "$tmp/repository-blobs"
+    done < <(jq -c '(. + {limit:536870912}), (.signature|select(.!=null) + {limit:1048576})' "$tmp/item")
+    [[ $(cat "$tmp/repository-blobs") != '[]' ]] || return 0
     local api id tag file record code staged
     api=$(jq -er .api "$tmp/paths"); id=$(jq -er .id "$tmp/paths"); tag=$(jq -er .tag "$tmp/paths")
     mkdir -p "$state/official-records-v1"
@@ -33,13 +64,13 @@ official_record() {
         [[ $code == 200 ]] || die "official release API returned HTTP $code"
         record=$tmp/record
     fi
-    jq -e --slurpfile item "$tmp/item" --arg tag "$tag" '
+    jq -e --slurpfile blobs "$tmp/repository-blobs" --arg tag "$tag" '
       . as $record | def published:
         . as $blob | ($blob.sha256|type=="string" and test("^[0-9a-f]{64}\\z")) and
         all($blob.urls[]; . as $url | any($record.assets[];
             .state=="uploaded" and .browser_download_url==$url and .digest==("sha256:"+$blob.sha256)));
       .tag_name==$tag and .draft==false and .prerelease==false and
-      ($item[0]|published and (.signature==null or (.signature|published)))' "$record" >/dev/null ||
+      (all($blobs[0][]; published))' "$record" >/dev/null ||
         die "hash does not match the official repository release record"
     if [[ $record != "$file" ]]; then
         staged=$(mktemp "$state/official-records-v1/.record.XXXXXXXX")
@@ -65,6 +96,7 @@ download_file() {
         return 0
     fi
     [[ $kind == asset && $status =~ ^(301|302|303|307|308)$ ]] || return 1
+    if [[ -f $tmp/paths ]] && [[ $url == "$(jq -r '.channel // "unused:"' "$tmp/paths")"* ]]; then return 1; fi
     local allowed=false
     while IFS= read -r base; do
         [[ -n $base && $location == "$base"* ]] || continue
