@@ -9,6 +9,23 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 state=$tmp/state
 export GNUPGHOME=$tmp/keys
 mkdir -m 700 "$GNUPGHOME"
+if [[ ${1:-} == --rpm ]]; then
+    [[ $# -eq 3 ]] || die 'usage: --rpm PACKAGE SIGNATURE'
+    source "$root/lib/install.sh"
+    pkg=$2
+    work=$tmp/work
+    db=$tmp/systemdb
+    mkdir "$work" "$db"
+    key_url=$(jq -er .signing_keys.rpm "$root/release-sources.json")
+    verify_detached_signature "" "$3" "$pkg" "$key_url"
+    if rpm_signature_ok "$pkg" --dbpath "$db"; then die 'expected missing embedded RPM key'; fi
+    stage_rpm_signer "$pkg" "$verified_ring"
+    if rpm_signature_ok "$pkg" --dbpath "$db"; then die 'staging imported a system key'; fi
+    rpmkeys --dbpath "$db" --import "$work/rpm-key.asc"
+    rpm_signature_ok "$pkg" --dbpath "$db"
+    echo 'Passed published detached and embedded signatures in an initially empty RPM database'
+    exit 0
+fi
 key_url=$(jq -er .signing_keys.release "$root/release-sources.json")
 for key in Old New Unrelated; do
     gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "$key <test-$key@example.invalid>" ed25519 sign 0
