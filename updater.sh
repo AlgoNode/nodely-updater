@@ -1,26 +1,71 @@
 #!/bin/bash
 # macOS ships Bash 3.2. Keep the validator host entry point compatible with it.
-set -euo pipefail
+owner_of() { if [[ $os == Linux ]]; then stat -c %u "$1"; else stat -f %u "$1"; fi; }
+mode_of() { if [[ $os == Linux ]]; then stat -c %a "$1"; else stat -f %Lp "$1"; fi; }
+trusted_path() {
+    local p=$1 owner mode
+    # macOS places these three root-owned system aliases under /private.
+    if [[ $os == Darwin ]]; then
+        local alias
+        for alias in etc var tmp; do
+            if [[ $p == "/$alias/"* && -L /$alias && $(readlink "/$alias") == "private/$alias" ]]; then
+                p=/private$p
+                break
+            fi
+        done
+    fi
+    local leaf=$p
+    while [[ $p != / ]]; do
+        [[ ! -L $p ]] || die "symlink in privileged path: $p"
+        owner=$(owner_of "$p"); mode=$(mode_of "$p")
+        [[ $owner == 0 ]] || die "untrusted privileged path owner: $p"
+        if (( (8#$mode & 022) != 0 )); then
+            [[ $p != "$leaf" && -d $p && -k $p ]] || die "writable privileged path: $p"
+        fi
+        p=${p%/*}; [[ -n $p ]] || p=/
+    done
+}
+# Offline tests use the same path validation without running an updater action.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+set -Eeuo pipefail
 umask 077
 export LC_ALL=C
-die() { echo "Stopped: $*" >&2; exit 1; }
-log() { echo "$*"; }
+stamp() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+die() { echo "$(stamp) Stopped: $*" >&2; exit 1; }
+log() { echo "$(stamp) $*"; }
+trap 'echo "$(stamp) Command failed at ${BASH_SOURCE[0]}:$LINENO" >&2' ERR
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
+os=$(uname -s)
+policy=$root/release-sources.json
+if (( EUID == 0 )); then
+    trusted_path "$root"; trusted_path "$policy"; trusted_path "$root/lib/contract-pins.json"
+    for path in "$root/updater.sh" "$root"/lib/*.sh; do trusted_path "$path"; done
+fi
 # shellcheck source=lib/install.sh
 source "$root/lib/install.sh"
-policy=$root/release-sources.json
 # shellcheck source=lib/sources.sh
 source "$root/lib/sources.sh"
-os=$(uname -s)
 case "$os" in Linux|Darwin) ;; *) die "use updater.ps1 on Windows";; esac
 case $(uname -m) in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported architecture";; esac
 case "$os" in Linux) platform=linux;; Darwin) platform=darwin;; esac
-for cmd in jq curl openssl tar; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
+if [[ ${1:-} == version ]]; then cat "$root/lib/VERSION"; exit 0; fi
+for cmd in jq curl openssl tar gzip; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
+if [[ $os == Linux ]]; then command -v flock >/dev/null || die "missing flock"
+else
+    command -v shlock >/dev/null || die "missing shlock"
+    [[ -x /usr/sbin/lsof ]] || die "missing lsof"
+fi
+minimum_version() {
+    awk -v actual="$1" -v major="$2" -v minor="$3" 'BEGIN {split(actual,v,"."); exit !(v[1]+0>major || (v[1]+0==major && v[2]+0>=minor))}'
+}
+jq_version=$(jq --version); minimum_version "${jq_version#jq-}" 1 6 || die "jq 1.6 or newer required"
+curl_version=$(curl --version | awk 'NR==1 {print $2}'); minimum_version "$curl_version" 7 55 || die "curl 7.55 or newer required"
 hash_file() { openssl dgst -sha256 -binary < "$1" | od -An -v -tx1 | tr -d ' \n'; }
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 hex_b64() { printf '%s' "$1" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \n'; }
 cfg() { jq -er "$1" "$config"; }
-# shellcheck disable=SC2329
+# Called indirectly by the EXIT trap.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
     [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
@@ -32,10 +77,10 @@ trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH]'
-    echo '       updater.sh check|apply /absolute/path/to/node.json [--log-file /absolute/path/to/log]'
+    echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback) shift;; *) usage >&2; exit 2;; esac
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
@@ -83,6 +128,18 @@ configure() {
 }
 if [[ $action == configure ]]; then configure "$@"; config=$tmp/config
 else
+    if [[ $action == apply && ${2:-} == --splay ]]; then
+        [[ ${3:-} =~ ^[1-9][0-9]{0,3}$ && $3 -le 3600 ]] || die "splay must be 1 to 3600 seconds"
+        # Include the config path to spread multiple installations on one host.
+        identity=$(hostname)
+        if [[ $os == Darwin ]]; then
+            identity=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/"IOPlatformUUID"/ {print $4}')
+            [[ -n $identity ]] || die "cannot read host UUID for scheduler delay"
+        fi
+        slot=$(printf '%s\n' "$identity" "$1" | cksum | awk '{print $1}')
+        sleep "$((slot % $3))"
+        config_arg=$1; shift 3; set -- "$config_arg" "$@"
+    fi
     if [[ $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
@@ -90,6 +147,10 @@ else
         set -- "$1"
     fi
     [[ $# == 1 && -f $1 ]] || { usage >&2; exit 2; }; config=$1
+    if (( EUID == 0 )); then
+        [[ $config == /* ]] || config=$PWD/$config
+        trusted_path "$config"
+    fi
 fi
 data=$(cfg .data_dir); bin=$(cfg .binary_dir); state=$(cfg .state_dir); tokenfile=$(cfg .token_file)
 adapter=$(cfg .adapter); controller=$(cfg .controller); app=$(cfg .app_id); genesis=$(cfg .genesis_hash)
@@ -100,11 +161,12 @@ for path in "$data" "$bin" "$state" "$tokenfile"; do [[ $path == /* && $path != 
 [[ $url =~ ^http://(127\.0\.0\.1|\[::1\]):([0-9]{1,5})/?$ ]] || die "numeric loopback URL required"
 host=${BASH_REMATCH[1]}; configured_port=${BASH_REMATCH[2]}
 [[ $unit =~ ^[A-Za-z0-9@_.-]+\.service$ && $unit != -* && $label =~ ^[A-Za-z0-9_.-]+$ ]] || die "invalid service identifier"
-jq -e '.manifest_mirrors | type=="array" and length>=1 and length<=8 and all(.[];test("^https://[^[:space:]#@]+$"))' "$config" >/dev/null || die "invalid manifest mirror list"
+jq -e '.manifest_mirrors | type=="array" and length>=1 and length<=8 and all(.[];test("^https://[^[:space:]#@]+\\z"))' "$config" >/dev/null || die "invalid manifest mirror list"
 case "$os:$adapter:$controller" in
   Linux:func:systemd|Darwin:func:launchd|Linux:archive:goal|Linux:archive:systemd|Darwin:archive:goal|Darwin:archive:launchd|Linux:deb:systemd|Linux:rpm:systemd|Linux:deb:nodekit|Linux:rpm:nodekit|Linux:deb:goal|Linux:rpm:goal|Darwin:brew:nodekit|Darwin:brew:goal|Darwin:brew:launchd) ;;
   *) die "unsupported adapter/controller combination";;
 esac
+if [[ $action == apply || $action == rollback ]]; then check_scheduler; fi
 nodekit=''
 if [[ $controller == nodekit ]]; then
     nodekit=$(cfg .nodekit); [[ $nodekit == /* && -x $nodekit ]] || die "invalid NodeKit path"
@@ -112,7 +174,10 @@ if [[ $controller == nodekit ]]; then
 fi
 if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true ]]; then
     [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
+    command -v gpgv >/dev/null || command -v gpgv2 >/dev/null || die "missing gpgv"
 fi
+
+health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config") || die "health_timeout must be 1 to 86400 seconds"
 
 layout() {
     local net listeners fd inodes owner p
@@ -146,6 +211,7 @@ layout() {
     # Recheck ownership even for hand-edited configurations.
     discover "$bin" "$exe"; [[ $discovered == "$adapter" ]] || die "install ownership changed ($discovered)"
     if [[ $adapter == func ]]; then check_func; fi
+    if [[ $adapter == deb ]]; then check_debian_updates; fi
     if [[ $controller == goal ]]; then check_goal_owner; fi
     endpoint="http://$host:$port"
 }
@@ -178,7 +244,10 @@ jq -e '.format==1' "$state/nodely-state-v1" >/dev/null || die "unknown state for
 mkdir -p "$cache"
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
+if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
 if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; recover; exit 0; fi
+# Keep recently preseeded files available for offline gates and prune older inactive content.
+prune_cache
 layout; decision
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
@@ -188,7 +257,7 @@ manifest=${binding:64}
 fetch "$manifest" "$(jq -c --arg m "$manifest" '[.manifest_mirrors[]|rtrimstr("/")+"/"+$m+".json"]' "$config")" 1048576
 jq -se --arg k "$platform-$arch-$adapter" 'select(length==1)|.[0]|select(.schema==1)|.artifacts[$k] // error("missing platform")' "$cache/$manifest" > "$tmp/item"
 jq -e --arg t "$target" --arg c "$channel" --arg old "$version" '
-  .algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) and
+  .algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")) and
   ((.version|split(".")|map(tonumber))>($old|split(".")|map(tonumber)))' "$tmp/item" >/dev/null || die "release mismatch or downgrade"
 newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
 source_paths "$platform-$arch-$adapter" "$newver"
@@ -197,7 +266,7 @@ official_record
 fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum
 rm -rf "$work"; mkdir "$work"
 size=$(wc -c < "$artifact"); avail=$(df -Pk "$work" | awk 'END{print $4}')
-((avail*1024 > size*3+134217728)) || die "insufficient staging space"
+((avail*1024 > size*6+134217728)) || die "insufficient staging space"
 prepare
 if [[ $action == check ]]; then rm -rf "$work"; log "Verified $newver; ready to apply"; exit 0; fi
 if [[ -e $work/files/algod ]]; then
@@ -212,6 +281,7 @@ oldpid=$pid
 jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
   --argjson r "$round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
   '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+if [[ $adapter == brew ]]; then check_brew_formula; fi
 phase stopping
 set +e
 (

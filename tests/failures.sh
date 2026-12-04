@@ -3,6 +3,7 @@
 set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/updater.sh"
 source "$root/lib/install.sh"
 source "$root/lib/sources.sh"
 source "$root/lib/recovery.sh"
@@ -13,10 +14,21 @@ hash_file() { openssl dgst -sha256 -binary < "$1" | od -An -v -tx1 | tr -d ' \n'
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 if [[ $# == 0 ]]; then
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-    for positive in mirrors rollback service-lock; do bash "$0" "$positive" "$tmp"; done
-    for negative in dns truncated unsafe changed after-activation expired pacman; do
+    for positive in mirrors partial-resume cache-prune rollback brew-recovery deb-excluded service-lock archive paths; do bash "$0" "$positive" "$tmp"; done
+    for negative in dns truncated unsafe changed after-activation expired pacman deb-auto deb-wrong-case unsafe-path archive-link; do
         if bash "$0" "$negative" "$tmp" > "$tmp/result" 2>&1; then die "$negative unexpectedly passed"; fi
-        grep -Eq 'Stopped:|expired|BAD signature' "$tmp/result" || { cat "$tmp/result"; exit 1; }
+        case $negative in
+            dns|truncated) expected="all mirrors failed verification or download";;
+            unsafe) expected="invalid HTTPS mirrors";;
+            changed) expected="pre-whitelist transaction or configuration changed; inspect journal";;
+            after-activation) expected="incomplete installation; inspect package and journal";;
+            expired) expected="expired or invalid signing key";;
+            pacman) expected="pacman owns $tmp/pacman/bin/algod (algorand); unsupported package manager";;
+            deb-auto|deb-wrong-case) expected="exclude algorand in Unattended-Upgrade::Package-Blacklist before enabling gated updates";;
+            unsafe-path) expected="symlink in privileged path: $tmp/unsafe-path/link";;
+            archive-link) expected="non-regular archive member";;
+        esac
+        grep -Fxq "Stopped: $expected" "$tmp/result" || { cat "$tmp/result"; exit 1; }
     done
     for probe in stalled stale catching-up; do
         if bash "$0" "$probe" "$tmp" > "$tmp/result" 2>&1; then die "$probe unexpectedly passed"; fi
@@ -61,6 +73,19 @@ case $scenario in
         esac > "$2"
     }
     recover;;
+ paths) trusted_path /usr/bin;;
+ unsafe-path) ln -s /usr/bin "$tmp/link"; trusted_path "$tmp/link";;
+ archive|archive-link)
+    mkdir -p "$tmp/release/bin"
+    cp "$tmp/source" "$tmp/release/bin/algod"
+    if [[ $scenario == archive ]]; then cp "$tmp/source" "$tmp/release/bin/goal"
+    else ln -s algod "$tmp/release/bin/goal"; fi
+    artifact=$tmp/node.tar.gz; target=$sum
+    cp "$tmp/source" "$bin/algod"
+    tar -czf "$artifact" -C "$tmp/release" bin
+    stage_archive
+    cmp "$work/files/algod" "$bin/algod"; cmp "$work/backup/algod" "$bin/algod"
+    [[ $(cat "$work/names") == algod ]];;
  service-lock)
     controller=goal
     cat > "$bin/goal" <<'GOAL'
@@ -74,9 +99,37 @@ GOAL
     if flock -n "$tmp/lock" true; then die "parent lost lock"; fi
     exec 9>&-
     flock -n "$tmp/lock" true;;
+ deb-auto|deb-excluded|deb-wrong-case)
+    apt-config() {
+        echo 'Unattended-Upgrade::Allowed-Origins:: "Algorand:stable";'
+        if [[ $scenario == deb-wrong-case ]]; then echo 'Unattended-Upgrade::Package-Blacklist:: "^ALGORAND$";'; fi
+        if [[ $scenario == deb-excluded ]]; then echo 'Unattended-Upgrade::Package-Blacklist:: "^algorand$";'; fi
+    }
+    check_debian_updates;;
  pacman)
     pacman() { echo algorand; }
     FUNC_DATA_DIR=$tmp discover "$bin" "$bin/algod";;
+ partial-resume)
+    printf app > "$cache/$sum.part"
+    curl() {
+        local out='' range=false head=false arg
+        while (($#)); do
+            arg=$1; shift
+            case $arg in -o) out=$1; shift;; --head) head=true;; -C) [[ $1 == - ]]; range=true; shift;; esac
+        done
+        if [[ $head == true ]]; then printf '302 https://cdn.invalid/repo/asset?sig=yes'; return; fi
+        [[ $range == true && $(cat "$out") == app ]] || return 1
+        tail -c +4 "$tmp/source" >> "$out"; printf 206
+    }
+    echo '{"cdn":["https://cdn.invalid/repo/"]}' > "$tmp/paths"
+    fetch "$sum" '["https://fixture/archive"]' 10240 asset
+    cmp "$cache/$sum" "$tmp/source"
+    [[ ! -e $cache/$sum.part ]];;
+ cache-prune)
+    touch "$cache/$sum" "$cache/$sum.part" "$cache/.download.old" "$cache/operator-file"
+    touch -t 200101010101 "$cache/$sum.part" "$cache/.download.old" "$cache/operator-file"
+    prune_cache
+    [[ -f $cache/$sum && -f $cache/operator-file && ! -e $cache/.download.old && ! -e $cache/$sum.part ]];;
  mirrors|dns|truncated|unsafe)
     curl() {
         local out='' url=''
@@ -100,15 +153,21 @@ GOAL
     sig=$(hash_file "$artifact.sig"); cp "$artifact.sig" "$cache/$sig"
     jq -n --arg s "$sig" '{signature:{sha256:$s,urls:[]}}' > "$tmp/item"
     verify_sig;;
- rollback|changed|after-activation)
+ brew-recovery|rollback|changed|after-activation)
     mkdir "$work/backup"; echo old > "$work/backup/algod"; echo new > "$bin/algod"; echo algod > "$work/names"
     wanted=$(hash_file "$work/backup/algod")
     jq -n --arg c "$(hash_file "$config")" --arg o "$wanted" '{native:2,config:$c,old:$o,previous:"1.0.0",target:("a"*64),version:"2.0.0",round:3}' > "$work/plan"
     phase swapping
+    if [[ $scenario == rollback ]]; then echo "$$" > "$data/algod.pid"; fi
+    if [[ $scenario == brew-recovery ]]; then
+        adapter=brew
+        cp "$work/backup/algod" "$bin/algod"
+        phase package
+    fi
     if [[ $scenario == changed ]]; then echo changed >> "$config"; fi
     if [[ $scenario == after-activation ]]; then phase starting; fi
-    start_if_needed() { :; }
+    start_if_needed() { touch "$tmp/started"; }
     health() { [[ $(hash_file "$bin/algod") == "$1" && $2 == 1.0.0 ]]; }
     recover
-    [[ ! -e $journal && $(hash_file "$bin/algod") == "$wanted" ]];;
+    [[ -f $tmp/started && ! -e $journal && $(hash_file "$bin/algod") == "$wanted" ]];;
 esac

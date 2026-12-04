@@ -1,0 +1,244 @@
+{
+  "base": {
+    "keys": [
+      {
+        "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "key": {
+          "vote-first-valid": 1,
+          "vote-last-valid": 20
+        },
+        "effective-first-valid": 1,
+        "effective-last-valid": 20
+      }
+    ],
+    "approved": [
+      {
+        "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "value": {
+          "type": 1,
+          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      }
+    ],
+    "accounts": {
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
+        "round": 10,
+        "app-local-state": {
+          "id": 1,
+          "key-value": [
+            {
+              "key": "dGFyZ2V0",
+              "value": {
+                "type": 1,
+                "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+              }
+            },
+            {
+              "key": "YXBwcm92YWw=",
+              "value": {
+                "type": 1,
+                "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+              }
+            },
+            {
+              "key": "dW50aWw=",
+              "value": {
+                "type": 2,
+                "uint": 15
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "active",
+      "expect": "target"
+    },
+    {
+      "name": "expired",
+      "accounts": {
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {
+                "key": "dGFyZ2V0",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                }
+              },
+              {
+                "key": "YXBwcm92YWw=",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                }
+              },
+              {
+                "key": "dW50aWw=",
+                "value": {
+                  "type": 2,
+                  "uint": 9
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": "closed"
+    },
+    {
+      "name": "revoked",
+      "approved": [],
+      "expect": "closed"
+    },
+    {
+      "name": "conflicting",
+      "keys": [
+        {
+          "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "key": {
+            "vote-first-valid": 1,
+            "vote-last-valid": 20
+          },
+          "effective-first-valid": 1,
+          "effective-last-valid": 20
+        },
+        {
+          "address": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "key": {
+            "vote-first-valid": 1,
+            "vote-last-valid": 20
+          },
+          "effective-first-valid": 1,
+          "effective-last-valid": 20
+        }
+      ],
+      "approved": [
+        {
+          "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "value": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        },
+        {
+          "key": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE=",
+          "value": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        }
+      ],
+      "accounts": {
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {
+                "key": "dGFyZ2V0",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                }
+              },
+              {
+                "key": "YXBwcm92YWw=",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                }
+              },
+              {
+                "key": "dW50aWw=",
+                "value": {
+                  "type": 2,
+                  "uint": 15
+                }
+              }
+            ]
+          }
+        },
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {
+                "key": "dGFyZ2V0",
+                "value": {
+                  "type": 1,
+                  "bytes": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
+                }
+              },
+              {
+                "key": "YXBwcm92YWw=",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                }
+              },
+              {
+                "key": "dW50aWw=",
+                "value": {
+                  "type": 2,
+                  "uint": 15
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": "error",
+      "error": "conflicting validator gates"
+    },
+    {
+      "name": "malformed",
+      "accounts": {
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {
+                "key": "dGFyZ2V0",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                }
+              },
+              {
+                "key": "YXBwcm92YWw=",
+                "value": {
+                  "type": 1,
+                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expect": "error",
+      "error": "malformed gate"
+    },
+    {
+      "name": "unregistered",
+      "keys": [
+        {
+          "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "key": {
+            "vote-first-valid": 1,
+            "vote-last-valid": 20
+          }
+        }
+      ],
+      "expect": "target"
+    }
+  ]
+}

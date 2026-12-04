@@ -11,6 +11,7 @@ deb)
     apt-get install -y --no-install-recommends jq curl openssl gpgv ca-certificates adduser apt-utils
     echo '23cb80280a2c925896b01dd97e1b279fec24992a8b67e6172fe47e775895215b  /fixtures/algorand_stable_linux-amd64_5.0.5.deb' | sha256sum -c -
     dpkg -i /fixtures/algorand_stable_linux-amd64_5.0.5.deb
+printf '%s\n' 'Unattended-Upgrade::Package-Blacklist { "^algorand$"; };' > /etc/apt/apt.conf.d/99-nodely-updater
     cp /fixtures/release.gpg .
     artifact=/fixtures/algorand_stable_linux-amd64_5.1.1.deb
     ;;
@@ -31,5 +32,7 @@ if [ "$1" = deb ]; then
     fi
     echo 'Verified Python is absent from the Debian node'
 fi
+cp -R /fixtures/src /lab/updater
+chown -R root:root /lab/updater
 goal network create -r /lab/net -t /fixtures/template.json -n updaterqa -s
-bash /fixtures/src/tests/private-chain.sh /lab /usr/bin "$artifact" "$1"
+bash /lab/updater/tests/private-chain.sh /lab /usr/bin "$artifact" "$1"

@@ -8,7 +8,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 policy=$root/release-sources.json
 state=$tmp/state
 source_paths linux-amd64-deb 5.1.1
-url=$(jq -er '.assets[0]' "$tmp/paths"); cdn=$(jq -er .cdn "$tmp/paths")
+url=$(jq -er '.assets[0]' "$tmp/paths"); cdn=$(jq -er '.cdn[0]' "$tmp/paths")
 sum=229e86c02dd3a91999b0b836f3ee6bd05cc8d97cd29e8b2e971e75746ed01650
 sig=bbe601506a27ca51e56f4b2c51a2c5f212b717ff30bd30da611b3414dbbd3876
 jq -n --arg url "$url" --arg s "$sum" --arg sig "$sig" \
@@ -34,10 +34,26 @@ echo fixture > "$tmp/archive/bin/algod"
 tar -czf "$tmp/node.tar.gz" -C "$tmp/archive" bin
 archive_url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
 publish=("$root/release.sh" "$tmp/node.tar.gz" --platform linux-amd64-archive --version 5.1.1 --output "$tmp/catalog")
-"${publish[@]}" --url "$archive_url" > /dev/null
-refuse "${publish[@]}" --url 'https://other.invalid/binary'
-jq '.artifacts["linux-arm64-archive"]=.artifacts["linux-amd64-archive"]' "$tmp"/catalog/*.json > "$tmp/extended"
-refuse "${publish[@]}" --url "$archive_url" --extend "$tmp/extended"
+(
+    # Isolate the publisher's transport while keeping its real release-record checks.
+    fixture_url=$archive_url
+    fixture_digest=$(openssl dgst -sha256 -r "$tmp/node.tar.gz" | cut -d' ' -f1)
+    export fixture_url fixture_digest
+    curl() {
+        local file=''
+        while (($#)); do case "$1" in -o) file=$2; shift 2;; *) shift;; esac; done
+        jq -n --arg url "$fixture_url" --arg digest "$fixture_digest" '{tag_name:"v5.1.1-stable",draft:false,prerelease:false,assets:[{state:"uploaded",browser_download_url:$url,digest:("sha256:"+$digest)}]}' > "$file"
+        printf 200
+    }
+    export -f curl
+    "${publish[@]}" --url "$archive_url" > /dev/null
+    refuse "${publish[@]}" --url 'https://other.invalid/binary'
+    jq '.artifacts["linux-arm64-archive"]=.artifacts["linux-amd64-archive"]' "$tmp"/catalog/*.json > "$tmp/extended"
+    refuse "${publish[@]}" --url "$archive_url" --extend "$tmp/extended"
+    fixture_digest=$(printf '%064d' 0)
+    refuse "${publish[@]}" --url "$archive_url"
+    grep -Fq 'official repository release record' "$tmp/refusal"
+)
 
 # Test the actual HTTP handling with a recording transport; no rejected hop may be requested.
 test_hop() (
@@ -50,7 +66,7 @@ test_hop() (
         if [[ $destination == "$url" ]]; then printf '302 %s' "$test_location"; else printf '%s' "$test_second"; fi
     }
     if download_file "$url" "$tmp/out" 4096 "$test_kind"; then [[ $want == pass ]]; else [[ $want == fail ]]; fi
-    if [[ $test_location == "${cdn}a-b?sig=ok" && $test_kind == asset ]]; then [[ $(wc -l < "$tmp/requests") == 2 ]]
+    if [[ $want == pass || ( $test_location == "${cdn}a-b?sig=ok" && $test_kind == asset ) ]]; then [[ $(wc -l < "$tmp/requests") == 2 ]]
     else [[ $(wc -l < "$tmp/requests") == 1 ]]; fi
 )
 test_hop "${cdn}a-b?sig=ok" asset 200 pass
@@ -59,6 +75,12 @@ test_hop "${cdn}a-b?sig=ok" manifest 200 fail
 test_hop 'https://other.invalid/file' asset 200 fail
 test_hop "${cdn/191266671/999}a-b?sig=ok" asset 200 fail
 test_hop "${cdn}../other?sig=ok" asset 200 fail
+
+jq '.cdn+=["https://alternate.invalid/repo/"]' "$tmp/paths" > "$tmp/multiple"; mv "$tmp/multiple" "$tmp/paths"
+test_hop 'https://alternate.invalid/repo/a-b?sig=ok' asset 200 pass
+for mock_status in 403 429; do
+    ( curl() { printf '%s' "$mock_status"; }; refuse official_record; grep -Fq "rate limit (HTTP $mock_status)" "$tmp/refusal" )
+done
 
 if [[ ${1:-} == --live ]]; then
     official_record

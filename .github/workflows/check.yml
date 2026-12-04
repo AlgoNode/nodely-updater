@@ -1,0 +1,23 @@
+name: Updater checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned TEAL compiler
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo node.tar.gz -L https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
+          echo 'd4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  node.tar.gz' | sha256sum -c
+          tar xzf node.tar.gz bin/goal
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: bash tests/check.sh
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: .\tests\windows-logic.ps1

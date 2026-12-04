@@ -6,7 +6,7 @@
   },
   "release_api": "https://api.github.com/repos/{repo}/releases/tags/v{version}-stable",
   "asset_base": "https://github.com/{repo}/releases/download/v{version}-stable/",
-  "delivery_base": "https://release-assets.githubusercontent.com/github-production-release-asset/{id}/",
+  "delivery_base": ["https://release-assets.githubusercontent.com/github-production-release-asset/{id}/"],
   "signature_suffix": ".sig",
   "platforms": {
     "linux-amd64-deb": ["algorand", "algorand_stable_linux-amd64_{version}.deb"],

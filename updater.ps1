@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile
@@ -26,6 +26,11 @@ function Invoke-Update {
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
     } else { $cfg=Read-JsonFile $Config }
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
+    $healthTimeout=600
+    if ($null -ne $cfg.health_timeout) {
+        $healthTimeout=Get-UInt $cfg.health_timeout
+        Assert-That ($healthTimeout -ge 1 -and $healthTimeout -le 86400) 'health_timeout must be 1 to 86400 seconds'
+    }
     foreach ($p in @($cfg.binary_dir,$cfg.data_dir,$cfg.state_dir,$cfg.token_file)) {
         Assert-That ($p -match '^[A-Z]:[\\/]' -and [IO.Path]::GetFullPath($p).TrimEnd('\') -eq $p.TrimEnd('\')) 'Use normalized absolute local paths'
     }
@@ -44,6 +49,9 @@ function Invoke-Update {
     Test-PrivateDirectory $state
     $lock=[IO.File]::Open((Join-Path $state 'lock'),'OpenOrCreate','ReadWrite','None')
     try {
+        foreach ($f in Get-ChildItem -LiteralPath $cfg.binary_dir -Filter 'nodely-*.part*' -File -Force) {
+            if ($f.Name -cmatch '\Anodely-[0-9a-f]{32}\.part(?:\.bak)?\z') { [IO.File]::Delete($f.FullName) }
+        }
         $marker=Join-Path $state 'nodely-state-v1'
         if (!(Test-Path -LiteralPath $marker)) {
             foreach ($f in Get-ChildItem -Force -LiteralPath $state) { Assert-That ($f.Name -in 'cache','lock') 'Select an empty dedicated state directory' }
@@ -51,15 +59,17 @@ function Invoke-Update {
         }
         Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
         $work=Join-Path $state work; $journal=Join-Path $state transaction.json; $binary=Join-Path $cfg.binary_dir algod.exe
+        if ($Action -eq 'rollback') { Start-OperatorRollback; return }
         if (Test-Path -LiteralPath $journal) {
             Assert-That ($Action -eq 'apply') 'Interrupted transaction; use apply for recovery'
-            Resume-Transaction (Read-JsonFile $journal); return
+            Resume-Transaction (Read-JsonFile $journal) $healthTimeout; return
         }
+        $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
+        Remove-StaleCache $cache
         Test-Layout; $gate=Get-Decision
         if (!$gate.target) { 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { 'Approved daemon already installed'; return }
-        $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
         $digest=$gate.binding.Substring(64)
         $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
         $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
@@ -80,16 +90,18 @@ function Invoke-Update {
         $size=(Get-Item -LiteralPath $archive).Length
         foreach ($p in $state,$cfg.binary_dir) {
             $drive=New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))
-            Assert-That ($drive.AvailableFreeSpace -gt 3*$size+128MB) 'Insufficient free space'
+            Assert-That ($drive.AvailableFreeSpace -gt 6*$size+128MB) 'Insufficient free space'
         }
         Expand-NodeTools $archive $stage
         $candidate=Join-Path $stage algod.exe
         Assert-That ((Get-Sha $candidate) -ceq $gate.target) 'Archive daemon digest mismatch'
+        $backupHashes=@{}
         $names=@(foreach ($f in Get-ChildItem -LiteralPath $stage -File) {
             $dest=Join-Path $cfg.binary_dir $f.Name
             if ([IO.File]::Exists($dest)) {
                 Assert-That (!((Get-Item -LiteralPath $dest).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected binary reparse point'
                 Copy-Durable $dest (Join-Path $backup $f.Name)
+                $backupHashes[$f.Name]=Get-Sha (Join-Path $backup $f.Name)
                 $f.Name
             }
         })
@@ -98,7 +110,7 @@ function Invoke-Update {
         Assert-That ($LASTEXITCODE -eq 0 -and $banner.Count -ge 2 -and ($banner[1] -split ' ')[0] -ceq ($item.version+'.stable')) 'Unexpected staged daemon build'
         Test-Layout; $fresh=Get-Decision
         Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq 'stable' -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
-        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
+        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;target=$gate.target;version=$item.version;round=$fresh.round}
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
@@ -109,11 +121,12 @@ function Invoke-Update {
             Install-FileSet $stage $names
             Assert-That ((Get-Sha $binary) -ceq $tx.target) 'Installed daemon mismatch'
             $tx.phase='starting'; Write-AtomicJson $journal $tx
-        } catch { $failure=$_; Resume-Transaction (Read-JsonFile $journal); throw $failure }
-        Resume-Transaction $tx
+        } catch { $failure=$_; Resume-Transaction (Read-JsonFile $journal) $healthTimeout; throw $failure }
+        Resume-Transaction $tx $healthTimeout
     } finally { $lock.Dispose() }
 }
 try {
+    if ($Action -eq 'version') { (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib/VERSION') -Raw).Trim(); return }
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
     if ($LogFile) {
