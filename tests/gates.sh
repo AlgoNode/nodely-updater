@@ -18,24 +18,50 @@ hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 hex_b64() { printf '%s' "$1" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'; }
 app=1; creator=fixture
 genesis=fixture-genesis
-recovery_endpoint=https://whitelist.example
+recovery_endpoints=(https://first.example https://second.example)
+first_offline=false; second_fault=; local_catchup=0; account_status=Online
 local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
-public_api() { fixture_api public "$@"; }
+public_api() { fixture_api "$recovery_endpoint" "$@"; }
 fixture_api() {
     local source=$1 route=$2 out=$3 r=10 stalled=$local_stalled age=$local_age network=$genesis
     echo "$source $route" >> "$tmp/requests"
-    if [[ $source == public ]]; then
+    if [[ $source != local ]]; then
         [[ $route != /v2/participation ]] || die 'participation requested remotely'
         stalled=$public_stalled; age=0; network=$remote_genesis
     elif [[ $stalled == true ]]; then r=5; fi
+    local hash catchup=0
+    if [[ $source == local ]]; then catchup=$local_catchup; fi
+    if [[ $source == "${recovery_endpoints[0]}" && $first_offline == true ]]; then die 'first endpoint unavailable'; fi
+    hash=$(printf 'A%.0s' {1..52})
+    if [[ $source == "${recovery_endpoints[1]}" ]]; then
+        case $second_fault in
+            offline) die 'second endpoint unavailable';;
+            hash) hash=${hash/A/B};;
+            round) r=11;;
+        esac
+    fi
+    local view="$tmp/case"
+    if [[ $source == "${recovery_endpoints[1]}" && -f $tmp/second-view ]]; then view="$tmp/second-view"; fi
     case $route in
+        /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
         /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($(date +%s)-age))" '{block:{rnd:$r,ts:$t}}';;
-        /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$tmp/case";;
-        /v2/participation) jq .keys "$tmp/case";;
-        /v2/accounts/*) local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$tmp/case";;
-        /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" '{"last-round":$r,"catchup-time":0,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
+        /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
+        /v2/participation) jq .keys "$view";;
+        /v2/accounts/*/applications/1)
+            [[ $source == local ]] || die 'unsupported public subresource'
+            local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$view";;
+        /v2/accounts/*)
+            local addr=${route#/v2/accounts/} fault=''
+            if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
+            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" '
+              [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
+              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
+              if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
+              elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
+              elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
+        /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" --argjson catchup "$catchup" '{"last-round":$r,"catchup-time":$catchup,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
         *) die "unexpected route $route";;
     esac > "$out"
 }
@@ -59,12 +85,48 @@ echo 'Shared gate vectors passed'
 jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 : > "$tmp/requests"
 mainnet_recovery=true; decision
-if grep -q '^public ' "$tmp/requests"; then die 'healthy node used public endpoint'; fi
+if grep -q '^https:' "$tmp/requests"; then die 'healthy node used public endpoint'; fi
+local_catchup=100; account_status=Offline
+decision
+[[ $target == "$(printf '%064d' 0)" ]]
+for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done
+first_offline=true
+if (decision) > "$tmp/result" 2>&1; then die 'accepted unavailable first endpoint'; fi
+grep -Fq 'first endpoint unavailable' "$tmp/result"
+first_offline=false; local_catchup=0; account_status=Online
 local_stalled=true
 : > "$tmp/requests"; decision
 [[ $local_round == 5 && $round == 10 && $version == 5.0.5 && $target == "$(printf '%064d' 0)" ]]
-grep -Fxq 'public /v2/applications/1' "$tmp/requests"
-grep -q '^public /v2/accounts/' "$tmp/requests"
+for origin in "${recovery_endpoints[@]}"; do
+    grep -Fxq "$origin /v2/applications/1" "$tmp/requests"
+    grep -Fq "$origin /v2/accounts/" "$tmp/requests"
+done
+for second_fault in offline round hash expiry revoked future partial; do
+    if (decision) > "$tmp/result" 2>&1; then die "accepted second endpoint fault: $second_fault"; fi
+    case $second_fault in
+        offline) grep -Fq 'unavailable' "$tmp/result";;
+        partial) grep -Fq 'invalid public account state' "$tmp/result";;
+        round|future) grep -Fq 'consistent ledger round' "$tmp/result";;
+        *) grep -Fq 'endpoints disagree' "$tmp/result";;
+    esac
+done
+second_fault=
+for change in account target binding; do
+    jq '.base | .keys += [(.keys[0] | .address=("B"*58))]' "$root/tests/fixtures/gates.json" > "$tmp/case"
+    jq --arg change "$change" '
+      .keys[0].address as $a | .keys[1].address as $b |
+      if $change=="account" then .accounts[$b]=.accounts[$a] | del(.accounts[$a])
+      elif $change=="target" then
+        .approved[0].key |= sub("^A";"B") |
+        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="dGFyZ2V0").value.bytes)=.approved[0].key
+      else
+        .approved[0].value.bytes |= sub("^A";"B") |
+        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="YXBwcm92YWw=").value.bytes)=.approved[0].value.bytes
+      end' "$tmp/case" > "$tmp/second-view"
+    if (decision) > "$tmp/result" 2>&1; then die "accepted disagreement on $change"; fi
+    grep -Fq 'disagree on validator authorization' "$tmp/result"
+done
+rm "$tmp/second-view"
 grep -Fxq 'local /v2/participation' "$tmp/requests"
 if grep -Eq '^local /v2/(applications|accounts)/' "$tmp/requests"; then die 'mixed ledger sources'; fi
 jq '.base + (.cases[]|select(.name=="revoked"))' "$root/tests/fixtures/gates.json" > "$tmp/case"
@@ -74,14 +136,14 @@ local_stalled=false; local_age=300
 decision
 mainnet_recovery=false; : > "$tmp/requests"
 if (decision); then die 'recovery enabled by default'; fi
-if grep -q '^public ' "$tmp/requests"; then die 'public request with recovery disabled'; fi
+if grep -q '^https:' "$tmp/requests"; then die 'public request with recovery disabled'; fi
 mainnet_recovery=true; public_stalled=true
 if (decision); then die 'public stalled ledger accepted'; fi
 public_stalled=false; remote_genesis=other
 if (decision); then die 'public genesis mismatch accepted'; fi
 : > "$tmp/requests"
 if (read_synced_round); then die 'post-install health used public ledger'; fi
-if grep -q '^public ' "$tmp/requests"; then die 'public request during health check'; fi
+if grep -q '^https:' "$tmp/requests"; then die 'public request during health check'; fi
 
 # Exercise the real transport without making a network request.
 (
@@ -91,6 +153,6 @@ if grep -q '^public ' "$tmp/requests"; then die 'public request during health ch
         for arg; do case $arg in --header|-H|--location|-L) return 1;; esac; done
         printf 200
     }
-    public_api /v2/status "$tmp/test-response"
+    for recovery_endpoint in "${recovery_endpoints[@]}"; do public_api /v2/status "$tmp/test-response"; done
 )
 echo 'Mainnet recovery ledger checks passed'
