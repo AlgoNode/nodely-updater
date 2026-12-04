@@ -62,7 +62,9 @@ using System.Threading.Tasks;
 public class RangeFixture : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token) {
         var res = new HttpResponseMessage();
-        if (req.RequestUri.Host == "canonical.invalid") {
+        if (req.RequestUri.AbsoluteUri == "https://whitelist.example/versions" && !req.Headers.Contains("X-Algo-API-Token")) {
+            res.Content = new StringContent("{\"genesis_id\":\"mainnet-v1.0\"}");
+        } else if (req.RequestUri.Host == "canonical.invalid") {
             res.StatusCode = HttpStatusCode.Redirect;
             res.Headers.Location = new Uri("https://cdn.invalid/repo/asset?sig=yes");
         } else if (req.RequestUri.Host == "cdn.invalid" && req.Headers.Range.ToString() == "bytes=3-") {
@@ -77,6 +79,8 @@ public class RangeFixture : HttpMessageHandler {
     $realClient=$downloadClient
     $downloadClient=[Net.Http.HttpClient]::new([RangeFixture]::new())
     try {
+        $policy.mainnet_recovery.algod_url='https://whitelist.example'
+        Assert-That ((Get-AlgodJson '/versions' -Public).genesis_id -ceq 'mainnet-v1.0') 'Unexpected public transport or credentials'
         $full=Join-Path $tmp complete; [IO.File]::WriteAllBytes($full,[byte[]](1,2,3,4,5,6))
         $digest=Get-Sha $full
         [IO.File]::WriteAllBytes((Join-Path $tmp "$digest.part"),[byte[]](1,2,3))
@@ -104,11 +108,18 @@ public class RangeFixture : HttpMessageHandler {
     }
     $vectors=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/gates.json')
     $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
-    function Get-AlgodJson([string]$Route,[switch]$Optional) {
+    $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
+    function Get-AlgodJson([string]$Route,[switch]$Optional,[switch]$Public) {
+        $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
+        if ($Public) {
+            $script:publicCalls+=$Route
+            $r=$script:publicRound; $g=$script:publicGenesis; $age=0; $catchup=0; $stopped=$false
+            Assert-That ($Route -ne '/v2/participation') 'Remote participation inventory requested'
+        }
         switch -Wildcard ($Route) {
-            '/versions' {return @{genesis_hash_b64='test';build=@{major=5;minor=1;build_number=1;channel='stable'}}}
-            '/v2/status' {return @{'last-round'=$script:fixtureRound;'catchup-time'=$script:catchupTime;'time-since-last-round'=10}}
-            '/v2/blocks/*' {return @{block=@{rnd=$script:fixtureRound;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$script:blockAge}}}
+            '/versions' {return @{genesis_hash_b64=$g;build=@{major=5;minor=1;build_number=1;channel='stable'}}}
+            '/v2/status' {return @{'stopped-at-unsupported-round'=$stopped;'last-round'=$r;'catchup-time'=$catchup;'time-since-last-round'=10}}
+            '/v2/blocks/*' {return @{block=@{rnd=$r;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$age}}}
             '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$vector.approved}} }
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' { return $vector.accounts.($Route.Split('/')[3]) }
@@ -126,6 +137,24 @@ public class RangeFixture : HttpMessageHandler {
             'error' { Expect-Failure { Get-Decision } $case.error }
         }
     }
+    $vector=$vectors.base
+    $cfg.mainnet_recovery=$true
+    $tip=Get-Decision
+    Assert-That (!$tip.public -and $script:publicCalls.Count -eq 0) 'Healthy node used recovery'
+    $script:fixtureRound=5; $script:unsupported=$true
+    $tip=Get-Decision
+    Assert-That ($tip.target -ceq ('0'*64) -and $tip.localRound -eq 5 -and $tip.round -eq 10 -and $tip.public) 'Stalled recovery failed'
+    Assert-That ($script:publicCalls -contains '/v2/applications/1' -and ($script:publicCalls -like '/v2/accounts/*')) 'Gate read from wrong ledger'
+    $script:publicGenesis='other'
+    Expect-Failure { Get-Decision } 'Unexpected public network'
+    $script:publicGenesis='test'; $script:publicRound=3
+    Expect-Failure { Get-Decision } 'behind the node'
+    $script:publicCalls=@()
+    Expect-Failure { Get-SyncedRound } 'Stalled'
+    $cfg.mainnet_recovery=$false
+    Expect-Failure { Get-Decision } 'Stalled'
+    Assert-That ($script:publicCalls.Count -eq 0) 'Public ledger used during health check or with recovery disabled'
+    $script:fixtureRound=10; $script:unsupported=$false
     # Exercise journal recovery without a native service or a two-minute wait.
     $Config=$path; $binary=$path; $journal=Join-Path $tmp transaction.json; $work=Join-Path $tmp work
     $null=[IO.Directory]::CreateDirectory($work)
