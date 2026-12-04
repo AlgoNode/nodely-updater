@@ -137,6 +137,10 @@ The PowerShell, Bash decision and Bash failure suites passed. Their individual a
 
 Cleanup removed the native test services and ledgers, scheduled tasks, all four disposable WSL distributions, the WSL installation and the Windows test directory. Both Windows optional features reported disabled and requested a restart to finish. The recorded run ended before a second restart.
 
+### Windows 11 retest on December 5
+
+The native FUNC 5.5.4 wrapper ran a private node from a relocated installation with spaces in its path. With the validator gate closed, configure, check and apply made zero release calls and preserved PID 5596. With the gate open, the dry run kept that PID through rounds 32–96. Applying the upgrade changed the PID to 8832, preserved the participation keys and configuration, and cleared the journal. The next poll kept PID 8832. After cancellation, rollback restored the original 5.0.4 digest and reached round 214 on the same genesis. Launching the same executable outside the service wrapper failed the parent-process check. [Native run evidence](tests/results/windows-x64-2026-12-05.txt)
+
 ### Acceptance procedure
 
 For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.
