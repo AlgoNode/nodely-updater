@@ -163,11 +163,13 @@ public class RangeFixture : HttpMessageHandler {
     }
     $vectors=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/gates.json')
     $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
+    $firstOffline=$false; $accountStatus='Online'
     $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
     function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
         $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
         if ($PublicEndpoint) {
             $script:publicCalls+="$PublicEndpoint$Route"
+            if ($firstOffline -and $PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[0]) { throw 'first endpoint unavailable' }
             $r=$script:publicRound; $g=$script:publicGenesis; $age=0; $catchup=0; $stopped=$false
             Assert-That ($Route -ne '/v2/participation') 'Remote participation inventory requested'
         }
@@ -194,7 +196,7 @@ public class RangeFixture : HttpMessageHandler {
                 $localInfo=$view.accounts.$addr
                 if (!$PublicEndpoint) { return $localInfo }
                 Assert-That ($Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
-                $info=@{address=$addr;round=$r;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                $info=@{address=$addr;round=$r;status=$accountStatus;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
                 if (!$localInfo.'app-local-state') { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
                 if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
                     switch ($secondFault) {
@@ -227,6 +229,12 @@ public class RangeFixture : HttpMessageHandler {
     $cfg.mainnet_recovery=$true
     $tip=Get-Decision
     Assert-That (!$tip.public -and $script:publicCalls.Count -eq 0) 'Healthy node used recovery'
+    $script:catchupTime=100; $accountStatus='Offline'
+    $tip=Get-Decision
+    Assert-That ($tip.public -and $tip.target -ceq ('0'*64)) 'Recovery failed for a catching-up node with a locally eligible key and offline account'
+    $firstOffline=$true
+    Expect-Failure { Get-Decision } 'first endpoint unavailable'
+    $firstOffline=$false; $script:catchupTime=0; $accountStatus='Online'
     $script:fixtureRound=5; $script:unsupported=$true
     $tip=Get-Decision
     Assert-That ($tip.target -ceq ('0'*64) -and $tip.localRound -eq 5 -and $tip.round -eq 10 -and $tip.public) 'Stalled recovery failed'
