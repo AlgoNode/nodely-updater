@@ -25,7 +25,7 @@ file=algorand_stable_linux-amd64_${v}.deb
 base=https://github.com/algorand/go-algorand/releases/download/v${v}-stable
 gpgv --keyring /etc/nodely-updater/algorand-release.gpg "$file.sig" "$file"
 ./release.sh "$file" --version "$v" --platform linux-amd64-deb \
-  --url "$base/$file" --signature "$file.sig" --signature-url "$base/$file.sig" \
+  --url "$base/$file" --signature "$file.sig" --signature-url "$base/$file.sig" --keyring /etc/nodely-updater/algorand-release.gpg \
   --output catalog
 ```
 
@@ -68,21 +68,53 @@ Cancellation or withdrawal takes effect at the next authorization read. Once a h
 
 Official releases use the developers' key for DEBs and tarballs and the Algorand RPM key for RPMs. Build a **dedicated binary OpenPGP keyring** for each package adapter. Inspect the full primary fingerprint with `gpg --show-keys --with-fingerprint <keyfile>`, compare it with your established independent trust record, then run `gpg --dearmor --output /absolute/path/to/release.gpg <keyfile>`. Provision the RPM signing key into the distro's RPM key database as well. Ship the keyring to the machine through your existing trusted administrative channel. The upstream release process identifies the key sources. [Algorand release-key publication](https://github.com/algorand/go-algorand/blob/master/scripts/release/mule/deploy/releases_page/html.tpl) · [NodeKit's primary-key validation](https://github.com/algorandfoundation/nodekit/blob/v1.7.1/internal/algod/linux/apt.go)
 
-Package adapters always require a good detached signature. RPM also requires a valid embedded signature. Archive or FUNC installations can require a detached signature by setting `require_signature` to true and providing `release_keyring`. Passing `--keyring` to the configuration generator sets both. FUNC Windows release archives currently publish a SHA-256 sidecar. For that format the release authority authenticates the build and commits its exact digest in the manifest.
+Any manifest entry carrying a detached signature requires a trusted release keyring on every host that consumes that entry. Package adapters always require a good detached signature. RPM also requires a valid embedded signature. Archive or FUNC installations can require a detached signature by setting `require_signature` to true and providing `release_keyring`. Passing `--keyring` to the configuration generator sets both. FUNC Windows release archives currently publish a SHA-256 sidecar. For that format the release authority authenticates the build and commits its exact digest in the manifest.
 
 ## Failure handling
 
 | Event | Automatic behavior and operator action |
 |---|---|
 | DNS outage, TLS failure, truncated or corrupt download | Try the remaining locally permitted sources. Bound download time, archive size and expansion. Discard failed downloads. Rehash cached content before reuse. A prior successful release lookup allows reuse of independently verified cached content. The existing daemon keeps running during staging. |
-| Air-gapped or intermittent asset delivery | Preseed files in the private `state_dir/cache/` under their lowercase SHA-256 hex names, including the manifest and detached signature. Copy complete files atomically as the updater identity. First use of a version requires HTTPS access to the official GitHub release API. The updater retains its verified release record in the separate private `state_dir/official-records-v1/` directory for offline retries. Keep that directory under the updater’s control. Cached bytes alone cannot establish provenance. The node still needs a fresh local ledger. Retire old cache entries between polls to reclaim space. |
+| Air-gapped or intermittent asset delivery | Preseed files in the private `state_dir/cache/` under their lowercase SHA-256 hex names, including the manifest and detached signature. Copy complete files atomically as the updater identity. First use of a version requires HTTPS access to the official GitHub release API. The updater retains its verified release record in the separate private `state_dir/official-records-v1/` directory for offline retries. Keep that directory under the updater’s control. Cached bytes alone cannot establish provenance. The node still needs a fresh local ledger. Verified cache hits refresh their timestamp. The updater prunes inactive cached downloads after 30 days. Refresh the modification time of older offline fixtures before preseeding them. |
 | Expired APT repository key or unavailable package repository | The exact-release DEB path verifies its own detached signature and uses local dpkg/APT metadata. It can proceed during a repository outage if a trusted, valid release signature and all dependencies are available. An expired, revoked or unknown **release signing** key blocks the install. Verify renewed key material and replace the dedicated keyring through your trusted administrative process. |
 | Unlisted URL, missing upstream SHA-256, prerelease, or different upstream digest | Refuse before service shutdown, including when a matching file exists in the download cache. If upstream republishes the same tag, independently review the change before removing its cached official record and retrying. |
 | Hold, broken dependencies, changed package ownership, insufficient disk, conflicting gates, stale ledger or 401/403 | Stop before service shutdown. Correct the reported condition. Later polls retry. Allow disk space for the compressed archive, staged binaries, backup and package transaction in addition to normal ledger growth. |
 | Duplicate scheduler invocation | The OS releases a per-state-directory lock when the process exits. The overlapping run exits with a diagnostic. Configure a single writer per installation and keep package managers, GUI updates and simultaneous manual upgrades out of that window. |
 | Interruption before activation | An atomic journal records each phase. A subsequent `apply` restores the previous file set if interrupted during a stopped-node file swap and restarts the previous node. If the machine rebooted into a partially swapped installation, the updater pauses for inspection. |
-| Failure during DEB, RPM or Homebrew transaction | The journal survives. An intact, verified previous DEB/RPM may be restarted after a pre-install failure. A complete new package is health-checked. A mixed installation needs its package manager repaired using the verified artifact in `state_dir/work/`. Review `dpkg --audit`, `rpm -V algorand` or `brew info algorand`, as appropriate. Resume with `apply`. |
-| Upgraded daemon responds but sync verification times out | The updater looks for two increasing, fresh rounds above the pre-upgrade round within 120 seconds. Check the scheduled job log for the build, pre-upgrade round and last verified fresh round. The journal stays in place. Use those observations for interactive troubleshooting, then run `apply` to recheck after repair. [NoA agent](https://g.nodely.io) |
+| Failure during DEB, RPM or Homebrew transaction | The journal survives. An intact previous Homebrew daemon or verified previous DEB/RPM may be restarted after a pre-install failure. A complete new package is health-checked. A mixed installation needs its package manager repaired using the verified artifact in `state_dir/work/`. Review `dpkg --audit`, `rpm -V algorand` or `brew info algorand`, as appropriate. Resume with `apply`. |
+| Upgraded daemon responds but sync verification times out | The updater looks for two increasing, fresh rounds above the pre-upgrade round within the configured health window. Check the scheduled job log for the build, pre-upgrade round and last verified fresh round. The journal stays in place. Use those observations for interactive troubleshooting, then run `apply` to recheck after repair. [NoA agent](https://g.nodely.io) |
 | Version/hash differs or migration may have run | Preserve the journal and staged evidence. Inspect algod and service logs, disk and ledger health. Resume with `apply` after repair. Automatic binary downgrades after activation could corrupt a migrated ledger. Use an operator-approved compatible backup if ledger recovery is needed. |
 
 Keep the node's normal restorable backup, including participation keys and configuration. The updater's file backup is scoped to the executables it replaces. During recovery keep the same config and state directory. Preserve the journal and backups until the live process, intended hash and advancing rounds are verified. The updater does not initiate fast catchup, re-register participation keys or deploy a public application.
+
+On Debian and Ubuntu the Algorand package enables its archive in unattended-upgrades. Put `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` in `/etc/apt/apt.conf.d/99-nodely-updater` and check the effective rules with `apt-config dump`. Install this exclusion before removing a package hold. An explicit local DEB install clears the hold even when the APT simulation accepts it.
+
+Coordinate gate openings in batches across validators. Give each batch time to regain sync before opening the next.
+
+If a daily source check reports a new delivery host, verify the redirect independently against the official GitHub release. Update the installed `release-sources.json` through the same administrative channel as the updater. Each `delivery_base` entry must use HTTPS and include the upstream repository ID in the path. Test the new policy on a canary before distributing it.
+
+
+### Operator rollback for archive and FUNC installations
+
+The updater keeps the previous executable set under `state_dir/previous` after a successful upgrade. An activation failure retains the same set in the active transaction. Before restoring it, close the release gate, suspend the scheduler, and establish that the previous binary supports the current ledger and data schema. The 5.0.5 → 5.1.1 upgrade migrates the participation registry to schema 2. In a private-ledger test 5.0.5 refused to start on that schema and the rollback journal was retained. A return across that boundary requires an operator recovery plan covering participation state as well as the ledger.
+
+Run `updater.sh rollback /absolute/path/to/node.json` or `updater.ps1 rollback C:\path\to\node.json` as the scheduled identity. The command checks the configuration, installed daemon and backup digests, stops the service, restores the executables and verifies the previous build advances on the original network. An interrupted operator rollback can be resumed with `apply` or `rollback`. Package-managed installations use their package manager's recovery procedure.
+
+On Windows, the updater removes its own abandoned `nodely-*.part` and `.part.bak` replacements on the next locked run. Older updater versions used plain GUID filenames. Inspect any such files against the retained journal and backup before removing them.
+
+Set `health_timeout` in the configuration before starting a transaction. The default is 600 seconds. Failures retain the journal for recovery. See [scheduler failure notifications](SCHEDULING.md).
+
+### Verifying an updater release
+
+A release maintainer sets `lib/VERSION` to the release version, commits it, and signs the corresponding tag with the designated updater release key. From a clean checkout, build the release archive and sign its checksum list using that same key.
+
+```sh
+version=$(cat lib/VERSION)
+tag="v$version"
+git tag -s -u "$signing_fingerprint" "$tag" -m "Nodely Updater $version"
+git archive --prefix="nodely-updater-$version/" --format=tar.gz -o "nodely-updater-$version.tar.gz" "$tag"
+sha256sum "nodely-updater-$version.tar.gz" > SHA256SUMS
+gpg --local-user "$signing_fingerprint" --armor --detach-sign SHA256SUMS
+```
+
+Publish the archive, checksum list and detached signature together. On the node, verify `gpgv --keyring /absolute/path/to/updater-release.gpg SHA256SUMS.asc SHA256SUMS` against the independently provisioned maintainer key, then run `sha256sum -c SHA256SUMS` (`shasum -a 256 -c SHA256SUMS` on macOS). For source checkouts verify the signed tag with `git verify-tag` and check its signer fingerprint. Stop scheduling, finish any outstanding journal with the installed updater, replace the entire script and policy bundle together, run `updater.sh version` or `updater.ps1 version` and `check`, then re-enable scheduling.

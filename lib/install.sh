@@ -3,31 +3,6 @@ process_path() {
     if [[ $os == Linux ]]; then readlink "/proc/$1/exe"
     else /usr/sbin/lsof -a -p "$1" -d txt -Fn | awk '/^n.*\/algod$/{print substr($0,2); found++} END {if(found!=1)exit 1}'; fi
 }
-owner_of() { if [[ $os == Linux ]]; then stat -c %u "$1"; else stat -f %u "$1"; fi; }
-mode_of() { if [[ $os == Linux ]]; then stat -c %a "$1"; else stat -f %Lp "$1"; fi; }
-trusted_path() {
-    local p=$1 owner mode
-    # macOS places these three root-owned system aliases under /private.
-    if [[ $os == Darwin ]]; then
-        local alias
-        for alias in etc var tmp; do
-            if [[ $p == "/$alias/"* && -L /$alias && $(readlink "/$alias") == "private/$alias" ]]; then
-                p=/private$p
-                break
-            fi
-        done
-    fi
-    local leaf=$p
-    while [[ $p != / ]]; do
-        [[ ! -L $p ]] || die "symlink in privileged path: $p"
-        owner=$(owner_of "$p"); mode=$(mode_of "$p")
-        [[ $owner == 0 ]] || die "untrusted privileged path owner: $p"
-        if (( (8#$mode & 022) != 0 )); then
-            [[ $p != "$leaf" && -d $p && -k $p ]] || die "writable privileged path: $p"
-        fi
-        p=${p%/*}; [[ -n $p ]] || p=/
-    done
-}
 discover() {
     local directory=$1 exe=$2 result rootdir prefix
     rootdir=${FUNC_DATA_DIR:-/usr/share/func}
@@ -46,6 +21,15 @@ discover() {
     elif command -v brew >/dev/null && prefix=$(brew --prefix algorandfoundation/node/algorand 2>/dev/null) && [[ "$prefix/bin/algod" -ef "$exe" ]]; then discovered=brew
     fi
 }
+check_debian_updates() {
+    local settings
+    settings=$(apt-config dump) || die "cannot inspect unattended-upgrade policy"
+    if grep -Ei '^Unattended-Upgrade::(Allowed-Origins|Origins-Pattern):: ".*Algorand' <<< "$settings" >/dev/null; then
+        awk 'tolower($1)=="unattended-upgrade::package-blacklist::" &&
+            ($2=="\"algorand\";" || $2=="\"^algorand$\";") {found=1} END {exit !found}' <<< "$settings" ||
+            die "exclude algorand in Unattended-Upgrade::Package-Blacklist before enabling gated updates"
+    fi
+}
 check_func() {
     local parent=${bin%/*}
     [[ ! -e $parent/algorand.json && ! -e $parent/voi && ! -e $parent/voi.data ]] || die "adopted or shared FUNC node"
@@ -62,6 +46,19 @@ check_goal_owner() {
         command -v runuser >/dev/null || die "missing runuser"
     fi
 }
+check_scheduler() {
+    [[ $os == Linux && $controller == goal && -n ${INVOCATION_ID:-} ]] || return 0
+    local scope mode invocation
+    for scope in --user --system; do
+        # The self object identifies the calling process's unit in this manager.
+        invocation=$(busctl "$scope" get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/self org.freedesktop.systemd1.Unit InvocationID 2>/dev/null) || continue
+        invocation=$(awk '$1=="ay" && $2==16 {for(i=3;i<=NF;i++) printf "%02x",$i}' <<< "$invocation")
+        [[ $invocation == "$INVOCATION_ID" ]] || continue
+        mode=$(busctl "$scope" get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/self org.freedesktop.systemd1.Service KillMode 2>/dev/null) || continue
+        [[ $mode != 's "process"' ]] || return 0
+    done
+    die "scheduled goal controller requires KillMode=process in the updater service"
+}
 service_action() {
     local act=$1
     case "$controller" in
@@ -73,30 +70,54 @@ service_action() {
       launchd) if [[ $act == stop ]]; then launchctl bootout "system/$label"; else launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"; fi;;
     esac
 } 9>&-  # Daemons must not inherit the updater lock.
+prune_cache() {
+    local f name
+    # The cache is private and locked. Limit removal to updater-managed names.
+    find "$cache" -type f -mtime +30 -print > "$tmp/prune"
+    while IFS= read -r f; do
+        name=${f##*/}
+        [[ $f == "$cache/$name" ]] || continue
+        if [[ $name =~ ^[0-9a-f]{64}(\.part)?$ || $name == .download.* ]]; then rm -f "$f"; fi
+    done < "$tmp/prune"
+}
 fetch() {
-    local sum=$1 urls=$2 limit=$3 kind=${4:-manifest} targetfile part url size
+    local sum=$1 urls=$2 limit=$3 kind=${4:-manifest} targetfile part url size resumed transfer_rc
     hex64 "$sum" || die "invalid content digest"
     targetfile=$cache/$sum
-    if [[ -f $targetfile && ! -L $targetfile && $(wc -c < "$targetfile") -le $limit && $(hash_file "$targetfile") == "$sum" ]]; then return; fi
-    jq -er 'select(type=="array" and length>=1 and length<=8 and all(.[];type=="string" and test("^https://[^[:space:]#@]+$")))[]' <<< "$urls" > "$tmp/mirrors" || die "invalid HTTPS mirrors"
-    part=$(mktemp "$cache/.download.XXXXXXXX")
+    if [[ -f $targetfile && ! -L $targetfile && $(wc -c < "$targetfile") -le $limit && $(hash_file "$targetfile") == "$sum" ]]; then touch "$targetfile"; return; fi
+    jq -er 'select(type=="array" and length>=1 and length<=8 and all(.[];type=="string" and test("^https://[^[:space:]#@]+\\z")))[]' <<< "$urls" > "$tmp/mirrors" || die "invalid HTTPS mirrors"
+    part=$cache/$sum.part
+    [[ ! -L $part && ( ! -e $part || -f $part ) ]] || die "invalid partial cache file"
     while IFS= read -r url; do
-        if (ulimit -f "$((limit/1024+1))"; download_file "$url" "$part" "$limit" "$kind"); then
+        resumed=false; size=0
+        if [[ -s $part ]]; then
             size=$(wc -c < "$part")
-            if ((size > 0 && size <= limit)) && [[ $(hash_file "$part") == "$sum" ]]; then mv -f "$part" "$targetfile"; return; fi
+            if ((size <= limit)) && [[ $(hash_file "$part") == "$sum" ]]; then mv -f "$part" "$targetfile"; return; fi
+            if ((size >= limit)); then rm -f "$part"; else resumed=true; fi
         fi
+        # A server may decline Range, or a stale partial may not match the digest.
+        # Retry that origin once from zero after a failed resume.
+        while :; do
+            transfer_rc=0
+            if (ulimit -f "$((limit/1024+1))"; download_file "$url" "$part" "$limit" "$kind"); then
+                size=$(wc -c < "$part")
+                if ((size > 0 && size <= limit)) && [[ $(hash_file "$part") == "$sum" ]]; then mv -f "$part" "$targetfile"; return; fi
+                rm -f "$part"
+            else transfer_rc=$?; fi
+            [[ $resumed == true ]] || break
+            # Preserve forward progress across several interrupted range requests.
+            if [[ $transfer_rc =~ ^(18|28|56)$ && -s $part && $(wc -c < "$part") -gt $size ]]; then break; fi
+            resumed=false; rm -f "$part"
+        done
     done < "$tmp/mirrors"
-    rm -f "$part"; die "all mirrors failed verification or download"
+    die "all mirrors failed verification or download"
 }
 verify_sig() {
-    local sig verifier
+    local sig
     sig=$(jq -er '.signature.sha256' "$tmp/item")
     fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
-    verifier=$(command -v gpgv || command -v gpgv2) || die "missing gpgv"
-    [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"
-    "$verifier" --status-fd 1 --keyring "$ring" "$cache/$sig" "$artifact" > "$tmp/sig-status"
-    grep -q '^\[GNUPG:\] VALIDSIG ' "$tmp/sig-status" || die "missing valid release signature"
-    if grep -Eq '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ' "$tmp/sig-status"; then die "expired or invalid signing key"; fi
+    verify_detached_signature "$ring" "$cache/$sig" "$artifact"
+
 }
 stage_archive() {
     local raw=$work/source.tar n name mode
@@ -105,6 +126,7 @@ stage_archive() {
     [[ $(wc -l < "$tmp/members") -le 4096 ]] || die "too many archive members"
     mkdir "$work/files" "$work/backup"
     : > "$work/names"
+    : > "$work/backup-digests"
     for n in algod goal algoh algotmpl kmd algokey algocfg diagcfg carpenter catchpointdump netgoal catchupsrv msgpacktool node_exporter tealcut tealdbg; do
         name=$(awk -v n="bin/$n" '$0==n || $0=="./"n {print}' "$tmp/members")
         [[ -n $name ]] || continue
@@ -116,6 +138,7 @@ stage_archive() {
             [[ -f $bin/$n && ! -L $bin/$n && $(owner_of "$bin/$n") == "$EUID" ]] || die "unsafe binary owner/type: $n"
             mode=$(mode_of "$bin/$n"); (( (8#$mode & 06000) == 0 )) || die "privileged file mode"
             cp -p "$bin/$n" "$work/backup/$n"
+            printf '%s %s\n' "$(hash_file "$work/backup/$n")" "$n" >> "$work/backup-digests"
             printf '%s\n' "$n" >> "$work/names"
         fi
     done
@@ -195,11 +218,14 @@ swap_files() {
     done < "$work/names"
     sync
 }
+check_brew_formula() {
+    [[ $(hash_file "$formula") == "$(jq -er .formula_sha256 "$tmp/item")" ]] || die "formula changed"
+}
 install_prepared() {
     case "$adapter" in
       func|archive) swap_files files;;
       deb) DEBIAN_FRONTEND=noninteractive dpkg --refuse-downgrade --force-confold --install "$work/algorand.deb";;
       rpm) rpm -U "$work/algorand.rpm";;
-      brew) [[ $(hash_file "$formula") == "$(jq -er .formula_sha256 "$tmp/item")" ]] || die "formula changed"; brew upgrade --build-from-source --formula algorandfoundation/node/algorand;;
+      brew) check_brew_formula; brew upgrade --build-from-source --formula algorandfoundation/node/algorand;;
     esac
 }

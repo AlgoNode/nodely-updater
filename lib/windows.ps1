@@ -47,20 +47,24 @@ function New-HttpClient([bool]$UseProxy) {
     $handler.UseProxy = $UseProxy
     return (New-Object Net.Http.HttpClient($handler))
 }
-function Copy-Bounded($Response, $Output, [long]$Limit, $Cancellation) {
+function Copy-Bounded($Response, $Output, [long]$Limit, $Cancellation, [int]$IdleSeconds=0) {
     $len = $Response.Content.Headers.ContentLength
     Assert-That ($null -eq $len -or $len -le $Limit) 'Response exceeds size limit'
     $stream = $Response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+    $readTimer=[Threading.CancellationTokenSource]::CreateLinkedTokenSource($Cancellation.Token)
     try {
         $buffer = New-Object byte[] 65536
         [long]$total = 0
-        while (($n = $stream.ReadAsync($buffer,0,$buffer.Length,$Cancellation.Token).GetAwaiter().GetResult()) -gt 0) {
+        while ($true) {
+            if ($IdleSeconds) { $readTimer.CancelAfter($IdleSeconds*1000) }
+            $n=$stream.ReadAsync($buffer,0,$buffer.Length,$readTimer.Token).GetAwaiter().GetResult()
+            if ($n -eq 0) { break }
             $total += $n
             Assert-That ($total -le $Limit) 'Transfer exceeds size limit'
             $Output.Write($buffer,0,$n)
         }
         Assert-That ($null -eq $len -or $total -eq $len) 'Truncated response'
-    } finally { $stream.Dispose() }
+    } finally { $stream.Dispose(); $readTimer.Dispose() }
 }
 function Get-SourceRules($Policy, [string]$Platform, [string]$Version) {
     Assert-That ($Policy.schema -eq 1 -and $Version -cmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') 'Invalid policy or stable version'
@@ -73,7 +77,7 @@ function Get-SourceRules($Policy, [string]$Platform, [string]$Version) {
     $base=Expand-Rule $Policy.asset_base
     $assets=@(foreach ($name in $entry[1..($entry.Count-1)]) { $base+(Expand-Rule $name) })
     return @{assets=$assets; signatures=@($assets|ForEach-Object {$_+$Policy.signature_suffix})
-        api=(Expand-Rule $Policy.release_api); cdn=(Expand-Rule $Policy.delivery_base); id=$repo.id; tag="v$Version-stable"}
+        api=(Expand-Rule $Policy.release_api); cdn=@(foreach ($baseUrl in $Policy.delivery_base) { Expand-Rule $baseUrl }); id=$repo.id; tag="v$Version-stable"}
 }
 function Test-SourceList($Urls,$Allowed) {
     Assert-That ($Urls -is [array] -and $Urls.Count -in (1..8)) 'Invalid source URL list'
@@ -112,6 +116,7 @@ function Confirm-OfficialRelease($State,$Rules,$Item) {
     try {
         $res=$downloadClient.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
         try {
+            Assert-That ([int]$res.StatusCode -notin 403,429) "Official release API access or rate limit (HTTP $([int]$res.StatusCode)); retry later"
             Assert-That ([int]$res.StatusCode -eq 200) "Official release API returned HTTP $([int]$res.StatusCode)"
             $memory=New-Object IO.MemoryStream
             try {
@@ -123,43 +128,90 @@ function Confirm-OfficialRelease($State,$Rules,$Item) {
     Test-OfficialRecord $record $Rules $Item
     Write-AtomicJson $file $record
 }
-function Test-AssetRedirect([string]$Location,[string]$DeliveryBase) {
-    Assert-That ($DeliveryBase -and $Location.StartsWith($DeliveryBase,[StringComparison]::Ordinal) -and
-        $Location.Substring($DeliveryBase.Length) -cmatch '\A[A-Za-z0-9-]+\?[^\s#\\]+\z') 'Redirect outside official release asset storage'
+function Test-AssetRedirect([string]$Location,[string[]]$DeliveryBase) {
+    foreach ($base in $DeliveryBase) {
+        if ($base -and $base.StartsWith('https://') -and $base.EndsWith('/') -and $Location.StartsWith($base,[StringComparison]::Ordinal) -and
+            $Location.Substring($base.Length) -cmatch '\A[A-Za-z0-9-]+\?[^\s#\\]+\z') { return }
+    }
+    throw 'Redirect outside official release asset storage'
 }
-function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string]$DeliveryBase) {
-    Assert-That ($Digest -cmatch '^[0-9a-f]{64}$') 'Invalid content digest'
-    $dest = Join-Path $Cache $Digest
-    if ([IO.File]::Exists($dest)) {
-        if ((Get-Item -LiteralPath $dest).Length -le $Limit -and (Get-Sha $dest) -ceq $Digest) { return $dest }
-        [IO.File]::Delete($dest)
+function Remove-StaleCache($Cache) {
+    $cutoff=[DateTime]::UtcNow.AddDays(-30)
+    foreach ($f in Get-ChildItem -LiteralPath $Cache -File -Force) {
+        if ($f.Name -cmatch '\A(?:[a-f0-9]{64}(?:\.part)?|[a-f0-9]{32}\.part)\z' -and $f.LastWriteTimeUtc -lt $cutoff) {
+            [IO.File]::Delete($f.FullName)
+        }
+    }
+}
+function Receive-Artifact($Url,$Part,[long]$Limit,$DeliveryBase) {
+    $cancel=New-Object Threading.CancellationTokenSource(3600000)
+    try {
+        $uri=[uri]$Url
+        for ($hop=0; $hop -lt 2; $hop++) {
+            Test-DownloadUrl $uri
+            $offset=0L
+            if ([IO.File]::Exists($Part)) { $offset=(Get-Item -LiteralPath $Part).Length }
+            $req=New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,$uri)
+            try {
+                if ($offset) { $req.Headers.Range=[Net.Http.Headers.RangeHeaderValue]::new($offset,$null) }
+                $res=$downloadClient.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+            } finally { $req.Dispose() }
+            try {
+                if ([int]$res.StatusCode -in 301,302,303,307,308) {
+                    Assert-That ($hop -eq 0 -and $res.Headers.Location.IsAbsoluteUri) 'Unexpected redirect'
+                    Test-AssetRedirect $res.Headers.Location.OriginalString $DeliveryBase
+                    $uri=$res.Headers.Location
+                    continue
+                }
+                $mode='Create'
+                if ([int]$res.StatusCode -eq 206) {
+                    $range=$res.Content.Headers.ContentRange
+                    Assert-That ($offset -gt 0 -and $range.Unit -eq 'bytes' -and $range.From -eq $offset -and $range.Length -le $Limit) 'Unexpected partial response'
+                    $mode='Append'
+                } else {
+                    Assert-That ([int]$res.StatusCode -eq 200) "Artifact HTTP $([int]$res.StatusCode)"
+                    $offset=0
+                }
+                $outFile=[IO.File]::Open($Part,$mode,'Write','None')
+                try { Copy-Bounded $res $outFile ($Limit-$offset) $cancel 90; $outFile.Flush($true) } finally { $outFile.Dispose() }
+                return
+            } finally { $res.Dispose() }
+        }
+        throw 'Unexpected redirect'
+    } finally { $cancel.Dispose() }
+}
+function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string[]]$DeliveryBase) {
+    Assert-That ($Digest -cmatch '\A[0-9a-f]{64}\z') 'Invalid content digest'
+    $dest=Join-Path $Cache $Digest
+    $part="$dest.part"
+    foreach ($path in $dest,$part) {
+        if ([IO.File]::Exists($path)) {
+            $f=Get-Item -LiteralPath $path -Force
+            Assert-That (!($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected cache reparse point'
+            if ($f.Length -le $Limit -and (Get-Sha $path) -ceq $Digest) {
+                if ($path -eq $part) { [IO.File]::Move($part,$dest) }
+                [IO.File]::SetLastWriteTimeUtc($dest,[DateTime]::UtcNow)
+                return $dest
+            }
+            if ($path -eq $dest -or $f.Length -ge $Limit) { [IO.File]::Delete($path) }
+        }
     }
     Assert-That (@($Urls).Count -in (1..8)) 'One to eight mirrors required'
     foreach ($url in $Urls) {
-        $part = Join-Path $Cache ([Guid]::NewGuid().ToString('N')+'.part')
-        $cancel = New-Object Threading.CancellationTokenSource(300000)
-        try {
-            $uri = [uri]$url
-            for ($redirects=0; $redirects -lt 2; $redirects++) {
-                Test-DownloadUrl $uri
-                $res = $downloadClient.GetAsync($uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
-                try {
-                    if ([int]$res.StatusCode -in @(301,302,303,307,308)) {
-                        Assert-That ($redirects -eq 0 -and $res.Headers.Location.IsAbsoluteUri) 'Unexpected redirect'
-                        Test-AssetRedirect $res.Headers.Location.OriginalString $DeliveryBase
-                        $uri = $res.Headers.Location
-                        continue
-                    }
-                    $null = $res.EnsureSuccessStatusCode()
-                    $outFile = [IO.File]::Open($part,'CreateNew','Write','None')
-                    try { Copy-Bounded $res $outFile $Limit $cancel; $outFile.Flush($true) } finally { $outFile.Dispose() }
-                    Assert-That ((Get-Sha $part) -ceq $Digest) 'Content digest mismatch'
-                    [IO.File]::Move($part,$dest)
-                    return $dest
-                } finally { $res.Dispose() }
-            }
-        } catch { Write-Warning "Mirror failed: $($_.Exception.Message)" }
-        finally { $cancel.Dispose(); [IO.File]::Delete($part) }
+        $retryFromZero=[IO.File]::Exists($part)
+        do {
+            $startLength=0L
+            if ($retryFromZero) { $startLength=(Get-Item -LiteralPath $part).Length }
+            try {
+                Receive-Artifact $url $part $Limit $DeliveryBase
+                if ((Get-Sha $part) -cne $Digest) { [IO.File]::Delete($part); throw 'Content digest mismatch' }
+                [IO.File]::Move($part,$dest)
+                return $dest
+            } catch { Write-Warning "Mirror failed: $($_.Exception.Message)" }
+            if (!$retryFromZero -or ([IO.File]::Exists($part) -and (Get-Item -LiteralPath $part).Length -gt $startLength)) { break }
+            [IO.File]::Delete($part)
+            $retryFromZero=$false
+        } while ($true)
     }
     throw 'All mirrors failed'
 }
@@ -239,11 +291,12 @@ function Get-StateMap($Entries) {
     return ,$map
 }
 function Get-Decision {
+    $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
     for ($attempt=0; $attempt -lt 4; $attempt++) {
         $tip = Get-Tip
         $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)"
         Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
-        Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq '08e9474a9a36438f25e4ba8ba8002e2e41a9da00803ba6046ecb4ef27820d198' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq '231654048e28b40e1a7d043b5ebd2f998843458fba11c2bc5891bb97bfc27c0b') 'Unrecognized application code'
+        Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
         $approved = Get-StateMap $app.params.'global-state'
         $accounts = @{}
         $keys = Get-AlgodJson '/v2/participation'
@@ -289,6 +342,8 @@ function Read-Fully($Stream, [byte[]]$Buffer, [int]$Count) {
         $pos += $n
     }
 }
+# Parse headers directly to validate type, length, names and duplicates before writing allowlisted files.
+# This also covers FUNC hosts running Windows PowerShell 5.1 without tar.exe.
 function Expand-NodeTools($Archive,$Directory) {
     # Only emit fixed local filenames. Never extract paths or links supplied by a tar.
     $allow = @('algod','goal','algoh','algotmpl','kmd','algokey','algocfg','diagcfg','carpenter','catchpointdump','netgoal','catchupsrv','msgpacktool','node_exporter','tealcut','tealdbg')
@@ -356,7 +411,7 @@ function Install-FileSet($Source,$Names) {
         $dest=Join-Path $cfg.binary_dir $n
         $src=Join-Path $Source $n
         if ((Get-Sha $src) -ceq (Get-Sha $dest)) { continue }
-        $tmpFile=Join-Path $cfg.binary_dir ([Guid]::NewGuid().ToString('N')+'.part')
+        $tmpFile=Join-Path $cfg.binary_dir ('nodely-'+[Guid]::NewGuid().ToString('N')+'.part')
         try {
             Copy-Durable $src $tmpFile
             # ReplaceFile preserves the destination DACL and operates on the same volume.
@@ -365,14 +420,53 @@ function Install-FileSet($Source,$Names) {
         } finally { [IO.File]::Delete($tmpFile) }
     }
 }
-function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=120) {
+function Test-RollbackFiles($Tx,$Dir) {
+    Assert-That ($Tx.names -contains 'algod.exe' -and $Tx.backup_hashes) 'Missing verified rollback set'
+    foreach ($n in $Tx.names) {
+        Assert-That ($n -cmatch '\A[a-z][a-z0-9_]*\.exe\z') 'Invalid backup member'
+        Assert-That ((Get-Sha (Join-Path (Join-Path $Dir backup) $n)) -ceq $Tx.backup_hashes.$n) "Backup digest mismatch for $n"
+    }
+    Assert-That ($Tx.backup_hashes.'algod.exe' -ceq $Tx.old) 'Backup daemon differs'
+}
+function Start-OperatorRollback {
+    $source='previous'
+    if ([IO.File]::Exists($journal)) {
+        $tx=Read-JsonFile $journal
+        if ($tx.phase -like 'rollback-*') { Resume-Transaction $tx $healthTimeout; return }
+        Assert-That ($tx.phase -ceq 'starting') 'Apply must first recover the interrupted transaction'
+        $source='work'
+    } else { $tx=Read-JsonFile (Join-Path (Join-Path $state $source) 'installed.json') }
+    Assert-That ($tx.native -eq 2 -and $tx.config -ceq (Get-Sha $Config) -and $tx.target -ceq (Get-Sha $binary)) 'Rollback config or installed daemon differs'
+    Test-RollbackFiles $tx (Join-Path $state $source)
+    $tx | Add-Member -NotePropertyName rollback_source -NotePropertyValue $source -Force
+    $tx.phase='rollback-stopping'
+    Write-AtomicJson $journal $tx
+    Resume-Transaction $tx $healthTimeout
+}
+function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
     Assert-That ($Tx.native -eq 2 -and $Tx.config -ceq (Get-Sha $Config)) 'Pre-whitelist transaction or configuration changed; inspect journal'
+    $rollingBack=$Tx.phase -like 'rollback-*'
+    if ($rollingBack) {
+        Assert-That ($Tx.rollback_source -cin 'work','previous') 'Invalid rollback source'
+        $work=Join-Path $state $Tx.rollback_source
+        Test-RollbackFiles $Tx $work
+        if ($Tx.phase -ceq 'rollback-stopping') {
+            Assert-That ((Get-Sha $binary) -ceq $Tx.target) 'Installed daemon differs from rollback plan'
+            if ((Get-Service -Name 'Algorand Node').Status -ne 'Stopped') { Test-Layout; Set-NodeService stop }
+            $Tx.phase='rollback-swapping'; Write-AtomicJson $journal $Tx
+        }
+        if ($Tx.phase -ceq 'rollback-swapping') {
+            Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during rollback'
+            Install-FileSet (Join-Path $work backup) $Tx.names
+            $Tx.phase='rollback-starting'; Write-AtomicJson $journal $Tx
+        }
+    }
     if ($Tx.phase -eq 'swapping') {
         Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during file swap; inspect journal'
         Install-FileSet (Join-Path $work backup) $Tx.names
         $Tx.phase='stopping'; Write-AtomicJson $journal $Tx
     }
-    if ($Tx.phase -eq 'stopping') { $expected=$Tx.old; $version=$Tx.previous }
+    if ($Tx.phase -in 'stopping','rollback-starting') { $expected=$Tx.old; $version=$Tx.previous }
     elseif ($Tx.phase -eq 'starting') { $expected=$Tx.target; $version=$Tx.version }
     else { throw 'Unknown transaction phase' }
     Assert-That ((Get-Sha $binary) -ceq $expected) 'Unexpected installed daemon; inspect journal'
@@ -403,7 +497,15 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=120) {
         }
     } while ($true)
     Assert-That ((Get-Sha $binary) -ceq $expected) 'Installed daemon changed'
+    if ($Tx.phase -ceq 'starting' -and $Tx.backup_hashes -and [IO.Directory]::Exists($work)) {
+        Write-AtomicJson (Join-Path $work 'installed.json') $Tx
+        $previous=Join-Path $state previous
+        if ([IO.Directory]::Exists($previous)) { Remove-Item -Recurse -Force -LiteralPath $previous }
+        [IO.Directory]::Move($work,$previous)
+        Remove-Item -Recurse -Force -LiteralPath (Join-Path $previous files)
+    }
     [IO.File]::Delete($journal)
-    Remove-Item -Recurse -Force -LiteralPath $work
+    if ([IO.Directory]::Exists($work)) { Remove-Item -Recurse -Force -LiteralPath $work }
+    if ($Tx.phase -in 'stopping','rollback-starting') { 'Previous installation restored'; return }
     Write-Output "Verified the installed daemon and advancing ledger ($version)"
 }

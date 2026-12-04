@@ -1,0 +1,14 @@
+name: Live release sources
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/sources.sh --live
+      - run: pwsh -NoProfile -File tests/windows-logic.ps1 -LiveSources
