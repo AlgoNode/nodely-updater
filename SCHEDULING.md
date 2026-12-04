@@ -68,6 +68,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Updater check failed' }
 Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater'
 ```
 
-The task uses SYSTEM, starts when a missed trigger becomes available and ignores overlapping invocations. It writes a rotating log beside its configuration. Verify the SYSTEM identity can read the local token, access the approved files and control the FUNC service. Test the first live update on a canary. Native Windows service and ACL behavior remain host-acceptance items.
+The task uses SYSTEM, starts when a missed trigger becomes available and ignores overlapping invocations. It writes a rotating log beside its configuration. Verify the SYSTEM identity can read the local token, access the approved files and control the FUNC service. Test the first live update on a canary. If SYSTEM’s effective PowerShell execution policy is Restricted, pass `-RemoteSigned` to `register.ps1` for locally provisioned scripts. This selects RemoteSigned for the task process. Domain Group Policy takes precedence.
 
 For a local failure notification, install `examples/systemd/nodely-updater-alert@.service` alongside the updater service and add `OnFailure=nodely-updater-alert@%n.service` in its `[Unit]` section. Reload systemd. The example uses `wall` to notify logged-in operators. Substitute your monitored notification command for unattended hosts. Keep the service start timeout longer than your configured health window plus staging time.
