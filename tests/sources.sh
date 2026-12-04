@@ -28,6 +28,35 @@ refuse source_paths linux-amd64-deb '../other'
 refuse source_paths windows-arm64-func 5.1.1
 source_paths linux-amd64-deb 5.1.1
 
+# Direct channel sources establish provenance even when the digest was preseeded.
+(
+    state=$tmp/channel-test
+    base=$(jq -er .release_channel "$policy")
+    asset="$base/stable/${url##*/}"
+    for bad in "${asset/stable/..}" "${asset/stable/./stable}" "${asset/stable/%2e%2e}" \
+               "${asset/channel/channel-other}" "${asset/amd64/arm64}" "$asset?x=1" "${asset/.com\//.com.evil.invalid/}"; do
+        jq --arg u "$bad" '.urls=[$u]' "$tmp/item" > "$tmp/bad"
+        refuse check_source_urls "$tmp/bad"
+    done
+    printf channel-bytes > "$tmp/origin"
+    digest=$(openssl dgst -sha256 -r "$tmp/origin" | cut -d' ' -f1)
+    jq -n --arg url "$asset" --arg s "$digest" '{urls:[$url],sha256:$s}' > "$tmp/channel-item"
+    cp "$tmp/item" "$tmp/original-item"; cp "$tmp/channel-item" "$tmp/item"
+    trap 'mv "$tmp/original-item" "$tmp/item"' EXIT
+    mkdir -p "$state/cache"; cp "$tmp/origin" "$state/cache/$digest"
+    curl() {
+        local dest='' u=''
+        while (($#)); do case $1 in -o) dest=$2; shift 2;; --) u=$2; break;; *) shift;; esac; done
+        [[ $u == "$asset" ]] || return 1
+        if [[ $reply == 200 ]]; then cp "$tmp/origin" "$dest"; fi
+        printf '%s %s' "$reply" "${cdn}test?token=example"
+    }
+    reply=302; refuse official_record
+    reply=200; official_record
+    reply=503; official_record
+    jq --arg s "$(printf '%064d' 0)" '.sha256=$s' "$tmp/channel-item" > "$tmp/item"
+    refuse official_record
+)
 # The publisher applies the same path rules to new and inherited entries.
 mkdir -p "$tmp/archive/bin"
 echo fixture > "$tmp/archive/bin/algod"
@@ -86,6 +115,14 @@ if [[ ${1:-} == --live ]]; then
     official_record
     download_file "$url.sig" "$tmp/signature" 1048576 asset
     [[ $(openssl dgst -sha256 -r "$tmp/signature" | cut -d' ' -f1) == "$sig" ]]
+    (
+        channel_url="$(jq -er .release_channel "$policy")/stable/${url##*/}.sig"
+        jq --arg u "$channel_url" '.signature.urls=[$u]' "$tmp/item" > "$tmp/mixed"
+        cp "$tmp/item" "$tmp/original-item"; cp "$tmp/mixed" "$tmp/item"
+        trap 'mv "$tmp/original-item" "$tmp/item"' EXIT
+        official_record
+        [[ $(openssl dgst -sha256 -r "$state/cache/$sig" | cut -d' ' -f1) == "$sig" ]]
+    )
 else
     curl() {
         local file=''
@@ -99,7 +136,7 @@ else
     official_record
 fi
 # A forged package can carry its own valid SHA-256 and be preseeded under that name.
-mkdir "$state/cache"; echo forged > "$tmp/forged"
+mkdir -p "$state/cache"; echo forged > "$tmp/forged"
 forged=$(openssl dgst -sha256 -r "$tmp/forged" | cut -d' ' -f1)
 cp "$tmp/forged" "$state/cache/$forged"
 jq --arg s "$forged" '.sha256=$s' "$tmp/item" > "$tmp/new"; mv "$tmp/new" "$tmp/item"

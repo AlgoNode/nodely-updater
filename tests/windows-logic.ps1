@@ -45,6 +45,28 @@ try {
     Expect-Failure { Test-OfficialRecord $record $rules @{urls=@($url);sha256=$sum} } 'official repository'
     $record.prerelease=$true
     Expect-Failure { Test-OfficialRecord $record $rules $release } 'published stable'
+    & {
+        $base=$policy.release_channel
+        $channelUrl="$base/stable/node.tar.gz"
+        $localState=Join-Path $tmp 'channel-test'
+        $blob=@{urls=@($channelUrl);sha256=$sum}
+        foreach ($bad in "$base/stable/../node.tar.gz","$base/%2e%2e/node.tar.gz","$channelUrl?x=1","$base-old/stable/node.tar.gz","$base/stable/other.tar.gz") {
+            Expect-Failure { Test-SourceList @($bad) $rules.assets $base } 'whitelist'
+        }
+        $bytes=Join-Path $localState cache
+        $null=[IO.Directory]::CreateDirectory($bytes)
+        Copy-Item $path (Join-Path $bytes $sum)
+        function Receive-Artifact($Url,$Part,$Limit,$DeliveryBase) {
+            if (!$online -or $Url -cne $channelUrl -or $DeliveryBase.Count -ne 0) { throw 'unavailable' }
+            Copy-Item $path $Part
+        }
+        $online=$false
+        Expect-Failure { Confirm-OfficialRelease $localState $rules $blob } 'could not verify'
+        $online=$true; Confirm-OfficialRelease $localState $rules $blob
+        $online=$false; Confirm-OfficialRelease $localState $rules $blob
+        $blob.sha256='0'*64
+        Expect-Failure { Confirm-OfficialRelease $localState $rules $blob } 'could not verify'
+    }
     # Resolve an already-installed dev-labelled build from its exact stable tag.
     & {
         $state=Join-Path $tmp 'installed-proof'
