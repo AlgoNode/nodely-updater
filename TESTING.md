@@ -176,6 +176,10 @@ The suspension fixture models the consensus transition to `Offline`, with incent
 
 Console evidence distinguishes real service, package and ledger operations from injected errors and simulated RPC responses. [December 5 results](tests/results/windows-x64-2026-12-05.txt) · [December 4 results](tests/results/windows-x64-2026-12-04.txt)
 
+### Participation-key registration scenarios
+
+The shared gate cases run through the Bash and PowerShell decision functions using both a healthy local ledger and a node stalled at round 5 with both RPCs serving round 10. They cover rotated and unregistered keys, cleared registration, split vote and selection keys, inclusive validity boundaries, and a key that expired between the local and public rounds. Additional recovery cases exercise protocol suspension and two providers returning different registrations even when both pairs exist locally. The repository test suite and the fixture suite on Windows 11 with Windows PowerShell 5.1 passed on December 5. [Scenario matrix](SCENARIOS.md) · [Shared cases](tests/fixtures/gates.json)
+
 ### Acceptance procedure
 
 For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.

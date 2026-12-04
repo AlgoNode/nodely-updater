@@ -193,11 +193,12 @@ public class RangeFixture : HttpMessageHandler {
             '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$view.approved}} }
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' {
-                $addr=$Route.Split('/')[3]
+                $addr=$Route.Split('/')[3].Split('?')[0]
                 $localInfo=$view.accounts.$addr
-                if (!$PublicEndpoint) { return $localInfo }
-                Assert-That ($Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
-                $info=@{address=$addr;round=$r;status=$accountStatus;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                if ($Route -like "*/applications/1") { Assert-That (!$PublicEndpoint) 'Public subresource requested'; return $localInfo }
+                Assert-That (!$PublicEndpoint -or $Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
+                $info=@{address=$addr;round=$r;status=$accountStatus;participation=$view.registration;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                if ($view.accountStatus) { $info.status=$view.accountStatus }
                 if ($accountStatus -eq 'Offline') {
                     foreach ($field in $suspended.PSObject.Properties) { $info[$field.Name]=$field.Value }
                 }
@@ -223,12 +224,17 @@ public class RangeFixture : HttpMessageHandler {
         foreach ($obj in @($vectors.base,$case)) {
             foreach ($prop in $obj.PSObject.Properties) { $vector[$prop.Name]=$prop.Value }
         }
-        switch ($case.expect) {
-            'target' { Assert-That ((Get-Decision).target -ceq ('0'*64)) $case.name }
-            'closed' { Assert-That ((Get-Decision).target -ceq '') $case.name }
-            'error' { Expect-Failure { Get-Decision } $case.error }
+        foreach ($stalled in $false,$true) {
+            $script:unsupported=$stalled; $cfg.mainnet_recovery=$stalled
+            $script:fixtureRound=if ($stalled) {5} else {10}
+            switch ($case.expect) {
+                'target' { Assert-That ((Get-Decision).target -ceq ('0'*64)) $case.name }
+                'closed' { Assert-That ((Get-Decision).target -ceq '') $case.name }
+                'error' { Expect-Failure { Get-Decision } $case.error }
+            }
         }
     }
+    $script:unsupported=$false; $script:fixtureRound=10; $script:publicCalls=@()
     $vector=$vectors.base
     $cfg.mainnet_recovery=$true
     $tip=Get-Decision
@@ -261,16 +267,20 @@ public class RangeFixture : HttpMessageHandler {
         Expect-Failure { Get-Decision } $errorPattern
     }
     $secondFault=''
-    foreach ($change in 'account','target','binding') {
+    foreach ($change in 'account','target','binding','registration') {
         $vector=$vectors.base | ConvertTo-Json -Depth 15 | ConvertFrom-Json
         $a=$vector.keys[0].address
         $b='B'*58
         $otherKey=$vector.keys[0] | ConvertTo-Json | ConvertFrom-Json
         $otherKey.address=$b
         $vector.keys+=@($otherKey)
+        $rotated=$vector.keys[0] | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+        $rotated.key.'vote-participation-key'=$rotated.key.'selection-participation-key'
+        $vector.keys+=@($rotated)
         $secondView=$vector | ConvertTo-Json -Depth 15 | ConvertFrom-Json
         $fields=$secondView.accounts.$a.'app-local-state'.'key-value'
         switch ($change) {
+            'registration' { $secondView.registration.'vote-participation-key'=$secondView.registration.'selection-participation-key' }
             'account' {
                 $secondView.accounts | Add-Member -NotePropertyName $b -NotePropertyValue $secondView.accounts.$a
                 $secondView.accounts.PSObject.Properties.Remove($a)
@@ -284,7 +294,8 @@ public class RangeFixture : HttpMessageHandler {
                 ($fields | Where-Object key -eq 'YXBwcm92YWw=').value.bytes=$secondView.approved[0].value.bytes
             }
         }
-        Expect-Failure { Get-Decision } 'disagree on validator authorization'
+        $kind=if ($change -eq 'registration') {'registration'} else {'authorization'}
+        Expect-Failure { Get-Decision } "disagree on validator $kind"
     }
     $secondView=$null
     $vector=$vectors.base

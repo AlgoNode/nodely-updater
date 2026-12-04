@@ -1,6 +1,6 @@
 # Nodely Updater
 
-An hourly shell updater for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding a currently valid participation key for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine.
+An hourly shell updater for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding the in-range participation key pair currently registered for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine.
 
 ## How your node decides what to install
 
@@ -51,7 +51,7 @@ When the local daemon reports catchup, stops at an unsupported consensus round, 
 
 Both providers receive the queried validator addresses. Agreement corroborates the RPC responses. The comparison still depends on the providers’ view of mainnet.
 
-The running binary's build and participation-key inventory always come from the local node. A locally eligible account can authorize recovery through its open gate even while it cannot participate in consensus. An absent, expired or canceled gate grants no release. After installation, the local daemon must itself serve fresh, advancing rounds before the updater clears the journal.
+The running binary's build and participation-key inventory always come from the local node. A suspended validator can authorize recovery through its open gate while its on-chain vote and selection keys still match a single in-range local record. An absent, expired or canceled gate grants no release. After installation, the local daemon must itself serve fresh, advancing rounds before the updater clears the journal. [Upgrade scenarios and decision matrix](SCENARIOS.md)
 
 ### Installation matrix
 

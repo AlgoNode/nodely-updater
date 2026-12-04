@@ -55,10 +55,11 @@ fixture_api() {
             local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$view";;
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
+            addr=${addr%%\?*}
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
             jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
               [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
+              {address:$a,round:10,status:(.accountStatus // $status),participation:.registration,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
               (if $status=="Offline" then $suspended[0] else {} end) |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
@@ -70,17 +71,21 @@ fixture_api() {
 while IFS= read -r item; do
     echo "$item" > "$tmp/case"
     # Preserve errexit inside decision (conditional functions suppress it in Bash).
-    set +e
-    ( set -e; decision; echo "$target" ) > "$tmp/result" 2> "$tmp/error"
-    rc=$?
-    if (( rc != 0 )) && [[ $(jq -r .expect "$tmp/case") != error ]]; then cat "$tmp/error" >&2; fi
-    set -e
-    case $(jq -r .expect "$tmp/case") in
-        target) [[ $rc == 0 && $(cat "$tmp/result") == "$(printf '%064d' 0)" ]];;
-        closed) [[ $rc == 0 && -z $(cat "$tmp/result") ]];;
-        error) [[ $rc != 0 ]]; grep -Fiq "$(jq -er .error "$tmp/case")" "$tmp/error";;
-        *) exit 1;;
-    esac
+    for local_stalled in false true; do
+        mainnet_recovery=$local_stalled
+        set +e
+        ( set -e; decision; echo "$target" ) > "$tmp/result" 2> "$tmp/error"
+        rc=$?
+        if (( rc != 0 )) && [[ $(jq -r .expect "$tmp/case") != error ]]; then cat "$tmp/error" >&2; fi
+        set -e
+        case $(jq -r .expect "$tmp/case") in
+            target) [[ $rc == 0 && $(cat "$tmp/result") == "$(printf '%064d' 0)" ]];;
+            closed) [[ $rc == 0 && -z $(cat "$tmp/result") ]];;
+            error) [[ $rc != 0 ]]; grep -Fiq "$(jq -er .error "$tmp/case")" "$tmp/error";;
+            *) exit 1;;
+        esac
+    done
+    local_stalled=false
 done < <(jq -c '.base as $b | .cases[] | $b+.' "$root/tests/fixtures/gates.json")
 echo 'Shared gate vectors passed'
 
@@ -140,11 +145,12 @@ for second_fault in offline round hash expiry revoked future partial; do
     esac
 done
 second_fault=
-for change in account target binding; do
-    jq '.base | .keys += [(.keys[0] | .address=("B"*58))]' "$root/tests/fixtures/gates.json" > "$tmp/case"
+for change in account target binding registration; do
+    jq '.base | .keys += [(.keys[0] | .address=("B"*58)), (.keys[0] | .key."vote-participation-key"=.key."selection-participation-key")]' "$root/tests/fixtures/gates.json" > "$tmp/case"
     jq --arg change "$change" '
       .keys[0].address as $a | .keys[1].address as $b |
       if $change=="account" then .accounts[$b]=.accounts[$a] | del(.accounts[$a])
+      elif $change=="registration" then .registration."vote-participation-key"=.registration."selection-participation-key"
       elif $change=="target" then
         .approved[0].key |= sub("^A";"B") |
         (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="dGFyZ2V0").value.bytes)=.approved[0].key
@@ -153,7 +159,9 @@ for change in account target binding; do
         (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="YXBwcm92YWw=").value.bytes)=.approved[0].value.bytes
       end' "$tmp/case" > "$tmp/second-view"
     if (decision) > "$tmp/result" 2>&1; then die "accepted disagreement on $change"; fi
-    grep -Fq 'disagree on validator authorization' "$tmp/result"
+    reason=authorization
+    if [[ $change == registration ]]; then reason=registration; fi
+    grep -Fq "disagree on validator $reason" "$tmp/result"
 done
 rm "$tmp/second-view"
 grep -Fxq 'local /v2/participation' "$tmp/requests"
