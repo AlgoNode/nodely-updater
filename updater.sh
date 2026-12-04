@@ -299,6 +299,11 @@ jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v 
   --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
   '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 if [[ $adapter == brew ]]; then check_brew_formula; fi
+if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
+    rpmkeys --import "$work/rpm-key.asc"
+    rpm_signature_ok "$work/algorand.rpm" || die "RPM signature invalid after key import"
+    rpm -U --test "$work/algorand.rpm"
+fi
 phase stopping
 set +e
 (

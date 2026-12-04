@@ -68,7 +68,7 @@ Cancellation or withdrawal takes effect at the next authorization read. Once a h
 
 DEB and RPM packages require a valid detached signature. The updater first tries the configured release keyring, then its private vendor-key cache. If the signer is missing, it fetches the key from the package-specific HTTPS URL in the installed `release-sources.json`, verifies the signature and caches the verified keyring for offline retries. This trusts the HTTPS publisher to identify its current signing key. Install `gpg` and `gpgv` for automatic recovery. The publisher’s `release.sh` uses the same lookup.
 
-RPM also requires a valid embedded signature and its signer in the system RPM database.
+RPM also checks the embedded package signature. When its signer is missing from the system RPM database, the updater verifies the package in a temporary RPM database. Only an authorized `apply` imports the matching key into the system RPM database and repeats the normal transaction check before stopping the service.
 
 Archive or FUNC installations can require a detached signature by setting `require_signature` to true and providing `release_keyring`. Passing `--keyring` to the configuration generator sets both. FUNC Windows release archives currently publish a SHA-256 sidecar. For that format the release authority authenticates the build and commits its exact digest in the manifest.
 

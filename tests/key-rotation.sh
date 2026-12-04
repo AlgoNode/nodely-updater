@@ -9,6 +9,23 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 state=$tmp/state
 export GNUPGHOME=$tmp/keys
 mkdir -m 700 "$GNUPGHOME"
+if [[ ${1:-} == --rpm ]]; then
+    [[ $# -eq 3 ]] || die 'usage: --rpm PACKAGE SIGNATURE'
+    source "$root/lib/install.sh"
+    pkg=$2
+    work=$tmp/work
+    db=$tmp/systemdb
+    mkdir "$work" "$db"
+    key_url=$(jq -er .signing_keys.rpm "$root/release-sources.json")
+    verify_detached_signature "" "$3" "$pkg" "$key_url"
+    if rpm_signature_ok "$pkg" --dbpath "$db"; then die 'expected missing embedded RPM key'; fi
+    stage_rpm_signer "$pkg" "$verified_ring"
+    if rpm_signature_ok "$pkg" --dbpath "$db"; then die 'staging imported a system key'; fi
+    rpmkeys --dbpath "$db" --import "$work/rpm-key.asc"
+    rpm_signature_ok "$pkg" --dbpath "$db"
+    echo 'Passed published detached and embedded signatures in an initially empty RPM database'
+    exit 0
+fi
 key_url=$(jq -er .signing_keys.release "$root/release-sources.json")
 for key in Old New Unrelated; do
     gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "$key <test-$key@example.invalid>" ed25519 sign 0
@@ -42,4 +59,12 @@ sign New; printf tampered >> "$tmp/package"
 before=$(wc -l < "$tmp/requests")
 if (verify); then die "accepted bad signature"; fi
 [[ $(wc -l < "$tmp/requests") == "$before" ]]
-echo 'Passed existing signer, rotation, offline retry, unrelated signer and tampered package'
+sign New
+fingerprint=$(gpg --with-colons --list-keys 'test-New@example.invalid' | awk -F: '$1=="fpr"{print $10; exit}')
+sed -n '/^:-----BEGIN PGP PUBLIC KEY BLOCK-----/,$p' "$GNUPGHOME/openpgp-revocs.d/$fingerprint.rev" | sed '1s/^://' | gpg --batch --import
+gpg --export "$fingerprint" > "$tmp/revoked.gpg"
+if (state="$tmp/revoked-state"; verify_detached_signature "$tmp/revoked.gpg" "$tmp/package.sig" "$tmp/package" "") > "$tmp/revoked-result" 2>&1; then
+    die 'accepted a revoked signer'
+fi
+grep -Fxq 'expired or invalid signing key' "$tmp/revoked-result"
+echo 'Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer'

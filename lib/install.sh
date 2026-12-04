@@ -180,6 +180,42 @@ prepare_brew() {
     brew fetch --build-from-source "$name"
     [[ $(hash_file "$cached") == "$sum" ]] || die "Homebrew cache differs"
 }
+rpm_signature_ok() {
+    local pkg=$1; shift
+    rpmkeys "$@" --checksig --verbose "$pkg" > "$tmp/rpm-status" 2>&1 &&
+        grep -Eiq 'signature.*: OK' "$tmp/rpm-status"
+}
+
+stage_rpm_signer() {
+    local pkg=$1 keyring=$2 fingerprint db
+    [[ -s $keyring ]] || return 1
+    mkdir -p -m 700 "$tmp/rpm-gpg"
+    local gpg_args=(--no-options --batch --homedir "$tmp/rpm-gpg" --no-default-keyring --keyring "$keyring")
+    while IFS= read -r fingerprint; do
+        [[ $fingerprint =~ ^[[:xdigit:]]{40,64}$ ]] || continue
+        db=$(mktemp -d "$tmp/rpmdb.XXXXXXXX") || return 1
+        gpg "${gpg_args[@]}" --armor --export "$fingerprint" > "$tmp/rpm-key.asc" || return 1
+        # Discover the actual embedded signer in a disposable RPM database.
+        if rpmkeys --dbpath "$db" --import "$tmp/rpm-key.asc" && rpm_signature_ok "$pkg" --dbpath "$db"; then
+            cp "$tmp/rpm-key.asc" "$work/rpm-key.asc" || return 1
+            return 0
+        fi
+    done < <(gpg "${gpg_args[@]}" --with-colons --list-keys | awk -F: '$1=="pub"{primary=1} $1=="fpr" && primary {print $10; primary=0}')
+    return 1
+}
+
+check_rpm_transaction() {
+    local pkg=$1
+    if rpm_signature_ok "$pkg"; then rpm -U --test "$pkg"; return; fi
+    grep -Eiq 'NOKEY|NOTFOUND|public key.*not (available|found)' "$tmp/rpm-status" || die "RPM signature invalid"
+    if ! stage_rpm_signer "$pkg" "${verified_ring:-}"; then
+        fetch_vendor_key "$(jq -er .signing_keys.rpm "$policy")"
+        stage_rpm_signer "$pkg" "$tmp/vendor.gpg" || die "vendor key does not verify RPM signature"
+    fi
+    # The embedded signature was just verified above. Simulate dependencies with
+    # the real package database without changing the machine's keys during check.
+    rpm -U --test --nosignature "$pkg"
+}
 prepare() {
     if [[ $adapter =~ ^(rpm|deb)$ ]] || jq -e '.signature!=null' "$tmp/item" >/dev/null || jq -e '.require_signature==true' "$config" >/dev/null; then verify_sig; fi
     case "$adapter" in
@@ -206,9 +242,7 @@ prepare() {
         ln "$artifact" "$pkg"; pv=$(jq -er .package_version "$tmp/item")
         [[ $(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{VERSION} %{ARCH} %{FILEDIGESTALGO}' "$pkg") == "algorand $pv $newver $(uname -m) 8" ]] || die "RPM package identity mismatch"
         rpm -qp --qf '[%{FILENAMES} %{FILEDIGESTS}\n]' "$pkg" | grep -Fx "$bin/algod $target" >/dev/null || die "RPM daemon digest mismatch"
-        rpmkeys --checksig --verbose "$pkg" > "$tmp/rpm"
-        grep -Ei 'signature.*: OK' "$tmp/rpm" >/dev/null || die "RPM signature invalid"
-        rpm -U --test "$pkg"; rpm -q --qf '%{VERSION}-%{RELEASE}' algorand > "$work/old-package";;
+        check_rpm_transaction "$pkg"; rpm -q --qf '%{VERSION}-%{RELEASE}' algorand > "$work/old-package";;
     esac
 }
 swap_files() {
