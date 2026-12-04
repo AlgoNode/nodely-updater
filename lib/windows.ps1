@@ -215,13 +215,13 @@ function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string[
     }
     throw 'All mirrors failed'
 }
-function Get-AlgodJson([string]$Route, [switch]$Optional, [switch]$Public) {
+function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoint) {
     $base=$script:endpoint; $client=$localClient
-    if ($Public) { $base=$policy.mainnet_recovery.algod_url; $client=$downloadClient }
+    if ($PublicEndpoint) { $base=$PublicEndpoint; $client=$downloadClient }
     $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get,($base+$Route))
     $cancel = New-Object Threading.CancellationTokenSource(12000)
     try {
-        if (!$Public) { $req.Headers.Add('X-Algo-API-Token',[IO.File]::ReadAllText($cfg.token_file).Trim()) }
+        if (!$PublicEndpoint) { $req.Headers.Add('X-Algo-API-Token',[IO.File]::ReadAllText($cfg.token_file).Trim()) }
         $res = $client.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
         try {
             $memory = New-Object IO.MemoryStream
@@ -269,8 +269,8 @@ function Get-NodeBuild {
     Assert-That ($ver.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected genesis hash'
     return @{version=('{0}.{1}.{2}' -f (Get-UInt $ver.build.major),(Get-UInt $ver.build.minor),(Get-UInt $ver.build.build_number)); channel=$ver.build.channel}
 }
-function Get-RoundStatus([switch]$Public) {
-    $status=Get-AlgodJson '/v2/status' -Public:$Public
+function Get-RoundStatus([string]$PublicEndpoint) {
+    $status=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     $r=Get-UInt $status.'last-round'
     $catchup=Get-UInt $status.'catchup-time'
     $elapsed=Get-UInt $status.'time-since-last-round'
@@ -279,7 +279,7 @@ function Get-RoundStatus([switch]$Public) {
     if ($r -eq 0 -or $status.catchpoint -or $catchup -gt 0 -or $elapsed -ge 120000000000 -or $status.'stopped-at-unsupported-round') {
         return @{round=$r;problem='Stalled or catching up'}
     }
-    $block=(Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true" -Public:$Public).block
+    $block=(Get-AlgodJson "/v2/blocks/${r}?format=json&header-only=true" -PublicEndpoint $PublicEndpoint).block
     Assert-That ((Get-UInt $block.rnd) -eq $r) 'Invalid block header'
     $age=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
     Assert-That ($age -ge -30) 'Block timestamp is in the future'
@@ -291,23 +291,6 @@ function Get-SyncedRound {
     Assert-That (!$probe.problem) $probe.problem
     return $probe.round
 }
-function Get-Tip {
-    $tip=Get-NodeBuild
-    $probe=Get-RoundStatus
-    $tip.localRound=$probe.round
-    $tip.public=$false
-    if ($probe.problem) {
-        Assert-That ($cfg.mainnet_recovery -eq $true) $probe.problem
-        [Console]::Error.WriteLine("Local round $($probe.round): $($probe.problem); consulting $($policy.mainnet_recovery.algod_url) for mainnet authorization")
-        $remote=Get-AlgodJson '/versions' -Public
-        Assert-That ($remote.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected public network'
-        $probe=Get-RoundStatus -Public
-        Assert-That (!$probe.problem -and $probe.round -ge $tip.localRound) 'Public recovery ledger is stale or behind the node'
-        $tip.public=$true
-    }
-    $tip.round=$probe.round
-    return $tip
-}
 function Get-StateMap($Entries) {
     # Base64 is case-sensitive. PowerShell's default hashtable is case-insensitive.
     $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
@@ -317,47 +300,92 @@ function Get-StateMap($Entries) {
     }
     return ,$map
 }
+function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
+    $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
+    Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
+    Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
+    $approved = Get-StateMap $app.params.'global-state'
+    $accounts = @{}
+    Assert-That ($keys -is [Array]) 'Invalid participation list'
+    foreach ($k in $keys) {
+        $addr = $k.address
+        Assert-That ($addr -cmatch '^[A-Z2-7]{58}$') 'Invalid participation address'
+        $eligible = (Get-UInt $k.key.'vote-first-valid') -le $tip.round -and (Get-UInt $k.key.'vote-last-valid') -ge $tip.round
+        if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $tip.round }
+        if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
+        $accounts[$addr] = $eligible -or $accounts[$addr]
+    }
+    $tip.target = ''; $tip.binding = ''; $conflict = $false
+    $gates = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
+        if ($PublicEndpoint) {
+            if (!$accounts[$addr]) { continue }
+            $info=Get-AlgodJson "/v2/accounts/$addr" -PublicEndpoint $PublicEndpoint
+            $states=$info.'apps-local-state'
+            Assert-That ($info.address -ceq $addr -and ($null -eq $states -or $states -is [array]) -and $states.Count -eq (Get-UInt $info.'total-apps-opted-in')) 'Invalid public account state'
+            if ((Get-UInt $info.round) -ne $tip.round) { return }
+            $matchesForApp=@($states | Where-Object { $_.id -eq $cfg.app_id })
+            Assert-That ($matchesForApp.Count -le 1) 'Duplicate application local state'
+            $localState=$matchesForApp[0]
+        } else {
+            $info=Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional
+            $localState=$info.'app-local-state'
+        }
+        if (!$accounts[$addr] -or !$localState) { continue }
+        Assert-That ($localState.id -eq $cfg.app_id -and (Get-UInt $info.round) -ge $tip.round) 'Invalid local state'
+        $kv = Get-StateMap $localState.'key-value'
+        $target = $kv['dGFyZ2V0']; if (!$target) { continue }
+        $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
+        Assert-That ($target.type -eq 1 -and $binding.type -eq 1 -and $until.type -eq 2) 'Malformed gate'
+        $globalEntry = $approved[$target.bytes]
+        if ((Get-UInt $until.uint) -lt $info.round -or $globalEntry.type -ne 1 -or $globalEntry.bytes -cne $binding.bytes) { continue }
+        $t = ConvertTo-Hex ([Convert]::FromBase64String($target.bytes))
+        $b = ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes))
+        Assert-That ($t.Length -eq 64 -and $b.Length -eq 128) 'Invalid gate sizes'
+        if ($tip.target -and ($tip.target -cne $t -or $tip.binding -cne $b)) { $conflict=$true }
+        $tip.target=$t; $tip.binding=$b
+        "$addr $t $b $($until.uint)"
+    })
+    $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
+    if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
+    Assert-That (!$conflict) 'Conflicting validator gates'
+    return @{gates=($gates -join "`n")}
+}
 function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
-    for ($attempt=0; $attempt -lt 4; $attempt++) {
-        $tip = Get-Tip
-        $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -Public:$tip.public
-        Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
-        Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
-        $approved = Get-StateMap $app.params.'global-state'
-        $accounts = @{}
-        $keys = Get-AlgodJson '/v2/participation'
-        Assert-That ($keys -is [Array]) 'Invalid participation list'
-        foreach ($k in $keys) {
-            $addr = $k.address
-            Assert-That ($addr -cmatch '^[A-Z2-7]{58}$') 'Invalid participation address'
-            $eligible = (Get-UInt $k.key.'vote-first-valid') -le $tip.round -and (Get-UInt $k.key.'vote-last-valid') -ge $tip.round
-            if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $tip.round }
-            if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
-            $accounts[$addr] = $eligible -or $accounts[$addr]
+    :attempts for ($attempt=0; $attempt -lt 4; $attempt++) {
+        $tip=Get-NodeBuild
+        $probe=Get-RoundStatus
+        $tip.localRound=$probe.round
+        $tip.round=$probe.round
+        $tip.public=[bool]$probe.problem
+        if ($tip.public) { Assert-That ($cfg.mainnet_recovery -eq $true) $probe.problem }
+        $keys=Get-AlgodJson '/v2/participation'
+        if (!$tip.public) {
+            if (Get-GateSnapshot $tip $pins $keys) { return $tip }
+            continue
         }
-        $tip.target = ''; $tip.binding = ''; $conflict = $false
-        foreach ($addr in $accounts.Keys) {
-            $info = Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional -Public:$tip.public
-            $localState = $info.'app-local-state'
-            if (!$accounts[$addr] -or !$localState) { continue }
-            Assert-That ($localState.id -eq $cfg.app_id -and (Get-UInt $info.round) -ge $tip.round) 'Invalid local state'
-            $kv = Get-StateMap $localState.'key-value'
-            $target = $kv['dGFyZ2V0']; if (!$target) { continue }
-            $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
-            Assert-That ($target.type -eq 1 -and $binding.type -eq 1 -and $until.type -eq 2) 'Malformed gate'
-            $globalEntry = $approved[$target.bytes]
-            if ((Get-UInt $until.uint) -lt $info.round -or $globalEntry.type -ne 1 -or $globalEntry.bytes -cne $binding.bytes) { continue }
-            $t = ConvertTo-Hex ([Convert]::FromBase64String($target.bytes))
-            $b = ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes))
-            Assert-That ($t.Length -eq 64 -and $b.Length -eq 128) 'Invalid gate sizes'
-            if ($tip.target -and ($tip.target -cne $t -or $tip.binding -cne $b)) { $conflict=$true }
-            $tip.target=$t; $tip.binding=$b
+        [Console]::Error.WriteLine("Local round $($tip.localRound): $($probe.problem); consulting both mainnet recovery endpoints")
+        $primary=$null
+        foreach ($url in $policy.mainnet_recovery.algod_urls) {
+            $remote=Get-AlgodJson '/versions' -PublicEndpoint $url
+            Assert-That ($remote.genesis_hash_b64 -ceq $cfg.genesis_hash) 'Unexpected public network'
+            $probe=Get-RoundStatus -PublicEndpoint $url
+            Assert-That (!$probe.problem -and $probe.round -ge $tip.localRound) 'Public recovery ledger is stale or behind the node'
+            if ($primary -and $probe.round -ne $tip.round) { continue attempts }
+            $tip.round=$probe.round
+            $snapshot=Get-GateSnapshot $tip $pins $keys $url
+            if (!$snapshot) { continue attempts }
+            $hash=(Get-AlgodJson "/v2/blocks/$($tip.round)/hash" -PublicEndpoint $url).blockHash
+            Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
+            if ($primary) {
+                Assert-That ($hash -ceq $primary.hash) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
+                Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
+            } else {
+                $primary=$snapshot
+                $primary.hash=$hash
+            }
         }
-        if ((Get-AlgodJson '/v2/status' -Public:$tip.public).'last-round' -eq $tip.round) {
-            Assert-That (!$conflict) 'Conflicting validator gates'
-            return $tip
-        }
+        return $tip
     }
     throw 'Could not read a consistent ledger round'
 }

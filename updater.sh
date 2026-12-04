@@ -182,7 +182,10 @@ fi
 mainnet_recovery=$(jq -r 'if has("mainnet_recovery") then .mainnet_recovery | select(type=="boolean") else false end' "$config")
 [[ $mainnet_recovery == true || $mainnet_recovery == false ]] || die "mainnet_recovery must be a boolean"
 if [[ $mainnet_recovery == true ]]; then
-    recovery_endpoint=$(jq -er --arg g "$genesis" '.mainnet_recovery | select(.genesis_hash==$g) | .algod_url | select(test("^https://[a-zA-Z0-9.-]+\\z"))' "$policy") || die "missing matching mainnet recovery endpoint in the local whitelist"
+    recovery_urls=$(jq -er --arg g "$genesis" '.mainnet_recovery | select(.genesis_hash==$g) | .algod_urls
+      | select(type=="array" and length==2 and all(.[]; type=="string" and test("^https://[a-zA-Z0-9.-]+[a-zA-Z0-9]\\z"))
+        and (map(ascii_downcase)|unique|length)==2) | @tsv' "$policy") || die "missing matching mainnet recovery endpoints in the local whitelist"
+    IFS=$'\t' read -r -a recovery_endpoints <<< "$recovery_urls"
 fi
 
 health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config") || die "health_timeout must be 1 to 86400 seconds"

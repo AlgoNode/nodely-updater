@@ -47,7 +47,9 @@ Existing configurations can be reused. Previously approved manifests must satisf
 
 Use `--mainnet-recovery` with `updater.sh configure`, or `-MainnetRecovery` with `updater.ps1 configure`. For an existing mainnet configuration set `"mainnet_recovery": true`. The default is off.
 
-When the running local daemon reports catchup, stops at an unsupported consensus round, or has a stale tip, this mode reads the current round, release approval and validator gate from the HTTPS algod endpoint in the installed `release-sources.json`. Enabling it trusts that provider to report current mainnet state and reveals the queried validator addresses to it. The updater verifies the mainnet genesis and contract pins, checks gate expiry at the public round, and repeats the decision immediately before stopping the node. Healthy nodes use their local ledger.
+When the local daemon reports catchup, stops at an unsupported consensus round, or has a stale tip, the updater consults both Nodely and dRPC using the HTTPS origins in the installed `release-sources.json`. Both must report the configured mainnet genesis, the same fresh round and block hash, and the same active authorizations for locally eligible accounts. The updater checks the pinned contract on each endpoint and compares each authorizing account, target digest, release approval binding and expiry. It repeats the decision immediately before stopping the service. An unavailable endpoint, disagreement, or failure to obtain a consistent round blocks the upgrade. Healthy nodes use their local ledger.
+
+Both providers receive the queried validator addresses. Agreement corroborates the RPC responses. The comparison still depends on the providers’ view of mainnet.
 
 The running binary's build and participation-key inventory always come from the local node. A locally eligible account can authorize recovery through its open gate even while it cannot participate in consensus. An absent, expired or canceled gate grants no release. After installation, the local daemon must itself serve fresh, advancing rounds before the updater clears the journal.
 

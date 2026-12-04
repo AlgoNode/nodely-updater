@@ -43,57 +43,90 @@ read_synced_round() {
     probe_round api
     [[ -z $sync_problem ]] || die "$sync_problem"
 }
-tip() {
-    read_build
-    ledger_reader=api
-    probe_round api
-    local_round=$round
-    [[ -n $sync_problem ]] || return 0
-    [[ ${mainnet_recovery:-false} == true ]] || die "$sync_problem"
-    echo "Local round $round: $sync_problem; consulting $recovery_endpoint for mainnet authorization" >&2
-    public_api /versions "$tmp/public-ver"
-    jq -e --arg g "$genesis" '.genesis_hash_b64==$g' "$tmp/public-ver" >/dev/null || die "unexpected public network"
-    probe_round public_api
-    [[ -z $sync_problem && $round -ge $local_round ]] || die "public recovery ledger is stale or behind the node"
-    ledger_reader=public_api
+# Read the effective gates from one source, bracketed by status reads at the same round.
+read_gates() {
+    local ledger_reader=$1 acct eligible field encoded code last
+    stable_snapshot=false
+    "$ledger_reader" "/v2/applications/$app" "$tmp/app"
+    jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
+    for field in approval-program clear-state-program; do
+        encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
+        printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
+        code=$(hash_file "$tmp/program")
+        [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
+    done
+    jq -r --argjson r "$round" '
+      def uint: type=="number" and .>=0 and floor==.;
+      if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
+        ([.key."vote-first-valid",.key."vote-last-valid", (."effective-first-valid"//0),(."effective-last-valid"//0)] | all(.[];uint)|not))
+      then error("invalid participation response") else group_by(.address)[] |
+        [.[0].address,any(.[]; .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
+          and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)]|@tsv end' "$tmp/keys" > "$tmp/accounts"
+    : > "$tmp/gates"
+    while IFS=$'\t' read -r acct eligible; do
+        if [[ $ledger_reader == public_api ]]; then
+            [[ $eligible == true ]] || continue
+            public_api "/v2/accounts/$acct" "$tmp/account"
+            jq -e --arg addr "$acct" --argjson app "$app" '
+              (."apps-local-state" // []) as $states |
+              select(.address==$addr and ($states|type)=="array" and ($states|length)==."total-apps-opted-in"
+                and (.round|type=="number" and .>=0 and floor==.)) |
+              [$states[] | select(.id==$app)] as $matches | select(($matches|length)<=1) |
+              {round, "app-local-state":$matches[0]}' "$tmp/account" > "$tmp/local" || die "invalid public account state"
+            [[ $(jq -er .round "$tmp/local") == "$round" ]] || return 0
+        else
+            api "/v2/accounts/$acct/applications/$app" "$tmp/local" optional
+            [[ $eligible == true ]] || continue
+        fi
+        jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" '
+          def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
+          ."app-local-state" as $l | if $l==null then empty
+          elif $l.id!=$a or (.round|type)!="number" or .round<$r then error("invalid local state")
+          else (($l."key-value"//[])|kv) as $s |
+            $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
+            if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
+            then error("malformed gate") else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
+            select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$tmp/local" >> "$tmp/gates"
+    done < "$tmp/accounts"
+    "$ledger_reader" /v2/status "$tmp/end"
+    last=$(jq -er '."last-round"' "$tmp/end")
+    if [[ $round == "$last" ]]; then stable_snapshot=true; fi
 }
 decision() {
-    local attempt acct eligible last rows code encoded field ledger_reader=api
+    local attempt recovery_endpoint primary_round primary_hash block_hash stable_snapshot rows
     for attempt in 1 2 3 4; do
-        tip
-        "$ledger_reader" "/v2/applications/$app" "$tmp/app"
-        jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
-        for field in approval-program clear-state-program; do
-            encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
-            printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
-            code=$(hash_file "$tmp/program")
-            [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
-        done
-        api /v2/participation "$tmp/keys"
-        jq -r --argjson r "$round" '
-          def uint: type=="number" and .>=0 and floor==.;
-          if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
-            ([.key."vote-first-valid",.key."vote-last-valid", (."effective-first-valid"//0),(."effective-last-valid"//0)] | all(.[];uint)|not))
-          then error("invalid participation response") else group_by(.address)[] |
-            [.[0].address,any(.[]; .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
-              and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)]|@tsv end' "$tmp/keys" > "$tmp/accounts"
-        : > "$tmp/gates"
-        while IFS=$'\t' read -r acct eligible; do
-            "$ledger_reader" "/v2/accounts/$acct/applications/$app" "$tmp/local" optional
-            [[ $eligible == true ]] || continue
-            jq -r --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" '
-              def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
-              ."app-local-state" as $l | if $l==null then empty
-              elif $l.id!=$a or (.round|type)!="number" or .round<$r then error("invalid local state")
-              else (($l."key-value"//[])|kv) as $s |
-                $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
-                if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
-                then error("malformed gate") else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
-                select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes]|@tsv end end' "$tmp/local" >> "$tmp/gates"
-        done < "$tmp/accounts"
-        "$ledger_reader" /v2/status "$tmp/end"; last=$(jq -er '."last-round"' "$tmp/end")
-        [[ $round == "$last" ]] || continue
-        rows=$(sort -u "$tmp/gates")
+        read_build
+        probe_round api
+        local_round=$round
+        if [[ -z $sync_problem ]]; then
+            api /v2/participation "$tmp/keys"
+            read_gates api
+            [[ $stable_snapshot == true ]] || continue
+        else
+            [[ ${mainnet_recovery:-false} == true ]] || die "$sync_problem"
+            echo "Local round $round: $sync_problem; consulting both mainnet recovery endpoints" >&2
+            api /v2/participation "$tmp/keys"
+            primary_round=''
+            for recovery_endpoint in "${recovery_endpoints[@]}"; do
+                public_api /versions "$tmp/public-ver"
+                jq -e --arg g "$genesis" '.genesis_hash_b64==$g' "$tmp/public-ver" >/dev/null || die "unexpected public network"
+                probe_round public_api
+                [[ -z $sync_problem && $round -ge $local_round ]] || die "public recovery ledger is stale or behind the node"
+                [[ -z $primary_round || $primary_round == "$round" ]] || continue 2
+                read_gates public_api
+                [[ $stable_snapshot == true ]] || continue 2
+                public_api "/v2/blocks/$round/hash" "$tmp/block-hash"
+                block_hash=$(jq -er '.blockHash | select(type=="string" and test("^[A-Z2-7]{52}\\z"))' "$tmp/block-hash") || die "invalid public block hash"
+                if [[ -z $primary_round ]]; then
+                    primary_round=$round; primary_hash=$block_hash
+                    cp "$tmp/gates" "$tmp/primary-gates"
+                else
+                    [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
+                    cmp -s "$tmp/primary-gates" "$tmp/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
+                fi
+            done
+        fi
+        rows=$(cut -f1,2 "$tmp/gates" | sort -u)
         target=''; binding=''
         if [[ -n $rows ]]; then
             [[ $rows != *$'\n'* ]] || die "conflicting validator gates"

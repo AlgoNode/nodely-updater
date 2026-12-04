@@ -62,7 +62,7 @@ using System.Threading.Tasks;
 public class RangeFixture : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token) {
         var res = new HttpResponseMessage();
-        if (req.RequestUri.AbsoluteUri == "https://whitelist.example/versions" && !req.Headers.Contains("X-Algo-API-Token")) {
+        if ((req.RequestUri.AbsoluteUri == "https://first.example/versions" || req.RequestUri.AbsoluteUri == "https://second.example/versions") && !req.Headers.Contains("X-Algo-API-Token")) {
             res.Content = new StringContent("{\"genesis_id\":\"mainnet-v1.0\"}");
         } else if (req.RequestUri.Host == "canonical.invalid") {
             res.StatusCode = HttpStatusCode.Redirect;
@@ -79,8 +79,10 @@ public class RangeFixture : HttpMessageHandler {
     $realClient=$downloadClient
     $downloadClient=[Net.Http.HttpClient]::new([RangeFixture]::new())
     try {
-        $policy.mainnet_recovery.algod_url='https://whitelist.example'
-        Assert-That ((Get-AlgodJson '/versions' -Public).genesis_id -ceq 'mainnet-v1.0') 'Unexpected public transport or credentials'
+        $policy.mainnet_recovery.algod_urls=@('https://first.example','https://second.example')
+        foreach ($url in $policy.mainnet_recovery.algod_urls) {
+            Assert-That ((Get-AlgodJson '/versions' -PublicEndpoint $url).genesis_id -ceq 'mainnet-v1.0') 'Unexpected public transport or credentials'
+        }
         $full=Join-Path $tmp complete; [IO.File]::WriteAllBytes($full,[byte[]](1,2,3,4,5,6))
         $digest=Get-Sha $full
         [IO.File]::WriteAllBytes((Join-Path $tmp "$digest.part"),[byte[]](1,2,3))
@@ -109,20 +111,48 @@ public class RangeFixture : HttpMessageHandler {
     $vectors=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/gates.json')
     $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
     $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
-    function Get-AlgodJson([string]$Route,[switch]$Optional,[switch]$Public) {
+    function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
         $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
-        if ($Public) {
-            $script:publicCalls+=$Route
+        if ($PublicEndpoint) {
+            $script:publicCalls+="$PublicEndpoint$Route"
             $r=$script:publicRound; $g=$script:publicGenesis; $age=0; $catchup=0; $stopped=$false
             Assert-That ($Route -ne '/v2/participation') 'Remote participation inventory requested'
         }
+        $hash='A'*52
+        if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
+            switch ($secondFault) {
+                'offline' { throw 'second endpoint unavailable' }
+                'round' { $r++ }
+                'hash' { $hash='B'*52 }
+
+            }
+        }
+        if ($Route -like '/v2/blocks/*/hash') { return @{blockHash=$hash} }
         switch -Wildcard ($Route) {
             '/versions' {return @{genesis_hash_b64=$g;build=@{major=5;minor=1;build_number=1;channel='stable'}}}
             '/v2/status' {return @{'stopped-at-unsupported-round'=$stopped;'last-round'=$r;'catchup-time'=$catchup;'time-since-last-round'=10}}
             '/v2/blocks/*' {return @{block=@{rnd=$r;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$age}}}
             '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$vector.approved}} }
             '/v2/participation' { return ,$vector.keys }
-            '/v2/accounts/*' { return $vector.accounts.($Route.Split('/')[3]) }
+            '/v2/accounts/*' {
+                $addr=$Route.Split('/')[3]
+                $localInfo=$vector.accounts.$addr
+                if (!$PublicEndpoint) { return $localInfo }
+                Assert-That ($Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
+                $info=@{address=$addr;round=$r;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
+                    switch ($secondFault) {
+                        'future' { $info.round++ }
+                        'expiry' {
+                            $info=$info | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+                            ($info.'apps-local-state'[0].'key-value' | Where-Object key -eq 'dW50aWw=').value.uint++
+                        }
+                        'revoked' { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
+                        'partial' { $info.'apps-local-state'=@() }
+                    }
+                }
+                return $info
+            }
             default {throw $Route}
         }
     }
@@ -144,7 +174,19 @@ public class RangeFixture : HttpMessageHandler {
     $script:fixtureRound=5; $script:unsupported=$true
     $tip=Get-Decision
     Assert-That ($tip.target -ceq ('0'*64) -and $tip.localRound -eq 5 -and $tip.round -eq 10 -and $tip.public) 'Stalled recovery failed'
-    Assert-That ($script:publicCalls -contains '/v2/applications/1' -and ($script:publicCalls -like '/v2/accounts/*')) 'Gate read from wrong ledger'
+    foreach ($url in $policy.mainnet_recovery.algod_urls) {
+        Assert-That ($script:publicCalls -contains "$url/v2/applications/1" -and ($script:publicCalls -like "$url/v2/accounts/*")) 'Gate read from wrong ledger'
+    }
+    foreach ($secondFault in 'offline','round','hash','expiry','revoked','future','partial') {
+        $errorPattern=switch ($secondFault) {
+            'offline' { 'unavailable' }
+            'partial' { 'Invalid public account state' }
+            { $_ -in 'round','future' } { 'consistent ledger round' }
+            default { 'endpoints disagree' }
+        }
+        Expect-Failure { Get-Decision } $errorPattern
+    }
+    $secondFault=''
     $script:publicGenesis='other'
     Expect-Failure { Get-Decision } 'Unexpected public network'
     $script:publicGenesis='test'; $script:publicRound=3
