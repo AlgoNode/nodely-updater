@@ -267,7 +267,7 @@ public class RangeFixture : HttpMessageHandler {
         Expect-Failure { Get-Decision } $errorPattern
     }
     $secondFault=''
-    foreach ($change in 'account','target','binding','registration') {
+    foreach ($change in 'account','target','binding','registration','cycle') {
         $vector=$vectors.base | ConvertTo-Json -Depth 15 | ConvertFrom-Json
         $a=$vector.keys[0].address
         $b='B'*58
@@ -280,6 +280,7 @@ public class RangeFixture : HttpMessageHandler {
         $secondView=$vector | ConvertTo-Json -Depth 15 | ConvertFrom-Json
         $fields=$secondView.accounts.$a.'app-local-state'.'key-value'
         switch ($change) {
+            'cycle' { ($secondView.approved | Where-Object key -eq 'Y3ljbGU=').value.uint=2 }
             'registration' { $secondView.registration.'vote-participation-key'=$secondView.registration.'selection-participation-key' }
             'account' {
                 $secondView.accounts | Add-Member -NotePropertyName $b -NotePropertyValue $secondView.accounts.$a
@@ -295,7 +296,8 @@ public class RangeFixture : HttpMessageHandler {
             }
         }
         $kind=if ($change -eq 'registration') {'registration'} else {'authorization'}
-        Expect-Failure { Get-Decision } "disagree on validator $kind"
+        if ($change -eq 'cycle') { Expect-Failure { Get-Decision } 'disagree on the governance cycle' }
+        else { Expect-Failure { Get-Decision } "disagree on validator $kind" }
     }
     $secondView=$null
     $vector=$vectors.base

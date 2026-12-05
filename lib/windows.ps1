@@ -381,6 +381,10 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
     Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
     $approved = Get-StateMap $app.params.'global-state'
+    $generation = $approved['Y3ljbGU=']
+    Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
+    $cycle = Get-UInt $generation.uint
+    Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
     $accounts = @{}
     Assert-That ($keys -is [Array]) 'Invalid participation list'
     foreach ($k in $keys) {
@@ -433,6 +437,9 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $target = $kv['dGFyZ2V0']; if (!$target) { continue }
         $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
         Assert-That ($target.type -eq 1 -and $binding.type -eq 1 -and $until.type -eq 2) 'Malformed gate'
+        $gateCycle = $kv['Y3ljbGU=']
+        Assert-That ($gateCycle.type -eq 2) 'Malformed gate cycle'
+        if (($cycle % 2) -ne 0 -or (Get-UInt $gateCycle.uint) -ne $cycle) { continue }
         $globalEntry = $approved[$target.bytes]
         if ((Get-UInt $until.uint) -lt $info.round -or $globalEntry.type -ne 1 -or $globalEntry.bytes -cne $binding.bytes) { continue }
         $t = ConvertTo-Hex ([Convert]::FromBase64String($target.bytes))
@@ -445,7 +452,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
     Assert-That (!$conflict) 'Conflicting validator gates'
-    return @{gates=($gates -join "`n"); registrations=($registrations -join "`n")}
+    return @{cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
 }
 function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
@@ -477,6 +484,7 @@ function Get-Decision {
             if ($primary) {
                 Assert-That ($hash -ceq $primary.hash) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
+                Assert-That ($snapshot.cycle -eq $primary.cycle) "Mainnet recovery endpoints disagree on the governance cycle at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
             } else {
                 $primary=$snapshot

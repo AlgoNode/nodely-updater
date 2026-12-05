@@ -1,126 +1,1359 @@
-#pragma version 8
-// Global raw algod digest -> (approval transaction ID, manifest digest).
-// The release authority is the immutable creator, which can be a multisig.
-txn RekeyTo
-global ZeroAddress
-==
-assert
-txn ApplicationID
-bz accept
-txn OnCompletion
-int OptIn
-==
-bnz accept
-txn OnCompletion
-int CloseOut
-==
-bnz accept
-txn OnCompletion
-int NoOp
-==
-assert
-txna ApplicationArgs 0
-byte "cancel"
-==
-bnz cancel
-txna ApplicationArgs 1
-len
-int 32
-==
-assert
-txna ApplicationArgs 0
-byte "gate"
-==
-bnz gate
-txn Sender
-global CreatorAddress
-==
-assert
-txna ApplicationArgs 0
-byte "remove"
-==
-bnz remove
-txna ApplicationArgs 0
-byte "approve"
-==
-assert
-txn NumAppArgs
-int 3
-==
-assert
-txna ApplicationArgs 2
-len
-int 32
-==
-assert
-txna ApplicationArgs 1
-txn TxID
-txna ApplicationArgs 2
-concat
-app_global_put
-b accept
-remove:
-txn NumAppArgs
-int 2
-==
-assert
-txna ApplicationArgs 1
-app_global_del
-b accept
+#pragma version 10
+#pragma typetrack false
+
+// updater.algo.ts::Updater.approvalProgram() -> uint64:
+main:
+    intcblock 0 1 32 2
+    bytecblock "cycle" "seats" "sequence" "releases" "v" "guardian" "consent" "a" "target" "approval" "until" 0x068101
+    // updater.algo.ts:23
+    // assert(Txn.rekeyTo === Global.zeroAddress, 'unexpected rekey')
+    txn RekeyTo
+    global ZeroAddress
+    ==
+    assert // unexpected rekey
+    // updater.algo.ts:12-13
+    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 56, globalUints: 4, localBytes: 2, localUints: 2 } })
+    // export class Updater extends Contract {
+    txn NumAppArgs
+    bz main_membership@16
+    txn OnCompletion
+    !
+    assert
+    txn ApplicationID
+    bz main_create_NoOp@13
+    pushbytess 0xe574b383 0x36bf935f 0x1f5446b9 0x1ab69ec1 0x2160167a 0x0178f94b 0x702ccc04 0x2adfca44 0x31f26a9b // method "withdrawVote(uint64)void", method "approveRelease(uint64,byte[32],byte[32])void", method "removeRelease(uint64,byte[32])void", method "replaceAdmins(uint64,address[])void", method "rotateGuardian(uint64,address)void", method "pause()void", method "resume(uint64)void", method "gate(byte[32],byte[32],byte[32],uint64)void", method "cancel()void"
+    txna ApplicationArgs 0
+    match main_withdrawVote_route@4 main_approveRelease_route@5 main_removeRelease_route@6 main_replaceAdmins_route@7 main_rotateGuardian_route@8 main_pause_route@9 main_resume_route@10 main_gate_route@11 main_cancel_route@12
+
+main_after_if_else@15:
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    err
+
+main_cancel_route@12:
+    // updater.algo.ts:174
+    // @abimethod()
+    callsub cancel
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_gate_route@11:
+    // updater.algo.ts:159
+    // @abimethod()
+    callsub gate
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_resume_route@10:
+    // updater.algo.ts:144
+    // @abimethod()
+    callsub resume
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_pause_route@9:
+    // updater.algo.ts:135
+    // @abimethod()
+    callsub pause
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_rotateGuardian_route@8:
+    // updater.algo.ts:126
+    // @abimethod()
+    callsub rotateGuardian
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_replaceAdmins_route@7:
+    // updater.algo.ts:118
+    // @abimethod()
+    callsub replaceAdmins
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_removeRelease_route@6:
+    // updater.algo.ts:107
+    // @abimethod()
+    callsub removeRelease
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_approveRelease_route@5:
+    // updater.algo.ts:94
+    // @abimethod()
+    callsub approveRelease
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_withdrawVote_route@4:
+    // updater.algo.ts:86
+    // @abimethod()
+    callsub withdrawVote
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_create_NoOp@13:
+    // updater.algo.ts:12-13
+    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 56, globalUints: 4, localBytes: 2, localUints: 2 } })
+    // export class Updater extends Contract {
+    pushbytes 0x97f3d44f // method "create(address[],address)void"
+    txna ApplicationArgs 0
+    match main_create_route@14
+    b main_after_if_else@15
+
+main_create_route@14:
+    // updater.algo.ts:27
+    // @abimethod({ onCreate: 'require' })
+    callsub create
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+main_membership@16:
+    // updater.algo.ts:154
+    // @baremethod({ allowActions: ['OptIn', 'CloseOut'] })
+    intc_1 // 1
+    txn OnCompletion
+    shl
+    pushint 6
+    &
+    txn ApplicationID
+    &&
+    assert
+    // updater.algo.ts:156
+    // assert(Txn.numAppArgs === 0, 'unexpected membership arguments')
+    txn NumAppArgs
+    !
+    assert // unexpected membership arguments
+    // updater.algo.ts:154
+    // @baremethod({ allowActions: ['OptIn', 'CloseOut'] })
+    intc_1 // 1
+    // updater.algo.ts:24
+    // return super.approvalProgram()
+    return
+
+
+// updater.algo.ts::Updater.create[routing]() -> void:
+create:
+    // updater.algo.ts:27
+    // @abimethod({ onCreate: 'require' })
+    txna ApplicationArgs 1
+    dupn 2
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_2 // 32
+    *
+    intc_3 // 2
+    +
+    swap
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>
+    txna ApplicationArgs 2
+    dupn 2
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // updater.algo.ts:29
+    // assert(guardian.native !== Global.zeroAddress, 'zero guardian')
+    global ZeroAddress
+    !=
+    assert // zero guardian
+    // updater.algo.ts:30
+    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    txn GlobalNumByteSlice
+    pushint 56
+    ==
+    bz create_bool_false@6
+    txn GlobalNumUint
+    pushint 4
+    ==
+    bz create_bool_false@6
+    // updater.algo.ts:31
+    // Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+    txn LocalNumByteSlice
+    intc_3 // 2
+    ==
+    // updater.algo.ts:30-31
+    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+    bz create_bool_false@6
+    // updater.algo.ts:31
+    // Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+    txn LocalNumUint
+    intc_3 // 2
+    ==
+    // updater.algo.ts:30-31
+    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+    bz create_bool_false@6
+    intc_1 // 1
+
+create_bool_merge@7:
+    // updater.algo.ts:30-31
+    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+    assert // invalid schema
+    // updater.algo.ts:15
+    // guardian = GlobalState<bytes>({ key: 'guardian' })
+    bytec 5 // "guardian"
+    // updater.algo.ts:32
+    // this.guardian.value = guardian.bytes
+    swap
+    app_global_put
+    // updater.algo.ts:19
+    // consent = GlobalState<bytes>({ key: 'consent' })
+    bytec 6 // "consent"
+    // updater.algo.ts:33
+    // this.consent.value = Txn.txId
+    txn TxID
+    app_global_put
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:34
+    // this.seats.value = 0
+    intc_0 // 0
+    app_global_put
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:35
+    // this.sequence.value = 1
+    intc_1 // 1
+    app_global_put
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:36
+    // this.cycle.value = 0
+    intc_0 // 0
+    app_global_put
+    // updater.algo.ts:20
+    // releases = GlobalState<uint64>({ key: 'releases' })
+    bytec_3 // "releases"
+    // updater.algo.ts:37
+    // this.releases.value = 0
+    intc_0 // 0
+    app_global_put
+    // updater.algo.ts:38
+    // this.setRoster(admins)
+    callsub setRoster
+    pop
+    retsub
+
+create_bool_false@6:
+    intc_0 // 0
+    b create_bool_merge@7
+
+
+// updater.algo.ts::Updater.withdrawVote[routing]() -> void:
+withdrawVote:
+    // updater.algo.ts:86
+    // @abimethod()
+    txna ApplicationArgs 1
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    dup
+    btoi
+    // updater.algo.ts:88
+    // assert(sequence === this.sequence.value, 'stale governance sequence')
+    intc_0 // 0
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:88
+    // assert(sequence === this.sequence.value, 'stale governance sequence')
+    app_global_get_ex
+    assert // check GlobalState exists
+    ==
+    assert // stale governance sequence
+    // updater.algo.ts:89
+    // const seat = this.adminSeat()
+    callsub adminSeat
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    itob
+    // updater.algo.ts:90
+    // op.AppGlobal.delete(seatKey('v', seat))
+    bytec 4 // "v"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    dig 1
+    concat
+    // updater.algo.ts:90
+    // op.AppGlobal.delete(seatKey('v', seat))
+    app_global_del
+    // updater.algo.ts:91
+    // emit('VoteWithdrawn', sequence, seat)
+    concat
+    pushbytes 0xb473b101 // method "VoteWithdrawn(uint64,uint64)"
+    swap
+    concat
+    log
+    retsub
+
+
+// updater.algo.ts::Updater.approveRelease[routing]() -> void:
+approveRelease:
+    // updater.algo.ts:94
+    // @abimethod()
+    proto 0 0
+    txna ApplicationArgs 1
+    dupn 2
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 2
+    dup
+    cover 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 3
+    dup
+    cover 3
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // updater.algo.ts:96
+    // if (this.majority(sequence, target.concat(manifest))) {
+    concat
+    callsub majority
+    bz approveRelease_after_if_else@5
+    // updater.algo.ts:97
+    // const [, exists] = op.AppGlobal.getExBytes(0, target)
+    intc_0 // 0
+    frame_dig 1
+    app_global_get_ex
+    bury 1
+    // updater.algo.ts:98
+    // if (!exists) {
+    bnz approveRelease_after_if_else@4
+    // updater.algo.ts:99
+    // assert(this.releases.value < 32, 'release table full')
+    intc_0 // 0
+    // updater.algo.ts:20
+    // releases = GlobalState<uint64>({ key: 'releases' })
+    bytec_3 // "releases"
+    // updater.algo.ts:99
+    // assert(this.releases.value < 32, 'release table full')
+    app_global_get_ex
+    assert // check GlobalState exists
+    dup
+    intc_2 // 32
+    <
+    assert // release table full
+    // updater.algo.ts:100
+    // this.releases.value++
+    intc_1 // 1
+    +
+    // updater.algo.ts:20
+    // releases = GlobalState<uint64>({ key: 'releases' })
+    bytec_3 // "releases"
+    // updater.algo.ts:100
+    // this.releases.value++
+    swap
+    app_global_put
+
+approveRelease_after_if_else@4:
+    // updater.algo.ts:102
+    // op.AppGlobal.put(target, Txn.txId.concat(manifest))
+    txn TxID
+    frame_dig 2
+    dup
+    cover 2
+    concat
+    frame_dig 1
+    dup
+    uncover 2
+    app_global_put
+    // updater.algo.ts:103
+    // emit('ReleaseApproved', sequence, target, manifest)
+    frame_dig 0
+    swap
+    concat
+    swap
+    concat
+    pushbytes 0x99f6642b // method "ReleaseApproved(uint64,byte[32],byte[32])"
+    swap
+    concat
+    log
+
+approveRelease_after_if_else@5:
+    retsub
+
+
+// updater.algo.ts::Updater.removeRelease[routing]() -> void:
+removeRelease:
+    // updater.algo.ts:107
+    // @abimethod()
+    proto 0 0
+    txna ApplicationArgs 1
+    dupn 2
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 2
+    dup
+    cover 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // updater.algo.ts:109
+    // const [, exists] = op.AppGlobal.getExBytes(0, target)
+    intc_0 // 0
+    dig 1
+    app_global_get_ex
+    bury 1
+    // updater.algo.ts:110
+    // assert(exists, 'unknown release')
+    assert // unknown release
+    // updater.algo.ts:111
+    // if (this.majority(sequence, target)) {
+    callsub majority
+    bz removeRelease_after_if_else@3
+    // updater.algo.ts:112
+    // op.AppGlobal.delete(target)
+    frame_dig 1
+    dup
+    app_global_del
+    // updater.algo.ts:113
+    // this.releases.value--
+    intc_0 // 0
+    // updater.algo.ts:20
+    // releases = GlobalState<uint64>({ key: 'releases' })
+    bytec_3 // "releases"
+    // updater.algo.ts:113
+    // this.releases.value--
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_1 // 1
+    -
+    // updater.algo.ts:20
+    // releases = GlobalState<uint64>({ key: 'releases' })
+    bytec_3 // "releases"
+    // updater.algo.ts:113
+    // this.releases.value--
+    swap
+    app_global_put
+    // updater.algo.ts:114
+    // emit('ReleaseRemoved', sequence, target)
+    frame_dig 0
+    swap
+    concat
+    pushbytes 0xaeef4ea9 // method "ReleaseRemoved(uint64,byte[32])"
+    swap
+    concat
+    log
+
+removeRelease_after_if_else@3:
+    retsub
+
+
+// updater.algo.ts::Updater.replaceAdmins[routing]() -> void:
+replaceAdmins:
+    // updater.algo.ts:118
+    // @abimethod()
+    proto 0 0
+    txna ApplicationArgs 1
+    dupn 2
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 2
+    dup
+    cover 2
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_2 // 32
+    *
+    intc_3 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>
+    // updater.algo.ts:120
+    // if (this.majority(sequence, admins.bytes)) {
+    callsub majority
+    bz replaceAdmins_after_if_else@3
+    // updater.algo.ts:121
+    // this.setRoster(admins)
+    frame_dig 1
+    callsub setRoster
+    // updater.algo.ts:122
+    // emit('RosterChanged', sequence, op.sha256(admins.bytes))
+    sha256
+    frame_dig 0
+    swap
+    concat
+    pushbytes 0xbfe904a0 // method "RosterChanged(uint64,byte[32])"
+    swap
+    concat
+    log
+
+replaceAdmins_after_if_else@3:
+    retsub
+
+
+// updater.algo.ts::Updater.rotateGuardian[routing]() -> void:
+rotateGuardian:
+    // updater.algo.ts:126
+    // @abimethod()
+    proto 0 0
+    txna ApplicationArgs 1
+    dupn 2
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 2
+    dup
+    cover 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // updater.algo.ts:128
+    // assert(guardian.native !== Global.zeroAddress, 'zero guardian')
+    dup
+    global ZeroAddress
+    !=
+    assert // zero guardian
+    // updater.algo.ts:129
+    // if (this.majority(sequence, guardian.bytes)) {
+    callsub majority
+    bz rotateGuardian_after_if_else@3
+    // updater.algo.ts:15
+    // guardian = GlobalState<bytes>({ key: 'guardian' })
+    bytec 5 // "guardian"
+    // updater.algo.ts:130
+    // this.guardian.value = guardian.bytes
+    frame_dig 1
+    dup
+    cover 2
+    app_global_put
+    // updater.algo.ts:131
+    // emit('GuardianChanged', sequence, guardian)
+    frame_dig 0
+    swap
+    concat
+    pushbytes 0xbf0c87ef // method "GuardianChanged(uint64,address)"
+    swap
+    concat
+    log
+
+rotateGuardian_after_if_else@3:
+    retsub
+
+
+// updater.algo.ts::Updater.pause[routing]() -> void:
+pause:
+    // updater.algo.ts:137
+    // if (!this.guardian.value.equals(Txn.sender.bytes)) this.adminSeat()
+    intc_0 // 0
+    // updater.algo.ts:15
+    // guardian = GlobalState<bytes>({ key: 'guardian' })
+    bytec 5 // "guardian"
+    // updater.algo.ts:137
+    // if (!this.guardian.value.equals(Txn.sender.bytes)) this.adminSeat()
+    app_global_get_ex
+    assert // check GlobalState exists
+    txn Sender
+    ==
+    bnz pause_after_if_else@3
+    callsub adminSeat
+    pop
+
+pause_after_if_else@3:
+    // updater.algo.ts:138
+    // assert(this.cycle.value % 2 === 0, 'already paused')
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:138
+    // assert(this.cycle.value % 2 === 0, 'already paused')
+    app_global_get_ex
+    assert // check GlobalState exists
+    dup
+    intc_3 // 2
+    %
+    !
+    assert // already paused
+    // updater.algo.ts:139
+    // this.cycle.value++
+    intc_1 // 1
+    +
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:139
+    // this.cycle.value++
+    swap
+    app_global_put
+    // updater.algo.ts:140
+    // this.sequence.value++
+    intc_0 // 0
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:140
+    // this.sequence.value++
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_1 // 1
+    +
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:140
+    // this.sequence.value++
+    swap
+    app_global_put
+    // updater.algo.ts:141
+    // emit('Paused', this.cycle.value, Txn.sender)
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:141
+    // emit('Paused', this.cycle.value, Txn.sender)
+    app_global_get_ex
+    assert // check GlobalState exists
+    itob
+    txn Sender
+    concat
+    pushbytes 0xa641de41 // method "Paused(uint64,address)"
+    swap
+    concat
+    log
+    retsub
+
+
+// updater.algo.ts::Updater.resume[routing]() -> void:
+resume:
+    // updater.algo.ts:144
+    // @abimethod()
+    txna ApplicationArgs 1
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    // updater.algo.ts:146
+    // assert(this.cycle.value % 2 === 1, 'not paused')
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:146
+    // assert(this.cycle.value % 2 === 1, 'not paused')
+    app_global_get_ex
+    assert // check GlobalState exists
+    dup
+    intc_3 // 2
+    %
+    intc_1 // 1
+    ==
+    assert // not paused
+    // updater.algo.ts:147
+    // if (this.majority(sequence, op.itob(this.cycle.value))) {
+    itob
+    callsub majority
+    bz resume_after_if_else@3
+    // updater.algo.ts:148
+    // this.cycle.value++
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:148
+    // this.cycle.value++
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_1 // 1
+    +
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:148
+    // this.cycle.value++
+    swap
+    app_global_put
+    // updater.algo.ts:19
+    // consent = GlobalState<bytes>({ key: 'consent' })
+    bytec 6 // "consent"
+    // updater.algo.ts:149
+    // this.consent.value = Txn.txId
+    txn TxID
+    app_global_put
+    // updater.algo.ts:150
+    // emit('Resumed', this.cycle.value)
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:150
+    // emit('Resumed', this.cycle.value)
+    app_global_get_ex
+    assert // check GlobalState exists
+    itob
+    pushbytes 0x8d6d817b // method "Resumed(uint64)"
+    swap
+    concat
+    log
+
+resume_after_if_else@3:
+    retsub
+
+
+// updater.algo.ts::Updater.gate[routing]() -> void:
 gate:
-txn NumAppArgs
-int 3
-==
-assert
-txna ApplicationArgs 1
-app_global_get
-dup
-len
-int 64
-==
-assert
-store 0
-txna ApplicationArgs 2
-len
-int 8
-==
-assert
-txna ApplicationArgs 2
-btoi
-dup
-global Round
->
-assert
-dup
-global Round
-int 30000
-+
-<=
-assert
-store 1
-int 0
-byte "until"
-load 1
-app_local_put
-int 0
-byte "target"
-txna ApplicationArgs 1
-app_local_put
-int 0
-byte "approval"
-load 0
-app_local_put
-b accept
+    // updater.algo.ts:159
+    // @abimethod()
+    txna ApplicationArgs 1
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 3
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 4
+    dup
+    cover 4
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    dup
+    // updater.algo.ts:161
+    // assert(this.cycle.value % 2 === 0, 'paused')
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:161
+    // assert(this.cycle.value % 2 === 0, 'paused')
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_3 // 2
+    %
+    !
+    assert // paused
+    // updater.algo.ts:162
+    // assert(until > Global.round && until <= Global.round + 30000, 'invalid expiry')
+    global Round
+    >
+    bz gate_bool_false@4
+    global Round
+    pushint 30000
+    +
+    dig 1
+    >=
+    bz gate_bool_false@4
+    intc_1 // 1
+
+gate_bool_merge@5:
+    // updater.algo.ts:162
+    // assert(until > Global.round && until <= Global.round + 30000, 'invalid expiry')
+    assert // invalid expiry
+    // updater.algo.ts:163
+    // const [approval, exists] = op.AppGlobal.getExBytes(0, target)
+    intc_0 // 0
+    dig 4
+    app_global_get_ex
+    // updater.algo.ts:164
+    // assert(exists && approval.length === 64, 'unknown release')
+    bz gate_bool_false@8
+    dup
+    len
+    pushint 64
+    ==
+    bz gate_bool_false@8
+    intc_1 // 1
+
+gate_bool_merge@9:
+    // updater.algo.ts:164
+    // assert(exists && approval.length === 64, 'unknown release')
+    assert // unknown release
+    // updater.algo.ts:165
+    // assert(op.extract(approval, 0, 32).equals(approvalId), 'release approval changed')
+    dup
+    extract 0 32
+    uncover 4
+    ==
+    assert // release approval changed
+    // updater.algo.ts:166
+    // assert(this.consent.value.equals(consent), 'consent predates resume')
+    intc_0 // 0
+    // updater.algo.ts:19
+    // consent = GlobalState<bytes>({ key: 'consent' })
+    bytec 6 // "consent"
+    // updater.algo.ts:166
+    // assert(this.consent.value.equals(consent), 'consent predates resume')
+    app_global_get_ex
+    assert // check GlobalState exists
+    uncover 3
+    ==
+    assert // consent predates resume
+    // updater.algo.ts:167
+    // op.AppLocal.put(Txn.sender, Bytes('target'), target)
+    txn Sender
+    bytec 8 // "target"
+    uncover 4
+    dup
+    cover 4
+    app_local_put
+    // updater.algo.ts:168
+    // op.AppLocal.put(Txn.sender, Bytes('approval'), approval)
+    txn Sender
+    bytec 9 // "approval"
+    uncover 2
+    app_local_put
+    // updater.algo.ts:169
+    // op.AppLocal.put(Txn.sender, Bytes('until'), until)
+    txn Sender
+    bytec 10 // "until"
+    uncover 3
+    app_local_put
+    // updater.algo.ts:170
+    // op.AppLocal.put(Txn.sender, Bytes('cycle'), this.cycle.value)
+    txn Sender
+    intc_0 // 0
+    // updater.algo.ts:18
+    // cycle = GlobalState<uint64>({ key: 'cycle' })
+    bytec_0 // "cycle"
+    // updater.algo.ts:170
+    // op.AppLocal.put(Txn.sender, Bytes('cycle'), this.cycle.value)
+    app_global_get_ex
+    assert // check GlobalState exists
+    swap
+    bytec_0 // "cycle"
+    dig 2
+    app_local_put
+    // updater.algo.ts:171
+    // emit('GateOpened', Txn.sender, target, until, this.cycle.value)
+    txn Sender
+    swap
+    itob
+    swap
+    uncover 2
+    concat
+    uncover 2
+    concat
+    swap
+    concat
+    pushbytes 0x157fb99b // method "GateOpened(address,byte[32],uint64,uint64)"
+    swap
+    concat
+    log
+    retsub
+
+gate_bool_false@8:
+    intc_0 // 0
+    b gate_bool_merge@9
+
+gate_bool_false@4:
+    intc_0 // 0
+    b gate_bool_merge@5
+
+
+// updater.algo.ts::Updater.cancel[routing]() -> void:
 cancel:
-int 0
-byte "target"
-app_local_del
-int 0
-byte "approval"
-app_local_del
-int 0
-byte "until"
-app_local_del
-accept:
-int 1
-return
+    // updater.algo.ts:176
+    // op.AppLocal.delete(Txn.sender, Bytes('target'))
+    txn Sender
+    bytec 8 // "target"
+    app_local_del
+    // updater.algo.ts:177
+    // op.AppLocal.delete(Txn.sender, Bytes('approval'))
+    txn Sender
+    bytec 9 // "approval"
+    app_local_del
+    // updater.algo.ts:178
+    // op.AppLocal.delete(Txn.sender, Bytes('until'))
+    txn Sender
+    bytec 10 // "until"
+    app_local_del
+    // updater.algo.ts:179
+    // op.AppLocal.delete(Txn.sender, Bytes('cycle'))
+    txn Sender
+    bytec_0 // "cycle"
+    app_local_del
+    // updater.algo.ts:180
+    // emit('GateCancelled', Txn.sender)
+    pushbytes 0x5a490da6 // method "GateCancelled(address)"
+    txn Sender
+    concat
+    log
+    retsub
+
+
+// updater.algo.ts::Updater.setRoster(admins: bytes) -> bytes:
+setRoster:
+    // updater.algo.ts:41
+    // private setRoster(admins: Roster): void {
+    proto 1 1
+    // updater.algo.ts:42
+    // const n = admins.length
+    frame_dig -1
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    dup
+    // updater.algo.ts:43
+    // assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
+    pushint 3
+    >=
+    bz setRoster_bool_false@4
+    dup
+    pushint 11
+    <=
+    bz setRoster_bool_false@4
+    dup
+    intc_3 // 2
+    %
+    intc_1 // 1
+    ==
+    bz setRoster_bool_false@4
+    intc_1 // 1
+
+setRoster_bool_merge@5:
+    // updater.algo.ts:43
+    // assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
+    assert // expected 3 to 11 odd seats
+    // updater.algo.ts:44
+    // for (const i of urange(n)) {
+    intc_0 // 0
+
+setRoster_for_header@6:
+    // updater.algo.ts:44
+    // for (const i of urange(n)) {
+    dup
+    dig 2
+    <
+    bz setRoster_after_for@13
+
+setRoster_while_top@18:
+    pushint 460
+    global OpcodeBudget
+    >
+    bz setRoster_after_while@23
+    itxn_begin
+    pushint 6 // appl
+    itxn_field TypeEnum
+    pushint 5 // DeleteApplication
+    itxn_field OnCompletion
+    bytec 11 // 0x068101
+    itxn_field ApprovalProgram
+    bytec 11 // 0x068101
+    itxn_field ClearStateProgram
+    intc_0 // 0
+    itxn_field Fee
+    itxn_submit
+    b setRoster_while_top@18
+
+setRoster_after_while@23:
+    // updater.algo.ts:47
+    // const address = admins.at(i).bytes
+    frame_dig -1
+    extract 2 0
+    dup
+    cover 3
+    dig 1
+    intc_2 // 32
+    *
+    intc_2 // 32
+    extract3 // on error: index access is out of bounds
+    dup
+    cover 3
+    // updater.algo.ts:48
+    // assert(!address.equals(Global.zeroAddress.bytes), 'zero admin')
+    global ZeroAddress
+    ==
+    !
+    assert // zero admin
+    // updater.algo.ts:49
+    // for (const j of urange(i)) {
+    intc_0 // 0
+
+setRoster_for_header@8:
+    // updater.algo.ts:49
+    // for (const j of urange(i)) {
+    dup
+    dig 2
+    <
+    bz setRoster_after_for@11
+    // updater.algo.ts:50
+    // assert(!address.equals(admins.at(j).bytes), 'duplicate admin')
+    dup
+    intc_2 // 32
+    *
+    dig 5
+    swap
+    intc_2 // 32
+    extract3 // on error: index access is out of bounds
+    dig 4
+    ==
+    !
+    assert // duplicate admin
+    // updater.algo.ts:49
+    // for (const j of urange(i)) {
+    intc_1 // 1
+    +
+    b setRoster_for_header@8
+
+setRoster_after_for@11:
+    pop
+    uncover 3
+    pop
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    dup
+    itob
+    // updater.algo.ts:52
+    // op.AppGlobal.put(seatKey('a', i), address)
+    bytec 7 // "a"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    swap
+    concat
+    // updater.algo.ts:52
+    // op.AppGlobal.put(seatKey('a', i), address)
+    uncover 3
+    app_global_put
+    // updater.algo.ts:44
+    // for (const i of urange(n)) {
+    intc_1 // 1
+    +
+    b setRoster_for_header@6
+
+setRoster_after_for@13:
+    pop
+    dup
+
+setRoster_while_top@14:
+    // updater.algo.ts:54
+    // for (let i: uint64 = n; i < this.seats.value; i++) {
+    intc_0 // 0
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:54
+    // for (let i: uint64 = n; i < this.seats.value; i++) {
+    app_global_get_ex
+    assert // check GlobalState exists
+    dig 1
+    >
+    bz setRoster_after_while@16
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    dup
+    itob
+    // updater.algo.ts:55
+    // op.AppGlobal.delete(seatKey('a', i))
+    bytec 7 // "a"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    dig 1
+    concat
+    // updater.algo.ts:55
+    // op.AppGlobal.delete(seatKey('a', i))
+    app_global_del
+    // updater.algo.ts:56
+    // op.AppGlobal.delete(seatKey('v', i))
+    bytec 4 // "v"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    swap
+    concat
+    // updater.algo.ts:56
+    // op.AppGlobal.delete(seatKey('v', i))
+    app_global_del
+    // updater.algo.ts:54
+    // for (let i: uint64 = n; i < this.seats.value; i++) {
+    intc_1 // 1
+    +
+    b setRoster_while_top@14
+
+setRoster_after_while@16:
+    pop
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:58
+    // this.seats.value = n
+    swap
+    app_global_put
+    frame_dig -1
+    retsub
+
+setRoster_bool_false@4:
+    intc_0 // 0
+    b setRoster_bool_merge@5
+
+
+// updater.algo.ts::Updater.adminSeat() -> uint64:
+adminSeat:
+    // updater.algo.ts:61
+    // private adminSeat(): uint64 {
+    proto 0 1
+    // updater.algo.ts:62
+    // for (const i of urange(this.seats.value)) {
+    intc_0 // 0
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:62
+    // for (const i of urange(this.seats.value)) {
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_0 // 0
+
+adminSeat_for_header@1:
+    // updater.algo.ts:62
+    // for (const i of urange(this.seats.value)) {
+    dupn 2
+    dig 3
+    <
+    assert // not a current admin
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    itob
+    // updater.algo.ts:63
+    // if (op.AppGlobal.getBytes(seatKey('a', i)).equals(Txn.sender.bytes)) return i
+    bytec 7 // "a"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    swap
+    concat
+    // updater.algo.ts:63
+    // if (op.AppGlobal.getBytes(seatKey('a', i)).equals(Txn.sender.bytes)) return i
+    app_global_get
+    txn Sender
+    ==
+    bz adminSeat_after_if_else@4
+    swap
+    retsub
+
+adminSeat_after_if_else@4:
+    // updater.algo.ts:62
+    // for (const i of urange(this.seats.value)) {
+    intc_1 // 1
+    +
+    b adminSeat_for_header@1
+
+
+// updater.algo.ts::Updater.majority(sequence: uint64, payload: bytes) -> uint64:
+majority:
+    // updater.algo.ts:70
+    // private majority(sequence: uint64, payload: bytes): boolean {
+    proto 2 1
+    intc_0 // 0
+    // updater.algo.ts:71
+    // assert(sequence === this.sequence.value, 'stale governance sequence')
+    dup
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:71
+    // assert(sequence === this.sequence.value, 'stale governance sequence')
+    app_global_get_ex
+    assert // check GlobalState exists
+    frame_dig -2
+    ==
+    assert // stale governance sequence
+    // updater.algo.ts:72
+    // const seat = this.adminSeat()
+    callsub adminSeat
+    // updater.algo.ts:73
+    // const ballot = op.sha256(Txn.applicationArgs(0).concat(op.itob(sequence)).concat(payload))
+    txna ApplicationArgs 0
+    frame_dig -2
+    itob
+    dup
+    cover 3
+    concat
+    frame_dig -1
+    concat
+    sha256
+    dup
+    uncover 2
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    itob
+    dup
+    cover 2
+    // updater.algo.ts:74
+    // op.AppGlobal.put(seatKey('v', seat), ballot)
+    bytec 4 // "v"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    swap
+    concat
+    // updater.algo.ts:74
+    // op.AppGlobal.put(seatKey('v', seat), ballot)
+    swap
+    app_global_put
+    // updater.algo.ts:75
+    // let votes: uint64 = 0
+    intc_0 // 0
+    // updater.algo.ts:76
+    // for (const i of urange(this.seats.value)) {
+    dup
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:76
+    // for (const i of urange(this.seats.value)) {
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_0 // 0
+
+majority_for_header@1:
+    // updater.algo.ts:76
+    // for (const i of urange(this.seats.value)) {
+    dup
+    dig 2
+    <
+    bz majority_after_for@7
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    dup
+    itob
+    // updater.algo.ts:77
+    // const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
+    bytec 4 // "v"
+    // updater.algo.ts:9
+    // return Bytes(prefix).concat(op.itob(seat))
+    swap
+    concat
+    // updater.algo.ts:77
+    // const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
+    intc_0 // 0
+    swap
+    app_global_get_ex
+    swap
+    frame_bury 0
+    // updater.algo.ts:78
+    // if (present && choice.equals(ballot)) votes++
+    bz majority_after_if_else@5
+    frame_dig 0
+    dig 5
+    ==
+    bz majority_after_if_else@5
+    uncover 2
+    intc_1 // 1
+    +
+    cover 2
+
+majority_after_if_else@5:
+    // updater.algo.ts:76
+    // for (const i of urange(this.seats.value)) {
+    intc_1 // 1
+    +
+    b majority_for_header@1
+
+majority_after_for@7:
+    popn 2
+    // updater.algo.ts:80
+    // emit('Vote', sequence, seat, ballot)
+    uncover 3
+    uncover 2
+    concat
+    uncover 2
+    concat
+    pushbytes 0x171def0b // method "Vote(uint64,uint64,byte[32])"
+    swap
+    concat
+    log
+    // updater.algo.ts:81
+    // if (votes <= this.seats.value / 2) return false
+    intc_0 // 0
+    // updater.algo.ts:14
+    // seats = GlobalState<uint64>({ key: 'seats' })
+    bytec_1 // "seats"
+    // updater.algo.ts:81
+    // if (votes <= this.seats.value / 2) return false
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_3 // 2
+    /
+    <=
+    bz majority_after_if_else@9
+    intc_0 // 0
+    swap
+    retsub
+
+majority_after_if_else@9:
+    // updater.algo.ts:82
+    // this.sequence.value = sequence + 1
+    frame_dig -2
+    intc_1 // 1
+    +
+    // updater.algo.ts:16
+    // sequence = GlobalState<uint64>({ key: 'sequence' })
+    bytec_2 // "sequence"
+    // updater.algo.ts:82
+    // this.sequence.value = sequence + 1
+    swap
+    app_global_put
+    // updater.algo.ts:83
+    // return true
+    intc_1 // 1
+    swap
+    retsub

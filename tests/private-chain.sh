@@ -7,7 +7,21 @@ data=$lab/net/Primary
 goal() { "$bin/goal" "$@" -d "$data"; }
 accounts=$(goal account list | awk '/^\[online\]/{print $2}')
 creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
-app=$(goal app create --creator "$creator" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" --global-byteslices 32 --global-ints 0 --local-byteslices 2 --local-ints 1 | awk '/Created app with app index/{print $NF}')
+source "$src/tests/governance.sh"
+# Use fresh admin accounts so the two validator-only accounts exercise separate roles.
+admin=$(goal account new | awk '{print $NF}')
+third=$(goal account new | awk '{print $NF}')
+for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 1000000; done
+roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
+app=$(goal app method --create --from "$creator" --method 'create(address[],address)void' \
+    --arg "$roster" --arg "\"$third\"" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
+    --fee 10000 --global-byteslices 56 --global-ints 4 --local-byteslices 2 --local-ints 2 | awk '/Created app with app index/{print $NF}')
+app_state() {
+    local endpoint
+    endpoint=$(cat "$data/algod.net")
+    printf 'X-Algo-API-Token: %s\n' "$(cat "$data/algod.token")" |
+        curl -q --noproxy '*' -fsS --header @- "http://127.0.0.1:${endpoint##*:}/v2/applications/$app"
+}
 [[ $app =~ ^[0-9]+$ ]]
 release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
@@ -76,33 +90,43 @@ for path in "$lab"/catalog/*.json "$artifact" "$artifact.sig"; do
     [[ -f $path ]] || continue
     sum=$(sha256sum "$path" | cut -d' ' -f1); cp "$path" "$lab/state/cache/$sum"
 done
-call() { local acct=$1; shift; local args=(); for arg in "$@"; do args+=(--app-arg "$arg"); done; goal app call --app-id "$app" --from "$acct" "${args[@]}"; }
+method() { local acct=$1 sig=$2; shift 2; goal app method --app-id "$app" --from "$acct" --method "$sig" "$@"; }
+release_vote() {
+    local sig=$1 seq target_json acct
+    shift
+    seq=$(sequence)
+    target_json=$(jq -Rn --arg t "${1#b64:}" '$t')
+    local args=(--arg "$seq" --arg "$target_json")
+    if [[ $# == 2 ]]; then args+=(--arg "$(jq -Rn --arg m "${2#b64:}" '$m')"); fi
+    for acct in "$creator" "$admin"; do method "$acct" "$sig" "${args[@]}"; done
+}
+gate() { method "$1" "$gate_abi" --arg "$(jq -Rn --arg t "${2#b64:}" '$t')" --arg "$(approval_arg "$2")" --arg "$(consent_arg)" --arg "$expiry"; }
 for acct in "$val" "$val2"; do goal app optin --app-id "$app" --from "$acct"; done
 poll apply | grep 'No currently'
-if call "$val" str:approve "$target" "$manifest"; then exit 1; fi
+if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\""; then exit 1; fi
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
 # A genuine validator gate and cached official package cannot authorize a different origin.
 jq --arg k "linux-amd64-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
-call "$creator" str:approve "$target" "$badarg"
-call "$val" str:gate "$target" "int:$expiry"
+release_vote "$approve_abi" "$target" "$badarg"
+gate "$val" "$target"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'outside the local release whitelist' "$lab/refusal"
 [[ $(cat "$data/algod.pid") == "$initial_pid" && ! -f $lab/state/transaction.json ]]
-call "$creator" str:approve "$target" "$manifest"
-call "$val" str:gate "$target" "int:$expiry"
-call "$creator" str:remove "$target"
+release_vote "$approve_abi" "$target" "$manifest"
+gate "$val" "$target"
+release_vote "$remove_abi" "$target"
 poll apply | grep 'No currently'
-call "$creator" str:approve "$target" "$manifest"
+release_vote "$approve_abi" "$target" "$manifest"
 poll apply | grep 'No currently'
-call "$val" str:gate "$target" "int:$expiry"
+gate "$val" "$target"
 other=b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
-call "$creator" str:approve "$other" "$manifest"; call "$val2" str:gate "$other" "int:$expiry"
+release_vote "$approve_abi" "$other" "$manifest"; gate "$val2" "$other"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'conflicting' "$lab/refusal"
-call "$val2" str:cancel
+method "$val2" 'cancel()void'
 before_check=$(round)
 poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
@@ -123,7 +147,7 @@ poll apply | grep 'already installed'
 echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
-    call "$val" str:cancel
+    method "$val" 'cancel()void'
     poll rollback | grep -F 'Previous installation restored'
     [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     goal node status

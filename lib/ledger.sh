@@ -52,7 +52,7 @@ read_synced_round() {
 }
 # Read the effective gates from one source, bracketed by status reads at the same round.
 read_gates() {
-    local ledger_reader=$1 acct registration field encoded code last statefile
+    local ledger_reader=$1 acct registration field encoded code last statefile cycle
     stable_snapshot=false
     "$ledger_reader" "/v2/applications/$app" "$tmp/app"
     jq --argjson r "$round" '
@@ -84,6 +84,10 @@ read_gates() {
     done
     last=$(jq -er '."last-round"' "$tmp/end")
     [[ $last == "$round" ]] || return 0
+    cycle=$(jq -er '[.params."global-state"[] | select(.key=="Y3ljbGU=")] |
+      select(length==1) | .[0].value | select(.type==2) | .uint |
+      select(type=="number" and .>=0 and .<=9007199254740991 and floor==.)' "$tmp/app") || die "invalid governance cycle"
+    printf '%s\n' "$cycle" > "$tmp/cycle"
     : > "$tmp/gates"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
@@ -108,7 +112,7 @@ read_gates() {
         fi
         # Both registered keys must belong to one in-range local record.
         jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" \
-          --argjson reg "$registration" --slurpfile candidates "$tmp/candidates" '
+          --argjson cycle "$cycle" --argjson reg "$registration" --slurpfile candidates "$tmp/candidates" '
           def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
           select(($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any($candidates[0][$addr][]; .==$reg[0:2])) |
           ."app-local-state" as $l | if $l==null then empty
@@ -116,7 +120,9 @@ read_gates() {
           else (($l."key-value"//[])|kv) as $s |
             $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
             if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
-            then error("malformed gate") else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
+            then error("malformed gate")
+            elif ($s["Y3ljbGU="].type!=2 or ($s["Y3ljbGU="].uint|type)!="number") then error("malformed gate cycle")
+            elif ($cycle%2)!=0 or $s["Y3ljbGU="].uint!=$cycle then empty else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
             select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$statefile" >> "$tmp/gates"
     done < "$tmp/accounts"
     stable_snapshot=true
@@ -168,6 +174,7 @@ decision() {
             [[ $round == "$primary_round" ]] || continue
             [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
+            cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
             cp "$tmp/second/gates" "$tmp/gates"
         fi
