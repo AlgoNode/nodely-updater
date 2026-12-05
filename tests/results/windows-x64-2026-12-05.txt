@@ -336,3 +336,11 @@ Additional RPM package recovery on AlmaLinux. The fixture seeded a package-phase
 PASS incompatible RPM database 5.0.5-1 with actual 5.1.1 digest 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6, refused before startup, seeded journal preserved
 2026-12-05T00:57:34Z Verified the installed daemon and advancing ledger
 PASS repaired RPM database 5.1.1-1, cleared journal, PID=725 baseline=198 final=206
+
+Windows host after the WSL runs. All five disposable distributions were unregistered. The two native test services were stopped and the private native installation was retained for the pending physical sleep test. Windows requested a restart to finish disabling the optional features.
+Registered distributions=0
+Algorand Node Stopped
+FUNC Stopped
+WSL 3.0.5 uninstall exit=0
+Microsoft-Windows-Subsystem-Linux restartNeeded=True state=Disabled
+VirtualMachinePlatform restartNeeded=True state=Disabled
