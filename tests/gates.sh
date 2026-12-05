@@ -91,6 +91,26 @@ local_catchup=100; account_status=Offline
 decision
 [[ $target == "$(printf '%064d' 0)" ]]
 for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done
+# Both snapshots must be in flight before either provider releases its response.
+# This reproduces a common round that closes before serial reads could finish.
+(
+    # shellcheck disable=SC2329 # Called by both snapshot workers in decision.
+    public_api() {
+        local mine=first peer=second i
+        if [[ $1 == /versions ]]; then
+            if [[ $recovery_endpoint == "${recovery_endpoints[1]}" ]]; then mine=second; peer=first; fi
+            : > "$fixture_dir/$mine-started"
+            for ((i=0;i<100;i++)); do
+                [[ ! -f $fixture_dir/$peer-started ]] || break
+                sleep 0.1
+            done
+            [[ -f $fixture_dir/$peer-started ]] || die 'missed common provider window'
+        fi
+        fixture_api "$recovery_endpoint" "$@"
+    }
+    decision
+    [[ $target == "$(printf '%064d' 0)" ]]
+)
 first_offline=true
 if (decision) > "$tmp/result" 2>&1; then die 'accepted unavailable first endpoint'; fi
 grep -Fq 'first endpoint unavailable' "$tmp/result"
