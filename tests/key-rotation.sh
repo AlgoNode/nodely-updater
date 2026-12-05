@@ -59,4 +59,12 @@ sign New; printf tampered >> "$tmp/package"
 before=$(wc -l < "$tmp/requests")
 if (verify); then die "accepted bad signature"; fi
 [[ $(wc -l < "$tmp/requests") == "$before" ]]
-echo 'Passed existing signer, rotation, offline retry, unrelated signer and tampered package'
+sign New
+fingerprint=$(gpg --with-colons --list-keys 'test-New@example.invalid' | awk -F: '$1=="fpr"{print $10; exit}')
+sed -n '/^:-----BEGIN PGP PUBLIC KEY BLOCK-----/,$p' "$GNUPGHOME/openpgp-revocs.d/$fingerprint.rev" | sed '1s/^://' | gpg --batch --import
+gpg --export "$fingerprint" > "$tmp/revoked.gpg"
+if (state="$tmp/revoked-state"; verify_detached_signature "$tmp/revoked.gpg" "$tmp/package.sig" "$tmp/package" "") > "$tmp/revoked-result" 2>&1; then
+    die 'accepted a revoked signer'
+fi
+grep -Fxq 'expired or invalid signing key' "$tmp/revoked-result"
+echo 'Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer'
