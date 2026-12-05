@@ -15,13 +15,14 @@ hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 if [[ $# == 0 ]]; then
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
     for positive in mirrors partial-resume cache-prune rollback brew-recovery deb-excluded service-lock archive paths; do bash "$0" "$positive" "$tmp"; done
-    for negative in dns truncated unsafe changed after-activation expired pacman deb-auto deb-wrong-case unsafe-path archive-link; do
+    for negative in dns truncated unsafe changed after-activation expired unsigned-archive pacman deb-auto deb-wrong-case unsafe-path archive-link; do
         if bash "$0" "$negative" "$tmp" > "$tmp/result" 2>&1; then die "$negative unexpectedly passed"; fi
         case $negative in
             dns|truncated) expected="all mirrors failed verification or download";;
             unsafe) expected="invalid HTTPS mirrors";;
             changed) expected="pre-whitelist transaction or configuration changed; inspect journal";;
             after-activation) expected="incomplete installation; inspect package and journal";;
+            unsigned-archive) expected="release signature required";;
             expired) expected="expired or invalid signing key";;
             pacman) expected="pacman owns $tmp/pacman/bin/algod (algorand); unsupported package manager";;
             deb-auto|deb-wrong-case) expected="exclude algorand in Unattended-Upgrade::Package-Blacklist before enabling gated updates";;
@@ -144,6 +145,10 @@ GOAL
     cmp "$cache/$sum" "$tmp/source"
     fetch "$sum" '["https://fixture/dns"]' 10240
     ;;
+ unsigned-archive)
+    echo '{"require_signature":true}' > "$config"
+    echo '{}' > "$tmp/item"
+    prepare;;
  expired)
     mkdir -m700 "$tmp/gpg"; export GNUPGHOME=$tmp/gpg
     gpg --batch --pinentry-mode loopback --passphrase '' --faked-system-time 20200101T010000! --quick-gen-key fixture ed25519 sign 1d >/dev/null 2>&1
