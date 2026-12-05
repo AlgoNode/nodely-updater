@@ -26,6 +26,8 @@ jobs:
       - run: bash tests/check.sh
       - name: Confirm native F1 contract transactions on a private ledger
         run: bash tests/native-f1.sh
+      - name: Exercise stake bookings and registry consent on a private ledger
+        run: bash tests/bookings.sh
   windows:
     runs-on: windows-2022
     steps:
