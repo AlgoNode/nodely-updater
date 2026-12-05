@@ -24,6 +24,7 @@ local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
 public_api() { fixture_api "$recovery_endpoint" "$@"; }
 fixture_dir=$tmp
+fixture_ts=$(date +%s)
 fixture_api() {
     local source=$1 route=$2 out=$3 r=10 stalled=$local_stalled age=$local_age network=$genesis
     echo "$source $route" >> "$fixture_dir/requests"
@@ -47,8 +48,19 @@ fixture_api() {
     case $route in
         /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
-        /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($(date +%s)-age))" '{block:{rnd:$r,ts:$t}}';;
+        /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($fixture_ts-age))" '{block:{rnd:$r,ts:$t}}';;
         /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
+        /v2/ledger/supply) jq -n --argjson r "$r" '{current_round:$r,"online-stake":1000000000}';;
+        /v2/applications/1/box*)
+            local key candidate
+            for candidate in $(jq -r '.approved[]|select(.value.type==1)|.key' "$view"); do
+                key=$({ printf t; printf '%s' "$candidate" | openssl base64 -A -d; } | openssl base64 -A)
+                if [[ $route == *"$(printf '%s' "$key" | jq -sRr @uri)" ]]; then
+                    jq --arg k "$candidate" --arg name "$key" '{round:10,name:$name,value:(.approved[]|select(.key==$k)|.value.bytes)}' "$view" > "$out"
+                    return
+                fi
+            done
+            echo '{}';;
         /v2/participation) jq .keys "$view";;
         /v2/accounts/*/applications/1)
             [[ $source == local ]] || die 'unsupported public subresource'
@@ -59,7 +71,7 @@ fixture_api() {
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
             jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
               [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,status:(.accountStatus // $status),participation:.registration,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
+              {address:$a,round:10,amount:500000,status:(.accountStatus // $status),participation:.registration,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
               (if $status=="Offline" then $suspended[0] else {} end) |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
@@ -195,3 +207,17 @@ if grep -q '^https:' "$tmp/requests"; then die 'public request during health che
     for recovery_endpoint in "${recovery_endpoints[@]}"; do public_api /v2/status "$tmp/test-response"; done
 )
 echo 'Mainnet recovery ledger checks passed'
+
+
+# Check both clocks against one receipt. Past and future authorizations for the
+# same release cannot be joined into a wider effective window.
+printf 't\tb\ta\t90\t300\t600\tr\n' > "$tmp/windows"
+booking_open 300 300 "$tmp/windows"
+booking_open 599 599 "$tmp/windows"
+for clocks in '299 300' '300 299' '600 599' '599 600'; do
+    read -r wall header <<< "$clocks"
+    if booking_open "$wall" "$header" "$tmp/windows"; then die "accepted out-of-window clocks $clocks"; fi
+done
+printf 't\tb\ta\t90\t900\t1200\tr\n' >> "$tmp/windows"
+if booking_open 950 550 "$tmp/windows"; then die 'combined two separate booking windows'; fi
+echo 'Booking clock boundary checks passed'
