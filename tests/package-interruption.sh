@@ -30,6 +30,12 @@ APT
         PATH="/lab/apt-plan:$PATH" "$src/updater.sh" apply "$config" > /lab/preflight-result 2>&1 || rc=$?
         ((rc != 0)); grep -F 'APT would change other packages' /lab/preflight-result;;
       rpm)
+        if [[ ${NODEUP_TEST_STOP_BEFORE_PACKAGE:-0} == 1 ]]; then
+            # The vendor post-install changes ownership under /var/lib/algorand.
+            # Establish a verifiable old RPM before damaging one executable.
+            rpm --setugids algorand
+            rpm -V algorand
+        fi
         # A conflicting installed package makes the real rpm --test fail.
         dnf -qy install rpm-build
         mkdir -p /lab/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
