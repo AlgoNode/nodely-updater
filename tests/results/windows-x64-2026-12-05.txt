@@ -328,3 +328,11 @@ PASS private consensus resumed rounds=113..210 tip_age=69s
 2026-12-05T00:57:05Z Approved daemon already installed
 PASS running PID=895 start=100099 round=214 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
 PASS W2 Windows scheduled apply refused the stale private ledger after cold startup, then exited 0 after consensus resumed
+
+Additional RPM package recovery on AlmaLinux. The fixture seeded a package-phase journal and changed the disposable RPM database to 5.0.5 while leaving the 5.1.1 daemon on disk. The updater preserved the journal and kept the service stopped until the database was repaired.
+/mnt/c/ProgramData/Nodeup Acceptance J9eK90Ca/algorand-5.0.5-1.x86_64.rpm: digests signatures OK
+/mnt/c/ProgramData/Nodeup Acceptance J9eK90Ca/algorand-5.1.1-1.x86_64.rpm: digests signatures OK
+2026-12-05T00:57:00Z Stopped: incomplete RPM transaction
+PASS incompatible RPM database 5.0.5-1 with actual 5.1.1 digest 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6, refused before startup, seeded journal preserved
+2026-12-05T00:57:34Z Verified the installed daemon and advancing ledger
+PASS repaired RPM database 5.1.1-1, cleared journal, PID=725 baseline=198 final=206
