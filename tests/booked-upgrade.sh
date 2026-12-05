@@ -82,6 +82,11 @@ fi
 url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
 "$root/release.sh" "$new" --version 5.1.1 --platform linux-amd64-archive --url "$url" --output "$lab/catalog" > "$lab/args"
 mkdir -p "$lab/state/cache"
+if [[ -n ${NODEUP_TEST_RELEASE_RECORD:-} ]]; then
+    # Use a previously retrieved official record when exercising a warm-cache validator.
+    mkdir -p "$lab/state/official-records-v1"
+    cp "$NODEUP_TEST_RELEASE_RECORD" "$lab/state/official-records-v1/191266671-v5.1.1-stable.json"
+fi
 for f in "$lab"/catalog/*.json "$new"; do cp "$f" "$lab/state/cache/$(sha256sum "$f" | cut -d' ' -f1)"; done
 t=$(awk '/^algod /{print $3}' "$lab/args"); m=$(awk '/^manifest /{print $3}' "$lab/args")
 args=(--arg 1 --arg "\"${t#b64:}\"" --arg "\"${m#b64:}\"")
