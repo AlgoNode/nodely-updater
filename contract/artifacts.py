@@ -11,10 +11,10 @@ def check_inner_transactions(teal):
     byte_constants = []
     block = None
     expected = [
-        ("pushint", "6"), ("itxn_field", "TypeEnum"),
+        ("pushbytes", "0x068101"), ("itxn_field", "ClearStateProgramPages"),
+        ("pushbytes", "0x068101"), ("itxn_field", "ApprovalProgramPages"),
         ("pushint", "5"), ("itxn_field", "OnCompletion"),
-        ("pushbytes", "0x068101"), ("itxn_field", "ApprovalProgram"),
-        ("pushbytes", "0x068101"), ("itxn_field", "ClearStateProgram"),
+        ("pushint", "6"), ("itxn_field", "TypeEnum"),
         ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     for line in teal.decode().splitlines():
