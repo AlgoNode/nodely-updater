@@ -4,7 +4,7 @@
 // updater.algo.ts::Updater.approvalProgram() -> uint64:
 main:
     intcblock 0 1 32 2
-    bytecblock "cycle" "seats" "sequence" "releases" "v" "guardian" "consent" "a" 0x2adfca44 0xe574b383 0x36bf935f 0x0178f94b 0x702ccc04 0x31f26a9b "target" "approval" "until" 0x068101
+    bytecblock "cycle" "seats" "sequence" "releases" "v" "guardian" "consent" "t" "a" 0x2adfca44 0xe574b383 0x36bf935f 0x0178f94b 0x702ccc04 0x31f26a9b "target" "approval" "until" 0x068101
     intc_0 // 0
     pushbytes ""
     // updater.algo.ts:23
@@ -31,7 +31,7 @@ main:
     bury 3
     // updater.algo.ts:29
     // if (selector.equals(arc4.methodSelector(Updater.prototype.gate))) expected = 5
-    bytec 8 // method "gate(byte[32],byte[32],byte[32],uint64)void"
+    bytec 9 // method "gate(byte[32],byte[32],byte[32],uint64)void"
     ==
     bz main_else_body@3
     pushint 5
@@ -47,7 +47,7 @@ main_after_if_else@14:
 
 main_after_if_else@15:
     // updater.algo.ts:12-13
-    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 56, globalUints: 4, localBytes: 2, localUints: 2 } })
+    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 24, globalUints: 4, localBytes: 2, localUints: 2 } })
     // export class Updater extends Contract {
     txn NumAppArgs
     bz main_membership@31
@@ -56,13 +56,13 @@ main_after_if_else@15:
     assert
     txn ApplicationID
     bz main_create_NoOp@28
-    bytec 9 // method "withdrawVote(uint64)void"
-    bytec 10 // method "approveRelease(uint64,byte[32],byte[32])void"
+    bytec 10 // method "withdrawVote(uint64)void"
+    bytec 11 // method "approveRelease(uint64,byte[32],byte[32])void"
     pushbytess 0x1f5446b9 0x1ab69ec1 0x2160167a // method "removeRelease(uint64,byte[32])void", method "replaceAdmins(uint64,address[])void", method "rotateGuardian(uint64,address)void"
-    bytec 11 // method "pause()void"
-    bytec 12 // method "resume(uint64)void"
-    bytec 8 // method "gate(byte[32],byte[32],byte[32],uint64)void"
-    bytec 13 // method "cancel()void"
+    bytec 12 // method "pause()void"
+    bytec 13 // method "resume(uint64)void"
+    bytec 9 // method "gate(byte[32],byte[32],byte[32],uint64)void"
+    bytec 14 // method "cancel()void"
     txna ApplicationArgs 0
     match main_withdrawVote_route@19 main_approveRelease_route@20 main_removeRelease_route@21 main_replaceAdmins_route@22 main_rotateGuardian_route@23 main_pause_route@24 main_resume_route@25 main_gate_route@26 main_cancel_route@27
 
@@ -154,7 +154,7 @@ main_withdrawVote_route@19:
 
 main_create_NoOp@28:
     // updater.algo.ts:12-13
-    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 56, globalUints: 4, localBytes: 2, localUints: 2 } })
+    // @contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 24, globalUints: 4, localBytes: 2, localUints: 2 } })
     // export class Updater extends Contract {
     pushbytes 0x97f3d44f // method "create(address[],address)void"
     txna ApplicationArgs 0
@@ -197,7 +197,7 @@ main_else_body@3:
     // updater.algo.ts:30
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
     dig 2
-    bytec 10 // method "approveRelease(uint64,byte[32],byte[32])void"
+    bytec 11 // method "approveRelease(uint64,byte[32],byte[32])void"
     ==
     bz main_else_body@5
     pushint 4
@@ -208,7 +208,7 @@ main_else_body@5:
     // updater.algo.ts:31
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
     dig 2
-    bytec 12 // method "resume(uint64)void"
+    bytec 13 // method "resume(uint64)void"
     ==
     // updater.algo.ts:31-32
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
@@ -217,7 +217,7 @@ main_else_body@5:
     // updater.algo.ts:32
     // selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
     dig 2
-    bytec 9 // method "withdrawVote(uint64)void"
+    bytec 10 // method "withdrawVote(uint64)void"
     ==
     // updater.algo.ts:31-32
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
@@ -235,7 +235,7 @@ main_else_body@8:
     // updater.algo.ts:33
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
     dig 2
-    bytec 11 // method "pause()void"
+    bytec 12 // method "pause()void"
     ==
     // updater.algo.ts:33-34
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
@@ -244,7 +244,7 @@ main_else_body@8:
     // updater.algo.ts:34
     // selector.equals(arc4.methodSelector(Updater.prototype.cancel))) expected = 1
     dig 2
-    bytec 13 // method "cancel()void"
+    bytec 14 // method "cancel()void"
     ==
     // updater.algo.ts:33-34
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
@@ -287,9 +287,9 @@ create:
     !=
     assert // zero guardian
     // updater.algo.ts:43
-    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
     txn GlobalNumByteSlice
-    pushint 56
+    pushint 24
     ==
     bz create_bool_false@6
     txn GlobalNumUint
@@ -302,7 +302,7 @@ create:
     intc_3 // 2
     ==
     // updater.algo.ts:43-44
-    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
     //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
     bz create_bool_false@6
     // updater.algo.ts:44
@@ -311,14 +311,14 @@ create:
     intc_3 // 2
     ==
     // updater.algo.ts:43-44
-    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
     //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
     bz create_bool_false@6
     intc_1 // 1
 
 create_bool_merge@7:
     // updater.algo.ts:43-44
-    // assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
     //   Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
     assert // invalid schema
     // updater.algo.ts:15
@@ -458,26 +458,28 @@ approveRelease:
     callsub majority
     bz approveRelease_after_if_else@5
     // updater.algo.ts:112
-    // const [, exists] = op.AppGlobal.getExBytes(0, target)
-    intc_0 // 0
+    // const [, exists] = op.Box.get(Bytes('t').concat(target))
+    bytec 7 // "t"
     frame_dig 1
-    app_global_get_ex
+    concat
+    dup
+    box_len
     bury 1
     // updater.algo.ts:113
     // if (!exists) {
     bnz approveRelease_after_if_else@4
     // updater.algo.ts:114
-    // assert(this.releases.value < 32, 'release table full')
+    // assert(this.releases.value < 64, 'release table full')
     intc_0 // 0
     // updater.algo.ts:20
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec_3 // "releases"
     // updater.algo.ts:114
-    // assert(this.releases.value < 32, 'release table full')
+    // assert(this.releases.value < 64, 'release table full')
     app_global_get_ex
     assert // check GlobalState exists
     dup
-    intc_2 // 32
+    pushint 64
     <
     assert // release table full
     // updater.algo.ts:115
@@ -494,20 +496,19 @@ approveRelease:
 
 approveRelease_after_if_else@4:
     // updater.algo.ts:117
-    // op.AppGlobal.put(target, Txn.txId.concat(manifest))
+    // op.Box.put(Bytes('t').concat(target), Txn.txId.concat(manifest))
     txn TxID
     frame_dig 2
     dup
     cover 2
     concat
-    frame_dig 1
-    dup
     uncover 2
-    app_global_put
+    swap
+    box_put
     // updater.algo.ts:118
     // emit('ReleaseApproved', sequence, target, manifest)
     frame_dig 0
-    swap
+    frame_dig 1
     concat
     swap
     concat
@@ -541,10 +542,13 @@ removeRelease:
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
     // updater.algo.ts:124
-    // const [, exists] = op.AppGlobal.getExBytes(0, target)
-    intc_0 // 0
+    // const [, exists] = op.Box.get(Bytes('t').concat(target))
+    bytec 7 // "t"
     dig 1
-    app_global_get_ex
+    concat
+    dup
+    cover 3
+    box_len
     bury 1
     // updater.algo.ts:125
     // assert(exists, 'unknown release')
@@ -554,10 +558,10 @@ removeRelease:
     callsub majority
     bz removeRelease_after_if_else@3
     // updater.algo.ts:127
-    // op.AppGlobal.delete(target)
-    frame_dig 1
-    dup
-    app_global_del
+    // op.Box.delete(Bytes('t').concat(target))
+    frame_dig 2
+    box_del
+    pop
     // updater.algo.ts:128
     // this.releases.value--
     intc_0 // 0
@@ -580,7 +584,7 @@ removeRelease:
     // updater.algo.ts:129
     // emit('ReleaseRemoved', sequence, target)
     frame_dig 0
-    swap
+    frame_dig 1
     concat
     pushbytes 0xaeef4ea9 // method "ReleaseRemoved(uint64,byte[32])"
     swap
@@ -919,10 +923,11 @@ gate_bool_merge@5:
     // assert(until > Global.round && until <= Global.round + 30000, 'invalid expiry')
     assert // invalid expiry
     // updater.algo.ts:178
-    // const [approval, exists] = op.AppGlobal.getExBytes(0, target)
-    intc_0 // 0
+    // const [approval, exists] = op.Box.get(Bytes('t').concat(target))
+    bytec 7 // "t"
     dig 4
-    app_global_get_ex
+    concat
+    box_get
     // updater.algo.ts:179
     // assert(exists && approval.length === 64, 'unknown release')
     bz gate_bool_false@8
@@ -960,7 +965,7 @@ gate_bool_merge@9:
     // updater.algo.ts:182
     // op.AppLocal.put(Txn.sender, Bytes('target'), target)
     txn Sender
-    bytec 14 // "target"
+    bytec 15 // "target"
     uncover 4
     dup
     cover 4
@@ -968,13 +973,13 @@ gate_bool_merge@9:
     // updater.algo.ts:183
     // op.AppLocal.put(Txn.sender, Bytes('approval'), approval)
     txn Sender
-    bytec 15 // "approval"
+    bytec 16 // "approval"
     uncover 2
     app_local_put
     // updater.algo.ts:184
     // op.AppLocal.put(Txn.sender, Bytes('until'), until)
     txn Sender
-    bytec 16 // "until"
+    bytec 17 // "until"
     uncover 3
     app_local_put
     // updater.algo.ts:185
@@ -1024,17 +1029,17 @@ cancel:
     // updater.algo.ts:191
     // op.AppLocal.delete(Txn.sender, Bytes('target'))
     txn Sender
-    bytec 14 // "target"
+    bytec 15 // "target"
     app_local_del
     // updater.algo.ts:192
     // op.AppLocal.delete(Txn.sender, Bytes('approval'))
     txn Sender
-    bytec 15 // "approval"
+    bytec 16 // "approval"
     app_local_del
     // updater.algo.ts:193
     // op.AppLocal.delete(Txn.sender, Bytes('until'))
     txn Sender
-    bytec 16 // "until"
+    bytec 17 // "until"
     app_local_del
     // updater.algo.ts:194
     // op.AppLocal.delete(Txn.sender, Bytes('cycle'))
@@ -1104,9 +1109,9 @@ setRoster_while_top@18:
     itxn_field TypeEnum
     pushint 5 // DeleteApplication
     itxn_field OnCompletion
-    bytec 17 // 0x068101
+    bytec 18 // 0x068101
     itxn_field ApprovalProgram
-    bytec 17 // 0x068101
+    bytec 18 // 0x068101
     itxn_field ClearStateProgram
     intc_0 // 0
     itxn_field Fee
@@ -1173,7 +1178,7 @@ setRoster_after_for@11:
     itob
     // updater.algo.ts:65
     // op.AppGlobal.put(seatKey('a', i), address)
-    bytec 7 // "a"
+    bytec 8 // "a"
     // updater.algo.ts:9
     // return Bytes(prefix).concat(op.itob(seat))
     swap
@@ -1212,7 +1217,7 @@ setRoster_while_top@14:
     itob
     // updater.algo.ts:68
     // op.AppGlobal.delete(seatKey('a', i))
-    bytec 7 // "a"
+    bytec 8 // "a"
     // updater.algo.ts:9
     // return Bytes(prefix).concat(op.itob(seat))
     dig 1
@@ -1282,7 +1287,7 @@ adminSeat_for_header@1:
     itob
     // updater.algo.ts:76
     // const [address, present] = op.AppGlobal.getExBytes(0, seatKey('a', i))
-    bytec 7 // "a"
+    bytec 8 // "a"
     // updater.algo.ts:9
     // return Bytes(prefix).concat(op.itob(seat))
     swap
