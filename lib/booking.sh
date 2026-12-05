@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Read-only booking and public account encodings. Sourced by ledger.sh.
 # Convert base32 account addresses into the 32-byte public key, ignoring the checksum.
 address_hex() {
