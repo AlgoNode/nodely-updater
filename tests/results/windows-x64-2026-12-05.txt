@@ -64,3 +64,6 @@ PASS running PID=777 start=188868 round=284 hash=9b45c6d67f995f6815323939776ee3a
 PASS Nodeup-QA-Ubuntu-NoInit cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
 PASS stopped-node journal recovery reached updater with exact arguments
 PASS updater exit code 19 propagated
+
+Native FUNC authorization canceled during staging. An initial debugger-based injection did not produce the expected refusal. That run encountered a locked replacement backup and recovered the original 5.0.4 build. In the successful test, a disposable copy of the updater called goal immediately before the final authorization read. The validator canceled its gate on the running private ledger.
+PASS revoked on-chain during staging, PID=10572 rounds=427..536, journal absent
