@@ -67,3 +67,16 @@ PASS updater exit code 19 propagated
 
 Native FUNC authorization canceled during staging. An initial debugger-based injection did not produce the expected refusal. That run encountered a locked replacement backup and recovered the original 5.0.4 build. In the successful test, a disposable copy of the updater called goal immediately before the final authorization read. The validator canceled its gate on the running private ledger.
 PASS revoked on-chain during staging, PID=10572 rounds=427..536, journal absent
+
+Native FUNC with notify mode and the physical installation root. Each interruption used a fresh worker, terminating it after the stopping journal write, immediately after the first actual file replacement, or after the starting journal write. The next unmodified apply handled the journal.
+Observed forced process exit after stopping, verified 9 backup hashes
+Previous installation restored
+PASS live FUNC 5.0.4 PID=10572 round=604 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Observed forced process exit after swapping, verified 9 backup hashes
+Previous installation restored
+PASS live FUNC 5.0.4 PID=10516 round=644 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Observed forced process exit after starting, verified 9 backup hashes
+Verified the installed daemon and advancing ledger (5.0.5)
+PASS live FUNC 5.0.5 PID=6892 round=675 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS idempotent apply 5.0.5 PID=6892
+PASS auto-discovery after real restarts, actual listener before=127.0.0.1:8080 after=127.0.0.1:65034, stable key inventory and configuration
