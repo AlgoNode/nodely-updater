@@ -57,8 +57,10 @@ target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest
 genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
 round() { goal node status | awk '/Last committed block:/{print $NF}'; }
 advance() {
-    local baseline=$1 now
-    for _ in {1..30}; do
+    local baseline=$1 now wait_seconds=${NODEUP_TEST_ROUND_WAIT_SECONDS:-30}
+    [[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || { echo "Invalid round wait: $wait_seconds" >&2; return 2; }
+    local deadline=$((SECONDS+wait_seconds))
+    while ((SECONDS < deadline)); do
         now=$(round)
         if [[ $now =~ ^[0-9]+$ ]] && (( now > baseline )); then echo "$now"; return; fi
         sleep 1
