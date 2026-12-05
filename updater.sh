@@ -76,7 +76,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
-    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH] [--mainnet-recovery]'
+    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
@@ -84,7 +84,7 @@ case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
-    local recovery=false
+    local recovery=false rv='' rn=''
     while (( $# )); do
         if [[ $1 == --mainnet-recovery ]]; then recovery=true; shift; continue; fi
         [[ $# -ge 2 && -n $2 ]] || die "missing value for $1"
@@ -92,6 +92,7 @@ configure() {
             --data-dir) data_dir=$2;; --state-dir) state_dir=$2;; --creator) creator=$2;;
             --app-id) app_id=$2;; --genesis-hash) genesis=$2;; --nodekit) nodekit=$2;;
             --keyring) ring=$2;; --controller) ctl=$2;; --binary-dir) binary=$2;;
+            --reti-validator) rv=$2;; --reti-node) rn=$2;;
             --algod-url) url=$2; follow=false;; --unit) unit=$2;; --label) label=$2;;
             --mirror) mirrors=$(jq -c --arg u "$2" '.+[$u]' <<< "$mirrors");;
             *) die "unknown option $1";;
@@ -119,11 +120,15 @@ configure() {
     if [[ -z $url ]]; then
         local net; net=$(cat "$data_dir/algod.net"); url="http://127.0.0.1:${net##*:}"
     fi
-    jq -n --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
+    if [[ -n $rv || -n $rn ]]; then
+        [[ $rv =~ ^[1-9][0-9]{0,14}$ && $rn =~ ^[1-8]$ ]] || die 'supply a valid reti validator and node'
+    fi
+    jq -n --arg rv "$rv" --arg rn "$rn" --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
       --arg cr "$creator" --argjson id "$app_id" --arg g "$genesis" --argjson m "$mirrors" --arg u "$url" \
       --argjson recovery "$recovery" --argjson f "$follow" --arg n "$nodekit" --arg k "$ring" --arg unit "$unit" --arg joblabel "${label:-func.algorand}" \
       '{data_dir:$d,state_dir:$s,binary_dir:$b,adapter:$a,controller:$c,creator:$cr,app_id:$id,genesis_hash:$g,
         manifest_mirrors:$m,algod_url:$u,follow_algod_port:$f,token_file:($d+"/algod.admin.token")}
+        + (if $rv!="" then {reti_validator:($rv|tonumber),reti_node:($rn|tonumber)} else {} end)
         + (if $recovery then {mainnet_recovery:true} else {} end)
         + (if $n!="" then {nodekit:$n} else {} end)
         + (if $k!="" then {release_keyring:$k,require_signature:true} else {} end)
@@ -157,6 +162,8 @@ else
 fi
 data=$(cfg .data_dir); bin=$(cfg .binary_dir); state=$(cfg .state_dir); tokenfile=$(cfg .token_file)
 adapter=$(cfg .adapter); controller=$(cfg .controller); app=$(cfg .app_id); genesis=$(cfg .genesis_hash)
+reti_validator=$(jq -er 'if has("reti_validator") or has("reti_node") then .reti_validator | select(type=="number" and floor==. and .>0 and .<1e15) else "" end' "$config") || die 'invalid reti validator'
+reti_node=$(jq -er 'if has("reti_validator") or has("reti_node") then .reti_node | select(type=="number" and floor==. and .>=1 and .<=8) else "" end' "$config") || die 'invalid reti node'
 creator=$(cfg .creator); url=$(cfg .algod_url); unit=$(cfg '.unit // "algorand.service"')
 label=$(cfg '.label // "func.algorand"'); ring=$(jq -r '.release_keyring // ""' "$config")
 for path in "$data" "$bin" "$state" "$tokenfile"; do [[ $path == /* && $path != / ]] || die "expected absolute path"; done
@@ -281,6 +288,12 @@ newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
 source_paths "$platform-$arch-$adapter" "$newver"
 official_record
 fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum
+if [[ $action == apply ]]; then
+    # Verified bytes stay in the content-addressed cache during a long wait.
+    now=$(date +%s)
+    next=$(awk -v now="$now" '$6==0 || $6>now {if(!seen++ || $5<first)first=$5} END{if(seen)printf "%.0f",first}' "$tmp/gates")
+    if [[ -z $next ]] || ((next>now+300)); then log "Release cached; outside booking window"; exit 0; fi
+fi
 rm -rf "$work"; mkdir "$work"
 size=$(wc -c < "$artifact"); avail=$(df -Pk "$work" | awk 'END{print $4}')
 ((avail*1024 > size*6+134217728)) || die "insufficient staging space"
@@ -291,19 +304,26 @@ if [[ -e $work/files/algod ]]; then
     "$work/files/algod" -v > "$tmp/banner"
     [[ $(awk 'NR==2{print $1}' "$tmp/banner") == "$newver.stable" ]] || die "daemon build mismatch"
 fi
-layout; decision
-[[ $target == "$selected" && $binding == "$ticket" && $previous == "$version" && $channel == stable && $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
+cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
+now=$(date +%s)
+if ((next>now)); then sleep "$((next-now+3))"; fi
 avail=$(df -Pk "$bin" | awk 'END{print $4}'); ((avail*1024 > size*2+134217728)) || die "insufficient installation space"
 oldpid=$pid
-jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
-  --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
-  '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 if [[ $adapter == brew ]]; then check_brew_formula; fi
 if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
     rpmkeys --import "$work/rpm-key.asc"
     rpm_signature_ok "$work/algorand.rpm" || die "RPM signature invalid after key import"
     rpm -U --test "$work/algorand.rpm"
 fi
+layout; decision
+[[ $target == "$selected" && $binding == "$ticket" && $previous == "$version" && $channel == stable && $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
+cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"
+cmp -s "$tmp/staged-consent" "$tmp/fresh-consent" || die 'booking changed during staging'
+jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
+  --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
+  '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then log "Outside authorized start window"; exit 0; fi
+log "Starting scheduled upgrade at decision round $round (ledger timestamp $ledger_time)"
 phase stopping
 set +e
 (

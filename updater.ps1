@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery
+    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
@@ -23,10 +23,12 @@ function Invoke-Update {
             algod_url=$(if ($AlgodUrl) {$AlgodUrl} else {$defaultUrl});follow_algod_port=(!$AlgodUrl)
             token_file=(Join-Path $dataPath 'algod.admin.token')
         }
+        if ($RetiValidator -or $RetiNode) { $cfg.reti_validator=$RetiValidator; $cfg.reti_node=$RetiNode }
         if ($MainnetRecovery) { $cfg.mainnet_recovery=$true }
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
     } else { $cfg=Read-JsonFile $Config }
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
+    if ($null -ne $cfg.reti_validator -or $null -ne $cfg.reti_node) { Assert-That ((Get-UInt $cfg.reti_validator) -gt 0 -and (Get-UInt $cfg.reti_node) -in (1..8)) 'Invalid Reti node' }
     $healthTimeout=600
     if ($null -ne $cfg.health_timeout) {
         $healthTimeout=Get-UInt $cfg.health_timeout
@@ -95,6 +97,11 @@ function Invoke-Update {
             $status=& gpgv.exe --status-fd 1 --keyring $cfg.release_keyring $sig $archive
             Assert-That ($LASTEXITCODE -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
         }
+        if ($Action -eq 'apply') {
+            $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            $next=@($gate.windows | Where-Object { !$_.end -or $_.end -gt $now } | ForEach-Object {$_.start} | Sort-Object)[0]
+            if (!$next -or $next -gt $now+300) { 'Release cached; outside booking window'; return }
+        }
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         $stage=Join-Path $work files; $backup=Join-Path $work backup
         $null=[IO.Directory]::CreateDirectory($stage); $null=[IO.Directory]::CreateDirectory($backup)
@@ -123,9 +130,14 @@ function Invoke-Update {
             }
         })
         if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; "Verified $($item.version); ready to apply"; return }
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        if ($next -gt $now) { Start-Sleep -Seconds ($next-$now+3) }
         Test-Layout; $fresh=Get-Decision
         Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq $gate.channel -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
+        Assert-That ($fresh.receipts -ceq $gate.receipts) 'Booking changed during staging'
+        if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) { 'Outside authorized start window'; return }
         $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
+        Write-Output "Starting scheduled upgrade at decision round $($fresh.round) (ledger timestamp $($fresh.time))"
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())

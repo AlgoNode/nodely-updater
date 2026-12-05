@@ -2,7 +2,7 @@
 param([string]$Archive,[switch]$LiveSources)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-foreach ($p in 'updater.ps1','lib/windows.ps1','examples/windows/register.ps1') {
+foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','examples/windows/register.ps1') {
     $errors=$null; $tokens=$null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $root $p),[ref]$tokens,[ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
@@ -15,6 +15,15 @@ function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
     throw "Expected $Pattern"
 }
 try {
+    $clockGate=@{windows=@(@{start=300;end=600},@{start=900;end=1200});time=300}
+    Assert-That (Test-BookingWindow $clockGate 300) 'Rejects exact booking start'
+    Assert-That (!(Test-BookingWindow $clockGate 299)) 'Accepts early host clock'
+    $clockGate.time=599
+    Assert-That (Test-BookingWindow $clockGate 599) 'Rejects last valid second'
+    Assert-That (!(Test-BookingWindow $clockGate 600)) 'Accepts exact window end'
+    Assert-That (!(Test-BookingWindow $clockGate 950)) 'Combines separate booking windows'
+    $clockGate.time=299
+    Assert-That (!(Test-BookingWindow $clockGate 300)) 'Accepts early ledger'
     $downloadClient=New-HttpClient $true; $localClient=New-HttpClient $false
     $path=Join-Path $tmp plan
     Write-AtomicJson $path @{phase='stopping'}
@@ -166,6 +175,7 @@ public class RangeFixture : HttpMessageHandler {
     $suspended=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/suspended-account.json')
     $firstOffline=$false; $accountStatus='Online'
     $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
+    $fixtureTime=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
         $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
         if ($PublicEndpoint) {
@@ -186,10 +196,19 @@ public class RangeFixture : HttpMessageHandler {
         $view=$vector
         if ($secondView -and $PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) { $view=$secondView }
         if ($Route -like '/v2/blocks/*/hash') { return @{blockHash=$hash} }
+        if ($Route.StartsWith('/v2/applications/1/box?name=b64:')) {
+            $name=[uri]::UnescapeDataString($Route.Split(':')[-1])
+            $raw=[Convert]::FromBase64String($name)
+            $key=[Convert]::ToBase64String($raw,1,32)
+            $entry=@($view.approved | Where-Object key -ceq $key)[0]
+            if ($entry) { return @{round=$r;name=$name;value=$entry.value.bytes} }
+            return $null
+        }
         switch -Wildcard ($Route) {
+            '/v2/ledger/supply' { return @{current_round=$r;'online-stake'=1000000000} }
             '/versions' {return @{genesis_hash_b64=$g;build=@{major=5;minor=1;build_number=1;channel='stable'}}}
             '/v2/status' {return @{'stopped-at-unsupported-round'=$stopped;'last-round'=$r;'catchup-time'=$catchup;'time-since-last-round'=10}}
-            '/v2/blocks/*' {return @{block=@{rnd=$r;ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$age}}}
+            '/v2/blocks/*' {return @{block=@{rnd=$r;ts=$fixtureTime-$age}}}
             '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$view.approved}} }
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' {
@@ -197,7 +216,7 @@ public class RangeFixture : HttpMessageHandler {
                 $localInfo=$view.accounts.$addr
                 if ($Route -like "*/applications/1") { Assert-That (!$PublicEndpoint) 'Public subresource requested'; return $localInfo }
                 Assert-That (!$PublicEndpoint -or $Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
-                $info=@{address=$addr;round=$r;status=$accountStatus;participation=$view.registration;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                $info=@{address=$addr;round=$r;amount=500000;status=$accountStatus;participation=$view.registration;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
                 if ($view.accountStatus) { $info.status=$view.accountStatus }
                 if ($accountStatus -eq 'Offline') {
                     foreach ($field in $suspended.PSObject.Properties) { $info[$field.Name]=$field.Value }

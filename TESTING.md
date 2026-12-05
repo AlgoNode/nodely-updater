@@ -31,6 +31,20 @@ The Bash failure suite covers partial transfers, DNS errors, mirror fallback, co
 
 Run `bash tests/sources.sh --live` to verify a real Algorand release record and follow the repository-scoped download redirect for its DEB signature. Run `pwsh -NoProfile -File tests/windows-logic.ps1 -LiveSources` to verify the GalaxyPay release record, download the official Windows archive and check its daemon digest. The offline checks cover other repositories, wrong versions, mismatched hashes, signatures and disallowed redirects.
 
+## Five-minute scheduling on Linux
+
+Run the following on a disposable Linux host with `goal`, `kmd`, `algod`, `algocfg`, `algokey`, Python 3, and a systemd user manager. The fixtures generate their own accounts and private ledgers. The signed setup calls belong to the test harness. The scheduled updater uses read-only algod requests.
+
+```sh
+bash tests/check.sh
+bash tests/native-f1.sh
+bash tests/bookings.sh
+bash tests/five-minute-timer.sh
+bash tests/booked-upgrade.sh /path/to/node_stable_linux-amd64_5.0.5.tar.gz /path/to/node_stable_linux-amd64_5.1.1.tar.gz
+```
+
+The booking suite covers first available and requested hours, capacity shared across releases, native multi-account delegation, the Réti registry ABI and pool assignments, cancellation, close/clear behavior and reuse of a calendar row. With `pwsh` on PATH it also runs the native FUNC registry decoder against the private ledger. The two timer tests use the shipped five-minute calendar and host-specific delay. The booked upgrade fixture provisions separate binaries for the 6% validator and its peer, verifies both official archives, checks the old PID through slot opening, and checks the start time, new executable digest and follow-up poll.
+
 ## Reproduce the package runs on a disposable Linux host
 
 From a checkout with `gh`, Docker, GnuPG and network access, create a new scratch directory. The scripts mount the fixtures read-only and use separate disposable containers.
@@ -43,7 +57,7 @@ for version in 5.0.5 5.1.1; do
   gh release download "v${version}-stable" -R algorand/go-algorand -D "$fixtures" \
     -p "algorand_stable_linux-amd64_${version}.deb*" -p "algorand-${version}-1.x86_64.rpm*"
 done
-curl -fsSL https://raw.githubusercontent.com/algorand/go-algorand/v5.0.5-stable/test/testdata/nettemplates/SingleNodeNetwork.json -o "$fixtures/template.json"
+cp tests/fixtures/upgrade-network.json "$fixtures/template.json"
 curl -fsSL https://releases.algorand.com/key.pub -o "$fixtures/release.asc"
 curl -fsSL https://releases.algorand.com/rpm/rpm_algorand.pub -o "$fixtures/rpm.asc"
 gpg --show-keys --with-fingerprint "$fixtures/release.asc" "$fixtures/rpm.asc"
@@ -186,4 +200,4 @@ The shared gate cases run through the Bash and PowerShell decision functions usi
 
 ### Acceptance procedure
 
-For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.
+For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed five-minute poll. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.
