@@ -23,8 +23,10 @@ WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL i
 
 ```text
 Program     C:\Windows\System32\wsl.exe
-Arguments   --distribution Ubuntu --user root --exec /bin/bash /opt/nodely-updater/updater.sh apply /etc/nodely-updater/node.json --log-file /var/log/nodely-updater.log
+Arguments   --distribution Ubuntu --user root --exec /bin/bash /opt/nodely-updater/examples/windows/wsl-apply.sh /opt/nodely-updater/updater.sh /etc/nodely-updater/node.json /var/log/nodely-updater.log
 ```
+
+Install `examples/windows/wsl-apply.sh` with the Linux updater. On a cold start this wrapper waits up to two minutes for the configured daemon and its local HTTP listener. It hands control to `apply` immediately when a transaction journal exists, so recovery can restart a stopped daemon. All authorization and sync checks run inside the updater.
 
 Use the installed distribution name from `wsl.exe --list --quiet`. For a standalone node, substitute its Linux user. If systemd is disabled, select `--controller goal` for a standalone daemon with its normal startup already configured. For an official Linux package owned by the algorand service account, schedule the updater as root. It uses `runuser` for `goal` service control and root for the exact package transaction. On a cold WSL start the local node needs time to sync before it can authorize upgrades. Use the Windows trigger or the in-distro timer as your regular scheduler. [Microsoft WSL systemd documentation](https://learn.microsoft.com/windows/wsl/systemd)
 
