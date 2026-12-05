@@ -297,3 +297,8 @@ PASS manager-created W10 real dedicated Linux FUNC partial swap, successful upgr
 WSL dual-provider timing regression. A controlled provider pair held its first response until both providers had been contacted. The concurrent reader passed the full gate suite. The pre-change serial reader failed at the intended common-round check.
 missed common provider window
 PASS serial reader negative control missed the common round
+
+Protocol suspension fixture on Windows PowerShell 5.1 and WSL. Both public sources returned an Offline account with incentive eligibility cleared and voting metadata retained. Both implementations required the local eligible key and on-chain gate. With either missing, authorization remained closed.
+PowerShell logic checks passed
+Shared gate vectors passed
+Mainnet recovery ledger checks passed

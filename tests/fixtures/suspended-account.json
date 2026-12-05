@@ -1,0 +1,11 @@
+{
+  "status": "Offline",
+  "incentive-eligible": false,
+  "participation": {
+    "vote-first-valid": 1,
+    "vote-last-valid": 20,
+    "vote-key-dilution": 4,
+    "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=",
+    "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M="
+  }
+}

@@ -163,6 +163,7 @@ public class RangeFixture : HttpMessageHandler {
     }
     $vectors=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/gates.json')
     $script:fixtureRound=10; $script:catchupTime=0; $script:blockAge=0
+    $suspended=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/suspended-account.json')
     $firstOffline=$false; $accountStatus='Online'
     $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
     function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
@@ -197,6 +198,9 @@ public class RangeFixture : HttpMessageHandler {
                 if (!$PublicEndpoint) { return $localInfo }
                 Assert-That ($Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
                 $info=@{address=$addr;round=$r;status=$accountStatus;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                if ($accountStatus -eq 'Offline') {
+                    foreach ($field in $suspended.PSObject.Properties) { $info[$field.Name]=$field.Value }
+                }
                 if (!$localInfo.'app-local-state') { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
                 if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
                     switch ($secondFault) {
@@ -232,6 +236,12 @@ public class RangeFixture : HttpMessageHandler {
     $script:catchupTime=100; $accountStatus='Offline'
     $tip=Get-Decision
     Assert-That ($tip.public -and $tip.target -ceq ('0'*64)) 'Recovery failed for a catching-up node with a locally eligible key and offline account'
+    foreach ($missing in 'accounts','keys') {
+        $vector=$vectors.base | ConvertTo-Json -Depth 15 | ConvertFrom-Json
+        if ($missing -eq 'accounts') { $vector.accounts=@{} } else { $vector.keys=@() }
+        Assert-That ((Get-Decision).target -ceq '') "Suspended account authorized with missing $missing"
+    }
+    $vector=$vectors.base
     $firstOffline=$true
     Expect-Failure { Get-Decision } 'first endpoint unavailable'
     $firstOffline=$false; $script:catchupTime=0; $accountStatus='Online'
