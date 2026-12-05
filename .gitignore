@@ -1,2 +1,4 @@
 *.tok
 local.json
+contract/node_modules/
+contract/out/

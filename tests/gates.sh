@@ -145,11 +145,12 @@ for second_fault in offline round hash expiry revoked future partial; do
     esac
 done
 second_fault=
-for change in account target binding registration; do
+for change in account target binding registration cycle; do
     jq '.base | .keys += [(.keys[0] | .address=("B"*58)), (.keys[0] | .key."vote-participation-key"=.key."selection-participation-key")]' "$root/tests/fixtures/gates.json" > "$tmp/case"
     jq --arg change "$change" '
       .keys[0].address as $a | .keys[1].address as $b |
       if $change=="account" then .accounts[$b]=.accounts[$a] | del(.accounts[$a])
+      elif $change=="cycle" then (.approved[]|select(.key=="Y3ljbGU=").value.uint)=2
       elif $change=="registration" then .registration."vote-participation-key"=.registration."selection-participation-key"
       elif $change=="target" then
         .approved[0].key |= sub("^A";"B") |
@@ -161,7 +162,8 @@ for change in account target binding registration; do
     if (decision) > "$tmp/result" 2>&1; then die "accepted disagreement on $change"; fi
     reason=authorization
     if [[ $change == registration ]]; then reason=registration; fi
-    grep -Fq "disagree on validator $reason" "$tmp/result"
+    if [[ $change == cycle ]]; then grep -Fq 'disagree on the governance cycle' "$tmp/result"
+    else grep -Fq "disagree on validator $reason" "$tmp/result"; fi
 done
 rm "$tmp/second-view"
 grep -Fxq 'local /v2/participation' "$tmp/requests"
