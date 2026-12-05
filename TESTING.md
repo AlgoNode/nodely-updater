@@ -155,7 +155,7 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | W6 | Ubuntu DEB with `goal`, without systemd | ✓ | Root installed the package and controlled the daemon as `algorand`. |
 | W7 | AlmaLinux RPM with `goal`, without systemd | ✓ | Verified the new RPM version and daemon digest. |
 | W8 | Ubuntu archive with owner-run `goal`, without systemd | ✓ Cold | Same process after a scheduled no-op and 70 seconds without interactive clients. Scheduled stale-ledger refusal is pending. |
-| W9 | Ubuntu archive with systemd | Pending | December 4 timer upgrade passed. |
+| W9 | Ubuntu archive with systemd | ✓ | The persistent in-distro timer installed the approved archive and its service exited 0. |
 | W10 | Dedicated Linux FUNC with systemd in WSL | ✓ | FUNC 5.5.4 created the Ubuntu unit and ran the daemon as `func-node`. An AlmaLinux service-layout run also passed. |
 
 The outstanding physical-host test is a missed hourly tick during sleep and catch-up after wake. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)

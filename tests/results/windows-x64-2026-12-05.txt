@@ -201,3 +201,16 @@ Genesis hash: 6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY=
 
 Windows PowerShell read-only mainnet recovery check with sample application 552635992, its published program pins and a simulated stalled-local response. Actual Nodely and dRPC calls returned the same snapshot with no gate.
 PASS Windows PowerShell live agreement at round 67583891, sample application and absent gate.
+
+W9 Ubuntu archive upgrade using the in-distro systemd timer. A two-hour-old persistent timer stamp triggered the shipped hourly timer with fixture paths and a shortened randomized delay. The journal for nodeup-qa-timed-apply.service showed start at 01:34:15 CET and completion at 01:34:59 CET.
+Closed gate PID=13824 rounds=18..20 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=M6imdA/oxJuNLxvSuxvdicbkVF0rh3DPlyMnwhVNi5M= external_requests=0
+Verified dry run PID=13824 rounds=69..77
+2026-12-05T00:35:03Z Approved daemon already installed
+Upgraded PID=18703 round=85 participation_keys=preserved config=preserved noop_pid=18703
+PASS Nodeup-QA-Ubuntu archive systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+Genesis hash: M6imdA/oxJuNLxvSuxvdicbkVF0rh3DPlyMnwhVNi5M=
+Result=success
+ExecMainStatus=0
+2026-12-05T00:34:59Z Verified the installed daemon and advancing ledger
