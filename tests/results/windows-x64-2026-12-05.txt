@@ -118,3 +118,9 @@ INFO Algorand started successfully 🎉
 PASS running PID=1332 start=221644 round=86 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
 PASS running PID=1332 start=221644 round=111 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
 PASS Nodeup-QA-Ubuntu cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+
+Shared authorization and optional recovery decisions on the supplied host. PowerShell 5.1 and WSL exercised duplicate keys in both orders, a catchup response with an eligible local key and a public account marked Offline, either provider unavailable, and independent mutations of account, target and manifest binding. The Offline account and disagreements used controlled RPC responses.
+PowerShell logic checks passed
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+Shell failure scenarios passed
