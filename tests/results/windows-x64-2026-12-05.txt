@@ -344,3 +344,9 @@ FUNC Stopped
 WSL 3.0.5 uninstall exit=0
 Microsoft-Windows-Subsystem-Linux restartNeeded=True state=Disabled
 VirtualMachinePlatform restartNeeded=True state=Disabled
+
+Physical sleep test on the supplied PC (CET). Both original wake-timer settings were disabled. The operator approved a temporary wake timer. Before the run the active plan was 381b4222-f694-41f0-9685-ff5bb260df2e. The local SYSTEM test runner started and waited for the private ledger to catch up. The last successful observation before the connection dropped was at 02:16:32. SSH subsequently timed out and then reported no route. A targeted network wake request was sent. The connection observations alone do not establish sleep, wake, task execution or final power policy.
+Runner=Running exit=267009
+Time=2026-12-05T02:16:32.0473835+01:00
+ssh: connect to host 192.168.1.5 port 22: Connection timed out
+ssh: connect to host 192.168.1.5 port 22: No route to host
