@@ -2,6 +2,7 @@
 # Linux amd64 release archives, supplied in oldest/newest order. A separate
 # private peer keeps consensus running while the 6% or 0.6% validator upgrades.
 set -Eeuo pipefail
+trap 'echo "Booked upgrade failed at line $LINENO" >&2' ERR
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 old=$(realpath "$1"); new=$(realpath "$2")
@@ -15,11 +16,14 @@ echo "d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  $new" | 
 lab=$(mktemp -d)
 net=$lab/net
 export ALGORAND_DATA=$net/Primary
+transition=${NODEUP_TEST_TRANSITION:-}
+updater=$root/updater.sh
+source "$root/tests/scheduled-transition.sh"
 name=nodeup-booked-${lab##*.}
 dir=${XDG_RUNTIME_DIR:?}/systemd/user
 cleanup() {
     systemctl --user stop "$name.timer" "$name.service" >/dev/null 2>&1 || :
-    rm -f "$dir/$name.timer" "$dir/$name.service" "$dir/$name.service.d/goal.conf"
+    rm -f "$dir/$name.timer" "$dir/$name.service" "$dir/$name.service.d/goal.conf" "$dir/$name.service.d/transition.conf"
     rmdir "$dir/$name.service.d" 2>/dev/null || :
     systemctl --user daemon-reload
     "$lab/bin/goal" network stop -r "$net" >/dev/null 2>&1 || :
@@ -29,6 +33,12 @@ trap cleanup EXIT
 tar -xzf "$old" -C "$lab" bin
 export PATH=$lab/bin:$PATH
 jq --argjson share "$share" '.Genesis.Wallets=[{Name:"A",Stake:$share,Online:true},{Name:"Peer",Stake:(100-$share),Online:true}] | .Nodes[0].Wallets=[{Name:"A"}]' "$root/tests/fixtures/upgrade-network.json" > "$lab/template"
+if [[ $transition == cohost ]]; then
+    [[ ${3:-} == small ]]
+    jq '.Genesis.Wallets[0].Stake=0.3 | .Genesis.Wallets += [{Name:"B",Stake:0.3,Online:true}]
+      | .Nodes[0].Wallets += [{Name:"B"}]' "$lab/template" > "$lab/two-members"
+    mv "$lab/two-members" "$lab/template"
+fi
 goal network create -r "$net" -t "$lab/template" -n updaterqa >/dev/null
 goal node start -d "$ALGORAND_DATA" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p NetAddress -v "$(sed 's|^http://||' "$ALGORAND_DATA/algod-listen.net")"
@@ -52,7 +62,7 @@ goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null
 goal app optin --app-id "$app" --from "$owner" >/dev/null
 source "$root/tests/governance.sh"
 genesis=$(api /versions | jq -er .genesis_hash_b64)
-"$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid > "$lab/config"
+"$updater" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid > "$lab/config"
 url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
 "$root/release.sh" "$new" --version 5.1.1 --platform linux-amd64-archive --url "$url" --output "$lab/catalog" > "$lab/args"
 mkdir -p "$lab/state/cache"
@@ -64,35 +74,57 @@ for a in "$owner" "$admin"; do
     goal app method --app-id "$app" --from "$a" --method "$approve_abi" "${args[@]}" "${refs[@]}" --fee 20000 >/dev/null
 done
 mkdir -p "$dir/$name.service.d"
-sed "s|^ExecStart=.*|ExecStart=/bin/bash $root/updater.sh apply $lab/config|" "$root/examples/systemd/nodely-updater.service" > "$dir/$name.service"
+sed "s|^ExecStart=.*|ExecStart=/bin/bash $updater apply $lab/config|" "$root/examples/systemd/nodely-updater.service" > "$dir/$name.service"
 cp "$root/examples/systemd/goal-controller.conf" "$dir/$name.service.d/goal.conf"
 cp "$root/examples/systemd/nodely-updater.timer" "$dir/$name.timer"
+prepare_transition
 systemctl --user daemon-reload
-systemctl --user start "$name.timer"
+if [[ $transition != missed && $transition != cohost ]]; then systemctl --user start "$name.timer"; fi
+original_digest=$(sha256sum "$lab/bin/algod" | cut -d' ' -f1)
 pid=$(cat "$ALGORAND_DATA/algod.pid")
-args=(--arg "\"${t#b64:}\"" --arg "$(approval_arg "$t")" --arg "$(consent_arg)" --arg 5000)
-method_refs "$owner" "$gate_abi" "${args[@]}"
-goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+expiry=5000
+if [[ $transition == expire ]]; then expiry=$(( $(api /v2/status | jq -er '."last-round"') + 270 )); fi
+args=(--arg "\"${t#b64:}\"" --arg "$(approval_arg "$t")" --arg "$(consent_arg)" --arg "$expiry")
+if [[ $transition == future ]]; then
+    native_requested "$(( ($(date +%s)/3600+2)*3600 ))"
+else
+    method_refs "$owner" "$gate_abi" "${args[@]}"
+    goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+fi
+if [[ $transition == cohost ]]; then
+    other_owner=$(jq -er '.alloc[]|select(.comment=="B")|.addr' "$ALGORAND_DATA/genesis.json")
+    goal app optin --app-id "$app" --from "$other_owner" >/dev/null
+    method_refs "$other_owner" "$gate_abi" "${args[@]}"
+    goal app method --app-id "$app" --from "$other_owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+    systemctl --user start "$name.timer"
+fi
 receipt=$(api "/v2/accounts/$owner/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes')
 read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[32:]))' "$receipt")
-if [[ $share == 6 ]]; then
+if [[ $transition == cohost ]]; then
+    ((weight>=2999 && weight<=3001 && end==0))
+elif [[ $share == 6 ]]; then
     ((weight>=60058 && weight<=60063 && end==start+300))
     deadline=$((end+180))
 else
     ((weight>=5999 && weight<=6001 && end==0))
     deadline=$((start+900))
 fi
-echo "$share% owner start=$start end=$end reserved=$weight at $(date +%s), PID $pid"
+echo "${3:-booked} grant start=$start end=$end reserved=$weight at $(date +%s), PID $pid"
+if [[ -n $transition ]]; then verify_transition; exit; fi
 while [[ $(date +%s) -lt $start ]]; do [[ $(cat "$ALGORAND_DATA/algod.pid") == "$pid" ]]; sleep 1; done
 while (( $(date +%s)<deadline )); do
     if journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'Verified the installed daemon and advancing ledger' >/dev/null; then break; fi
     sleep 2
 done
-journalctl --user -u "$name.service" -o short-unix --no-pager
+journalctl --user -u "$name.service" -o short-unix --no-pager > "$lab/activations"
+cat "$lab/activations"
+grep -Fq 'Verified the installed daemon and advancing ledger' "$lab/activations"
+[[ ! -e $lab/state/transaction.json ]]
 actual=$(journalctl --user -u "$name.service" -o short-unix --no-pager | awk '/Starting scheduled upgrade at decision round/{print int($1)}')
 [[ $actual =~ ^[0-9]+$ ]]
 ((actual>=start && (end==0 || actual<end)))
 [[ $(cat "$ALGORAND_DATA/algod.pid") != "$pid" ]]
 [[ $(sha256sum "$lab/bin/algod" | cut -d' ' -f1) == "$(awk '/^algod /{print $2}' "$lab/args")" ]]
-"$root/updater.sh" apply "$lab/config" | grep -F 'already installed'
-echo "PASS $HOSTNAME: $share% validator, five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1"
+"$updater" apply "$lab/config" | tee "$lab/repeat-poll"
+grep -Fq 'already installed' "$lab/repeat-poll"
+echo "PASS $HOSTNAME: ${3:-booked} grant ($weight millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1"
