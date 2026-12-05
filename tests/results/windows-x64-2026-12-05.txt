@@ -302,3 +302,18 @@ Protocol suspension fixture on Windows PowerShell 5.1 and WSL. Both public sourc
 PowerShell logic checks passed
 Shared gate vectors passed
 Mainnet recovery ledger checks passed
+
+W3 additional cold WSL2 NodeKit/RPM upgrade. A registered Windows task woke the stopped AlmaLinux distro and installed the authorized 5.1.1 RPM. Two early local health reads during service startup preceded verification of the daemon and advancing private ledger.
+Closed gate PID=234 rounds=12..14 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=hfZbbgUebmdgF+9j78gHBa4faTdl5BJ1CDxpiv82hGE= external_requests=0
+Verified dry run PID=234 rounds=49..52
+Confirmed Nodeup-QA-Alma is stopped before triggering scheduled apply as root
+Scheduled task 12/05/2026 01:49:27 Running 267009
+Scheduled task 12/05/2026 01:49:27 Ready 0
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+INFO Algorand stopped successfully 🎉
+INFO Algorand started successfully 🎉
+2026-12-05T00:50:03Z Verified the installed daemon and advancing ledger
+PASS running PID=895 start=84660 round=160 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS running PID=895 start=84660 round=186 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS Nodeup-QA-Alma cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+algorand-5.1.1-1.x86_64
