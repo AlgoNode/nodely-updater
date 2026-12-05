@@ -124,3 +124,16 @@ PowerShell logic checks passed
 Shared gate vectors passed
 Mainnet recovery ledger checks passed
 Shell failure scenarios passed
+
+W5 AlmaLinux 9, RPM controlled by systemd. A real package depending on the installed 5.0.5 package caused the RPM transaction test to refuse the upgrade. In an initial fault harness the intended interruption did not trigger. A fresh worker was subsequently killed immediately after the 5.1.1 RPM finished installing, with the package journal on disk. The next unmodified apply recovered the target and verified local ledger progress.
+Closed gate PID=245 rounds=35..38 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=1huImSpoWZ90OMyJJ6KuEeHEJxqOkJQqGW8097PpNkU= external_requests=0
+PASS rpm real dependency refusal original PID=245 digest=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e journal=absent
+Verified dry run PID=245 rounds=102..108
+PASS interrupted real rpm upgrade exit=137 journal=package installed exact target
+2026-12-05T00:22:58Z Approved daemon already installed
+Upgraded PID=5447 round=117 participation_keys=preserved config=preserved noop_pid=5447
+PASS Nodeup-QA-Alma rpm systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: 1huImSpoWZ90OMyJJ6KuEeHEJxqOkJQqGW8097PpNkU=
+algorand-5.1.1-1.x86_64
