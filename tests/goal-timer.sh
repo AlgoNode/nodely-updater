@@ -19,8 +19,7 @@ trap cleanup EXIT
 # Preserve the shipped service and timer settings, overriding only the fixture paths and trigger.
 sed "s|^ExecStart=.*|ExecStart=/bin/bash \"$src/updater.sh\" apply \"$config\"|" \
     "$src/examples/systemd/nodely-updater.service" > "$dir/$name.service"
-sed '/^OnCalendar=/d; /^RandomizedDelaySec=/d; /^AccuracySec=/d; /^\[Timer\]/a OnActiveSec=1s\nAccuracySec=1s' \
-    "$src/examples/systemd/nodely-updater.timer" > "$dir/$name.timer"
+cp "$src/examples/systemd/nodely-updater.timer" "$dir/$name.timer"
 systemctl --user daemon-reload
 # First prove that the guard rejects the default cgroup cleanup mode with the node still up.
 oldpid=$(cat "$data/algod.pid")
@@ -33,7 +32,7 @@ cp "$src/examples/systemd/goal-controller.conf" "$dir/$name.service.d/"
 systemctl --user daemon-reload
 prior_exit=$(systemctl --user show -p ExecMainExitTimestampMonotonic --value "$name.service")
 systemctl --user start "$name.timer"
-end=$((SECONDS+600))
+end=$((SECONDS+1100))
 while :; do
     exited=$(systemctl --user show -p ExecMainExitTimestampMonotonic --value "$name.service")
     if [[ $exited =~ ^[1-9] && $exited != "$prior_exit" ]]; then break; fi

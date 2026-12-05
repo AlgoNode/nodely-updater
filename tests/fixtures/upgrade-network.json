@@ -1,0 +1,15 @@
+{
+  "Genesis": {
+    "LastPartKeyRound": 5000,
+    "Wallets": [
+      {"Name":"A","Stake":0.2,"Online":true},
+      {"Name":"B","Stake":0.2,"Online":true},
+      {"Name":"C","Stake":0.2,"Online":true},
+      {"Name":"Peer","Stake":99.4,"Online":true}
+    ]
+  },
+  "Nodes": [
+    {"Name":"Primary","Wallets":[{"Name":"A"},{"Name":"B"},{"Name":"C"}],"IsRelay":true},
+    {"Name":"Secondary","Wallets":[{"Name":"Peer"}],"IsRelay":false}
+  ]
+}
