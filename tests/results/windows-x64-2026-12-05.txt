@@ -293,3 +293,7 @@ Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
 Last committed block: 97
 Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
 PASS manager-created W10 real dedicated Linux FUNC partial swap, successful upgrade and explicit rollback
+
+WSL dual-provider timing regression. A controlled provider pair held its first response until both providers had been contacted. The concurrent reader passed the full gate suite. The pre-change serial reader failed at the intended common-round check.
+missed common provider window
+PASS serial reader negative control missed the common round
