@@ -10,7 +10,9 @@ peer=$lab/net/Secondary
 if [[ -d $peer ]]; then
     "$bin/algocfg" set -d "$data" -p NetAddress -v "$(sed 's|^http://||' "$data/algod-listen.net")"
     mkdir -p "$lab/peer-tools"
-    cp "$bin/goal" "$bin/algod" "$lab/peer-tools/"
+    if [[ ! -s $peer/algod.pid || /proc/$(cat "$peer/algod.pid")/exe -ef $bin/algod ]]; then
+        cp "$bin/goal" "$bin/algod" "$lab/peer-tools/"
+    fi
     if [[ -s $peer/algod.pid && /proc/$(cat "$peer/algod.pid")/exe -ef $bin/algod ]]; then "$bin/goal" node stop -d "$peer"; fi
     if [[ ! -s $peer/algod.pid ]]; then
         "$lab/peer-tools/goal" node start -d "$peer" -p "$(cat "$data/algod-listen.net")"
@@ -39,6 +41,7 @@ escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}'
 goal clerk send -f "$creator" -t "$escrow" -a 2000000
 [[ $app =~ ^[0-9]+$ ]]
 release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
+case $(uname -m) in x86_64) arch=amd64;; aarch64) arch=arm64;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
@@ -48,14 +51,16 @@ if [[ $adapter == deb || $adapter == rpm ]]; then
     config_args+=(--keyring "$lab/$ring.gpg")
 fi
 # Bash 3 / nounset compatibility for an empty array.
-"$src/release.sh" "$artifact" --version "$release_version" --platform "linux-amd64-$adapter" --url "$url" --output "$lab/catalog" \
+"$src/release.sh" "$artifact" --version "$release_version" --platform "linux-$arch-$adapter" --url "$url" --output "$lab/catalog" \
     ${release_args[@]+"${release_args[@]}"} > "$lab/args"
 target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest"{print $3}' "$lab/args")
 genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
 round() { goal node status | awk '/Last committed block:/{print $NF}'; }
 advance() {
-    local baseline=$1 now
-    for _ in {1..30}; do
+    local baseline=$1 now wait_seconds=${NODEUP_TEST_ROUND_WAIT_SECONDS:-30}
+    [[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || { echo "Invalid round wait: $wait_seconds" >&2; return 2; }
+    local deadline=$((SECONDS+wait_seconds))
+    while ((SECONDS < deadline)); do
         now=$(round)
         if [[ $now =~ ^[0-9]+$ ]] && (( now > baseline )); then echo "$now"; return; fi
         sleep 1
@@ -121,7 +126,7 @@ poll apply | grep 'No currently'
 if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\""; then exit 1; fi
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
 # A genuine validator gate and cached official package cannot authorize a different origin.
-jq --arg k "linux-amd64-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
+jq --arg k "linux-$arch-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
@@ -147,7 +152,30 @@ poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
 [[ $(cat "$data/algod.pid") == "$initial_pid" ]]
 echo "Verified dry run PID=$initial_pid rounds=$before_check..$after_check"
-if [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
+if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
+    [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && -d $peer ]]
+    seq=$(sequence)
+    for voter in "$creator" "$admin"; do
+        goal app method --from "$voter" --app-id "$app" --method "$remove_abi" --arg "$seq" --arg "\"${target#b64:}\"" \
+            --box "b64:$(release_box "${target#b64:}")" --fee 20000 --sign --out "$lab/withdraw-$voter.tx"
+    done
+fi
+if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
+    source "$src/tests/swap-interruption.sh"
+    interrupt_swap apply 'Previous installation restored' swapping
+fi
+if [[ ${NODEUP_TEST_STOP_BEFORE_PACKAGE:-0} == 1 ]]; then
+    [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]
+    NODEUP_TEST_RECOVERY_MESSAGE='Previous installation restored' bash "$src/tests/system-timer.sh" "$lab/node.json"
+    [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" && $(keys) == "$initial_keys" ]]
+    [[ ! -e $lab/state/transaction.json && $(cat "$data/algod.pid") != "$initial_pid" ]]
+    advance "$after_check"
+    echo "PASS $adapter timer verified intact previous package after interruption before package write"
+    exit 0
+fi
+if [[ ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]; then
+    bash "$src/tests/system-timer.sh" "$lab/node.json"
+elif [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
     bash "$src/tests/goal-timer.sh" "$lab/node.json"
 else
     poll apply | grep 'Verified the installed'
@@ -157,13 +185,21 @@ updated_pid=$(cat "$data/algod.pid")
 [[ $(goal node status | awk '/Genesis hash:/{print $NF}') == "$genesis" ]]
 [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$(awk '$1=="algod"{print $2}' "$lab/args")" ]]
 updated_round=$(advance "$after_check")
-poll apply | grep 'already installed'
+if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
+    poll apply | grep 'No currently authorized release'
+else
+    poll apply | grep 'already installed'
+fi
 [[ $(cat "$data/algod.pid") == "$updated_pid" ]]
 echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
     method "$val" 'cancel()void'
-    poll rollback | grep -F 'Previous installation restored'
+    if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
+        interrupt_swap rollback 'Previous installation restored' rollback-swapping
+    else
+        poll rollback | grep -F 'Previous installation restored'
+    fi
     [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     goal node status
     poll apply | grep 'No currently'
