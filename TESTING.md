@@ -8,8 +8,9 @@ The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** re
 | Debian 12 disposable container | Setup and upgrade with Python absent, real signed DEB install, APT simulation, dpkg database, local signature verification, process restart and idempotent subsequent poll. |
 | Rocky Linux 9 disposable container | Real signed RPM, embedded and detached signature verification, package transaction and advancing ledger. |
 | Ubuntu 24.04 KVM guest on testbox | NodeKit v1.7.1 controlling a real systemd service across an exact DEB update. The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory. |
-| macOS / Windows assets | PowerShell on Linux extracted the GalaxyPay 5.1.1 Windows x64 archive and verified the daemon digest. Native service, file-lock, ACL, scheduling and Homebrew execution require the target hosts. |
-| WSL | Shared Linux code paths and a Windows-host scheduler recipe. Distro cold start and sleep/resume require a Windows host. |
+| Windows 11 Home x64, Windows PowerShell 5.1 | Real FUNC 5.5.4 service, private ledger, on-chain authorizations, NTFS and Task Scheduler. The retest verified the published GalaxyPay stable builds with development-channel banners. See the native FUNC retest below. |
+| macOS | Native service, scheduler and Homebrew acceptance require a macOS host. |
+| WSL2 on the same Windows 11 PC | Ubuntu 24.04 and AlmaLinux 9 private-ledger upgrades, with Windows Task Scheduler starting stopped distributions. See the WSL2 results below. |
 
 The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. The private ledger also approves a manifest containing an unlisted URL while the official package is cached. The poll must refuse it without restarting the node or creating a journal. The fixtures need HTTPS access to the official release API for the initial provenance check. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
 
@@ -64,5 +65,117 @@ The compatible-patch rollback run used 5.0.4 → 5.0.5 with `NODELY_TEST_RELEASE
 The systemd runner is `tests/systemd-vm.sh`. Use a fresh disposable Ubuntu KVM guest with the same fixtures at `/fixtures`, both official node tarballs and the NodeKit v1.7.1 Linux amd64 executable named `nodekit`. Create `/run/nodely-disposable-vm` inside that guest and run the script as root. It creates private ledgers and replaces the guest's Algorand service definition. Destroy the guest after the run.
 
 ## Native host acceptance
+
+### Windows 11 x64 results, 2026-12-04
+
+This run used one Windows 11 Home x64 PC, build 26300, with Windows PowerShell 5.1. W1 covered native FUNC. W2–W10 covered WSL2. The evidence file includes selected console output, the daemon hashes and final ledger round for each completed upgrade, and hashes of the tested source files. [Run evidence](tests/results/windows-x64-2026-12-04.txt)
+
+The test ran the GalaxyPay 5.0.5 daemon under the published FUNC `NodeServiceV2.exe` wrapper as `NT SERVICE\Algorand Node`. Its private ledger held three participation accounts. The creator deployed the repository contract and approved the SHA-256 of the official 5.1.1 daemon and its test manifest. A validator's gate call confirmed at round 44 of that private ledger (TXID `ZVMYLBMT5IC4A74G3BLFCONH2Y4GYBUCYVVD5G2VRFYZMEYSSKUA`).
+
+| Case | Observed result |
+|---|---|
+| Approved 5.0.5 → 5.1.1 upgrade | **Failed before shutdown.** The GitHub archive digests matched, but the live API reported `5.0.5.dev` and the target executable printed `5.1.1.dev`. Both `check` and `apply` refused the release. The original process retained PID 9616 and no installation journal was created. The 5.0.4 archive also reported `dev`. The native FUNC retest below supersedes this initial result. |
+| Real contract and host refusals | Closed gate, non-creator approval, invalid expiry, release removal and reapproval, validator cancellation, conflicts, two agreeing validators, and an expired gate behaved as expected. Refusals also covered incorrect PID and listener, pinned-port mismatch, shared/adopted FUNC markers, automatic update mode, permissive state ACLs and concurrent apply. |
+| Native filesystem and recovery | A locked executable retained its original contents and replacement succeeded after unlock. A seeded starting journal survived health-check failure against the real daemon. Recovery and rollback logic passed with fixtures. |
+| Windows scheduler | The shipped task exited 1 before opening the log. A diagnostic task confirmed `SYSTEM` had effective execution policy `Restricted` and received a `PSSecurityException`. A temporary task with process-scoped `RemoteSigned` completed a closed-gate poll as `SYSTEM`, rotated its log and exited 0. No machine-wide execution policy change was required for this comparison. |
+| Public recovery | Both live endpoints returned the same mainnet block hash at round 67,576,078, the same sample application approval-program digest and an absent sample gate. The PowerShell recovery decision also reached same-round agreement at 67,577,000 using simulated stalled-local responses, sample app 552635992 and its program digests, and a sample account with no gate. Fixtures separately exercised active authorization, provider failures and disagreements, local key eligibility and inclusive gate expiry. |
+| Relocated data | A physical copy of the private ledger under a different path without spaces passed service startup, `configure` and closed-gate `apply`. Starting the real FUNC wrapper with a space-containing path to the same private data left the service stopped with no daemon child. Restoring the default path restarted the service and the ledger advanced from round 294 to 295. |
+| Host restart with an outstanding journal | After a physical Windows restart, the updater read the seeded journal and restarted the stopped native FUNC service. The build health check failed as expected and the journal’s SHA-256 stayed the same. |
+
+Additional native checks passed on this host.
+
+| Check | Observed result |
+|---|---|
+| Release cache and mirror faults | The cached official release record worked offline. An incorrect digest and an unlisted URL were refused with the cache populated. With an injected primary-mirror outage, the second mirror supplied the expected bytes. Corrupt cached and downloaded bytes failed verification. The archive reader also refused a malformed archive. |
+| FUNC settings and binary identity | Both `notify` and `manual` reached the closed-gate result. `auto`, the adopted-node marker `algorand.json`, and the shared-node marker `voi.data` each stopped the check. With a second copy of `algod.exe` under a custom `FUNC_DATA_DIR`, the wrapper still launched the original executable and `configure` rejected the mismatch. |
+| Authorization boundaries | The private contract rejected expiry arguments 0 and 90000. A gate expiring at round 260 was closed at 261. In PowerShell fixtures, a gate stayed open at the expiry round and closed one round later. No local keys, a future or expired voting range, and an expired effective participation range each produced an empty target. Enabling public recovery on the private genesis was refused. |
+| Scheduler settings | The registered task exposed `SYSTEM`, `IgnoreNew` and `StartWhenAvailable`. A separate state-lock test rejected concurrent `apply`. The two scheduler executions and their exit codes are recorded above. |
+
+### Native FUNC retest and package signing keys
+
+On the same Windows 11 PC, the dedicated FUNC service started GalaxyPay 5.0.4 on a fresh private ledger. After on-chain authorization, `check` verified 5.0.5 and `apply` installed it. The daemon reached round 76. The next poll kept PID 9284. After the validator canceled the gate, rollback restored the original 5.0.4 executable and the ledger reached round 86. A new authorization installed 5.0.5 again and the ledger reached round 120. Task Scheduler then ran the authorized 5.0.5 → 5.1.1 upgrade as SYSTEM with process-scoped RemoteSigned. The worker exited 0, the private ledger reached round 274, and a subsequent poll preserved PID 7340. The test harness timed out at six minutes during the binary swap. Monitoring the original worker through exit confirmed completion.
+
+After gate cancellation, a 5.1.1 → 5.0.5 rollback restored the exact 5.0.5 executable. The service stopped because 5.1.1 had migrated the participation registry to schema 2 and 5.0.5 supports only schema 1. The updater retained the rollback journal in `rollback-starting`.
+
+The key-rotation regression used three real OpenPGP keys and a simulated publisher response. It verified a new signer with a missing configured keyring, reused the cached signer offline, and rejected an unrelated signer and altered package bytes. A separate live test on the same PC used Cygwin package tools and fetched Algorand’s published keys over HTTPS. Both official 5.1.1 package signatures verified from a cold key cache. The RPM embedded signature initially reported `NOKEY` and verified after importing its signer into a disposable RPM database. An RPM transaction preflight also passed with fixture dependency records and the Cygwin OS check disabled. The empty-database preflight separately rejected the unmet Linux dependencies. To repeat the live RPM signature checks, run `bash tests/key-rotation.sh --rpm PACKAGE SIGNATURE` with the published files. The test uses a disposable database. [Key rotation test](tests/key-rotation.sh) · [Run evidence](tests/results/windows-x64-2026-12-04.txt)
+
+### WSL2 on the Windows 11 x64 host
+
+WSL 3.0.5 ran disposable Ubuntu 24.04 and AlmaLinux 9 distributions on the same PC. For each passing upgrade below, the updater checked a validator’s authorization on a private ledger, installed the official 5.1.1 release over 5.0.5, verified the daemon and advancing rounds on the original genesis, and accepted the next poll as already installed.
+
+| Installation | Controller | Observed result |
+|---|---|---|
+| W2 Ubuntu DEB / W3 AlmaLinux RPM | NodeKit v1.7.1 with systemd | Both upgraded. The final status showed rounds 50 and 47 respectively. |
+| W4 Ubuntu DEB / W5 AlmaLinux RPM | Direct systemd control | Both upgraded. Ubuntu used the explicitly configured `algorand@qa.service` instance and reached round 51. AlmaLinux used `algorand.service` and reached round 48. |
+| W6 Ubuntu DEB / W7 AlmaLinux RPM | `goal` with systemd disabled | Both upgraded. The package transaction ran as root and the service account owned the node. The final status showed rounds 52 and 46 respectively. |
+| W8 Ubuntu archive | `goal` as the ordinary Linux data owner, with systemd disabled | The authorized upgrade reached round 54. |
+| W9 Ubuntu archive | Direct systemd control with the shipped timer and service templates | An overdue persistent hourly timer ran the approved upgrade and reached round 49. The test backdated the timer stamp, removed jitter and pointed the service at the private installation. |
+| W10 dedicated Linux FUNC layout on AlmaLinux | `algorand.service` under a dedicated service identity | The official Linux tools in `/usr/share/func/bin` upgraded and reached round 53. This fixture recreated the Linux service layout. The FUNC GUI was outside its scope. |
+
+Windows Task Scheduler ran as the account that registered the distributions. For both NodeKit installations and the ordinary-user archive, the first invocation on a stopped distribution exited 1 before the daemon had a PID. A second invocation after an eight-second delay exited 0 and logged that the approved daemon was already installed.
+
+The standalone and systemd archive nodes both answered immediately after their scheduled polls. With the Windows clients closed, neither distribution appeared in `wsl.exe --list --running` 65 seconds later. With a foreground Windows WSL client kept open on AlmaLinux, the same daemon PID survived and the ledger advanced from round 53 to 76 over 65 seconds.
+
+The WSL recovery decision returned an empty gate after both public sources agreed at round 67,576,988. The test simulated a stalled local node and used sample application 552635992, its program digests and the zero address. Other polls stopped after exhausting the consistent-round retries or receiving HTTP 400 for a block header. A final run with the other upgrade tests finished also exhausted the four retries. Both providers served the previously failed header in a later request. No public transaction was submitted.
+
+A separate AlmaLinux archive test upgraded 5.0.4 to 5.0.5. After the validator canceled the gate, explicit rollback restored the exact 5.0.4 daemon digest and the private ledger reached round 54. In a separate Ubuntu run, a real APT hold blocked an authorized update before shutdown. The daemon kept its PID and digest, and the updater created no journal. Removing the hold allowed the same authorization to upgrade the node. The WSL gate and failure suites also passed.
+
+Before the host reboot the first WSL import returned `HCS_E_SERVICE_NOT_AVAILABLE`. After the reboot both distributions imported. The first W3 setup lacked the RPM dependency `dnf-automatic`, and a retry encountered its existing scratch directory. The completed W3 result above used the corrected setup. In the foreground-client test the first poll refused a stale ledger. A later poll succeeded after startup. A separate read-only RPC comparison confirmed that both providers returned the same historical block hash at round 67,576,918 and the same sample application creator and programs.
+
+### Coverage limits of the December 4 run
+
+| Planned check | Evidence available from this run |
+|---|---|
+| Per-installation lifecycle | W2–W10 have the original and installed daemon digest, final genesis hash and round, health verification and subsequent no-op. Each private-chain run also refused a cached artifact with an unlisted URL and conflicting validator gates. A cold scheduled poll encountered an already-upgraded node. A full WSL upgrade initiated from a cold Windows task remains unverified. The logs do not establish, for every row, zero network downloads on a closed gate, a before/after comparison of all keys and configuration, or the same PID across the no-op. |
+| Native FUNC upgrade, recovery and relocation | The retest verified native activation, same-PID no-op and a compatible operator rollback. A complete upgrade under a relocated FUNC root with spaces remains unverified. |
+| Authorization and release faults | The shared vectors covered active, expired, revoked, conflicting, malformed and unregistered-key cases. The RPC fixtures also covered provider outage, wrong network, moving rounds, block hash and gate disagreement, and incomplete account state. A live mainnet gate authorizing an upgrade, independent comparisons for every proposed account/target/binding mutation, duplicate keys for one account, and revocation during staging have no individual host result. Testing an expired effective key range did not exercise an actual suspended mainnet account. |
+| Package and archive faults | The run verified signed DEB and RPM upgrades, a real APT hold, an archive rollback, and the Bash fault suite, including simulated pacman ownership and interrupted archive replacement. Forced APT dependency changes, failed RPM upgrade preflight, interrupted live package transactions, and a live rollback of the dedicated Linux FUNC layout have no individual host result. Wrong architecture, downgrade and optional archive/FUNC signature enforcement also have no individual Windows-host result. |
+| Service and scheduler fault injection | Wrong daemon executable, listener and pinned port were exercised. An isolated wrong-service-parent injection, a port change during a native upgrade, and interruption of every live stop/swap/start phase remain unverified. The in-distro timer ran W9 with systemd controlling the daemon. A WSL in-distro timer running the `goal` controller, a forced overlap between two scheduled invocations, physical sleep/resume, and Windows missed-trigger catch-up after sleep remain unverified. |
+| Platform scope | x64 native FUNC and x64 WSL2 only. The Linux FUNC case recreated its service layout. Adopted and shared FUNC markers were refusal tests. An upgrade of an actually adopted installation through its original manager remains unverified. ARM64 and the Linux FUNC GUI were outside this run. |
+
+The PowerShell, Bash decision and Bash failure suites passed. Their individual assertions and expected refusals are in the test sources. [PowerShell suite](tests/windows-logic.ps1) · [Shared gate cases](tests/fixtures/gates.json) · [Bash decision suite](tests/gates.sh) · [Bash failure suite](tests/failures.sh)
+
+Cleanup removed the native test services and ledgers, scheduled tasks, all four disposable WSL distributions, the WSL installation and the Windows test directory. Both Windows optional features reported disabled and requested a restart to finish. The recorded run ended before a second restart.
+
+### Windows 11 retest on December 5
+
+The native FUNC 5.5.4 wrapper ran a private node from a relocated installation with spaces in its path. With the validator gate closed, configure, check and apply made zero release calls and preserved PID 5596. With the gate open, the dry run kept that PID through rounds 32–96. Applying the upgrade changed the PID to 8832, preserved the participation keys and configuration, and cleared the journal. The next poll kept PID 8832. After cancellation, rollback restored the original 5.0.4 digest and reached round 214 on the same genesis. Launching the same executable outside the service wrapper failed the parent-process check. [Native run evidence](tests/results/windows-x64-2026-12-05.txt)
+
+#### Installation results on the supplied Windows 11 x64 PC
+
+The lifecycle column covers closed-gate behavior, an authorized dry run, the exact installed digest, and a second poll with the same daemon PID. Each passing run also compared the genesis, participation keys and configuration. The host sleep test is tracked separately below. [December 5 console evidence](tests/results/windows-x64-2026-12-05.txt)
+
+| ID | Installation and controller | December 5 lifecycle | Additional evidence |
+|---|---|---|---|
+| W1 | Native Windows FUNC 5.5.4 service | ✓ Default and relocated roots | Manual and notify modes, compatible rollback, three interrupted phases, SYSTEM task overlap and log rotation. |
+| W2 | Ubuntu DEB with NodeKit | ✓ Warm and cold | Windows Task Scheduler woke the stopped distro and upgraded a FUNC-adopted installation through NodeKit and dpkg. A second cold run refused a stale ledger and succeeded once local blocks were fresh. |
+| W3 | AlmaLinux RPM with NodeKit | ✓ Warm and cold | Verified the signed RPM and installed version. The scheduled no-op kept the same daemon PID after a cold upgrade. |
+| W4 | Ubuntu DEB with a named systemd unit | ✓ | APT refused an extra package removal. Recovery retained the journal for an unpacked DEB and completed after configuration. |
+| W5 | AlmaLinux RPM with systemd | ✓ | Dependency refusal kept the old PID. A subsequent apply recovered an interrupted installation. |
+| W6 | Ubuntu DEB with `goal`, without systemd | ✓ | Root installed the package and controlled the daemon as `algorand`. |
+| W7 | AlmaLinux RPM with `goal`, without systemd | ✓ | Verified the new RPM version and daemon digest. |
+| W8 | Ubuntu archive with owner-run `goal`, without systemd | ✓ Cold | The scheduled poll refused a 1,549-second-old tip. It succeeded after the local chain became fresh. The upgraded process also survived 70 seconds without interactive clients. |
+| W9 | Ubuntu archive with systemd | ✓ | The persistent in-distro timer installed the approved archive and its service exited 0. |
+| W10 | Dedicated Linux FUNC with systemd in WSL | ✓ | FUNC 5.5.4 created the Ubuntu unit and ran the daemon as `func-node`. An AlmaLinux service-layout run also passed. |
+
+A separate ordinary-user Ubuntu systemd timer exercised the `goal` controller. It refused the default service cleanup mode. With the shipped `KillMode=process` drop-in, the upgrade succeeded and the new PID continued producing blocks 30 seconds after the job exited. [Timer test](tests/goal-timer.sh)
+
+All ten installation lifecycles passed. **The physical sleep/wake test failed.** The PC required a power cycle. Windows recorded an unexpected shutdown during the sleep transition, and both the wake timer and the hourly updater showed zero runs at inspection. Catch-up after a successful resume remains unverified. The original power plan and wake-timer settings were restored. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
+
+#### Fault and recovery coverage
+
+| Planned area | Windows x64 host evidence |
+|---|---|
+| Validator authorization | Native and WSL private-ledger runs exercised creator-only approval, absent opt-in, cancellation, release removal, reapproval and validator conflicts. Shared decision vectors exercised local key eligibility, duplicate keys and two agreeing validators at the expiry boundary. Each implementation also rejected an on-chain cancellation during staging while the old daemon continued running. |
+| Optional mainnet recovery | Native and WSL fixtures exercised a healthy local node, recovery disabled, catchup, stale and unsupported rounds, local-only key inventory, missing or inconsistent provider responses, and a protocol-suspended account with retained voting keys. The suspension fixture required both an eligible local key and a gate. Native post-install health and WSL health checks required local progress. Live mainnet checks used public reads of sample application 552635992 and an account with an absent gate. PowerShell observed agreement at round 67,583,891 and Bash at 67,583,857. |
+| Release and package verification | Native and WSL checks covered an unlisted origin or redirect, transfer interruption, mirror failure, bad bytes, stale cache and cached verification offline. Both package formats verified real signed releases. Key-rotation tests exercised an initially missing signer, offline reuse and rejection of an unrelated signer. Wrong architecture, downgrade and required-signature refusals kept the native FUNC and WSL archive daemons running. |
+| Native FUNC service and files | The tests rejected a wrong service parent, executable or listener, a pinned-port mismatch, permissive state ACLs and concurrent updates. Automatic discovery followed a real port change. A locked file, three interrupted journal phases, explicit compatible rollback and an incompatible rollback with a retained journal were exercised. |
+| WSL installation ownership and recovery | The real FUNC adoption record identified the existing DEB installation. The dedicated FUNC adapter refused adopted and shared Voi markers and automatic updates. A fixture exercised pacman ownership. Package tests covered an APT hold, an unexpected dependency change, RPM transaction failure, interrupted installation, recovery from an unpacked DEB, and refusal to restart until the RPM database matched the installed binary. Both the ordinary-user archive and the manager-created Linux FUNC service recovered from partial file replacement and completed explicit rollbacks. |
+
+The suspension fixture models the consensus transition to `Offline`, with incentive eligibility cleared and voting keys retained. [Algorand staking protocol](https://dev.algorand.co/concepts/protocol/staking-rewards/) · [Suspended account fixture](tests/fixtures/suspended-account.json)
+
+Console evidence distinguishes real service, package and ledger operations from injected errors and simulated RPC responses. [December 5 results](tests/results/windows-x64-2026-12-05.txt) · [December 4 results](tests/results/windows-x64-2026-12-04.txt)
+
+### Acceptance procedure
 
 For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.
