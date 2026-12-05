@@ -22,7 +22,8 @@ class Algod(BaseHTTPRequestHandler):
                 "major": 5, "minor": 1, "build_number": 1, "channel": "stable"}},
             "/v2/status": {"last-round": 10, "catchup-time": 0, "time-since-last-round": 0},
             "/v2/blocks/10?format=json&header-only=true": {"block": {"rnd": 10, "ts": int(time.time())}},
-            "/v2/applications/1": {"id": 1, "params": {"creator": creator, **programs}},
+            "/v2/applications/1": {"id": 1, "params": {"creator": creator, **programs,
+                "global-state": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}]}},
             "/v2/participation": [],
         }
         if self.path not in routes:

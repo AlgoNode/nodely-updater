@@ -21,7 +21,8 @@
           "type": 1,
           "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
         }
-      }
+      },
+      {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
     ],
     "accounts": {
       "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
@@ -49,7 +50,8 @@
                 "type": 2,
                 "uint": 15
               }
-            }
+            },
+            {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
           ]
         }
       }
@@ -95,7 +97,8 @@
             "key-value": [
               {"key": "dGFyZ2V0", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
               {"key": "YXBwcm92YWw=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}},
-              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}}
+              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}},
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         },
@@ -106,7 +109,8 @@
             "key-value": [
               {"key": "dGFyZ2V0", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
               {"key": "YXBwcm92YWw=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}},
-              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}}
+              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}},
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         }
@@ -141,7 +145,8 @@
                   "type": 2,
                   "uint": 9
                 }
-              }
+              },
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         }
@@ -150,7 +155,7 @@
     },
     {
       "name": "revoked",
-      "approved": [],
+      "approved": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}],
       "expect": "closed"
     },
     {
@@ -193,7 +198,8 @@
             "type": 1,
             "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
           }
-        }
+        },
+        {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
       ],
       "accounts": {
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
@@ -221,7 +227,8 @@
                   "type": 2,
                   "uint": 15
                 }
-              }
+              },
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         },
@@ -250,7 +257,8 @@
                   "type": 2,
                   "uint": 15
                 }
-              }
+              },
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         }
@@ -279,7 +287,8 @@
                   "type": 1,
                   "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
                 }
-              }
+              },
+              {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}
             ]
           }
         }
@@ -302,6 +311,8 @@
         }
       ],
       "expect": "closed"
-    }
+    },
+    {"name": "paused", "approved": [{"key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}}, {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 1}}], "expect": "closed"},
+    {"name": "consent_predates_pause", "approved": [{"key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}}, {"key": "Y3ljbGU=", "value": {"type": 2, "uint": 2}}], "expect": "closed"}
   ]
 }

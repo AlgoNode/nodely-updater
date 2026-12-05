@@ -178,7 +178,7 @@ Console evidence distinguishes real service, package and ledger operations from 
 
 ### Native Falcon-1024 contract transactions
 
-Run `bash tests/native-f1.sh` with the Algorand 5.1.1 Linux release tools on `PATH`. The test creates a temporary private development ledger. For each F1 submission it reads the confirmed transaction from algod and checks for a top-level `pqsig` with scheme `f1`. It exercises contract creation and publisher approval/removal, plus validator opt-in, gating, cancellation, close-out and clear-state. It checks the updater’s decision for both a direct F1 validator with registered participation keys and an existing validator rekeyed to an F1 signer. A correctly signed validator call to remove a publisher approval must fail the contract’s creator check. [Integration test](tests/native-f1.sh)
+Run `bash tests/native-f1.sh` with the Algorand 5.1.1 tools on `PATH`. Its ephemeral development ledger confirms top-level native F1 signatures, registered and rekeyed validators, every supported majority threshold, guardian rotation, withdrawal of a release, pause and fresh consent, and immutability. It checks the funded application account’s spending authority after the governance operations. Build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check` to reproduce the pinned programs and ARC-56. [Integration test](tests/native-f1.sh)
 
 ### Participation-key registration scenarios
 

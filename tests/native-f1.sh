@@ -1,6 +1,7 @@
 #!/bin/bash
 # Exercise native Falcon-1024 transaction envelopes on an ephemeral private ledger.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Private ledger check failed at line $LINENO" >&2' ERR
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 lab=$(mktemp -d)
@@ -30,8 +31,10 @@ generate() {
 }
 creator=$(generate "$lab/creator.key")
 validator=$(generate "$lab/validator.key")
+admin=$(generate "$lab/admin.key")
+third=$(generate "$lab/third.key")
 parent=$(jq -er '.alloc[] | select(.state.onl==1) | .addr' "$ALGORAND_DATA/genesis.json")
-for account in "$creator" "$validator"; do
+for account in "$creator" "$validator" "$admin" "$third"; do
     [[ $account =~ ^[A-Z2-7]{58}$ ]]
     goal clerk send -f "$parent" -t "$account" -a 10000000 >/dev/null
 done
@@ -51,15 +54,21 @@ submit() {
         (.txn.pqsig.pk|length)>0 and (.txn.pqsig.sig|length)>0 and
         (.txn | has("lsig") or has("sig") or has("msig") | not)' "$lab/confirmed.json" >/dev/null
 }
-goal app create --creator "$creator" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --global-byteslices 32 --local-ints 1 --local-byteslices 2 \
-    --fee "$fee" --out "$unsigned"
+roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
+goal app method --create --from "$creator" --method 'create(address[],address)void' \
+    --arg "$roster" --arg "\"$validator\"" --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --global-byteslices 56 --global-ints 4 --local-ints 2 --local-byteslices 2 \
+    --fee "$((fee+10000))" --out "$unsigned"
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
 api "/v2/applications/$app" | jq -e --arg c "$creator" '.params.creator==$c' >/dev/null
+app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$parent" -t "$app_address" -a 1000000 >/dev/null
+app_balance() { api "/v2/accounts/$app_address?exclude=all" | jq -c '{addr:."auth-addr",amount}'; }
+initial_app_balance=$(app_balance)
 app_tx() {
     local key=$1 sender=$2 action=$3; shift 3
-    goal app "$action" --from "$sender" --app-id "$app" --fee "$fee" --out "$unsigned" "$@"
+    goal app "$action" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
     submit "$key"
 }
 # Target the current daemon. A successful poll proves the updater reads the gate
@@ -74,39 +83,144 @@ poll() { "$root/updater.sh" check "$lab/node.json" | grep -F "$1"; }
 goal account addpartkey -a "$validator" --roundFirstValid 1 --roundLastValid 1000 >/dev/null
 goal account changeonlinestatus -a "$validator" --online --fee "$fee" --txfile "$unsigned"
 submit "$lab/validator.key"
-app_tx "$lab/creator.key" "$creator" call --app-arg str:approve --app-arg "$target" --app-arg "$manifest"
+# goal's ABI JSON encodes byte arrays as base64 strings.
+target_arg=$(jq -Rn --arg x "${target#b64:}" '$x')
+manifest_arg=$(jq -Rn --arg x "${manifest#b64:}" '$x')
+app_state() { api "/v2/applications/$app"; }
+source "$root/tests/governance.sh"
+approve=$approve_abi
+remove=$remove_abi
+method() { local key=$1 addr=$2 sig=$3; shift 3; app_tx "$key" "$addr" method --method "$sig" "$@"; }
+reject() {
+    local key=$1 sender=$2 action=$3; shift 3
+    goal app "$action" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
+    algokey pq sign -k "$key" -t "$unsigned" -o "$signed"
+    if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then
+        echo 'Unexpectedly accepted a forbidden operation' >&2; exit 1
+    fi
+    if ! grep -Eiq 'logic eval error' "$lab/rejected"; then cat "$lab/rejected" >&2; return 1; fi
+}
+vote() {
+    local who=$1 sig=$2 sequence=$3; shift 3
+    method "$lab/$who.key" "${!who}" "$sig" --arg "$sequence" "$@"
+}
+gate() { method "$lab/validator.key" "$1" "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900; }
+reject "$lab/validator.key" "$validator" optin --rekey-to "$third"
+reject "$lab/validator.key" "$validator" optin --app-arg str:unused
+reject "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
 app_tx "$lab/validator.key" "$validator" optin
-poll 'No currently authorized release'
-gate() { app_tx "$lab/validator.key" "$1" call --app-arg str:gate --app-arg "$target" --app-arg int:900; }
+vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$target_arg" --arg "$(consent_arg)" --arg 900
+vote creator 'withdrawVote(uint64)void' 1
+vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+[[ $(sequence) == 1 ]]
+vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900 --rekey-to "$third"
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 0
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 40000
 gate "$validator"
 poll 'Approved daemon already installed'
-app_tx "$lab/validator.key" "$validator" call --app-arg str:cancel
+reject "$lab/admin.key" "$admin" method --method 'pause()void' --rekey-to "$third"
+reject "$lab/creator.key" "$creator" delete
+reject "$lab/creator.key" "$creator" update --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal"
+pre_pause=$(consent_arg)
+method "$lab/admin.key" "$admin" 'pause()void'
+poll 'No currently authorized release'
+method "$lab/validator.key" "$validator" 'cancel()void'
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900
+reject "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
+vote creator 'resume(uint64)void' 3
+vote third 'resume(uint64)void' 3
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$pre_pause" --arg 900
+gate "$validator"
+method "$lab/validator.key" "$validator" 'pause()void'
+vote admin 'resume(uint64)void' 5
+vote third 'resume(uint64)void' 5
 poll 'No currently authorized release'
 gate "$validator"
+poll 'Approved daemon already installed'
 app_tx "$lab/validator.key" "$validator" closeout
 poll 'No currently authorized release'
 
-# Keep the genesis validator's participation record and gate under its original
-# sender address. Only its spending authority changes to the native F1 account.
+# A previously rekeyed account authorizes a gate under its original address.
 goal clerk send -f "$parent" -t "$parent" -a 0 --rekey-to "$validator" >/dev/null
-api "/v2/accounts/$parent?exclude=all" | jq -e --arg v "$validator" '."auth-addr"==$v' >/dev/null
 app_tx "$lab/validator.key" "$parent" optin
 gate "$parent"
 jq -e '.txn | has("sgnr")' "$lab/confirmed.json" >/dev/null
 poll 'Approved daemon already installed'
-goal app call --from "$parent" --app-id "$app" --fee "$fee" --out "$unsigned" \
-    --app-arg str:remove --app-arg "$target"
-algokey pq sign -k "$lab/validator.key" -t "$unsigned" -o "$signed"
-if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then
-    echo 'Validator removed a creator approval' >&2; exit 1
-fi
-grep -Eiq 'logic eval error.*assert failed' "$lab/rejected"
-app_tx "$lab/creator.key" "$creator" call --app-arg str:remove --app-arg "$target"
+reject "$lab/validator.key" "$parent" method --method "$remove" --arg 6 --arg "$target_arg"
+old_approval=$(approval_arg "$target")
+vote creator "$remove" 6 --arg "$target_arg"
+vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
-app_tx "$lab/creator.key" "$creator" call --app-arg str:approve --app-arg "$target" --app-arg "$manifest"
+vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
+vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
+reject "$lab/validator.key" "$parent" method --method "$gate_abi" --arg "$target_arg" --arg "$old_approval" --arg "$(consent_arg)" --arg 900
 poll 'No currently authorized release'
 gate "$parent"
 poll 'Approved daemon already installed'
 app_tx "$lab/validator.key" "$parent" clear
 poll 'No currently authorized release'
-echo 'Native F1 creator, direct validator and rekeyed validator contract checks passed'
+# Fill the release table before growing the roster to its maximum size.
+# Governance must remain usable with every approval slot occupied.
+for release in {1..31}; do
+    other=$(printf '%s' "$release" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)
+    seq=$(sequence)
+    vote creator "$approve" "$seq" --arg "$other" --arg "$manifest_arg"
+    vote admin "$approve" "$seq" --arg "$other" --arg "$manifest_arg"
+done
+overflow=$(printf overflow | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)
+seq=$(sequence)
+vote creator "$approve" "$seq" --arg "$overflow" --arg "$manifest_arg"
+reject "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$manifest_arg"
+[[ $(state_field cmVsZWFzZXM= uint) == 32 ]]
+# Change the roster under the old majority. Exercise each allowed size,
+# including the largest quorum, then remove the creator and rotate the guardian.
+members=("$creator" "$admin" "$third")
+member_keys=("$lab/creator.key" "$lab/admin.key" "$lab/third.key")
+for i in {3..10}; do
+    key="$lab/member-$i.key"
+    addr=$(generate "$key")
+    member_keys+=("$key"); members+=("$addr")
+    # The genesis account now spends with the validator's F1 key.
+    goal clerk send -f "$parent" -t "$addr" -a 300000 --fee "$fee" -o "$unsigned"
+    submit "$lab/validator.key"
+done
+gov='replaceAdmins(uint64,address[])void'
+for n in 5 7 9 11 3; do
+    previous=$(state_field c2VhdHM= uint)
+    seq=$(sequence)
+    offset=0
+    if (( n == 3 )); then offset=8; fi
+    next=$(jq -cn --args '$ARGS.positional' "${members[@]:offset:n}")
+    for ((i=0;i<previous/2;i++)); do
+        method "${member_keys[i]}" "${members[i]}" "$gov" --arg "$seq" --arg "$next"
+    done
+    [[ $(sequence) == "$seq" ]]
+    # Repeat a vote. The same seat cannot supply the deciding vote.
+    method "${member_keys[0]}" "${members[0]}" "$gov" --arg "$seq" --arg "$next"
+    [[ $(sequence) == "$seq" ]]
+    i=$((previous-1))
+    method "${member_keys[i]}" "${members[i]}" "$gov" --arg "$seq" --arg "$next"
+    [[ $(state_field c2VhdHM= uint) == "$n" ]]
+done
+reject "$lab/creator.key" "$creator" method --method 'pause()void'
+seq=$(sequence)
+for invalid in "$(jq -cn --args '$ARGS.positional' "$creator")" \
+               "$(jq -cn --args '$ARGS.positional' "${members[@]:0:4}")" \
+               "$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$admin")" \
+               "$(jq -cn --args '$ARGS.positional' "$creator" "$admin" AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ)" \
+               "$(jq -cn --args '$ARGS.positional' "${members[@]}" "$parent" "$validator")"; do
+    method "${member_keys[8]}" "${members[8]}" "$gov" --arg "$seq" --arg "$invalid"
+    reject "${member_keys[9]}" "${members[9]}" method --method "$gov" --arg "$seq" --arg "$invalid"
+    [[ $(sequence) == "$seq" ]]
+done
+for i in 8 9; do
+    method "${member_keys[i]}" "${members[i]}" 'rotateGuardian(uint64,address)void' --arg "$seq" --arg "\"$creator\""
+done
+reject "$lab/validator.key" "$validator" method --method 'pause()void'
+method "$lab/creator.key" "$creator" 'pause()void'
+final_app_balance=$(app_balance)
+printf 'Application account before/after: %s %s\n' "$initial_app_balance" "$final_app_balance"
+jq -en --argjson before "$initial_app_balance" --argjson after "$final_app_balance" '$after.addr==$before.addr and $after.addr==null and $after.amount >= $before.amount' >/dev/null
+echo 'Native F1, all majority thresholds, pause, consent, immutability and application account checks passed'
