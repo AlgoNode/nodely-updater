@@ -33,15 +33,19 @@ Run `bash tests/sources.sh --live` to verify a real Algorand release record and 
 
 ## Five-minute scheduling on Linux
 
+The testbox acceptance record includes timer intervals, booked start times and verified versions. [Linux acceptance results](tests/results/linux-booking-2026-12-05.md)
+
 Run the following on a disposable Linux host with `goal`, `kmd`, `algod`, `algocfg`, `algokey`, Python 3, and a systemd user manager. The fixtures generate their own accounts and private ledgers. The signed setup calls belong to the test harness. The scheduled updater uses read-only algod requests.
 
 ```sh
 bash tests/check.sh
 bash tests/native-f1.sh
-bash tests/bookings.sh
+NODEUP_TEST_RETI_POOL=1 bash tests/bookings.sh
 bash tests/five-minute-timer.sh
 bash tests/booked-upgrade.sh /path/to/node_stable_linux-amd64_5.0.5.tar.gz /path/to/node_stable_linux-amd64_5.1.1.tar.gz
 ```
+
+Add `small` as the third argument to `booked-upgrade.sh` to exercise a 0.6% validator. The optional `NODEUP_TEST_RETI_POOL=1` case funds an application account with 2% of the private network stake, registers its real participation keys, advances a protocol lookback and checks the owner consent through the production updater.
 
 The booking suite covers first available and requested hours, capacity shared across releases, native multi-account delegation, the Réti registry ABI and pool assignments, cancellation, close/clear behavior and reuse of a calendar row. With `pwsh` on PATH it also runs the native FUNC registry decoder against the private ledger. The two timer tests use the shipped five-minute calendar and host-specific delay. The booked upgrade fixture provisions separate binaries for the 6% validator and its peer, verifies both official archives, checks the old PID through slot opening, and checks the start time, new executable digest and follow-up poll.
 

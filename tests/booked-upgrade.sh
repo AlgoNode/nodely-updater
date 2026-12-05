@@ -1,6 +1,6 @@
 #!/bin/bash
-# Linux amd64 release archives, supplied in oldest/newest order. A private peer
-# holds 94% of stake while the scheduled validator owns 6%.
+# Linux amd64 release archives, supplied in oldest/newest order. A separate
+# private peer keeps consensus running while the 6% or 0.6% validator upgrades.
 set -Eeuo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
