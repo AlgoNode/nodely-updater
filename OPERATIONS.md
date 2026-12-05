@@ -64,6 +64,24 @@ goal app call --app-id "$APP_ID" --from "$CREATOR" --app-arg str:remove --app-ar
 
 Cancellation or withdrawal takes effect at the next authorization read. Once a host stops its local node it must finish or recover the recorded operation before it can read another block.
 
+## Sign contract transactions with native F1
+
+Both the release authority and validator can authorize application transactions with Algorand’s native Falcon-1024 scheme (`f1`) on a network that has enabled it. Algod verifies the transaction’s top-level `pqsig` envelope. The application uses the authenticated sender for creator checks and validator local state. Existing deployments use the same application ID and program pins. [Algorand transaction signing](https://dev.algorand.co/concepts/transactions/signing/)
+
+Use a Falcon-capable wallet or the `algokey pq` commands shipped with Algorand 5.1.1. In the example, `VALIDATOR` is the opted-in parent account and `F1_KEYFILE` belongs to its current spending authority. For an account rekeyed to F1, keep the original account in `--from`. The signing tool sets the transaction’s authorizer from the key file. The updater still matches the parent’s registered vote and selection keys independently. [Algorand post-quantum accounts](https://dev.algorand.co/concepts/accounts/post-quantum/)
+
+```sh
+# Single, ungrouped call at a 1,000 microAlgo base fee.
+goal app call --app-id "$APP_ID" --from "$VALIDATOR" --fee 3000 \
+  --app-arg str:gate --app-arg "$TARGET_ARG" --app-arg "int:$EXPIRY_ROUND" \
+  --out gate.txn
+algokey pq sign --keyfile "$F1_KEYFILE" --txfile gate.txn --outfile gate.signed
+goal clerk inspect gate.signed
+goal clerk rawsend --filename gate.signed
+```
+
+Set the fee before signing. At the current 1,000 microAlgo base minimum, a standalone native F1 transaction requires at least 3,000 microAlgos. Review the network, sender, application ID, arguments, fee and expiry on the signing machine. Submit the signed file and wait for confirmation. The same unsigned-file workflow applies to creation, approve, remove, opt-in, cancel, close-out and clear-state. Use the creator’s spending key for creator operations. Keep private key files on the signer. [Fee and signature rules](https://dev.algorand.co/concepts/transactions/signing/)
+
 ## Key provisioning
 
 DEB and RPM packages require a valid detached signature. The updater first tries the configured release keyring, then its private vendor-key cache. If the signer is missing, it fetches the key from the package-specific HTTPS URL in the installed `release-sources.json`, verifies the signature and caches the verified keyring for offline retries. This trusts the HTTPS publisher to identify its current signing key. Install `gpg` and `gpgv` for automatic recovery. The publisher’s `release.sh` uses the same lookup.
