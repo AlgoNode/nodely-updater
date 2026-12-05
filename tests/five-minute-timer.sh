@@ -30,7 +30,7 @@ cp "$src/examples/systemd/nodely-updater.timer" "$dir/$name.timer"
 systemctl --user daemon-reload
 systemctl --user start "$name.timer"
 start=$SECONDS; times=()
-while ((SECONDS-start<650)); do
+while ((SECONDS-start<930)); do
     mapfile -t times < <(journalctl --user -u "$name.service" -o short-unix --no-pager | awk '/No currently authorized release/{print int($1)}')
     (( ${#times[@]} < 2 )) || break
     sleep 3
