@@ -169,3 +169,9 @@ algorand	5.1.1
 E: Packages need to be removed but remove is disabled.
 2026-12-05T00:28:29Z Stopped: incomplete DEB transaction
 PASS incomplete DEB state retained journal until exact package was configured
+
+WSL optional mainnet recovery, real HTTPS reads from the supplied PC. Sequential requests repeatedly exhausted four attempts under load, including an attempt aligned with both providers at round 67583702. One trace showed the first provider advancing from 67583729 to 67583730 during the account read. The updated Bash implementation reads both providers concurrently. Each provider must still return a stable authorization snapshot, matching genesis, fresh block header and matching hash. The two providers must agree on round and validator authorization. Local algod and its participation inventory were simulated. Sample application 552635992 and the zero address had no upgrade gate.
+f113a2c5c1e8c5a1c9d52d265630d222d70aa6c5ad0a30dc28946cc6655c0ce7  /opt/nodeup-accept-src/lib/ledger.sh
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+PASS Nodeup-QA-Alma-NoInit real remote consensus at round 67583857 (sample application, zero-address no gate)

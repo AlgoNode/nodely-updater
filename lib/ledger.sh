@@ -23,8 +23,8 @@ read_build() {
     channel=$(jq -er '.build.channel' "$tmp/ver")
 }
 # A valid but stale status can select recovery. Transport, identity and malformed data errors stop the poll.
-probe_round() {
-    local reader=$1 ts now
+read_round_status() {
+    local reader=$1
     sync_problem=''
     "$reader" /v2/status "$tmp/status"
     round=$(jq -er 'def uint: type=="number" and .>=0 and floor==.;
@@ -33,11 +33,18 @@ probe_round() {
     if ! jq -e '."last-round">0 and (.catchpoint//"")=="" and ."catchup-time"==0 and ."time-since-last-round"<120000000000 and (."stopped-at-unsupported-round"!=true)' "$tmp/status" >/dev/null; then
         sync_problem="node stalled or catching up"; return 0
     fi
+}
+check_round_header() {
+    local reader=$1 ts now
     "$reader" "/v2/blocks/$round?format=json&header-only=true" "$tmp/block"
     ts=$(jq -er --argjson r "$round" '.block|select(.rnd==$r)|.ts|select(type=="number" and floor==. and .>=0)' "$tmp/block") || die "invalid block header"
     now=$(date +%s)
     ((ts <= now+30)) || die "block timestamp is in the future"
     if ((ts < now-120)); then sync_problem="stale ledger"; fi
+}
+probe_round() {
+    read_round_status "$1"
+    if [[ -z $sync_problem ]]; then check_round_header "$1"; fi
 }
 read_synced_round() {
     probe_round api
@@ -48,13 +55,6 @@ read_gates() {
     local ledger_reader=$1 acct eligible field encoded code last statefile
     stable_snapshot=false
     "$ledger_reader" "/v2/applications/$app" "$tmp/app"
-    jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
-    for field in approval-program clear-state-program; do
-        encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
-        printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
-        code=$(hash_file "$tmp/program")
-        [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
-    done
     jq -r --argjson r "$round" '
       def uint: type=="number" and .>=0 and floor==.;
       if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
@@ -73,6 +73,13 @@ read_gates() {
         fi
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
+    jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
+    for field in approval-program clear-state-program; do
+        encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
+        printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
+        code=$(hash_file "$tmp/program")
+        [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
+    done
     last=$(jq -er '."last-round"' "$tmp/end")
     : > "$tmp/gates"
     while IFS=$'\t' read -r acct eligible; do
@@ -100,8 +107,26 @@ read_gates() {
     done < "$tmp/accounts"
     if [[ $round == "$last" ]]; then stable_snapshot=true; fi
 }
+# Collect one provider's round in a private directory. Only a complete, stable
+# response gets an identity file. Network and validation errors fail the poll.
+public_snapshot() {
+    local recovery_endpoint=$1 tmp=$2 keys_file=$3 block_hash round sync_problem stable_snapshot
+    rm -f "$tmp/identity"
+    cp "$keys_file" "$tmp/keys"
+    public_api /versions "$tmp/public-ver"
+    jq -e --arg g "$genesis" '.genesis_hash_b64==$g' "$tmp/public-ver" >/dev/null || die "unexpected public network"
+    read_round_status public_api
+    [[ -z $sync_problem && $round -ge $local_round ]] || die "public recovery ledger is stale or behind the node"
+    read_gates public_api
+    [[ $stable_snapshot == true ]] || return 0
+    check_round_header public_api
+    [[ -z $sync_problem ]] || die "public recovery ledger is stale or behind the node"
+    public_api "/v2/blocks/$round/hash" "$tmp/block-hash"
+    block_hash=$(jq -er '.blockHash | select(type=="string" and test("^[A-Z2-7]{52}\\z"))' "$tmp/block-hash") || die "invalid public block hash"
+    printf '%s %s\n' "$round" "$block_hash" > "$tmp/identity"
+}
 decision() {
-    local attempt recovery_endpoint primary_round primary_hash block_hash stable_snapshot rows
+    local attempt primary_round primary_hash block_hash stable_snapshot rows first_pid second_pid failed
     for attempt in 1 2 3 4; do
         read_build
         probe_round api
@@ -114,25 +139,22 @@ decision() {
             [[ ${mainnet_recovery:-false} == true ]] || die "$sync_problem"
             echo "Local round $round: $sync_problem; consulting both mainnet recovery endpoints" >&2
             api /v2/participation "$tmp/keys"
-            primary_round=''
-            for recovery_endpoint in "${recovery_endpoints[@]}"; do
-                public_api /versions "$tmp/public-ver"
-                jq -e --arg g "$genesis" '.genesis_hash_b64==$g' "$tmp/public-ver" >/dev/null || die "unexpected public network"
-                probe_round public_api
-                [[ -z $sync_problem && $round -ge $local_round ]] || die "public recovery ledger is stale or behind the node"
-                [[ -z $primary_round || $primary_round == "$round" ]] || continue 2
-                read_gates public_api
-                [[ $stable_snapshot == true ]] || continue 2
-                public_api "/v2/blocks/$round/hash" "$tmp/block-hash"
-                block_hash=$(jq -er '.blockHash | select(type=="string" and test("^[A-Z2-7]{52}\\z"))' "$tmp/block-hash") || die "invalid public block hash"
-                if [[ -z $primary_round ]]; then
-                    primary_round=$round; primary_hash=$block_hash
-                    cp "$tmp/gates" "$tmp/primary-gates"
-                else
-                    [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
-                    cmp -s "$tmp/primary-gates" "$tmp/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
-                fi
-            done
+            mkdir -p "$tmp/first" "$tmp/second"
+            public_snapshot "${recovery_endpoints[0]}" "$tmp/first" "$tmp/keys" &
+            first_pid=$!
+            public_snapshot "${recovery_endpoints[1]}" "$tmp/second" "$tmp/keys" &
+            second_pid=$!
+            failed=0
+            wait "$first_pid" || failed=1
+            wait "$second_pid" || failed=1
+            (( failed == 0 )) || die "could not verify both mainnet recovery endpoints"
+            [[ -f $tmp/first/identity && -f $tmp/second/identity ]] || continue
+            read -r primary_round primary_hash < "$tmp/first/identity"
+            read -r round block_hash < "$tmp/second/identity"
+            [[ $round == "$primary_round" ]] || continue
+            [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
+            cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
+            cp "$tmp/second/gates" "$tmp/gates"
         fi
         rows=$(cut -f1,2 "$tmp/gates" | sort -u)
         target=''; binding=''
