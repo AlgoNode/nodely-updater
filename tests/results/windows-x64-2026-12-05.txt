@@ -233,3 +233,8 @@ Verified dry run PID=5185 rounds=64..74
 Upgraded PID=9196 round=85 participation_keys=preserved config=preserved noop_pid=9196
 2026-12-05T00:19:18Z Previous installation restored
 Genesis hash: yb5IuR367X2c0IGsOIezrp4U0/ApWw+ejIfwdxA+Aro=
+
+Additional layout checks on the live service created by Linux FUNC 5.5.4. The adoption marker came from the earlier FUNC adoption of W2. The Voi marker and automatic-update setting were applied individually on the disposable dedicated installation. Each refusal left the same daemon and no journal.
+PASS Linux FUNC manager-written adoption marker refused, PID=167, journal=absent
+PASS Linux FUNC shared Voi marker refused, PID=167, journal=absent
+PASS Linux FUNC automatic node updates refused, PID=167, journal=absent
