@@ -64,7 +64,8 @@ hash_file() { openssl dgst -sha256 -binary < "$1" | od -An -v -tx1 | tr -d ' \n'
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 hex_b64() { printf '%s' "$1" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \n'; }
 cfg() { jq -er "$1" "$config"; }
-# shellcheck disable=SC2329
+# Called indirectly by the EXIT trap.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
     [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
