@@ -165,6 +165,17 @@ if [[ ${3:-} == reti ]]; then
     printf 'X-Algo-API-Token: %s\n' "$(cat "$ALGORAND_DATA/algod.admin.token")" | curl -fsS --noproxy '*' -H @- "http://127.0.0.1:${local_port##*:}/v2/participation" |
         jq -ce --arg pool "$pool" 'map(.address)|unique|select(.==[$pool])'
 fi
+updated_pid=$(cat "$ALGORAND_DATA/algod.pid")
+repeat_time=0
+if ((end>0)); then
+    repeat_round=$(api /v2/status | jq -er '."last-round"')
+    repeat_time=$(api "/v2/blocks/$repeat_round?format=json&header-only=true" | jq -er .block.ts)
+fi
 "$updater" apply "$lab/config" | tee "$lab/repeat-poll"
-grep -Fq 'already installed' "$lab/repeat-poll"
+if ! grep -Fq 'Approved daemon already installed' "$lab/repeat-poll"; then
+    grep -Fq 'No currently authorized release' "$lab/repeat-poll"
+    ((end>0 && repeat_time>=end && $(date +%s)>=end))
+    echo "Repeat poll observed expired booking at round $repeat_round"
+fi
+[[ $(cat "$ALGORAND_DATA/algod.pid") == "$updated_pid" && ! -e $lab/state/transaction.json ]]
 echo "PASS $HOSTNAME: ${3:-booked} grant ($weight millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1"
