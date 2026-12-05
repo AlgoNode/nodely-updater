@@ -4,16 +4,16 @@
 
 Deploy from a funded account. Creation sets the first roster and guardian. Subsequent authority comes from the current roster. The creator address remains part of the updater’s deployment identity. Changing the immutable programs requires a new application ID, new pins, and fresh validator opt-ins. Clients with the previous pins reject this version and vice versa.
 
-Set `ADMINS` to a JSON array of 3, 5, 7, 9 or 11 distinct, nonzero Algorand addresses, and `GUARDIAN` to a nonzero address. Every occupied seat counts toward the majority. Verify each address and who controls its spending key. Use the same network for building, signing and confirming each transaction.
+Set `RETI_REGISTRY=2714516089` on mainnet. For private nets supply the test registry ID or zero to disable Réti. Set `ADMINS` to a JSON array of 3, 5, 7, 9 or 11 distinct, nonzero Algorand addresses, and `GUARDIAN` to a nonzero address. Every occupied seat counts toward the majority. Verify each address and who controls its spending key. Use the same network for building, signing and confirming each transaction.
 
 ```sh
-goal app method --create --from "$CREATOR" --method 'create(address[],address)void' \
-  --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" \
+goal app method --create --from "$CREATOR" --method 'create(address[],address,uint64)void' \
+  --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
   --approval-prog contract/approval.teal --clear-prog contract/clear.teal \
-  --global-ints 4 --global-byteslices 56 --local-ints 2 --local-byteslices 2 --fee 13000
+  --extra-pages 1 --global-ints 5 --global-byteslices 24 --local-ints 2 --local-byteslices 4 --fee 20000
 ```
 
-Record and distribute the confirmed application ID, creator and genesis hash. The schema reserves room for 32 approved releases even at the largest roster. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
+Record and distribute the confirmed application ID, creator and genesis hash. Fund the application account before the first approval. There are 64 release entries shared across platforms, independent of roster size. At a box minimum balance of 2,500 + 400 microAlgos per key and value byte, each release box needs 41,300 microAlgos. The 2,800-byte calendar costs 1,125,700 microAlgos when first used. Allow additional balance for outstanding per-node receipts and the application account minimum. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
 
 ## Governance
 
@@ -54,47 +54,74 @@ gpgv --keyring /etc/nodely-updater/algorand-release.gpg "$file.sig" "$file"
 
 Platform keys use `linux`, `darwin` or `windows`, then `amd64` or `arm64`, then `deb`, `rpm`, `brew`, `func` or `archive`. WSL uses its Linux architecture. Run native 64-bit PowerShell for the node architecture. Generate RPM entries on a machine with RPM. For Homebrew pass the upstream node tarball plus `--formula /path/to/clean/homebrew-node/Formula/algorand.rb`. The output for each release includes the raw daemon digest and manifest digest in hex and as a `b64:` goal argument.
 
-3. When supporting several install formats, pass `--extend catalog/<previous-digest>.json` on successive invocations. Publish the **final** JSON file under `<manifest-sha256>.json` on each configured HTTPS mirror. Every byte, including the final newline, contributes to its hash. One global entry per daemon digest can point to the same final multi-platform manifest. This matters when an archive and a package contain byte-identical daemons. For validators using different daemon hashes on separate machines, issue a gate for each digest in turn and allow its hosts to poll.
+3. When supporting several install formats, pass `--extend catalog/<previous-digest>.json` on successive invocations. Publish the **final** JSON file under `<manifest-sha256>.json` on each configured HTTPS mirror. Every byte, including the final newline, contributes to its hash. One release entry per daemon digest can point to the same final multi-platform manifest. This matters when an archive and a package contain byte-identical daemons. For validators using different daemon hashes on separate machines, issue a gate for each digest in turn and allow its hosts to poll.
 4. Set `TARGET_ARG` and `MANIFEST_ARG` to the printed `b64:...` values. Each voting admin submits the following with the same sequence and hashes. ARC-4 byte arrays are JSON base64 strings in `goal app method`.
 
 ```sh
 TARGET=$(jq -Rn --arg x "${TARGET_ARG#b64:}" '$x')
 MANIFEST=$(jq -Rn --arg x "${MANIFEST_ARG#b64:}" '$x')
-goal app method --app-id "$APP_ID" --from "$ADMIN" \
+RELEASE_BOX=$({ printf t; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
+goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --fee 20000 \
   --method 'approveRelease(uint64,byte[32],byte[32])void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST"
 ```
 
-The global state key is the 32-byte daemon digest. The value is the 32-byte approval transaction ID followed by the 32-byte manifest digest. Reapproving a digest produces a new binding and requires a fresh validator gate.
+The box name is the ASCII letter `t` followed by the raw 32-byte daemon digest. The value is the 32-byte approval transaction ID followed by the 32-byte manifest digest. Reapproving a digest produces a new binding and requires a fresh validator gate.
 
 ## Authorize away from the node
 
 Use the validator **parent account** that appears in the participation key record. Sign with its normal spending authority, including its authorized signer if rekeyed. This can happen on a separate wallet workstation connected to the same network. Participation key files stay on the node. In a wallet transaction composer the operations below are ordinary application transactions. Select the correct network, application ID and sender. For offline or hardware signing, `goal ... --out request.txn` prepares the unsigned transaction for your usual signing and submission flow.
 
-Opt in once, then request the release. Set `EXPIRY_ROUND` to an absolute round later than the current round and no more than 30,000 rounds ahead. Allow at least an hour of rounds plus polling, catchup and staging margin. For example, current round plus 5,000 is a practical starting window on a chain producing a block every few seconds.
+Opt in once, then request the release. Set `EXPIRY_ROUND` to an absolute round later than the current round and no more than 60,000 rounds ahead. Choose an expiry that covers the booked start and staging time.
 
 ```sh
 goal app optin --app-id "$APP_ID" --from "$VALIDATOR"
 # Refresh app.json after approval or resume. Confirm the selected manifest before signing.
-BINDING=$(jq -er --arg t "${TARGET_ARG#b64:}" '.params."global-state"[] | select(.key==$t) | .value.bytes' app.json)
+BOX_QUERY=$(printf '%s' "$RELEASE_BOX" | jq -sRr @uri)
+BINDING=$(curl -fsS -H "X-Algo-API-Token: $ALGOD_TOKEN" "$ALGOD_URL/v2/applications/$APP_ID/box?name=b64:$BOX_QUERY" | jq -er .value)
+# On the signing workstation, encode b followed by the raw parent public key.
+BOOKING_BOX=$(python3 -c 'import base64,sys; print(base64.b64encode(b"b"+base64.b32decode(sys.argv[1]+"======")[:32]).decode())' "$VALIDATOR")
+RESOURCES=(--box "b64:$RELEASE_BOX" --box "b64:$BOOKING_BOX" --box str:calendar)
 APPROVED_MANIFEST=$(printf '%s' "$BINDING" | openssl base64 -A -d | tail -c 32 | openssl base64 -A)
 test "$APPROVED_MANIFEST" = "${MANIFEST_ARG#b64:}" || exit 1
 APPROVAL=$(printf '%s' "$BINDING" | openssl base64 -A -d | head -c 32 | openssl base64 -A | jq -Rs .)
 CONSENT=$(jq -ce '.params."global-state"[] | select(.key=="Y29uc2VudA==") | .value.bytes' app.json)
 GATE='gate(byte[32],byte[32],byte[32],uint64)void'
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" \
-  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND"
+goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" "${RESOURCES[@]}" \
+  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND" --fee 100000
 ```
 
-The validator signs the exact release approval transaction ID, the current creation/resume transaction ID, and the expiry round. Withdrawing or reapproving the release, or pausing and resuming, invalidates the corresponding earlier consent. Closing or clearing local state also clears the gate. The host compares the registered vote and selection keys to a single local participation record and checks both validity intervals at the decision round. If several operators share a node, **any one** of those eligible accounts can authorize it unless another eligible account requests a conflicting target. Anyone with a valid copy of the account's participation key can use the same gate on their own host. [Upgrade scenarios](SCENARIOS.md)
+The validator signs the exact release approval transaction ID, the current creation/resume transaction ID, and the expiry round. Withdrawing or reapproving the release, or pausing and resuming, invalidates the corresponding earlier consent. Closing or clearing local state also clears the gate. The host compares the registered vote and selection keys to a single local participation record and checks both validity intervals at the decision round. For a co-hosted native node representing at most 1% in aggregate, any eligible account can authorize its upgrade. Larger nodes require a permit covering all participating parents on the host. Conflicting release requests stop the poll. Anyone with a valid copy of the account's participation key can use the same gate on their own host. [Upgrade scenarios](SCENARIOS.md)
 
 ```sh
 # Validator closes their gate.
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method 'cancel()void'
+goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method 'cancel()void' --box "b64:$BOOKING_BOX" --box str:calendar
 # Each admin voting to withdraw uses the same current sequence and target.
-goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'removeRelease(uint64,byte[32])void' --arg "$SEQ" --arg "$TARGET"
+goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'removeRelease(uint64,byte[32])void' --box "b64:$RELEASE_BOX" --fee 20000 --arg "$SEQ" --arg "$TARGET"
 ```
 
 Cancellation or withdrawal takes effect at the next authorization read. Once a host stops its local node it must finish or recover the recorded operation before it can read another block.
+
+## Book an upgrade window
+
+The node polls every five minutes and reads the chain. Submit booking transactions from the owner's signing workstation. Select `requested=0` for the first available UTC hour or supply the Unix timestamp of a chosen UTC hour boundary. A full or out-of-range explicit request fails atomically and preserves any earlier reservation.
+
+| Node share of online stake at consent | Start assigned by contract | Operator action |
+|---|---|---|
+| Up to and including 1% | Consent timestamp plus a deterministic 0–299 seconds | Request the first available start. The gate remains valid through its expiry round. |
+| Above 1%, through 10% | A five-minute window within the next 24 hours | Use the first available hour or request a specific hour. After a missed window, submit fresh consent. |
+| Above 10% on one node | No single reservation fits | Independently operated nodes can book for their respective stake. |
+
+The contract sums AVM voter balances for the signed membership at the protocol’s balance lookback, divides by online stake for the agreement round and rounds up to millionths. [AVM stake semantics](https://dev.algorand.co/concepts/smart-contracts/avm/)
+
+Across all releases, an hour can reserve at most 100,000 millionths. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels. Clear-state removes native consent and retains the durable booking charge until cancellation, replacement or hour rollover.
+
+The cap covers scheduled starts for large nodes. Small validators, upgrades that run past their hour, and unrelated downtime also affect the stake offline at any moment. The contract has no completion signal from the updater.
+
+**Native shared nodes.** Sort the raw 32-byte parent public keys by unsigned byte value and concatenate them into `members`. Each additional parent opts in and signs `delegate(address,byte[32])void` with the booking parent and SHA-256 of those exact bytes. The booking parent must appear in the list. Call `bookNative(byte[32],byte[32],byte[32],uint64,byte[],uint64)void` with target, approval ID, consent generation ID, expiry round, base64 members and requested hour. Supply the same boxes as the singleton call and add the other parent accounts and their local state as transaction resources. Replacing a delegation changes who may issue the next booking.
+
+**Réti nodes.** Configure the host with `--reti-validator ID --reti-node N` (PowerShell `-RetiValidator ID -RetiNode N`). Node numbers are 1 through 8. The validator owner signs `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],uint64)void` with the same four release arguments, validator ID, node number, its three pool application IDs encoded as unsigned big-endian uint64s, and requested hour. Preserve the registry order and empty slots. The contract calls the pinned registry for the current owner and assignments. The updater reads the registry box again before shutdown. An ownership transfer or reassignment invalidates the receipt. The manager alone cannot consent. [Réti registry](https://github.com/algorandfoundation/reti)
+
+For Réti supply the registry application, its box `v || uint64(validator)`, the pool application accounts, the release box, `calendar`, and the updater boxes `r || uint64(validator) || uint64(node)` and `b || r || uint64(validator) || uint64(node)`. All numeric components use big-endian order. The current owner can sign `cancelReti(uint64,uint64)void` with the same registry and booking resources. Simulate the complete call to establish resource references, box I/O and pooled fees before signing. The examples budget 100,000 microAlgos for a booking on a private ledger. The owner pays the transaction fee. [Executable signing examples](tests/bookings.sh)
 
 ## Sign contract transactions with native F1
 
@@ -103,8 +130,8 @@ Each admin, guardian or validator can sign with a native Falcon-1024 account or 
 To sign the validator call above offline, prepare the unsigned transaction, transfer it to the signing machine, inspect it and sign it. Submit the signed file from a connected machine.
 
 ```sh
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" \
-  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND" --fee 3000 --out gate.txn
+goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" "${RESOURCES[@]}" \
+  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND" --fee 100000 --out gate.txn
 algokey pq sign --keyfile "$F1_KEYFILE" --txfile gate.txn --outfile gate.signed
 goal clerk inspect gate.signed
 goal clerk rawsend --filename gate.signed

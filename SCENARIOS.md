@@ -45,7 +45,7 @@ A validator can authorize an exact release from another machine. The node acts o
 | Validator gate | No opt-in, opted in without authorizing, canceled, closed out, or cleared | Skip account | — | Skip account |
 | Validator gate | Exact approval selected; gate unexpired or decision round equals its expiry | Count authorization | — | Count authorization |
 | Validator gate | Decision round exceeds gate expiry, even though key is still valid | Skip account | — | Skip account |
-| Gate submission | Validator’s transaction is unconfirmed or rejected (for example, expiry at submission is not 1–30,000 rounds ahead, or target is unapproved) | Use existing confirmed gate, if any | — | Use existing confirmed gate, if any |
+| Gate submission | Validator’s transaction is unconfirmed or rejected (for example, expiry at submission is not 1–60,000 rounds ahead, or target is unapproved) | Use existing confirmed gate, if any | — | Use existing confirmed gate, if any |
 | Release authority | Release has no current approval, was withdrawn, or was reapproved and the gate still names the previous approval | Skip account | — | Skip account |
 | Release authority | Same daemon digest reapproved; validator opens a fresh gate bound to that approval transaction and manifest | Count new authorization | — | Count new authorization |
 | Gate data | Eligible account has malformed gate values or an ambiguous account response | Refuse | — | Refuse |
@@ -54,6 +54,15 @@ A validator can authorize an exact release from another machine. The node acts o
 | Shared node | Eligible validators authorize conflicting releases | Refuse | — | Refuse |
 | Command | `configure` passes layout and decision checks, with an open or closed gate | Emit configuration | — | Emit configuration |
 | Installed digest | `check` or `apply` finds the authorized daemon digest already installed | No change | — | No change |
+| Booking | Native node at or below 1% aggregate, signer matches an eligible local parent | Apply after assigned jitter | — | Same after RPC agreement |
+| Booking | Native node above 1%, signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
+| Booking | Missing delegation at consent, requested UTC hour full, more than 24h ahead, or node above 10% | Contract rejects the new request | — | Same contract rule |
+| Booking | Live stake exceeds allowance or large-node membership differs | Skip grant | — | Skip grant |
+| Réti | Current registry owner, signed node assignment and local pool accounts match | Evaluate booking | — | Evaluate agreed booking |
+| Réti | Manager alone, transferred ownership, changed pool assignment, or mismatched local pools | No usable grant | — | No usable grant |
+| Start window | Future start more than five minutes away | Cache verified release and wait for next poll | — | Same |
+| Start window | Either ledger time or host time is outside the individual start window at final check | Keep daemon running | — | Same |
+| Start window | Booked start missed | Owner must rebook | — | Same |
 | Release | Newer stable target, correct platform/architecture/adapter, manifest and daemon digest match | Stage release | — | Stage release |
 | Release | Missing platform, wrong digest or channel, downgrade, or same version with different bytes | Refuse before stop | — | Refuse before stop |
 | Native Windows FUNC | GalaxyPay stable release reports `dev`; installed build provenance and exact candidate digest/build verify | Continue | — | Continue |
@@ -66,7 +75,7 @@ A validator can authorize an exact release from another machine. The node acts o
 | Install preflight | Unsafe archive member, insufficient space, DEB hold/dirty state/unexpected package changes, failing RPM transaction, or unverified Homebrew recipe | Refuse before stop | — | Refuse before stop |
 | Command | `check` successfully stages and verifies a new release | Ready; daemon stays up | — | Ready; daemon stays up |
 | Final check | During staging, cancellation, expiry, rotation, withdrawal, or disagreement removes authorization for the selected digest and binding; or installation identity changes | Refuse before stop | — | Refuse before stop |
-| Final check | One validator drops out during staging; another eligible gate still authorizes the same digest and binding and all checks pass | Continue | — | Continue |
+| Final check | Effective booking set changes during staging, including a co-hosted signer dropping out | Refuse this attempt and reevaluate at the next poll | — | Same |
 | Apply | Verified new release; final checks pass, install succeeds and local health passes | **Upgrade verified** | — | **Upgrade verified** |
 | Journal recovery | `check` encounters an existing journal | Refuse; use `apply` | Refuse; use `apply` | Refuse; use `apply` |
 | Journal recovery | `apply` finds stopping phase with original digest, or a recoverable partial archive/FUNC swap with daemon stopped | Recover original; verify locally | Same | Same |
