@@ -109,6 +109,10 @@ reject "$lab/validator.key" "$validator" optin --rekey-to "$third"
 reject "$lab/validator.key" "$validator" optin --app-arg str:unused
 reject "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
 app_tx "$lab/validator.key" "$validator" optin
+selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
+reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector 'pause()void')" --app-arg str:surplus
+reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
+[[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
 reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$target_arg" --arg "$(consent_arg)" --arg 900
 vote creator 'withdrawVote(uint64)void' 1
