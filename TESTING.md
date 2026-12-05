@@ -141,6 +141,25 @@ Cleanup removed the native test services and ledgers, scheduled tasks, all four 
 
 The native FUNC 5.5.4 wrapper ran a private node from a relocated installation with spaces in its path. With the validator gate closed, configure, check and apply made zero release calls and preserved PID 5596. With the gate open, the dry run kept that PID through rounds 32–96. Applying the upgrade changed the PID to 8832, preserved the participation keys and configuration, and cleared the journal. The next poll kept PID 8832. After cancellation, rollback restored the original 5.0.4 digest and reached round 214 on the same genesis. Launching the same executable outside the service wrapper failed the parent-process check. [Native run evidence](tests/results/windows-x64-2026-12-05.txt)
 
+#### Installation results on the supplied Windows 11 x64 PC
+
+The lifecycle column covers closed-gate behavior, an authorized dry run, the exact installed digest, and a second poll with the same daemon PID. Each passing run also compared the genesis, participation keys and configuration. The host sleep test is tracked separately below. [December 5 console evidence](tests/results/windows-x64-2026-12-05.txt)
+
+| ID | Installation and controller | December 5 lifecycle | Additional evidence |
+|---|---|---|---|
+| W1 | Native Windows FUNC 5.5.4 service | ✓ Default and relocated roots | Manual and notify modes, compatible rollback, three interrupted phases, SYSTEM task overlap and log rotation. |
+| W2 | Ubuntu DEB with NodeKit | ✓ Warm and cold | Windows Task Scheduler woke the stopped distro and upgraded a FUNC-adopted installation through NodeKit and dpkg. |
+| W3 | AlmaLinux RPM with NodeKit | ✓ Warm | Checked signed RPM installation and the package database. |
+| W4 | Ubuntu DEB with a named systemd unit | Pending | December 4 package upgrade passed. |
+| W5 | AlmaLinux RPM with systemd | ✓ | Dependency refusal kept the old PID. A subsequent apply recovered an interrupted installation. |
+| W6 | Ubuntu DEB with `goal`, without systemd | ✓ | Root installed the package and controlled the daemon as `algorand`. |
+| W7 | AlmaLinux RPM with `goal`, without systemd | ✓ | Verified the new RPM version and daemon digest. |
+| W8 | Ubuntu archive with owner-run `goal`, without systemd | ✓ Cold | Same process after a scheduled no-op and 70 seconds without interactive clients. Scheduled stale-ledger refusal is pending. |
+| W9 | Ubuntu archive with systemd | Pending | December 4 timer upgrade passed. |
+| W10 | Dedicated Linux FUNC with systemd in WSL | Pending | December 4 upgrade used a recreated FUNC unit. |
+
+The outstanding physical-host test is a missed hourly tick during sleep and catch-up after wake. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
+
 ### Acceptance procedure
 
 For each supplied macOS, Windows or WSL host, record the installed controller, service identity, data directory, executable and architecture. Use a disposable network or canary node. Confirm a closed gate, a verified dry run, a successful exact upgrade and a subsequent no-op. Then exercise a revoked gate, a blocked primary mirror, interrupted service startup, a machine reboot with an outstanding journal, and a missed hourly tick. On macOS include Homebrew tap drift and the FUNC system launch daemon. On Windows include locked executables, the FUNC service wrapper, protected ACLs, Task Scheduler's SYSTEM identity, and a stopped WSL distro.
