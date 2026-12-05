@@ -53,7 +53,7 @@ goal app call --app-id "$APP_ID" --from "$VALIDATOR" \
   --app-arg str:gate --app-arg "$TARGET_ARG" --app-arg "int:$EXPIRY_ROUND"
 ```
 
-The gate call has three byte arguments in order. The first is UTF-8 `gate`, the second is the raw 32-byte daemon digest, and the third is an unsigned 8-byte big-endian expiry round. The contract only writes the sender's local state. Confirm the transaction on chain. Closing or clearing local state also clears the gate. The host checks installed participation keys and their validity intervals. If several operators share a node, **any one** of those eligible accounts can authorize it unless another eligible account requests a conflicting target. Anyone with a valid copy of the account's participation key can observe the same gate on their own host.
+The gate call has three byte arguments in order. The first is UTF-8 `gate`, the second is the raw 32-byte daemon digest, and the third is an unsigned 8-byte big-endian expiry round. The contract only writes the sender's local state. Confirm the transaction on chain. Closing or clearing local state also clears the gate. The host compares the registered vote and selection keys to a single local participation record and checks both validity intervals at the decision round. If several operators share a node, **any one** of those eligible accounts can authorize it unless another eligible account requests a conflicting target. Anyone with a valid copy of the account's participation key can use the same gate on their own host. [Upgrade scenarios](SCENARIOS.md)
 
 ```sh
 # Validator closes their gate.
