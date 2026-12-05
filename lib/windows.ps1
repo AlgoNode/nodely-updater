@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot 'booking.ps1')
 # PowerShell 5.1 / .NET Framework. No external JSON or hashing tools.
 function Assert-That($Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
@@ -297,7 +298,10 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
             try {
                 Copy-Bounded $res $memory 8388608 $cancel
                 $raw = [Text.Encoding]::UTF8.GetString($memory.ToArray())
-                if ($Optional -and [int]$res.StatusCode -eq 404 -and (ConvertFrom-Json $raw).message -ceq 'account application info not found') { return $null }
+                if ($Optional -and [int]$res.StatusCode -eq 404) {
+                    $missing=if ($Route.Contains('/box?')) { 'box not found' } else { 'account application info not found' }
+                    if ((ConvertFrom-Json $raw).message -ceq $missing) { return $null }
+                }
                 $null = $res.EnsureSuccessStatusCode()
                 # Preserve an empty or single-element participation JSON array on PS 5.1 as well.
                 $wrapped = ConvertFrom-Json -InputObject ('{"result":'+$raw+'}')
@@ -360,7 +364,7 @@ function Get-RoundStatus([string]$PublicEndpoint) {
     $age=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long](Get-UInt $block.ts)
     Assert-That ($age -ge -30) 'Block timestamp is in the future'
     $problem=if ($age -gt 120) { 'Stale ledger' }
-    return @{round=$r;problem=$problem}
+    return @{round=$r;problem=$problem;time=(Get-UInt $block.ts)}
 }
 function Get-SyncedRound {
     $probe=Get-RoundStatus
@@ -395,15 +399,15 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
         if ($eligible) { $accounts[$addr] += @($k.key) }
     }
-    $tip.target = ''; $tip.binding = ''; $conflict = $false
+    $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $registrations = [Collections.Generic.List[string]]::new()
-    $gates = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
+    $pending = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
         $route="/v2/accounts/$addr"
         if (!$PublicEndpoint) { $route+='?exclude=all' }
         $info=Get-AlgodJson $route -PublicEndpoint $PublicEndpoint
         Assert-That ($info.address -ceq $addr) 'Invalid ledger participation address'
         if ((Get-UInt $info.round) -ne $tip.round) { return }
-        $registered=$info.participation
+        $registered=$info.participation; $amount=$info.amount; $status=$info.status
         if ($PublicEndpoint) {
             $states=$info.'apps-local-state'
             Assert-That (($null -eq $states -or $states -is [array]) -and $states.Count -eq (Get-UInt $info.'total-apps-opted-in')) 'Invalid public account state'
@@ -430,7 +434,11 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $_.'vote-participation-key' -is [string] -and $_.'selection-participation-key' -is [string] -and
             $_.'vote-participation-key' -ceq $vote -and $_.'selection-participation-key' -ceq $selection
         })
-        if (!$localState -or !$matching.Count -or $first -gt $tip.round -or $lastVote -lt $tip.round) { continue }
+        if (!$matching.Count -or $first -gt $tip.round -or $lastVote -lt $tip.round) { continue }
+        $members+=Get-AddressHex $addr
+        Assert-That ($status -cin 'Online','Offline') 'Invalid participating balance'
+        if ($status -ceq 'Online') { $balance+=Get-UInt $amount }
+        if (!$localState -or $cfg.reti_validator) { continue }
         if ((Get-UInt $info.round) -ne $tip.round) { return }
         Assert-That ($localState.id -eq $cfg.app_id) 'Invalid local state'
         $kv = Get-StateMap $localState.'key-value'
@@ -440,18 +448,44 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $gateCycle = $kv['Y3ljbGU=']
         Assert-That ($gateCycle.type -eq 2) 'Malformed gate cycle'
         if (($cycle % 2) -ne 0 -or (Get-UInt $gateCycle.uint) -ne $cycle) { continue }
-        $globalEntry = $approved[$target.bytes]
-        if ((Get-UInt $until.uint) -lt $info.round -or $globalEntry.type -ne 1 -or $globalEntry.bytes -cne $binding.bytes) { continue }
-        $t = ConvertTo-Hex ([Convert]::FromBase64String($target.bytes))
-        $b = ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes))
-        Assert-That ($t.Length -eq 64 -and $b.Length -eq 128) 'Invalid gate sizes'
-        if ($tip.target -and ($tip.target -cne $t -or $tip.binding -cne $b)) { $conflict=$true }
-        $tip.target=$t; $tip.binding=$b
-        "$addr $t $b $($until.uint)"
+        if ((Get-UInt $until.uint) -lt $tip.round) { continue }
+        $permit=$kv['cGVybWl0']
+        Assert-That ($permit.type -eq 1) 'Missing booking'
+        @{owner=$addr;target=(ConvertTo-Hex ([Convert]::FromBase64String($target.bytes)));binding=(ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes)));expiry=$until.uint;permit=(ConvertTo-Hex ([Convert]::FromBase64String($permit.bytes)))}
     })
+    if ($cfg.reti_validator) {
+        $registry=$approved['cmVnaXN0cnk=']
+        Assert-That ($registry.type -eq 2 -and $registry.uint -gt 0) 'Invalid Reti registry'
+        $pending=@(Get-RetiConsent $tip $registry.uint $cycle $PublicEndpoint)
+    }
+    $gates=@()
+    if ($pending.Count -and $members.Count) {
+        $ledger=Get-AlgodJson '/v2/ledger/supply' -PublicEndpoint $PublicEndpoint
+        if ((Get-UInt $ledger.current_round) -ne $tip.round) { return }
+        [decimal]$supply=Get-UInt $ledger.'online-stake'
+        Assert-That ($supply -gt 0) 'Invalid online stake'
+        $scope=Get-ScopeHash $members
+        foreach ($g in $pending) {
+            Assert-That ($g.target.Length -eq 64 -and $g.binding.Length -eq 128 -and $g.permit.Length -eq 112) 'Invalid gate sizes'
+            $start=[Convert]::ToUInt64($g.permit.Substring(64,16),16)
+            $end=[Convert]::ToUInt64($g.permit.Substring(80,16),16)
+            $weight=[Convert]::ToUInt64($g.permit.Substring(96,16),16)
+            Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
+            if ($scope -cne $g.permit.Substring(0,64)) {
+                if ($cfg.reti_validator -or $weight -gt 10000 -or (Get-ScopeHash @(Get-AddressHex $g.owner)) -cne $g.permit.Substring(0,64)) { continue }
+            }
+            if ($balance*1000000 -gt $supply*[decimal][Math]::Max([long]10000,[long]$weight)) { continue }
+            if ((Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint) -cne $g.binding) { continue }
+            if ($end -and $end -le $tip.time) { continue }
+            if ($tip.target -and ($tip.target -cne $g.target -or $tip.binding -cne $g.binding)) { throw 'Conflicting validator gates' }
+            $tip.target=$g.target; $tip.binding=$g.binding; $tip.windows+=@{start=$start;end=$end}
+            $tip.receipts+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit)`n"
+            $gates+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit) $balance/$supply"
+        }
+    }
+    if ($tip.retry) { return }
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
-    Assert-That (!$conflict) 'Conflicting validator gates'
     return @{cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
 }
 function Get-Decision {
@@ -459,6 +493,7 @@ function Get-Decision {
     :attempts for ($attempt=0; $attempt -lt 4; $attempt++) {
         $tip=Get-NodeBuild
         $probe=Get-RoundStatus
+        $tip.time=$probe.time
         $tip.localRound=$probe.round
         $tip.round=$probe.round
         $tip.public=[bool]$probe.problem
@@ -476,19 +511,20 @@ function Get-Decision {
             $probe=Get-RoundStatus -PublicEndpoint $url
             Assert-That (!$probe.problem -and $probe.round -ge $tip.localRound) 'Public recovery ledger is stale or behind the node'
             if ($primary -and $probe.round -ne $tip.round) { continue attempts }
+            $tip.time=$probe.time
             $tip.round=$probe.round
             $snapshot=Get-GateSnapshot $tip $pins $keys $url
             if (!$snapshot) { continue attempts }
             $hash=(Get-AlgodJson "/v2/blocks/$($tip.round)/hash" -PublicEndpoint $url).blockHash
             Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
             if ($primary) {
-                Assert-That ($hash -ceq $primary.hash) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
+                Assert-That ($hash -ceq $primary.hash -and $tip.time -eq $primary.time) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
                 Assert-That ($snapshot.cycle -eq $primary.cycle) "Mainnet recovery endpoints disagree on the governance cycle at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
             } else {
                 $primary=$snapshot
-                $primary.hash=$hash
+                $primary.hash=$hash; $primary.time=$tip.time
             }
         }
         return $tip
