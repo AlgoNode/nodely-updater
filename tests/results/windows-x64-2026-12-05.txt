@@ -176,3 +176,25 @@ f113a2c5c1e8c5a1c9d52d265630d222d70aa6c5ad0a30dc28946cc6655c0ce7  /opt/nodeup-ac
 Shared gate vectors passed
 Mainnet recovery ledger checks passed
 PASS Nodeup-QA-Alma-NoInit real remote consensus at round 67583857 (sample application, zero-address no gate)
+
+W10 dedicated Linux FUNC. On a separate WSL Ubuntu 24.04 installation, the published FUNC 5.5.4 manager created and enabled its own systemd unit via its authenticated local API in a loopback-only network namespace. The installed manager package SHA-256 was bbcc02de0f54fd3ec9f3bca1f79b6b5dd0978ff427a9d02f0a026c7f2b95a661. The network template had recorded an absolute wallet path before its data directory was moved to the FUNC location. The first test could not open that wallet. Restoring the original path as a link to the same private data directory allowed the test to continue.
+User=func-node
+ExecStart=/usr/share/func/bin/algod -d "/usr/share/func/algorand"
+PASS published Linux FUNC 5.5.4 created and enabled algorand.service, identity=func-node, genesis=updaterqa
+enabled
+User=func-node
+FragmentPath=/usr/lib/systemd/system/algorand.service
+Closed gate PID=206 rounds=28..32 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=wvZvadanpQe+5pfPIUgeMU8psyWv9mS4FbLwobd19pw= external_requests=0
+Verified dry run PID=206 rounds=76..81
+2026-12-05T00:33:45Z Verified the installed daemon and advancing ledger
+2026-12-05T00:33:49Z Approved daemon already installed
+Upgraded PID=5238 round=86 participation_keys=preserved config=preserved noop_pid=5238
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/share/func/bin/algod
+Genesis hash: wvZvadanpQe+5pfPIUgeMU8psyWv9mS4FbLwobd19pw=
+PASS manager-created W10 real dedicated Linux FUNC 5.0.5 to 5.1.1
+A separate AlmaLinux 9 run exercised a recreated Linux FUNC service layout.
+Closed gate PID=6153 rounds=47..50 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY= external_requests=0
+Verified dry run PID=6153 rounds=105..109
+Upgraded PID=10791 round=117 participation_keys=preserved config=preserved noop_pid=10791
+PASS Nodeup-QA-Alma func systemd
+Genesis hash: 6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY=
