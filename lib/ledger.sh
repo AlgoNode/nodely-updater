@@ -52,24 +52,26 @@ read_synced_round() {
 }
 # Read the effective gates from one source, bracketed by status reads at the same round.
 read_gates() {
-    local ledger_reader=$1 acct eligible field encoded code last statefile
+    local ledger_reader=$1 acct registration field encoded code last statefile
     stable_snapshot=false
     "$ledger_reader" "/v2/applications/$app" "$tmp/app"
-    jq -r --argjson r "$round" '
+    jq --argjson r "$round" '
       def uint: type=="number" and .>=0 and floor==.;
       if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
         ([.key."vote-first-valid",.key."vote-last-valid", (."effective-first-valid"//0),(."effective-last-valid"//0)] | all(.[];uint)|not))
-      then error("invalid participation response") else group_by(.address)[] |
-        [.[0].address,any(.[]; .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
-          and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)]|@tsv end' "$tmp/keys" > "$tmp/accounts"
-    # Read all account responses before processing them so that local JSON
-    # validation does not consume the remainder of a short consensus round.
-    while IFS=$'\t' read -r acct eligible; do
+      then error("invalid participation response") else
+        map(select(.key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
+          and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)) |
+        group_by(.address) | map({key:.[0].address, value:map(.key | [."vote-participation-key",."selection-participation-key"])}) |
+        from_entries end' "$tmp/keys" > "$tmp/candidates"
+    jq -r 'keys[]' "$tmp/candidates" > "$tmp/accounts"
+    # Fetch all responses inside the round bracket before processing them.
+    while IFS= read -r acct; do
         if [[ $ledger_reader == public_api ]]; then
-            [[ $eligible == true ]] || continue
             public_api "/v2/accounts/$acct" "$tmp/account-$acct"
         else
-            api "/v2/accounts/$acct/applications/$app" "$tmp/account-$acct" optional
+            api "/v2/accounts/$acct?exclude=all" "$tmp/account-$acct"
+            api "/v2/accounts/$acct/applications/$app" "$tmp/state-$acct" optional
         fi
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
@@ -81,10 +83,20 @@ read_gates() {
         [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
     done
     last=$(jq -er '."last-round"' "$tmp/end")
+    [[ $last == "$round" ]] || return 0
     : > "$tmp/gates"
-    while IFS=$'\t' read -r acct eligible; do
-        [[ $eligible == true ]] || continue
-        statefile="$tmp/account-$acct"
+    : > "$tmp/registrations"
+    while IFS= read -r acct; do
+        registration=$(jq -ce --arg addr "$acct" '
+          def uint: type=="number" and .>=0 and floor==.;
+          def pubkey: type=="string" and test("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\\z") and .!=("A"*43+"=");
+          select(.address==$addr and (.round|uint)) |
+          .participation | if .==null then [] else
+            [."vote-participation-key",."selection-participation-key",."vote-first-valid",."vote-last-valid"] |
+            select((.[0:2]|all(.[];pubkey)) and (.[2:]|all(.[];uint))) end' "$tmp/account-$acct") || die "invalid ledger participation"
+        [[ $(jq -er .round "$tmp/account-$acct") == "$round" ]] || return 0
+        printf '%s\t%s\n' "$acct" "$registration" >> "$tmp/registrations"
+        statefile="$tmp/state-$acct"
         if [[ $ledger_reader == public_api ]]; then
             jq -e --arg addr "$acct" --argjson app "$app" '
               (."apps-local-state" // []) as $states |
@@ -92,20 +104,22 @@ read_gates() {
                 and (.round|type=="number" and .>=0 and floor==.)) |
               [$states[] | select(.id==$app)] as $matches | select(($matches|length)<=1) |
               {round, "app-local-state":$matches[0]}' "$tmp/account-$acct" > "$tmp/local" || die "invalid public account state"
-            [[ $(jq -er .round "$tmp/local") == "$round" ]] || return 0
             statefile="$tmp/local"
         fi
-        jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" '
+        # Both registered keys must belong to one in-range local record.
+        jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" \
+          --argjson reg "$registration" --slurpfile candidates "$tmp/candidates" '
           def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
+          select(($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any($candidates[0][$addr][]; .==$reg[0:2])) |
           ."app-local-state" as $l | if $l==null then empty
-          elif $l.id!=$a or (.round|type)!="number" or .round<$r then error("invalid local state")
+          elif $l.id!=$a or (.round|type)!="number" or .round!=$r then error("invalid local state")
           else (($l."key-value"//[])|kv) as $s |
             $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
             if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
             then error("malformed gate") else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
             select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$statefile" >> "$tmp/gates"
     done < "$tmp/accounts"
-    if [[ $round == "$last" ]]; then stable_snapshot=true; fi
+    stable_snapshot=true
 }
 # Collect one provider's round in a private directory. Only a complete, stable
 # response gets an identity file. Network and validation errors fail the poll.
@@ -153,6 +167,7 @@ decision() {
             read -r round block_hash < "$tmp/second/identity"
             [[ $round == "$primary_round" ]] || continue
             [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
+            cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
             cp "$tmp/second/gates" "$tmp/gates"
         fi
