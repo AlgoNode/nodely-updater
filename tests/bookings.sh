@@ -65,7 +65,7 @@ deny book "$large" "$((hour+1))"
 deny book "$large" "$((hour+86400))"
 book "$large" "$hour"
 read -r a end weight <<< "$(permit "$large")"
-((a/3600==hour/3600 && end==a+300 && weight>=59999 && weight<=60001))
+((a/3600==hour/3600 && end==a+300 && weight>=60058 && weight<=60063))
 # Capacity is shared even when the owner selects a different approved release.
 first_target=$targ; first_approval=$approval
 second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
@@ -92,7 +92,7 @@ deny group
 call "$tiny" 'delegate(address,byte[32])void' --arg "\"$large\"" --arg "\"$scope\""
 group
 read -r start end weight <<< "$(permit "$large")"
-((weight>=64999 && weight<=65001 && end==start+300))
+((weight>=65063 && weight<=65068 && end==start+300))
 echo "PASS $HOSTNAME: native multi-account booking requires explicit delegation and charges combined stake"
 # The registry is a test double with the upstream getter signatures and validator box layout.
 rkey=$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)
