@@ -122,7 +122,7 @@ A separate AlmaLinux archive test upgraded 5.0.4 to 5.0.5. After the validator c
 
 Before the host reboot the first WSL import returned `HCS_E_SERVICE_NOT_AVAILABLE`. After the reboot both distributions imported. The first W3 setup lacked the RPM dependency `dnf-automatic`, and a retry encountered its existing scratch directory. The completed W3 result above used the corrected setup. In the foreground-client test the first poll refused a stale ledger. A later poll succeeded after startup. A separate read-only RPC comparison confirmed that both providers returned the same historical block hash at round 67,576,918 and the same sample application creator and programs.
 
-### Coverage limits against the Windows plan
+### Coverage limits of the December 4 run
 
 | Planned check | Evidence available from this run |
 |---|---|
@@ -159,6 +159,18 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | W10 | Dedicated Linux FUNC with systemd in WSL | ✓ | FUNC 5.5.4 created the Ubuntu unit and ran the daemon as `func-node`. An AlmaLinux service-layout run also passed. |
 
 The outstanding physical-host test is a missed hourly tick during sleep and catch-up after wake. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
+
+#### Fault and recovery coverage
+
+| Planned area | Windows x64 host evidence |
+|---|---|
+| Validator authorization | Native and WSL private-ledger runs exercised creator-only approval, absent opt-in, cancellation, release removal, reapproval and validator conflicts. Shared decision vectors exercised local key eligibility, duplicate keys and two agreeing validators at the expiry boundary. Each implementation also rejected an on-chain cancellation during staging while the old daemon continued running. |
+| Optional mainnet recovery | Native and WSL fixtures exercised a healthy local node, recovery disabled, catchup, stale and unsupported rounds, local-only key inventory, missing or inconsistent provider responses, and a locally eligible key with an Offline public account. Native post-install health and WSL health checks required local progress. Live mainnet checks used public reads of sample application 552635992 and an account with an absent gate. PowerShell observed agreement at round 67,583,891 and Bash at 67,583,857. |
+| Release and package verification | Native and WSL checks covered an unlisted origin or redirect, transfer interruption, mirror failure, bad bytes, stale cache and cached verification offline. Both package formats verified real signed releases. Key-rotation tests exercised an initially missing signer, offline reuse and rejection of an unrelated signer. Wrong architecture, downgrade and required-signature refusals kept the native FUNC and WSL archive daemons running. |
+| Native FUNC service and files | The tests rejected a wrong service parent, executable or listener, a pinned-port mismatch, permissive state ACLs and concurrent updates. Automatic discovery followed a real port change. A locked file, three interrupted journal phases, explicit compatible rollback and an incompatible rollback with a retained journal were exercised. |
+| WSL installation ownership and recovery | The real FUNC adoption record identified the existing DEB installation. The dedicated FUNC adapter refused adopted and shared Voi markers and automatic updates. A fixture exercised pacman ownership. Package tests covered an APT hold, an unexpected dependency change, RPM transaction failure, interrupted installation and recovery from an unpacked DEB. The ordinary-user archive test recovered from partial replacement and completed an explicit rollback. |
+
+Console evidence distinguishes real service, package and ledger operations from injected errors and simulated RPC responses. [December 5 results](tests/results/windows-x64-2026-12-05.txt) · [December 4 results](tests/results/windows-x64-2026-12-04.txt)
 
 ### Acceptance procedure
 
