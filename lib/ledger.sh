@@ -45,7 +45,7 @@ read_synced_round() {
 }
 # Read the effective gates from one source, bracketed by status reads at the same round.
 read_gates() {
-    local ledger_reader=$1 acct eligible field encoded code last
+    local ledger_reader=$1 acct eligible field encoded code last statefile
     stable_snapshot=false
     "$ledger_reader" "/v2/applications/$app" "$tmp/app"
     jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
@@ -62,21 +62,31 @@ read_gates() {
       then error("invalid participation response") else group_by(.address)[] |
         [.[0].address,any(.[]; .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
           and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)]|@tsv end' "$tmp/keys" > "$tmp/accounts"
-    : > "$tmp/gates"
+    # Read all account responses before processing them so that local JSON
+    # validation does not consume the remainder of a short consensus round.
     while IFS=$'\t' read -r acct eligible; do
         if [[ $ledger_reader == public_api ]]; then
             [[ $eligible == true ]] || continue
-            public_api "/v2/accounts/$acct" "$tmp/account"
+            public_api "/v2/accounts/$acct" "$tmp/account-$acct"
+        else
+            api "/v2/accounts/$acct/applications/$app" "$tmp/account-$acct" optional
+        fi
+    done < "$tmp/accounts"
+    "$ledger_reader" /v2/status "$tmp/end"
+    last=$(jq -er '."last-round"' "$tmp/end")
+    : > "$tmp/gates"
+    while IFS=$'\t' read -r acct eligible; do
+        [[ $eligible == true ]] || continue
+        statefile="$tmp/account-$acct"
+        if [[ $ledger_reader == public_api ]]; then
             jq -e --arg addr "$acct" --argjson app "$app" '
               (."apps-local-state" // []) as $states |
               select(.address==$addr and ($states|type)=="array" and ($states|length)==."total-apps-opted-in"
                 and (.round|type=="number" and .>=0 and floor==.)) |
               [$states[] | select(.id==$app)] as $matches | select(($matches|length)<=1) |
-              {round, "app-local-state":$matches[0]}' "$tmp/account" > "$tmp/local" || die "invalid public account state"
+              {round, "app-local-state":$matches[0]}' "$tmp/account-$acct" > "$tmp/local" || die "invalid public account state"
             [[ $(jq -er .round "$tmp/local") == "$round" ]] || return 0
-        else
-            api "/v2/accounts/$acct/applications/$app" "$tmp/local" optional
-            [[ $eligible == true ]] || continue
+            statefile="$tmp/local"
         fi
         jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" '
           def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
@@ -86,10 +96,8 @@ read_gates() {
             $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
             if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
             then error("malformed gate") else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
-            select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$tmp/local" >> "$tmp/gates"
+            select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$statefile" >> "$tmp/gates"
     done < "$tmp/accounts"
-    "$ledger_reader" /v2/status "$tmp/end"
-    last=$(jq -er '."last-round"' "$tmp/end")
     if [[ $round == "$last" ]]; then stable_snapshot=true; fi
 }
 decision() {
