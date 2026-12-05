@@ -83,3 +83,7 @@ The manual installation guide covers package managers, the official tarball/upda
 If the upgraded daemon responds but the updater cannot verify advancing, fresh rounds during its configured startup health window, the job logs the pre-upgrade round and the last fresh round it observed. Open the link in that message for interactive troubleshooting. [NoA agent](https://g.nodely.io)
 
 See [failure handling and recovery](OPERATIONS.md#failure-handling) and [validation coverage](TESTING.md).
+
+## License
+
+Nodely Updater is licensed under the GNU Affero General Public License, version 3 or, at your option, any later version (`AGPL-3.0-or-later`). [Full license text](LICENSE)
