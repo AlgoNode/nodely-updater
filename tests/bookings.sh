@@ -1,6 +1,7 @@
 #!/bin/bash
 # Real AVM execution on a disposable dev-mode network.
 set -Eeuo pipefail
+trap 'echo "Calendar test failed at ${BASH_SOURCE[0]}:$LINENO" >&2' ERR
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 lab=$(mktemp -d)
@@ -130,7 +131,11 @@ check_view() {
     printf '%s\t0\n' "$pool" > "$tmp/members"
     reti_candidate reader
     verify_bookings reader
-
+    if command -v pwsh >/dev/null; then
+        local expected=0
+        if [[ -s $tmp/gates ]]; then expected=1; fi
+        pwsh -NoProfile -File "$root/tests/reti-reader.ps1" "$endpoint" "$ALGORAND_DATA/algod.token" "$app" "$registry" "$round" "$expected"
+    fi
 }
 check_view; [[ -s $tmp/gates ]]
 assign "$two" "$registry"
@@ -142,6 +147,10 @@ check_view; [[ ! -s $tmp/gates ]]
 deny reti "$two" 1
 call "$two" 'cancelReti(uint64,uint64)void' --arg 1 --arg 1 "${res[@]}"
 echo "PASS $HOSTNAME: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation"
+# Optional full pool registration takes a protocol balance lookback of private rounds.
+if [[ ${NODEUP_TEST_RETI_POOL:-0} == 1 ]]; then
+    source "$root/tests/reti-pool.sh"
+fi
 # Advance only this disposable dev-mode ledger's timestamps.
 timestamp() { local r; r=$(api /v2/status | jq -r '."last-round"'); api "/v2/blocks/$r?header-only=true&format=json" | jq -r .block.ts; }
 set_offset() {
