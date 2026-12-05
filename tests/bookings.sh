@@ -1,14 +1,20 @@
 #!/bin/bash
 # Real AVM execution on a disposable dev-mode network.
 set -Eeuo pipefail
+trap 'echo "Calendar test failed at ${BASH_SOURCE[0]}:$LINENO" >&2' ERR
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 lab=$(mktemp -d)
 net=$lab/network
 export ALGORAND_DATA=$net/Node
 trap 'goal network stop -r "$net" >/dev/null 2>&1 || :; rm -rf "$lab"' EXIT
+# The updater checks that one daemon owns its binary. Each private network
+# gets a separate inode even when multiple acceptance jobs share the host.
+mkdir "$lab/bin"
+for tool in algod goal kmd algocfg algokey; do cp "$(command -v "$tool")" "$lab/bin/$tool"; done
+export PATH=$lab/bin:$PATH
 cat > "$lab/template" <<'JSON'
-{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"Rest","Stake":86.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"Rest"}]}]}
+{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"One","Stake":1,"Online":true},{"Name":"Ten","Stake":10,"Online":true},{"Name":"Rest","Stake":75.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"One"},{"Name":"Ten"},{"Name":"Rest"}]}]}
 JSON
 goal network create --devMode -r "$net" -n calendar -t "$lab/template" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
@@ -17,7 +23,7 @@ endpoint=$(cat "$ALGORAND_DATA/algod.net")
 [[ $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
 api() { curl -q --noproxy '*' -fsS -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.token")" "http://$endpoint$1"; }
 addr() { jq -er --arg n "$1" '.alloc[]|select(.comment==$n)|.addr' "$ALGORAND_DATA/genesis.json"; }
-tiny=$(addr Tiny); large=$(addr Large); medium=$(addr Medium); two=$(addr Two); rest=$(addr Rest)
+tiny=$(addr Tiny); large=$(addr Large); medium=$(addr Medium); two=$(addr Two); one=$(addr One); ten=$(addr Ten); rest=$(addr Rest)
 source "$root/tests/governance.sh"
 roster=$(jq -cn --args '$ARGS.positional' "$tiny" "$medium" "$two")
 registry=$(goal app create --creator "$tiny" --approval-prog "$root/tests/fixtures/booking-registry.teal" --clear-prog "$root/contract/clear.teal" --global-byteslices 1 --global-ints 0 --local-ints 0 --local-byteslices 0 | awk '/Created app with app index/{print $NF}')
@@ -35,7 +41,7 @@ app=$(goal app method --create --from "$tiny" --method 'create(address[],address
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$tiny" -t "$escrow" -a 8000000 >/dev/null
-for addr in "$tiny" "$large" "$medium" "$two" "$rest"; do goal app optin --app-id "$app" --from "$addr" >/dev/null; done
+for addr in "$tiny" "$large" "$medium" "$two" "$one" "$ten" "$rest"; do goal app optin --app-id "$app" --from "$addr" >/dev/null; done
 target=$(printf 'calendar test' | openssl dgst -sha256 -binary | openssl base64 -A)
 targ="\"$target\""
 call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goal app method --from "$sender" --app-id "$app" --method "$sig" --fee 100000 "${refs[@]}" "$@" > "$lab/result"; }
@@ -61,11 +67,19 @@ deny book "$rest" 0
 ts=$(api /v2/status | jq -r '."last-round"')
 ts=$(api "/v2/blocks/$ts?header-only=true&format=json" | jq -r .block.ts)
 hour=$(( (ts/3600+2)*3600 ))
+book "$one" 0
+read -r start end weight <<< "$(permit "$one")"
+((end==0 && weight==10000))
+book "$ten" "$((hour+25200))"
+read -r start end weight <<< "$(permit "$ten")"
+((end==start+300 && weight==100000))
+deny book "$two" "$((hour+25200))"
+echo "PASS $HOSTNAME: exactly 1% takes small path, exactly 10% fits and consumes a full hour"
 deny book "$large" "$((hour+1))"
 deny book "$large" "$((hour+86400))"
 book "$large" "$hour"
 read -r a end weight <<< "$(permit "$large")"
-((a/3600==hour/3600 && end==a+300 && weight>=59999 && weight<=60001))
+((a/3600==hour/3600 && end==a+300 && weight>=60058 && weight<=60063))
 # Capacity is shared even when the owner selects a different approved release.
 first_target=$targ; first_approval=$approval
 second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
@@ -92,7 +106,7 @@ deny group
 call "$tiny" 'delegate(address,byte[32])void' --arg "\"$large\"" --arg "\"$scope\""
 group
 read -r start end weight <<< "$(permit "$large")"
-((weight>=64999 && weight<=65001 && end==start+300))
+((weight>=65063 && weight<=65068 && end==start+300))
 echo "PASS $HOSTNAME: native multi-account booking requires explicit delegation and charges combined stake"
 # The registry is a test double with the upstream getter signatures and validator box layout.
 rkey=$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)
@@ -117,6 +131,11 @@ check_view() {
     printf '%s\t0\n' "$pool" > "$tmp/members"
     reti_candidate reader
     verify_bookings reader
+    if command -v pwsh >/dev/null; then
+        local expected=0
+        if [[ -s $tmp/gates ]]; then expected=1; fi
+        pwsh -NoProfile -File "$root/tests/reti-reader.ps1" "$endpoint" "$ALGORAND_DATA/algod.token" "$app" "$registry" "$round" "$expected"
+    fi
 }
 check_view; [[ -s $tmp/gates ]]
 assign "$two" "$registry"
@@ -128,3 +147,34 @@ check_view; [[ ! -s $tmp/gates ]]
 deny reti "$two" 1
 call "$two" 'cancelReti(uint64,uint64)void' --arg 1 --arg 1 "${res[@]}"
 echo "PASS $HOSTNAME: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation"
+# Optional full pool registration takes a protocol balance lookback of private rounds.
+if [[ ${NODEUP_TEST_RETI_POOL:-0} == 1 ]]; then
+    source "$root/tests/reti-pool.sh"
+fi
+# Advance only this disposable dev-mode ledger's timestamps.
+timestamp() { local r; r=$(api /v2/status | jq -r '."last-round"'); api "/v2/blocks/$r?header-only=true&format=json" | jq -r .block.ts; }
+set_offset() {
+    curl -q --noproxy '*' -fsS -X POST -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.admin.token")" "http://$endpoint/v2/devmode/blocks/offset/$1" >/dev/null
+}
+advance_to() {
+    set_offset "$(("$1"-$(timestamp)))"
+    goal clerk send -f "$tiny" -t "$tiny" -a 0 >/dev/null
+    set_offset 1
+}
+future=$(( ( $(timestamp)/3600 + 3 )*3600 ))
+book "$large" "$future"
+read -r start end weight <<< "$(permit "$large")"
+goal app clear --app-id "$app" --from "$large" >/dev/null
+deny book "$medium" "$future"
+goal app optin --app-id "$app" --from "$large" >/dev/null
+advance_to "$((start+1))"
+call "$large" 'cancel()void' --box str:calendar
+deny book "$medium" "$future"
+book "$medium" 0
+read -r next end weight <<< "$(permit "$medium")"
+((next/3600==future/3600+1))
+advance_to "$((future+25*3600+1))"
+book "$medium" "$((future+25*3600))"
+read -r next end weight <<< "$(permit "$medium")"
+((next/3600==future/3600+25))
+echo "PASS $HOSTNAME: clear-state retains charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours"
