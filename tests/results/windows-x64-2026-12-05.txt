@@ -101,6 +101,7 @@ PASS Nodeup-QA-Ubuntu-NoInit deb goal
 37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
 Genesis hash: x4T8dhzVnufMlX9+AgGGayy/WzEC5cJnKPWNgIxwCTo=
+dpkg-query -W reported algorand 5.1.1
 
 W2 cold scheduled NodeKit upgrade on Ubuntu. FUNC 5.5.4 first adopted the existing apt installation. Only the isolated FUNC discovery view reported the mainnet network name. The real daemon used the private updaterqa genesis throughout.
 PASS actual FUNC 5.5.4 wrote apt adoption record for private service. Only the manager's isolated view used the mainnet network name.
