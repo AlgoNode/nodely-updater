@@ -6,17 +6,33 @@ import json
 from pathlib import Path
 
 def check_inner_transactions(teal):
-    """Only Puya's straight-line, caller-funded opcode-budget transaction is allowed."""
+    """Verify the complete field sequence of budget top-ups and registry reads."""
     integer_constants = []
     byte_constants = []
     block = None
-    expected = [
+    budget = [
         ("pushbytes", "0x068101"), ("itxn_field", "ClearStateProgramPages"),
         ("pushbytes", "0x068101"), ("itxn_field", "ApprovalProgramPages"),
         ("pushint", "5"), ("itxn_field", "OnCompletion"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"),
         ("pushint", "0"), ("itxn_field", "Fee"),
     ]
+    registry = [
+        ("frame_dig", "-1"), ("itob",), ("frame_dig", "-2"),
+        ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationArgs"),
+        ("itxn_field", "ApplicationID"), ("pushint", "6"), ("itxn_field", "TypeEnum"),
+        ("pushint", "0"), ("itxn_field", "Fee"),
+    ]
+    previous = []
+    prefix = []
+    registry_source = [
+        ("pushint", "0"), ("pushbytes", '"registry"'),
+        ("app_global_get_ex",), ("assert",), ("dup",), ("assert",),
+    ]
+    selectors = {
+        ("pushbytes", "0x7bbb6c8d"),  # getNodePoolAssignments
+        ("pushbytes", "0x2fa22c4b"),  # getValidatorOwnerAndManager
+    }
     for line in teal.decode().splitlines():
         fields = line.partition("//")[0].split()
         if not fields:
@@ -26,18 +42,25 @@ def check_inner_transactions(teal):
             integer_constants = fields[1:]
         elif op == "bytecblock":
             byte_constants = fields[1:]
-        elif op == "itxn_begin" and block is None:
+        if op.startswith("intc_") or op == "intc":
+            fields = ["pushint", integer_constants[int(op[5:] if "_" in op else fields[1])]]
+        elif op.startswith("bytec_") or op == "bytec":
+            fields = ["pushbytes", byte_constants[int(op[6:] if "_" in op else fields[1])]]
+        if fields == ["callsub", "registryRead"]:
+            if len(previous) < 2 or previous[-2] not in selectors or previous[-1][0] not in ("dig", "frame_dig"):
+                raise SystemExit("Unexpected registry method selector")
+        if op == "itxn_begin" and block is None:
+            prefix = previous[-6:]
             block = []
-        elif op == "itxn_submit" and block == expected:
+        elif op == "itxn_submit":
+            if block != budget and (block != registry or prefix != registry_source):
+                raise SystemExit("Unexpected inner transaction shape or destination")
             block = None
         elif block is not None:
-            if op.startswith("intc_") or op == "intc":
-                fields = ["pushint", integer_constants[int(op[5:] if "_" in op else fields[1])]]
-            elif op.startswith("bytec_") or op == "bytec":
-                fields = ["pushbytes", byte_constants[int(op[6:] if "_" in op else fields[1])]]
             block.append(tuple(fields))
         elif op.startswith("itxn_"):
             raise SystemExit(f"Unexpected inner transaction operation: {op}")
+        previous.append(tuple(fields))
     if block is not None:
         raise SystemExit("Unexpected inner transaction shape")
 
