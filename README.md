@@ -1,6 +1,6 @@
 # Nodely Updater
 
-An hourly shell updater for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding the in-range participation key pair currently registered for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine.
+An hourly shell updater for Algorand validators. A release authority publishes approved SHA-256 digests on-chain. A validator signs an application call selecting one of those digests. A host holding the in-range participation key pair currently registered for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine. The release authority and validator can both sign with native Falcon-1024 (`f1`), including through a rekeyed account. [Native F1 signing](OPERATIONS.md#sign-contract-transactions-with-native-f1)
 
 ## How your node decides what to install
 

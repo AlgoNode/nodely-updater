@@ -176,6 +176,10 @@ The suspension fixture models the consensus transition to `Offline`, with incent
 
 Console evidence distinguishes real service, package and ledger operations from injected errors and simulated RPC responses. [December 5 results](tests/results/windows-x64-2026-12-05.txt) · [December 4 results](tests/results/windows-x64-2026-12-04.txt)
 
+### Native Falcon-1024 contract transactions
+
+Run `bash tests/native-f1.sh` with the Algorand 5.1.1 Linux release tools on `PATH`. The test creates a temporary private development ledger. For each F1 submission it reads the confirmed transaction from algod and checks for a top-level `pqsig` with scheme `f1`. It exercises contract creation and publisher approval/removal, plus validator opt-in, gating, cancellation, close-out and clear-state. It checks the updater’s decision for both a direct F1 validator with registered participation keys and an existing validator rekeyed to an F1 signer. A correctly signed validator call to remove a publisher approval must fail the contract’s creator check. [Integration test](tests/native-f1.sh)
+
 ### Participation-key registration scenarios
 
 The shared gate cases run through the Bash and PowerShell decision functions using both a healthy local ledger and a node stalled at round 5 with both RPCs serving round 10. They cover rotated and unregistered keys, cleared registration, split vote and selection keys, inclusive validity boundaries, and a key that expired between the local and public rounds. Additional recovery cases exercise protocol suspension and two providers returning different registrations even when both pairs exist locally. The repository test suite and the fixture suite on Windows 11 with Windows PowerShell 5.1 passed on December 5. [Scenario matrix](SCENARIOS.md) · [Shared cases](tests/fixtures/gates.json)
