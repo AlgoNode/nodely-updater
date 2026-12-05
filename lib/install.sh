@@ -114,7 +114,7 @@ fetch() {
 }
 verify_sig() {
     local sig
-    sig=$(jq -er '.signature.sha256' "$tmp/item")
+    sig=$(jq -er '.signature.sha256' "$tmp/item") || die "release signature required"
     fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
     local key_url=''
     case ${adapter:-} in
