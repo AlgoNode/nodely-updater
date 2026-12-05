@@ -56,9 +56,10 @@ fixture_api() {
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
-            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" '
+            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
               [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
+              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
+              (if $status=="Offline" then $suspended[0] else {} end) |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
               elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
@@ -91,6 +92,13 @@ local_catchup=100; account_status=Offline
 decision
 [[ $target == "$(printf '%064d' 0)" ]]
 for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done
+# Retained voting metadata on a suspended account cannot supply local keys or a missing gate.
+for missing in accounts keys; do
+    jq --arg field "$missing" '.base | if $field=="keys" then .keys=[] else .accounts={} end' "$root/tests/fixtures/gates.json" > "$tmp/case"
+    decision
+    [[ -z $target ]]
+done
+jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 # Both snapshots must be in flight before either provider releases its response.
 # This reproduces a common round that closes before serial reads could finish.
 (
