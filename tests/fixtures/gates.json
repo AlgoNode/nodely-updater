@@ -1,9 +1,12 @@
 {
   "base": {
+    "registration": {"vote-first-valid": 1, "vote-last-valid": 20, "vote-key-dilution": 4, "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M="},
     "keys": [
       {
         "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         "key": {
+          "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=",
+          "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=",
           "vote-first-valid": 1,
           "vote-last-valid": 20
         },
@@ -53,11 +56,21 @@
     }
   },
   "cases": [
-    {"name": "duplicate_key_same_account", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}], "expect": "target"},
-    {"name": "duplicate_key_older_first", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "target"},
+    {"name": "offline_with_cleared_registration", "accountStatus": "Offline", "registration": null, "expect": "closed"},
+    {"name": "rotated_vote_key", "registration": {"vote-first-valid": 1, "vote-last-valid": 20, "vote-key-dilution": 4, "vote-participation-key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M="}, "expect": "closed"},
+    {"name": "rotated_selection_key", "registration": {"vote-first-valid": 1, "vote-last-valid": 20, "vote-key-dilution": 4, "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="}, "expect": "closed"},
+    {"name": "split_across_two_local_keys", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", "vote-first-valid": 1, "vote-last-valid": 20}}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}}], "expect": "closed"},
+    {"name": "rotated_with_new_match", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}}], "expect": "target"},
+    {"name": "local_key_expired_since_round_five", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 9}}], "expect": "closed"},
+    {"name": "registered_range_expired", "registration": {"vote-first-valid": 1, "vote-last-valid": 9, "vote-key-dilution": 4, "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M="}, "expect": "closed"},
+    {"name": "inclusive_key_boundaries", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 10, "vote-last-valid": 10}}], "registration": {"vote-first-valid": 10, "vote-last-valid": 10, "vote-key-dilution": 4, "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M="}, "expect": "target"},
+    {"name": "missing_effective_bounds_with_ledger_match", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}}], "expect": "target"},
+
+    {"name": "duplicate_key_same_account", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}], "expect": "target"},
+    {"name": "duplicate_key_older_first", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 5}, {"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "target"},
     {"name": "no_local_keys", "keys": [], "expect": "closed"},
-    {"name": "future_key", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 11, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "closed"},
-    {"name": "effective_suspension", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 9}], "expect": "closed"},
+    {"name": "future_key", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 11, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 20}], "expect": "closed"},
+    {"name": "effective_suspension", "keys": [{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}, "effective-first-valid": 1, "effective-last-valid": 9}], "expect": "closed"},
     {
       "name": "active",
       "expect": "target"
@@ -67,11 +80,11 @@
       "keys": [
         {
           "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-          "key": {"vote-first-valid": 1, "vote-last-valid": 20}
+          "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}
         },
         {
           "address": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-          "key": {"vote-first-valid": 1, "vote-last-valid": 20}
+          "key": {"vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=", "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=", "vote-first-valid": 1, "vote-last-valid": 20}
         }
       ],
       "accounts": {
@@ -146,6 +159,8 @@
         {
           "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "key": {
+            "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=",
+            "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=",
             "vote-first-valid": 1,
             "vote-last-valid": 20
           },
@@ -155,6 +170,8 @@
         {
           "address": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
           "key": {
+            "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=",
+            "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=",
             "vote-first-valid": 1,
             "vote-last-valid": 20
           },
@@ -272,16 +289,19 @@
     },
     {
       "name": "unregistered",
+      "registration": null,
       "keys": [
         {
           "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "key": {
+            "vote-participation-key": "dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnY=",
+            "selection-participation-key": "c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=",
             "vote-first-valid": 1,
             "vote-last-valid": 20
           }
         }
       ],
-      "expect": "target"
+      "expect": "closed"
     }
   ]
 }

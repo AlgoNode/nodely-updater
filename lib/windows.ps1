@@ -389,16 +389,20 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $eligible = (Get-UInt $k.key.'vote-first-valid') -le $tip.round -and (Get-UInt $k.key.'vote-last-valid') -ge $tip.round
         if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $tip.round }
         if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
-        $accounts[$addr] = $eligible -or $accounts[$addr]
+        if ($eligible) { $accounts[$addr] += @($k.key) }
     }
     $tip.target = ''; $tip.binding = ''; $conflict = $false
+    $registrations = [Collections.Generic.List[string]]::new()
     $gates = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
+        $route="/v2/accounts/$addr"
+        if (!$PublicEndpoint) { $route+='?exclude=all' }
+        $info=Get-AlgodJson $route -PublicEndpoint $PublicEndpoint
+        Assert-That ($info.address -ceq $addr) 'Invalid ledger participation address'
+        if ((Get-UInt $info.round) -ne $tip.round) { return }
+        $registered=$info.participation
         if ($PublicEndpoint) {
-            if (!$accounts[$addr]) { continue }
-            $info=Get-AlgodJson "/v2/accounts/$addr" -PublicEndpoint $PublicEndpoint
             $states=$info.'apps-local-state'
-            Assert-That ($info.address -ceq $addr -and ($null -eq $states -or $states -is [array]) -and $states.Count -eq (Get-UInt $info.'total-apps-opted-in')) 'Invalid public account state'
-            if ((Get-UInt $info.round) -ne $tip.round) { return }
+            Assert-That (($null -eq $states -or $states -is [array]) -and $states.Count -eq (Get-UInt $info.'total-apps-opted-in')) 'Invalid public account state'
             $matchesForApp=@($states | Where-Object { $_.id -eq $cfg.app_id })
             Assert-That ($matchesForApp.Count -le 1) 'Duplicate application local state'
             $localState=$matchesForApp[0]
@@ -406,8 +410,25 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $info=Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional
             $localState=$info.'app-local-state'
         }
-        if (!$accounts[$addr] -or !$localState) { continue }
-        Assert-That ($localState.id -eq $cfg.app_id -and (Get-UInt $info.round) -ge $tip.round) 'Invalid local state'
+        if ($null -eq $registered) {
+            $registrations.Add("$addr none")
+            continue
+        }
+        $vote=$registered.'vote-participation-key'
+        $selection=$registered.'selection-participation-key'
+        foreach ($key in $vote,$selection) {
+            Assert-That ($key -is [string] -and $key -cmatch '\A[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\z' -and $key -cne ('A'*43+'=')) 'Invalid ledger participation key'
+        }
+        $first=Get-UInt $registered.'vote-first-valid'
+        $lastVote=Get-UInt $registered.'vote-last-valid'
+        $registrations.Add("$addr $vote $selection $first $lastVote")
+        $matching=@($accounts[$addr] | Where-Object {
+            $_.'vote-participation-key' -is [string] -and $_.'selection-participation-key' -is [string] -and
+            $_.'vote-participation-key' -ceq $vote -and $_.'selection-participation-key' -ceq $selection
+        })
+        if (!$localState -or !$matching.Count -or $first -gt $tip.round -or $lastVote -lt $tip.round) { continue }
+        if ((Get-UInt $info.round) -ne $tip.round) { return }
+        Assert-That ($localState.id -eq $cfg.app_id) 'Invalid local state'
         $kv = Get-StateMap $localState.'key-value'
         $target = $kv['dGFyZ2V0']; if (!$target) { continue }
         $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
@@ -424,7 +445,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
     Assert-That (!$conflict) 'Conflicting validator gates'
-    return @{gates=($gates -join "`n")}
+    return @{gates=($gates -join "`n"); registrations=($registrations -join "`n")}
 }
 function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
@@ -455,6 +476,7 @@ function Get-Decision {
             Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
             if ($primary) {
                 Assert-That ($hash -ceq $primary.hash) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
+                Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
             } else {
                 $primary=$snapshot
