@@ -63,6 +63,44 @@
       "expect": "target"
     },
     {
+      "name": "two_validators_agree_at_expiry",
+      "keys": [
+        {
+          "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "key": {"vote-first-valid": 1, "vote-last-valid": 20}
+        },
+        {
+          "address": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "key": {"vote-first-valid": 1, "vote-last-valid": 20}
+        }
+      ],
+      "accounts": {
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {"key": "dGFyZ2V0", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
+              {"key": "YXBwcm92YWw=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}},
+              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}}
+            ]
+          }
+        },
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": {
+          "round": 10,
+          "app-local-state": {
+            "id": 1,
+            "key-value": [
+              {"key": "dGFyZ2V0", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
+              {"key": "YXBwcm92YWw=", "value": {"type": 1, "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}},
+              {"key": "dW50aWw=", "value": {"type": 2, "uint": 10}}
+            ]
+          }
+        }
+      },
+      "expect": "target"
+    },
+    {
       "name": "expired",
       "accounts": {
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
