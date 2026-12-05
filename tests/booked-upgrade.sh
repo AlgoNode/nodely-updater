@@ -83,7 +83,8 @@ url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node
 "$root/release.sh" "$new" --version 5.1.1 --platform linux-amd64-archive --url "$url" --output "$lab/catalog" > "$lab/args"
 mkdir -p "$lab/state/cache"
 if [[ -n ${NODEUP_TEST_RELEASE_RECORD:-} ]]; then
-    # Use a previously retrieved official record when exercising a warm-cache validator.
+    # Initialize the dedicated state through the closed gate before warming the cache.
+    "$updater" apply "$lab/config" | grep -F 'No currently authorized release'
     mkdir -p "$lab/state/official-records-v1"
     cp "$NODEUP_TEST_RELEASE_RECORD" "$lab/state/official-records-v1/191266671-v5.1.1-stable.json"
 fi
