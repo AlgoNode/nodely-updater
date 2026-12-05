@@ -150,7 +150,7 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | W1 | Native Windows FUNC 5.5.4 service | ✓ Default and relocated roots | Manual and notify modes, compatible rollback, three interrupted phases, SYSTEM task overlap and log rotation. |
 | W2 | Ubuntu DEB with NodeKit | ✓ Warm and cold | Windows Task Scheduler woke the stopped distro and upgraded a FUNC-adopted installation through NodeKit and dpkg. |
 | W3 | AlmaLinux RPM with NodeKit | ✓ Warm | Checked signed RPM installation and the package database. |
-| W4 | Ubuntu DEB with a named systemd unit | Pending | December 4 package upgrade passed. |
+| W4 | Ubuntu DEB with a named systemd unit | ✓ | APT refused an extra package removal. Recovery retained the journal for an unpacked DEB and completed after configuration. |
 | W5 | AlmaLinux RPM with systemd | ✓ | Dependency refusal kept the old PID. A subsequent apply recovered an interrupted installation. |
 | W6 | Ubuntu DEB with `goal`, without systemd | ✓ | Root installed the package and controlled the daemon as `algorand`. |
 | W7 | AlmaLinux RPM with `goal`, without systemd | ✓ | Verified the new RPM version and daemon digest. |

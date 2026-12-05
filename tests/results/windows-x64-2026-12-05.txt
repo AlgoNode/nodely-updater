@@ -153,3 +153,19 @@ PASS idempotent apply 5.1.1 PID=8836
 PASS default changed PID, preserved participation keys and configuration, cleared journal
 
 Both Windows PowerShell 5.1 and WSL Bash accepted two distinct eligible validators authorizing the same digest and binding at their exact expiry round. The existing expired-gate vector verified refusal one round later. The first runner bundle omitted the scheduler example required by the PowerShell parser check. The complete bundle passed both suites.
+
+W4 Ubuntu 24.04 with the explicitly named algorand@qa.service. A local package depended on the installed 5.0.5 DEB. APT refused the resulting removal before shutdown. The worker was then interrupted after dpkg installed the exact target. Unpacking the target again left it unconfigured. Recovery retained the journal until dpkg configured the approved package.
+Closed gate PID=2706 rounds=49..55 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=cir12qbgNeCuzxsn1wafH0cWtdGUMjviqknquR2URpY= external_requests=0
+PASS deb real dependency refusal original PID=2706 digest=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e journal=absent
+Verified dry run PID=2706 rounds=186..195
+PASS interrupted real deb upgrade exit=137 journal=package installed exact target
+2026-12-05T00:28:49Z Approved daemon already installed
+Upgraded PID=12696 round=204 participation_keys=preserved config=preserved noop_pid=12696
+PASS Nodeup-QA-Ubuntu deb systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: cir12qbgNeCuzxsn1wafH0cWtdGUMjviqknquR2URpY=
+algorand	5.1.1
+E: Packages need to be removed but remove is disabled.
+2026-12-05T00:28:29Z Stopped: incomplete DEB transaction
+PASS incomplete DEB state retained journal until exact package was configured
