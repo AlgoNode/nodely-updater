@@ -350,3 +350,26 @@ Runner=Running exit=267009
 Time=2026-12-05T02:16:32.0473835+01:00
 ssh: connect to host 192.168.1.5 port 22: Connection timed out
 ssh: connect to host 192.168.1.5 port 22: No route to host
+
+Physical sleep/wake outcome after the operator power-cycled the PC. Times below are CET. The hourly updater was due at 02:17:50 and the one-time wake timer at 02:19:50. Windows booted at 02:33:32 and recorded Kernel-Power 41 and EventLog 6008. No successful resume event was recorded in the test interval. Both scheduled tasks reported 267011 (0x41303, task has not yet run) at inspection after boot. The interrupted test runner left no completion file. The physical test failed and updater catch-up after wake remains unverified. The logs do not establish the underlying cause.
+2026-12-05T02:33:32.7688322+01:00 Microsoft-Windows-Kernel-General 12
+2026-12-05T02:33:35.7317586+01:00 Microsoft-Windows-Kernel-Power 41
+  BugcheckCode=0
+  SleepInProgress=4
+2026-12-05T02:33:46.5535535+01:00 EventLog 6008
+Nodely Algorand Updater state=Ready due=2026-12-05T02:17:50+01:00 last=11/30/1999 00:00:00 result=267011
+Nodeup acceptance wake J9eK90Ca state=Ready due=2026-12-05T02:19:50+01:00 last=11/30/1999 00:00:00 result=267011
+Runner exit file=False
+Original plan 381b4222-f694-41f0-9685-ff5bb260df2e active, temporary plan removed
+Current AC Power Setting Index: 0x00000000
+Current DC Power Setting Index: 0x00000000
+Removed Nodeup Acceptance sleep runner J9eK90Ca
+Removed Nodeup acceptance wake J9eK90Ca
+Removed Nodely Algorand Updater
+[SC] DeleteService SUCCESS
+Native test node, FUNC, and private ledgers removed.
+Verified native services, node data, test tasks, registered test distributions and test scratch removed.
+Current boot UTC: 2026-12-05T01:33:32.5000000Z
+Microsoft-Windows-Subsystem-Linux=Disabled
+VirtualMachinePlatform=Disabled
+Test WSL and FUNC uninstall entries absent

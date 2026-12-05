@@ -160,7 +160,7 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 
 A separate ordinary-user Ubuntu systemd timer exercised the `goal` controller. It refused the default service cleanup mode. With the shipped `KillMode=process` drop-in, the upgrade succeeded and the new PID continued producing blocks 30 seconds after the job exited. [Timer test](tests/goal-timer.sh)
 
-All ten installation lifecycles passed. The one pending host test requires the PC to sleep through an hourly update and run it after waking. The operator approved a temporary wake timer. The PC became unreachable during the test. Verification of the missed update and restoration of the original power plan awaits access to the Windows event log. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
+All ten installation lifecycles passed. **The physical sleep/wake test failed.** The PC required a power cycle. Windows recorded an unexpected shutdown during the sleep transition, and both the wake timer and the hourly updater showed zero runs at inspection. Catch-up after a successful resume remains unverified. The original power plan and wake-timer settings were restored. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
 
 #### Fault and recovery coverage
 
