@@ -22,3 +22,15 @@ PASS idempotent apply 5.0.5 PID=8832
 Previous installation restored
 PASS live FUNC 5.0.4 PID=6480 round=214 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
 No currently authorized release
+
+W3 warm WSL2 AlmaLinux 9, NodeKit 1.7.1, official RPM upgrade from 5.0.5 to 5.1.1.
+An earlier attempt exhausted the consistent-round checks during parallel testing, before a transaction journal was created. This run used the same private ledger with a new authorization application.
+Closed gate PID=127 rounds=202..207 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=gYkxvy5KdM2dQLj3HLkZBzztU4v8b3CuVnVyINFe2Hs= external_requests=0
+Verified dry run PID=127 rounds=283..288
+2026-12-05T00:01:55Z Approved daemon already installed
+Upgraded PID=9987 round=297 participation_keys=preserved config=preserved noop_pid=9987
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: gYkxvy5KdM2dQLj3HLkZBzztU4v8b3CuVnVyINFe2Hs=
+PASS Nodeup-QA-Alma rpm nodekit test
+algorand-5.1.1-1.x86_64
