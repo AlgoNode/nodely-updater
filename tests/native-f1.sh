@@ -12,6 +12,11 @@ cleanup() {
     rm -rf -- "$lab"
 }
 trap cleanup EXIT
+# The updater checks that one daemon owns its binary. Each private network
+# gets a separate inode even when multiple acceptance jobs share the host.
+mkdir "$lab/bin"
+for tool in algod goal kmd algocfg algokey; do cp "$(command -v "$tool")" "$lab/bin/$tool"; done
+export PATH=$lab/bin:$PATH
 cat > "$lab/template.json" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"Other","Stake":99.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}
 JSON
