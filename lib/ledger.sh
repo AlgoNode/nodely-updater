@@ -1,3 +1,5 @@
+# shellcheck source=lib/booking.sh
+source "$root/lib/booking.sh"
 # Local algod reads and immutable application policy. Sourced by updater.sh.
 api() {
     local route=$1 out=$2 status token
@@ -14,6 +16,7 @@ public_api() {
 check_api_response() {
     local status=$1 route=$2 out=$3
     if [[ $status == 404 && ${4:-} == optional ]] && jq -e '.message=="account application info not found"' "$out" >/dev/null; then echo '{}' > "$out"
+    elif [[ $status == 404 && ${4:-} == box ]] && jq -e '.message=="box not found"' "$out" >/dev/null; then echo '{}' > "$out"
     elif [[ $status != 200 ]]; then die "algod returned HTTP $status for $route"; fi
 }
 read_build() {
@@ -38,6 +41,7 @@ check_round_header() {
     local reader=$1 ts now
     "$reader" "/v2/blocks/$round?format=json&header-only=true" "$tmp/block"
     ts=$(jq -er --argjson r "$round" '.block|select(.rnd==$r)|.ts|select(type=="number" and floor==. and .>=0)' "$tmp/block") || die "invalid block header"
+    ledger_time=$ts
     now=$(date +%s)
     ((ts <= now+30)) || die "block timestamp is in the future"
     if ((ts < now-120)); then sync_problem="stale ledger"; fi
@@ -88,7 +92,7 @@ read_gates() {
       select(length==1) | .[0].value | select(.type==2) | .uint |
       select(type=="number" and .>=0 and .<=9007199254740991 and floor==.)' "$tmp/app") || die "invalid governance cycle"
     printf '%s\n' "$cycle" > "$tmp/cycle"
-    : > "$tmp/gates"
+    : > "$tmp/pending"; : > "$tmp/members"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
         registration=$(jq -ce --arg addr "$acct" '
@@ -110,6 +114,13 @@ read_gates() {
               {round, "app-local-state":$matches[0]}' "$tmp/account-$acct" > "$tmp/local" || die "invalid public account state"
             statefile="$tmp/local"
         fi
+        if jq -e --arg a "$acct" --argjson r "$round" --argjson reg "$registration"             '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]; .==$reg[0:2])' "$tmp/candidates" >/dev/null; then
+            local balance
+            balance=$(jq -er 'if .status=="Offline" then 0 elif .status=="Online" then .amount else error("invalid participation status") end |
+               select(type=="number" and floor==. and .>=0 and .<=9007199254740991)' "$tmp/account-$acct") || die "invalid participating balance"
+            printf '%s\t%s\n' "$acct" "$balance" >> "$tmp/members"
+        fi
+        [[ -z ${reti_validator:-} ]] || continue
         # Both registered keys must belong to one in-range local record.
         jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" \
           --argjson cycle "$cycle" --argjson reg "$registration" --slurpfile candidates "$tmp/candidates" '
@@ -122,9 +133,15 @@ read_gates() {
             if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
             then error("malformed gate")
             elif ($s["Y3ljbGU="].type!=2 or ($s["Y3ljbGU="].uint|type)!="number") then error("malformed gate cycle")
-            elif ($cycle%2)!=0 or $s["Y3ljbGU="].uint!=$cycle then empty else (($app[0].params."global-state"//[])|kv)[$t.bytes] as $g |
-            select(.round<=$e.uint and $g.type==1 and $g.bytes==$b.bytes) | [$t.bytes,$b.bytes,$addr,$e.uint]|@tsv end end' "$statefile" >> "$tmp/gates"
+            elif ($cycle%2)!=0 or $s["Y3ljbGU="].uint!=$cycle then empty
+            elif .round<=$e.uint then
+              $s["cGVybWl0"] as $p | if $p.type!=1 then error("missing booking") else
+              [$t.bytes,$b.bytes,$addr,$e.uint,$p.bytes]|@tsv end else empty end end' "$statefile" >> "$tmp/pending"
     done < "$tmp/accounts"
+    if [[ -n ${reti_validator:-} ]]; then reti_candidate "$ledger_reader" || return 0; fi
+    verify_bookings "$ledger_reader" || return 0
+    "$ledger_reader" /v2/status "$tmp/end"
+    [[ $(jq -er '."last-round"' "$tmp/end") == "$round" ]] || return 0
     stable_snapshot=true
 }
 # Collect one provider's round in a private directory. Only a complete, stable
@@ -137,13 +154,13 @@ public_snapshot() {
     jq -e --arg g "$genesis" '.genesis_hash_b64==$g' "$tmp/public-ver" >/dev/null || die "unexpected public network"
     read_round_status public_api
     [[ -z $sync_problem && $round -ge $local_round ]] || die "public recovery ledger is stale or behind the node"
-    read_gates public_api
-    [[ $stable_snapshot == true ]] || return 0
     check_round_header public_api
     [[ -z $sync_problem ]] || die "public recovery ledger is stale or behind the node"
+    read_gates public_api
+    [[ $stable_snapshot == true ]] || return 0
     public_api "/v2/blocks/$round/hash" "$tmp/block-hash"
     block_hash=$(jq -er '.blockHash | select(type=="string" and test("^[A-Z2-7]{52}\\z"))' "$tmp/block-hash") || die "invalid public block hash"
-    printf '%s %s\n' "$round" "$block_hash" > "$tmp/identity"
+    printf '%s %s %s\n' "$round" "$block_hash" "$ledger_time" > "$tmp/identity"
 }
 decision() {
     local attempt primary_round primary_hash block_hash stable_snapshot rows first_pid second_pid failed
@@ -169,10 +186,10 @@ decision() {
             wait "$second_pid" || failed=1
             (( failed == 0 )) || die "could not verify both mainnet recovery endpoints"
             [[ -f $tmp/first/identity && -f $tmp/second/identity ]] || continue
-            read -r primary_round primary_hash < "$tmp/first/identity"
-            read -r round block_hash < "$tmp/second/identity"
+            read -r primary_round primary_hash primary_time < "$tmp/first/identity"
+            read -r round block_hash ledger_time < "$tmp/second/identity"
             [[ $round == "$primary_round" ]] || continue
-            [[ $block_hash == "$primary_hash" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
+            [[ $block_hash == "$primary_hash" && $ledger_time == "$primary_time" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
