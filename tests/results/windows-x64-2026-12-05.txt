@@ -48,3 +48,19 @@ PASS Nodeup-QA-Ubuntu deb nodekit test
 2026-12-05 00:41:29 status installed algorand:amd64 5.0.5
 2026-12-05 01:03:33 upgrade algorand:amd64 5.0.5 5.1.1
 2026-12-05 01:03:57 status installed algorand:amd64 5.1.1
+
+W8 Ubuntu 24.04 WSL2 without systemd, archive owned by nodeup-archive, goal controller.
+Two earlier cold tasks exited 1 before verifying a live daemon. The first boot command left a stale PID. The second started the process after the updater had checked. The successful run used a distro boot command to launch the private daemon as its owner and the scheduled startup wait.
+Closed gate PID=31 rounds=80..84 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=p+Nf1r2d5I3IYjx9PEyYMQp1yrGCApQtR8UoQUobqio= external_requests=0
+Verified dry run PID=31 rounds=134..153
+Confirmed Nodeup-QA-Ubuntu-NoInit is stopped before triggering scheduled apply as nodeup-archive
+Scheduled task 12/05/2026 01:06:43 Running 267009
+Scheduled task 12/05/2026 01:06:43 Ready 0
+The node was successfully stopped.
+Algorand node successfully started!
+2026-12-05T00:08:32Z Verified the installed daemon and advancing ledger
+PASS running PID=777 start=188868 round=257 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS running PID=777 start=188868 round=284 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS Nodeup-QA-Ubuntu-NoInit cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+PASS stopped-node journal recovery reached updater with exact arguments
+PASS updater exit code 19 propagated
