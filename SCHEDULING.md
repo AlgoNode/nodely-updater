@@ -1,4 +1,4 @@
-# Installing the hourly job
+# Installing the five-minute job
 
 Run one scheduler per installation. The interpreter, scripts, release whitelist, configuration, node manager and all their parent directories must be writable only by trusted administrators or the dedicated installation owner. A privileged scheduled job must use an administrator-owned copy of NodeKit. Use absolute paths throughout. Keep the local admin token inside the node data directory. Restrict its read access to the scheduled identity.
 
@@ -15,11 +15,11 @@ systemctl list-timers nodely-updater.timer
 journalctl -u nodely-updater.service -n 40
 ```
 
-The timer assigns a stable delay of up to 50 minutes per host. Use systemd 247 or newer for `FixedRandomDelay`.
+The timer assigns a stable delay of up to 290 seconds per host. Use systemd 247 or newer for `FixedRandomDelay`.
 
 For a standalone archive owned by a non-root user, set `User=` in the service to its owner. For any `--controller goal` installation, run `sudo install -Dm644 examples/systemd/goal-controller.conf /etc/systemd/system/nodely-updater.service.d/goal-controller.conf` and reload systemd before enabling the timer. This sets `KillMode=process` so the daemon survives the job that started it. Give that account a dedicated state directory, mode 0700, outside the binary and data trees. For an Algorand template service pass its actual unit name to `updater.sh configure --controller systemd --unit algorand@NAME.service`. Multiple running nodes sharing a binary directory require coordinated maintenance.
 
-WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL is running. To wake a stopped distro, use Windows Task Scheduler under **the Windows account that registered that distro**. Choose a random starting minute for this installation and create a trigger repeating every hour indefinitely, with “Run task as soon as possible after a scheduled start is missed”. Choose “Run whether user is logged on or not” if appropriate for that account. Use this action for a packaged systemd node, quoting paths with spaces.
+WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL is running. To wake a stopped distro, use Windows Task Scheduler under **the Windows account that registered that distro**. Choose a random offset within the five-minute interval for this installation and create a trigger repeating every five minutes indefinitely, with “Run task as soon as possible after a scheduled start is missed”. Choose “Run whether user is logged on or not” if appropriate for that account. Use this action for a packaged systemd node, quoting paths with spaces.
 
 ```text
 Program     C:\Windows\System32\wsl.exe
@@ -36,7 +36,7 @@ For continuous participation, use the registration script from an elevated Power
 .\examples\windows\register-wsl.ps1 -Distribution Ubuntu -LinuxUser root -Updater /opt/nodely-updater/updater.sh -Config /etc/nodely-updater/node.json -LogFile /var/log/nodely-updater.log
 ```
 
-The script registers an hourly update task and a second task that keeps a foreground WSL client open as the Linux user `nobody`. The latter starts at registration and Windows startup. Use `wsl.exe --list --running` from Windows to check the distro without waking it. On the Windows 11 acceptance host the standalone validator kept its PID and advanced 27 rounds after its scheduled no-op and 70 seconds without interactive clients. [Windows acceptance results](tests/results/windows-x64-2026-12-05.txt)
+The script registers a five-minute update task and a second task that keeps a foreground WSL client open as the Linux user `nobody`. The latter starts at registration and Windows startup. Use `wsl.exe --list --running` from Windows to check the distro without waking it. On the Windows 11 acceptance host the standalone validator kept its PID and advanced 27 rounds after its scheduled no-op and 70 seconds without interactive clients. [Windows acceptance results](tests/results/windows-x64-2026-12-05.txt)
 
 ## macOS launchd
 
@@ -51,7 +51,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/org.nodely.updater.plist
 sudo launchctl print system/org.nodely.updater
 ```
 
-Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and hourly. The updater waits a stable host-specific interval of up to 50 minutes before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. Native macOS service activation remains a host-acceptance item. [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
+Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and every five minutes. The updater waits a stable host-specific interval of up to 290 seconds before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. Native macOS service activation remains a host-acceptance item. [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
 
 ## Native Windows FUNC
 
