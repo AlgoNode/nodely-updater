@@ -21,6 +21,19 @@ export class Updater extends Contract {
 
   approvalProgram(): boolean {
     assert(Txn.rekeyTo === Global.zeroAddress, 'unexpected rekey')
+    // Check arity before the ABI decoder reads any arguments beyond the selector.
+    const n = Txn.numAppArgs
+    if (n > 0) {
+      const selector = Txn.applicationArgs(0)
+      let expected: uint64 = 3 // create, removeRelease, replaceAdmins, rotateGuardian
+      if (selector.equals(arc4.methodSelector(Updater.prototype.gate))) expected = 5
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.cancel))) expected = 1
+      assert(n === expected, 'wrong argument count')
+    }
     return super.approvalProgram()
   }
 
@@ -60,7 +73,9 @@ export class Updater extends Contract {
 
   private adminSeat(): uint64 {
     for (const i of urange(this.seats.value)) {
-      if (op.AppGlobal.getBytes(seatKey('a', i)).equals(Txn.sender.bytes)) return i
+      const [address, present] = op.AppGlobal.getExBytes(0, seatKey('a', i))
+      assert(present, 'missing admin seat')
+      if (address.equals(Txn.sender.bytes)) return i
     }
     assert(false, 'not a current admin')
   }
