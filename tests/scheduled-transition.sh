@@ -3,7 +3,7 @@
 # authorization. The actual tar and all updater verification still run.
 prepare_transition() {
     case $transition in
-      cancel|pause|withdraw|replace|overrun|long-run|cohost|rotate|expire)
+      cancel|pause|withdraw|replace|overrun|long-run|diverge|cohost|rotate|expire)
         mkdir -p "$lab/interpose"
         cat > "$lab/interpose/tar" <<'SH'
 #!/bin/bash
@@ -15,6 +15,7 @@ exec /usr/bin/tar "$@"
 SH
         chmod 755 "$lab/interpose/tar"
         printf '[Service]\nEnvironment=PATH=%s/interpose:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' "$lab" > "$dir/$name.service.d/transition.conf";;
+      recovery) printf '[Service]\nEnvironment=PATH=%s/interpose:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' "$lab" > "$dir/$name.service.d/transition.conf";;
       future|missed|suspend|'') ;;
       *) echo "Unknown transition $transition" >&2; return 2;;
     esac
@@ -60,6 +61,7 @@ verify_transition() {
             goal clerk sign -i "$lab/rotate.tx" -o "$lab/rotate.signed"
             goal clerk rawsend -f "$lab/rotate.signed"
             ;;
+          diverge) touch "$lab/diverge";;
           long-run)
             first_run=$(systemctl --user show -p InvocationID --value "$name.service")
             [[ $first_run =~ ^[0-9a-f]{32}$ ]]
@@ -71,6 +73,7 @@ verify_transition() {
         touch "$lab/release-staging"
         expect='authorization or installation changed during staging'
         if [[ $transition == replace || $transition == cohost ]]; then expect='booking changed during staging'; fi
+        if [[ $transition == diverge ]]; then expect='disagree on the block hash'; fi;;
     esac
     wait_result "$expect"
     if [[ $transition == long-run ]]; then

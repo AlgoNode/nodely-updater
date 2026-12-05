@@ -16,12 +16,13 @@ echo "d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  $new" | 
 lab=$(mktemp -d)
 net=$lab/net
 export ALGORAND_DATA=$net/Primary
-transition=${NODEUP_TEST_TRANSITION:-}
+transition=${NODEUP_TEST_TRANSITION:-}; relays=()
 updater=$root/updater.sh
 source "$root/tests/scheduled-transition.sh"
 name=nodeup-booked-${lab##*.}
 dir=${XDG_RUNTIME_DIR:?}/systemd/user
 cleanup() {
+    for child in "${relays[@]}"; do kill "$child" 2>/dev/null || :; done
     systemctl --user stop "$name.timer" "$name.service" >/dev/null 2>&1 || :
     rm -f "$dir/$name.timer" "$dir/$name.service" "$dir/$name.service.d/goal.conf" "$dir/$name.service.d/transition.conf"
     rmdir "$dir/$name.service.d" 2>/dev/null || :
@@ -53,6 +54,7 @@ admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 goal clerk send -f "$owner" -t "$admin" -a 1000000 >/dev/null
 roster=$(jq -cn --args '$ARGS.positional' "$owner" "$admin" "$third")
+node_args=()
 app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64)void' \
    --arg "$roster" --arg "\"$owner\"" --arg 0 --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
    --extra-pages 1 --global-ints 5 --global-byteslices 24 --local-ints 2 --local-byteslices 4 --fee 20000 | awk '/Created app with app index/{print $NF}')
@@ -62,7 +64,10 @@ goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null
 goal app optin --app-id "$app" --from "$owner" >/dev/null
 source "$root/tests/governance.sh"
 genesis=$(api /versions | jq -er .genesis_hash_b64)
-"$updater" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid > "$lab/config"
+if [[ $transition == recovery || $transition == diverge ]]; then
+    source "$root/tests/recovery-scheduled.sh"; recovery_fixture
+fi
+"$updater" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid "${node_args[@]}" > "$lab/config"
 url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
 "$root/release.sh" "$new" --version 5.1.1 --platform linux-amd64-archive --url "$url" --output "$lab/catalog" > "$lab/args"
 mkdir -p "$lab/state/cache"
@@ -110,7 +115,7 @@ else
     deadline=$((start+900))
 fi
 echo "${3:-booked} grant start=$start end=$end reserved=$weight at $(date +%s), PID $pid"
-if [[ -n $transition ]]; then verify_transition; exit; fi
+if [[ -n $transition && $transition != recovery ]]; then verify_transition; exit; fi
 while [[ $(date +%s) -lt $start ]]; do [[ $(cat "$ALGORAND_DATA/algod.pid") == "$pid" ]]; sleep 1; done
 while (( $(date +%s)<deadline )); do
     if journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'Verified the installed daemon and advancing ledger' >/dev/null; then break; fi
@@ -125,6 +130,13 @@ actual=$(journalctl --user -u "$name.service" -o short-unix --no-pager | awk '/S
 ((actual>=start && (end==0 || actual<end)))
 [[ $(cat "$ALGORAND_DATA/algod.pid") != "$pid" ]]
 [[ $(sha256sum "$lab/bin/algod" | cut -d' ' -f1) == "$(awk '/^algod /{print $2}' "$lab/args")" ]]
+if [[ $transition == recovery ]]; then
+    for provider in primary secondary; do
+        [[ $(grep -c '/hash$' "$lab/$provider.requests") -ge 2 ]]
+        grep -Fq "/v2/applications/$app" "$lab/$provider.requests"
+    done
+    journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'consulting both mainnet recovery endpoints'
+fi
 "$updater" apply "$lab/config" | tee "$lab/repeat-poll"
 grep -Fq 'already installed' "$lab/repeat-poll"
 echo "PASS $HOSTNAME: ${3:-booked} grant ($weight millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1"
