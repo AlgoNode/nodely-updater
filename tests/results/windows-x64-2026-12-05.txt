@@ -91,3 +91,13 @@ PASS Nodeup-QA-Alma-NoInit rpm goal
 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
 Genesis hash: EDHSOCQGqi689vns8I/FGXf9lVQRnOIRy2upLvOc+6A=
 algorand-5.1.1-1.x86_64
+
+W6 Ubuntu 24.04 without systemd. The DEB transaction ran as root and goal controlled the private daemon as algorand.
+Closed gate PID=1574 rounds=16..20 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=x4T8dhzVnufMlX9+AgGGayy/WzEC5cJnKPWNgIxwCTo= external_requests=0
+Verified dry run PID=1574 rounds=62..76
+2026-12-05T00:16:42Z Approved daemon already installed
+Upgraded PID=6220 round=89 participation_keys=preserved config=preserved noop_pid=6220
+PASS Nodeup-QA-Ubuntu-NoInit deb goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: x4T8dhzVnufMlX9+AgGGayy/WzEC5cJnKPWNgIxwCTo=
