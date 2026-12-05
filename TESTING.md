@@ -158,6 +158,8 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | W9 | Ubuntu archive with systemd | ✓ | The persistent in-distro timer installed the approved archive and its service exited 0. |
 | W10 | Dedicated Linux FUNC with systemd in WSL | ✓ | FUNC 5.5.4 created the Ubuntu unit and ran the daemon as `func-node`. An AlmaLinux service-layout run also passed. |
 
+A separate ordinary-user Ubuntu systemd timer exercised the `goal` controller. It refused the default service cleanup mode. With the shipped `KillMode=process` drop-in, the upgrade succeeded and the new PID continued producing blocks 30 seconds after the job exited. [Timer test](tests/goal-timer.sh)
+
 The outstanding physical-host test is a missed hourly tick during sleep and catch-up after wake. Reboot with a pending journal was exercised on December 4. [December 4 console evidence](tests/results/windows-x64-2026-12-04.txt)
 
 #### Fault and recovery coverage

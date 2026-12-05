@@ -262,3 +262,17 @@ PASS private consensus resumed rounds=291..358 tip_age=70s
 2026-12-05T00:41:20Z Approved daemon already installed
 PASS running PID=201 start=13486 round=360 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
 PASS W8 Windows scheduled apply refused the stale private ledger after cold startup, then exited 0 after consensus resumed
+
+WSL Ubuntu ordinary-user systemd timer driving goal. An earlier runner exited during fresh private-key generation. This run used three private validator accounts and a 6,000-round key range. The default service cleanup mode was refused with the old daemon running. With the shipped KillMode=process drop-in the user timer upgraded 5.0.5 to 5.1.1. The test checked identical PID and advancing rounds 30 seconds after service exit.
+Closed gate PID=818 rounds=13..14 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=zJbA3vpQy3EkyeJDAasO1E3m05AaE4Rw536dZgLa1/M= external_requests=0
+Verified dry run PID=818 rounds=50..53
+2026-12-05T00:44:07Z Stopped: scheduled goal controller requires KillMode=process in the updater service
+Dec 05 01:44:07 Domowy bash[4103]: 2026-12-05T00:44:07Z Stopped: scheduled goal controller requires KillMode=process in the updater service
+Dec 05 01:44:49 Domowy bash[4179]: 2026-12-05T00:44:49Z Verified the installed daemon and advancing ledger
+Dec 05 01:44:49 Domowy systemd[899]: Finished nodely-updater-test-4085.service - Apply validator-authorized Algorand node update.
+2026-12-05T00:44:49Z Verified the installed daemon and advancing ledger
+Upgraded PID=5016 round=70 participation_keys=preserved config=preserved noop_pid=5016
+PASS Nodeup-QA-Ubuntu archive goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
+Genesis hash: zJbA3vpQy3EkyeJDAasO1E3m05AaE4Rw536dZgLa1/M=
