@@ -158,6 +158,10 @@ if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
             --box "b64:$(release_box "${target#b64:}")" --fee 20000 --sign --out "$lab/withdraw-$voter.tx"
     done
 fi
+if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
+    source "$src/tests/swap-interruption.sh"
+    interrupt_swap apply 'Previous installation restored' swapping
+fi
 if [[ ${NODEUP_TEST_STOP_BEFORE_PACKAGE:-0} == 1 ]]; then
     [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]
     NODEUP_TEST_RECOVERY_MESSAGE='Previous installation restored' bash "$src/tests/system-timer.sh" "$lab/node.json"
@@ -189,7 +193,11 @@ echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserve
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
     method "$val" 'cancel()void'
-    poll rollback | grep -F 'Previous installation restored'
+    if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
+        interrupt_swap rollback 'Previous installation restored' rollback-swapping
+    else
+        poll rollback | grep -F 'Previous installation restored'
+    fi
     [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     goal node status
     poll apply | grep 'No currently'
