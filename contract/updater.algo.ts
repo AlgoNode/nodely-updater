@@ -1,7 +1,9 @@
 import {
   arc4, abimethod, baremethod, contract, Contract, Global, GlobalState, Txn,
-  Bytes, bytes, uint64, urange, op, assert, emit, ensureBudget,
+  Bytes, bytes, uint64, urange, op, assert, emit, Account, BigUint,
 } from '@algorandfoundation/algorand-typescript'
+
+import { allocate, budget, refund, stakeUnits } from './calendar.algo'
 
 type Roster = arc4.DynamicArray<arc4.Address>
 
@@ -9,7 +11,7 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 24, globalUints: 4, localBytes: 2, localUints: 2 } })
+@contract({ name: 'Updater', avmVersion: 11, stateTotals: { globalBytes: 24, globalUints: 4, localBytes: 4, localUints: 2 } })
 export class Updater extends Contract {
   seats = GlobalState<uint64>({ key: 'seats' })
   guardian = GlobalState<bytes>({ key: 'guardian' })
@@ -32,6 +34,7 @@ export class Updater extends Contract {
                selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
       else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.cancel))) expected = 1
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 7
       assert(n === expected, 'wrong argument count')
     }
     return super.approvalProgram()
@@ -41,7 +44,7 @@ export class Updater extends Contract {
   create(admins: Roster, guardian: arc4.Address): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
-      Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
+      Txn.localNumByteSlice === 4 && Txn.localNumUint === 2, 'invalid schema')
     this.guardian.value = guardian.bytes
     this.consent.value = Txn.txId
     this.seats.value = 0
@@ -56,7 +59,7 @@ export class Updater extends Contract {
     assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
     for (const i of urange(n)) {
       // The deployer or voters can supply the addresses in any order.
-      ensureBudget(450)
+      budget(450)
       const address = admins.at(i).bytes
       assert(!address.equals(Global.zeroAddress.bytes), 'zero admin')
       for (const j of urange(i)) {
@@ -84,11 +87,13 @@ export class Updater extends Contract {
   // selector; the sequence and exact payload travel in every signed vote.
   private majority(sequence: uint64, payload: bytes): boolean {
     assert(sequence === this.sequence.value, 'stale governance sequence')
+    budget(800)
     const seat = this.adminSeat()
     const ballot = op.sha256(Txn.applicationArgs(0).concat(op.itob(sequence)).concat(payload))
     op.AppGlobal.put(seatKey('v', seat), ballot)
     let votes: uint64 = 0
     for (const i of urange(this.seats.value)) {
+      budget(200)
       const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
       if (present && choice.equals(ballot)) votes++
     }
@@ -171,14 +176,71 @@ export class Updater extends Contract {
     assert(Txn.numAppArgs === 0, 'unexpected membership arguments')
   }
 
-  @abimethod()
-  gate(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): void {
+  private approval(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): bytes {
     assert(this.cycle.value % 2 === 0, 'paused')
-    assert(until > Global.round && until <= Global.round + 30000, 'invalid expiry')
+    assert(until > Global.round && until <= Global.round + 60000, 'invalid expiry')
     const [approval, exists] = op.Box.get(Bytes('t').concat(target))
     assert(exists && approval.length === 64, 'unknown release')
     assert(op.extract(approval, 0, 32).equals(approvalId), 'release approval changed')
     assert(this.consent.value.equals(consent), 'consent predates resume')
+    return approval
+  }
+
+  // Account bytes in ascending unsigned order. Every additional native account
+  // must explicitly delegate this exact membership and signer before booking.
+  private weight(members: bytes): uint64 {
+    assert(members.length !== 0 && members.length % 32 === 0, 'invalid membership')
+    const delegation = Txn.sender.bytes.concat(op.sha256(members))
+    let previous: bytes = Bytes('')
+    let total: uint64 = 0
+    let hasOwner = false
+    for (const i of urange(members.length / 32)) {
+      budget(350)
+      const member = op.extract(members, i * 32, 32)
+      assert(i === 0 || BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
+      previous = member
+      const account = Account(member)
+      if (account === Txn.sender) hasOwner = true
+      else {
+        const [grant, exists] = op.AppLocal.getExBytes(account, 0, Bytes('delegate'))
+        assert(exists && grant.equals(delegation), 'missing member delegation')
+      }
+      const [balance, online] = op.VoterParams.voterBalance(account)
+      if (online) total += balance
+    }
+    assert(hasOwner, 'signer outside membership')
+    return stakeUnits(total, op.onlineStake())
+  }
+
+  @abimethod()
+  delegate(owner: arc4.Address, scope: bytes<32>): void {
+    op.AppLocal.put(Txn.sender, Bytes('delegate'), owner.bytes.concat(scope))
+  }
+
+  // The receipt survives close-out/clear. Replacing a future booking returns
+  // its capacity atomically. An already opened slot stays charged for the hour.
+  private window(id: bytes, members: bytes, weight: uint64, requested: uint64, target: bytes): bytes {
+    const key = Bytes('b').concat(id)
+    const [old, exists] = op.Box.get(key)
+    if (exists) refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
+    let start: uint64 = Global.latestTimestamp
+    let end: uint64 = 0
+    if (weight > 10000) {
+      start = allocate(weight, requested)
+      end = start + 300
+      op.Box.put(key, op.itob(start).concat(op.itob(weight)))
+    } else {
+      assert(requested === 0, 'small nodes use earliest start')
+      if (exists) op.Box.delete(key)
+      start += op.extractUint64(op.sha256(id.concat(target)), 0) % 300
+    }
+    return op.sha256(members).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight))
+  }
+
+  private native(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, requested: uint64): void {
+    const approval = this.approval(target, approvalId, consent, until)
+    const permit = this.window(Txn.sender.bytes, members, this.weight(members), requested, target)
+    op.AppLocal.put(Txn.sender, Bytes('permit'), permit)
     op.AppLocal.put(Txn.sender, Bytes('target'), target)
     op.AppLocal.put(Txn.sender, Bytes('approval'), approval)
     op.AppLocal.put(Txn.sender, Bytes('until'), until)
@@ -187,7 +249,28 @@ export class Updater extends Contract {
   }
 
   @abimethod()
+  gate(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): void {
+    this.native(target, approvalId, consent, until, Txn.sender.bytes, 0)
+  }
+
+  @abimethod()
+  bookNative(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, requested: uint64): void {
+    this.native(target, approvalId, consent, until, members, requested)
+  }
+
+  private cancelBooking(id: bytes): void {
+    const key = Bytes('b').concat(id)
+    const [old, exists] = op.Box.get(key)
+    if (exists) {
+      refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
+      op.Box.delete(key)
+    }
+  }
+
+  @abimethod()
   cancel(): void {
+    this.cancelBooking(Txn.sender.bytes)
+    op.AppLocal.delete(Txn.sender, Bytes('permit'))
     op.AppLocal.delete(Txn.sender, Bytes('target'))
     op.AppLocal.delete(Txn.sender, Bytes('approval'))
     op.AppLocal.delete(Txn.sender, Bytes('until'))
