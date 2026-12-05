@@ -23,6 +23,8 @@ if [[ $(jq -r .controller "$config") == goal ]]; then
 fi
 if [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 ]]; then prepare_package_interruption; fi
 systemctl daemon-reload
+# A prior invocation can have failed before this timer was installed.
+systemctl reset-failed "$name.service"
 since=$(date +%s)
 systemctl enable --now "$name.timer"
 if [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 ]]; then interrupt_package; fi
