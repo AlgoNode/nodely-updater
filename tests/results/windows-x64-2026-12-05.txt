@@ -276,3 +276,20 @@ PASS Nodeup-QA-Ubuntu archive goal
 37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
 Genesis hash: zJbA3vpQy3EkyeJDAasO1E3m05AaE4Rw536dZgLa1/M=
+
+W10 dedicated Linux FUNC recovery using the manager-created unit and its func-node service account. An earlier AlmaLinux worker exited before confirming these faults. On the manager-created Ubuntu installation the unit started automatically when WSL woke, so the first stopped-unit precondition declined. The test stopped the identified private service, preserved the previous ledger and used a fresh 5.0.4 private ledger. Required-signature and authorization refusals preceded shutdown. The worker was killed after replacing algod during the swap. The normal updater recovered the original binary, then installed 5.0.5. After gate cancellation, explicit rollback restored 5.0.4 and the ledger reached round 97.
+Closed gate PID=540 rounds=16..17 sha256=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 genesis=0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI= external_requests=0
+PASS func arch refused before stop PID=540
+PASS func downgrade refused before stop PID=540
+PASS func unsigned official archive refused under required signature policy PID=540
+PASS func on-chain revocation during staging preserved PID=540
+Verified dry run PID=540 rounds=78..81
+2026-12-05T00:47:32Z Previous installation restored
+PASS func real partial archive swap recovered, restored original digest 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:48:02Z Approved daemon already installed
+Upgraded PID=8471 round=91 participation_keys=preserved config=preserved noop_pid=8471
+2026-12-05T00:48:21Z Previous installation restored
+Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
+Last committed block: 97
+Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
+PASS manager-created W10 real dedicated Linux FUNC partial swap, successful upgrade and explicit rollback
