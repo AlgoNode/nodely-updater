@@ -234,7 +234,9 @@ export class Updater extends Contract {
     let start: uint64 = Global.latestTimestamp
     let end: uint64 = 0
     if (weight > 10000) {
-      start = allocate(weight, requested)
+      const reservation = allocate(weight, requested)
+      start = reservation[0]
+      weight = reservation[1]
       end = start + 300
       op.Box.put(key, op.itob(start).concat(op.itob(weight)))
     } else {

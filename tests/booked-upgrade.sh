@@ -70,7 +70,7 @@ method_refs "$owner" "$gate_abi" "${args[@]}"
 goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
 receipt=$(api "/v2/accounts/$owner/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes')
 read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[32:]))' "$receipt")
-((weight>=59999 && weight<=60001 && end==start+300))
+((weight>=60058 && weight<=60063 && end==start+300))
 echo "6% owner booked $start..$end at $(date +%s), PID $pid"
 while [[ $(date +%s) -lt $start ]]; do [[ $(cat "$ALGORAND_DATA/algod.pid") == "$pid" ]]; sleep 1; done
 while (( $(date +%s)<end+180 )); do

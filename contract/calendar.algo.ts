@@ -32,7 +32,7 @@ export function stakeUnits(amount: uint64, supply: uint64): uint64 {
 
 // Returns the UTC start of a five-minute window. requested is an aligned UNIX
 // timestamp, or zero for first available. An explicit request never silently moves.
-export function allocate(weight: uint64, requested: uint64): uint64 {
+export function allocate(weight: uint64, requested: uint64): readonly [uint64, uint64] {
   assert(weight > 10000 && weight <= 100000, 'node exceeds hourly capacity')
   const now = Global.latestTimestamp
   const first: uint64 = now / 300 + 1
@@ -51,6 +51,11 @@ export function allocate(weight: uint64, requested: uint64): uint64 {
     let total: uint64 = 0
     if (live) total = op.extractUint64(table, offset + 8)
     if (total + weight <= 100000) {
+      // Rewards may accrue between the agreement balance round and activation.
+      // Charge up to 0.1% additional relative weight against actual free capacity.
+      const withGrowth: uint64 = weight + (weight + 999) / 1000
+      const available: uint64 = 100000 - total
+      const charge: uint64 = withGrowth < available ? withGrowth : available
       // Minimize overlap with starts in the neighboring 45 minutes on either
       // side, even across UTC hour boundaries. Prefer an empty bucket on ties.
       let best: uint64 = 0
@@ -67,9 +72,9 @@ export function allocate(weight: uint64, requested: uint64): uint64 {
       }
       assert(best !== 0, 'no future window')
       if (!live) op.Box.replace(key, offset, op.itob(hour).concat(op.bzero(rowSize - 8)))
-      op.Box.replace(key, offset + 8, op.itob(total + weight))
-      op.Box.replace(key, offset + 16 + (best % 12) * 8, op.itob(used(table, best) + weight))
-      return best * 300
+      op.Box.replace(key, offset + 8, op.itob(total + charge))
+      op.Box.replace(key, offset + 16 + (best % 12) * 8, op.itob(used(table, best) + charge))
+      return [best * 300, charge]
     }
     assert(requested === 0, 'requested hour full')
     hour++
