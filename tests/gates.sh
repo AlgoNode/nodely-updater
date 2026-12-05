@@ -23,9 +23,10 @@ first_offline=false; second_fault=; local_catchup=0; account_status=Online
 local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
 public_api() { fixture_api "$recovery_endpoint" "$@"; }
+fixture_dir=$tmp
 fixture_api() {
     local source=$1 route=$2 out=$3 r=10 stalled=$local_stalled age=$local_age network=$genesis
-    echo "$source $route" >> "$tmp/requests"
+    echo "$source $route" >> "$fixture_dir/requests"
     if [[ $source != local ]]; then
         [[ $route != /v2/participation ]] || die 'participation requested remotely'
         stalled=$public_stalled; age=0; network=$remote_genesis
@@ -41,8 +42,8 @@ fixture_api() {
             round) r=11;;
         esac
     fi
-    local view="$tmp/case"
-    if [[ $source == "${recovery_endpoints[1]}" && -f $tmp/second-view ]]; then view="$tmp/second-view"; fi
+    local view="$fixture_dir/case"
+    if [[ $source == "${recovery_endpoints[1]}" && -f $fixture_dir/second-view ]]; then view="$fixture_dir/second-view"; fi
     case $route in
         /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
@@ -55,9 +56,10 @@ fixture_api() {
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
-            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" '
+            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
               [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} |
+              {address:$a,round:10,status:$status,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
+              (if $status=="Offline" then $suspended[0] else {} end) |
               if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
               elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
               elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
@@ -90,6 +92,33 @@ local_catchup=100; account_status=Offline
 decision
 [[ $target == "$(printf '%064d' 0)" ]]
 for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done
+# Retained voting metadata on a suspended account cannot supply local keys or a missing gate.
+for missing in accounts keys; do
+    jq --arg field "$missing" '.base | if $field=="keys" then .keys=[] else .accounts={} end' "$root/tests/fixtures/gates.json" > "$tmp/case"
+    decision
+    [[ -z $target ]]
+done
+jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
+# Both snapshots must be in flight before either provider releases its response.
+# This reproduces a common round that closes before serial reads could finish.
+(
+    # shellcheck disable=SC2329 # Called by both snapshot workers in decision.
+    public_api() {
+        local mine=first peer=second i
+        if [[ $1 == /versions ]]; then
+            if [[ $recovery_endpoint == "${recovery_endpoints[1]}" ]]; then mine=second; peer=first; fi
+            : > "$fixture_dir/$mine-started"
+            for ((i=0;i<100;i++)); do
+                [[ ! -f $fixture_dir/$peer-started ]] || break
+                sleep 0.1
+            done
+            [[ -f $fixture_dir/$peer-started ]] || die 'missed common provider window'
+        fi
+        fixture_api "$recovery_endpoint" "$@"
+    }
+    decision
+    [[ $target == "$(printf '%064d' 0)" ]]
+)
 first_offline=true
 if (decision) > "$tmp/result" 2>&1; then die 'accepted unavailable first endpoint'; fi
 grep -Fq 'first endpoint unavailable' "$tmp/result"
