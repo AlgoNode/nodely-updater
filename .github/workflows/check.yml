@@ -7,6 +7,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Reproduce immutable application programs and ARC-56 specification
+        working-directory: contract
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          python3 artifacts.py --check
       - name: Install pinned Algorand tools
         run: |
           cd "$RUNNER_TEMP"
