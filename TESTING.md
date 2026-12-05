@@ -148,7 +148,7 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | ID | Installation and controller | December 5 lifecycle | Additional evidence |
 |---|---|---|---|
 | W1 | Native Windows FUNC 5.5.4 service | ✓ Default and relocated roots | Manual and notify modes, compatible rollback, three interrupted phases, SYSTEM task overlap and log rotation. |
-| W2 | Ubuntu DEB with NodeKit | ✓ Warm and cold | Windows Task Scheduler woke the stopped distro and upgraded a FUNC-adopted installation through NodeKit and dpkg. |
+| W2 | Ubuntu DEB with NodeKit | ✓ Warm and cold | Windows Task Scheduler woke the stopped distro and upgraded a FUNC-adopted installation through NodeKit and dpkg. A second cold run refused a stale ledger and succeeded once local blocks were fresh. |
 | W3 | AlmaLinux RPM with NodeKit | ✓ Warm and cold | Verified the signed RPM and installed version. The scheduled no-op kept the same daemon PID after a cold upgrade. |
 | W4 | Ubuntu DEB with a named systemd unit | ✓ | APT refused an extra package removal. Recovery retained the journal for an unpacked DEB and completed after configuration. |
 | W5 | AlmaLinux RPM with systemd | ✓ | Dependency refusal kept the old PID. A subsequent apply recovered an interrupted installation. |
