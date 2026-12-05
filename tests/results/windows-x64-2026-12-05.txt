@@ -247,3 +247,18 @@ PASS WSL current-source tests/configure.sh
 PASS WSL current-source tests/gates.sh
 PASS compiled approval program matches pinned test bytes
 PASS compiled clear program matches pinned test bytes
+
+W8 scheduled cold-start sync refusal on the same Ubuntu archive ledger. A real algod follower booted with an old block header. The first experiment retried immediately after a new local block and the scheduled poll correctly declined again while the header timestamp was stale. The completed run restored the original private consensus configuration, waited for the confirmed header age to fall below 75 seconds and triggered the same Windows task.
+2026-12-05T00:37:59Z Stopped: stale ledger
+Last committed block: 291
+Genesis hash: p+Nf1r2d5I3IYjx9PEyYMQp1yrGCApQtR8UoQUobqio=
+PASS live cold follower PID=17 round=291 tip_age=1549s journal=absent
+Waiting for a fresh local block: round=291 tip_age=1551s
+Waiting for a fresh local block: round=304 tip_age=1267s
+Waiting for a fresh local block: round=319 tip_age=936s
+Waiting for a fresh local block: round=333 tip_age=629s
+Waiting for a fresh local block: round=349 tip_age=273s
+PASS private consensus resumed rounds=291..358 tip_age=70s
+2026-12-05T00:41:20Z Approved daemon already installed
+PASS running PID=201 start=13486 round=360 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS W8 Windows scheduled apply refused the stale private ledger after cold startup, then exited 0 after consensus resumed

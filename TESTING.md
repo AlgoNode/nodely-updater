@@ -154,7 +154,7 @@ The lifecycle column covers closed-gate behavior, an authorized dry run, the exa
 | W5 | AlmaLinux RPM with systemd | ✓ | Dependency refusal kept the old PID. A subsequent apply recovered an interrupted installation. |
 | W6 | Ubuntu DEB with `goal`, without systemd | ✓ | Root installed the package and controlled the daemon as `algorand`. |
 | W7 | AlmaLinux RPM with `goal`, without systemd | ✓ | Verified the new RPM version and daemon digest. |
-| W8 | Ubuntu archive with owner-run `goal`, without systemd | ✓ Cold | Same process after a scheduled no-op and 70 seconds without interactive clients. Scheduled stale-ledger refusal is pending. |
+| W8 | Ubuntu archive with owner-run `goal`, without systemd | ✓ Cold | The scheduled poll refused a 1,549-second-old tip. It succeeded after the local chain became fresh. The upgraded process also survived 70 seconds without interactive clients. |
 | W9 | Ubuntu archive with systemd | ✓ | The persistent in-distro timer installed the approved archive and its service exited 0. |
 | W10 | Dedicated Linux FUNC with systemd in WSL | ✓ | FUNC 5.5.4 created the Ubuntu unit and ran the daemon as `func-node`. An AlmaLinux service-layout run also passed. |
 
