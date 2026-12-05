@@ -1,6 +1,6 @@
 # Nodely Updater
 
-An hourly shell updater for Algorand validators. A majority of the current admin seats approves release digests on-chain. A validator signs an application call selecting one of those digests. A host holding the in-range participation key pair currently registered for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine. The release authority and validator can both sign with native Falcon-1024 (`f1`), including through a rekeyed account. [Native F1 signing](OPERATIONS.md#sign-contract-transactions-with-native-f1)
+A shell updater that polls every five minutes for Algorand validators. A majority of the current admin seats approves release digests on-chain. A validator signs an application call selecting one of those digests. A host holding the in-range participation key pair currently registered for that account can then install that exact release. The polling host needs its local algod API token and installation privileges. The validator can sign from a different machine. The release authority and validator can both sign with native Falcon-1024 (`f1`), including through a rekeyed account. [Native F1 signing](OPERATIONS.md#sign-contract-transactions-with-native-f1)
 
 ## How your node decides what to install
 
@@ -21,11 +21,11 @@ These checks establish who published the bytes and who authorized their installa
 
 ## Operator quick start
 
-Setup and hourly polling require no Python installation. The Unix entry point is `updater.sh`. Native Windows uses `updater.ps1`.
+Setup and scheduled polling require no Python installation. The Unix entry point is `updater.sh`. Native Windows uses `updater.ps1`.
 
 1. Deploy or select the immutable application on your network. Obtain its app ID, creator address, network genesis hash and an HTTPS manifest mirror through your own trusted channel. See [application and release operations](OPERATIONS.md).
 2. On Linux, WSL and macOS copy `updater.sh`, `release-sources.json` and `lib/` into the same administrator-controlled directory. The script runs under Bash 3.2+ and uses `jq` 1.6+, curl, OpenSSL, tar, gzip and standard OS utilities. Linux uses `flock`, and macOS uses `shlock` and `lsof`. On native Windows copy `updater.ps1`, `release-sources.json` and the adjacent `lib/` directory and run with Windows PowerShell 5.1+. DEB and RPM installations also use their existing package tools and GnuPG. The updater can retrieve a missing package signing key from Algorand’s configured HTTPS key endpoint.
-3. Identify the **data directory for the running service**. Select the corresponding adapter below. Remove overlapping hourly update jobs and exclude Algorand from unattended package upgrades. On Debian, add `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` to `/etc/apt/apt.conf.d/99-nodely-updater`. In FUNC choose its notification/manual update mode. An independent updater can otherwise change the same executables without consulting the contract.
+3. Identify the **data directory for the running service**. Select the corresponding adapter below. Remove overlapping update jobs and exclude Algorand from unattended package upgrades. On Debian, add `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` to `/etc/apt/apt.conf.d/99-nodely-updater`. In FUNC choose its notification/manual update mode. An independent updater can otherwise change the same executables without consulting the contract.
 4. Generate the configuration as the identity that will run the scheduled job. The generator checks the local API, contract, participation keys, live executable and service. The following example is for a NodeKit installation on Debian or Ubuntu. Replace the variables with your values. For a plain packaged systemd service omit the NodeKit option.
 
 ```sh
@@ -39,7 +39,7 @@ umask 077
 /opt/nodely-updater/updater.sh check /etc/nodely-updater/node.json
 ```
 
-5. Install the [hourly schedule](SCHEDULING.md). Use one configuration, scheduler and private state directory per binary installation. A gate opened just after a successful poll is picked up on the next hourly tick when the host is awake, the node is synchronized and the release can be verified. Downloads, installation and health verification take additional time.
+5. Install the [five-minute schedule](SCHEDULING.md). Use one configuration, scheduler and private state directory per binary installation. A gate opened just after a successful poll is picked up on the next five-minute tick when the host is awake, the node is synchronized and the release can be verified. Downloads, installation and health verification take additional time.
 
 Existing configurations can be reused. Previously approved manifests must satisfy the local source policy. For a manifest containing third-party artifact mirrors, replace those URLs, publish and approve the new manifest digest, then open a fresh validator gate. Complete any outstanding transaction with the version that created its journal before switching schedulers. The new scripts reject an unfamiliar journal format.
 
@@ -70,7 +70,7 @@ Dedicated native FUNC on Windows 11 x64 accepts GalaxyPay stable releases whose 
 
 The manual installation guide covers package managers, the official tarball/updater layout and Windows options. The software update guide describes the normal lifecycle for each manager. [Algorand installation guide](https://dev.algorand.co/nodes/installation/manual-installation/) · [Algorand software updates](https://dev.algorand.co/nodes/management/software-updates/)
 
-### What an hourly poll does
+### What a scheduled poll does
 
 - Checks that the configured live algod owns the API listener and uses numeric loopback with proxies and redirects disabled. Generated configurations follow port changes recorded in `algod.net`; an explicit URL pins the port. Checks genesis hash, catchup status, round age and recent block timestamp. The app ID, creator, approval program and clear program must match.
 - Enumerates all participation keys, deduplicates parent addresses and reads each account's app state. Expired and future participation intervals cannot authorize an upgrade. One eligible validator gate is sufficient for a shared node. Multiple different live targets block installation. Only the specific missing-account-app response counts as an absent opt-in.
@@ -78,7 +78,7 @@ The manual installation guide covers package managers, the official tarball/upda
 - Rechecks authorization, installed hash, running process and service immediately before stopping. A matching installed digest is a no-op. A version must strictly increase on the stable channel.
 - Journals the operation, installs, checks the exact digest on disk, reconciles service startup and verifies the expected build on the expected network across advancing rounds.
 
-`check` evaluates the same release and preflight checks while the daemon stays online. It writes staging/cache data and may refresh the pinned Homebrew tap and download cache. With a closed gate both commands return successfully without downloading a release. `apply` also resumes an interrupted transaction. Exit code 1 records a refusal or operational failure. Configure monitoring for consecutive nonzero exits and for a missing hourly run.
+`check` evaluates the same release and preflight checks while the daemon stays online. It writes staging/cache data and may refresh the pinned Homebrew tap and download cache. With a closed gate both commands return successfully without downloading a release. `apply` also resumes an interrupted transaction. Exit code 1 records a refusal or operational failure. Configure monitoring for consecutive nonzero exits and for a missing scheduled run.
 
 If the upgraded daemon responds but the updater cannot verify advancing, fresh rounds during its configured startup health window, the job logs the pre-upgrade round and the last fresh round it observed. Open the link in that message for interactive troubleshooting. [NoA agent](https://g.nodely.io)
 

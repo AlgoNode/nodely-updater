@@ -20,15 +20,15 @@ $wrapper=$Updater.Substring(0,$Updater.LastIndexOf('/')+1)+'examples/windows/wsl
 $apply=New-ScheduledTaskAction -Execute $wsl -Argument ('--distribution {0} --user {1} --exec /bin/bash "{2}" "{3}" "{4}" "{5}"' -f $Distribution,$LinuxUser,$wrapper,$Updater,$Config,$LogFile)
 $owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U
-$hourly=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes((Get-Random -Minimum 1 -Maximum 61)) -RepetitionInterval (New-TimeSpan -Hours 1)
+$pollTrigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes((Get-Random -Minimum 1 -Maximum 6)) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $holdSettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $applySettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 if ((Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) -or (Get-ScheduledTask -TaskName $keep -ErrorAction SilentlyContinue)) {
     throw "A scheduled task already exists for $Distribution"
 }
-Register-ScheduledTask -TaskName $keep -Action $hold -Trigger @((New-ScheduledTaskTrigger -AtStartup),$hourly) -Principal $principal -Settings $holdSettings | Out-Null
+Register-ScheduledTask -TaskName $keep -Action $hold -Trigger @((New-ScheduledTaskTrigger -AtStartup),$pollTrigger) -Principal $principal -Settings $holdSettings | Out-Null
 try {
-    Register-ScheduledTask -TaskName $name -Action $apply -Trigger $hourly -Principal $principal -Settings $applySettings | Out-Null
+    Register-ScheduledTask -TaskName $name -Action $apply -Trigger $pollTrigger -Principal $principal -Settings $applySettings | Out-Null
 } catch {
     Unregister-ScheduledTask -TaskName $keep -Confirm:$false
     throw
