@@ -23,13 +23,59 @@ fi
     ${release_args[@]+"${release_args[@]}"} > "$lab/args"
 target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest"{print $3}' "$lab/args")
 genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
-"$src/updater.sh" configure --data-dir "$data" --state-dir "$lab/state" --creator "$creator" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid "${config_args[@]}" > "$lab/node.json"
+round() { goal node status | awk '/Last committed block:/{print $NF}'; }
+advance() {
+    local baseline=$1 now
+    for _ in {1..30}; do
+        now=$(round)
+        if [[ $now =~ ^[0-9]+$ ]] && (( now > baseline )); then echo "$now"; return; fi
+        sleep 1
+    done
+    echo "Ledger stayed at $baseline" >&2; return 1
+}
+keys() {
+    local port
+    port=$(cat "$data/algod.net")
+    printf 'X-Algo-API-Token: %s\n' "$(cat "$data/algod.admin.token")" |
+        curl -q --noproxy '*' -fsS --header @- "http://127.0.0.1:${port##*:}/v2/participation" |
+        jq -ceS 'select(length>=2) | map({id,address,key}) | sort_by(.id)'
+}
+poll() { "$src/updater.sh" "$1" "$lab/node.json"; }
+initial_pid=$(cat "$data/algod.pid")
+initial_digest=$(sha256sum "$bin/algod" | cut -d' ' -f1)
+initial_round=$(round)
+initial_keys=$(keys)
+config_hash=$(sha256sum "$data/config.json")
+case $adapter in
+    deb) dpkg-query -W algorand;;
+    rpm) rpm -q algorand;;
+esac
 mkdir -p "$lab/state/cache"; chmod 700 "$lab/state"
+(
+    # Observe the closed gate before populating the release cache. Record any
+    # attempted HTTPS request even if the updater handles its transport error.
+    export NODELY_TEST_EXTERNAL_REQUEST="$lab/closed-gate-external"
+    # shellcheck disable=SC2329 # Invoked by the child updater process.
+    curl() {
+        local arg
+        for arg in "$@"; do
+            if [[ $arg == https://* ]]; then echo attempted >> "$NODELY_TEST_EXTERNAL_REQUEST"; return 1; fi
+        done
+        command curl "$@"
+    }
+    export -f curl
+    "$src/updater.sh" configure --data-dir "$data" --state-dir "$lab/state" --creator "$creator" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid "${config_args[@]}" > "$lab/node.json"
+    poll check | grep 'No currently'
+    poll apply | grep 'No currently'
+    [[ ! -e $NODELY_TEST_EXTERNAL_REQUEST ]]
+)
+closed_round=$(advance "$initial_round")
+[[ $(cat "$data/algod.pid") == "$initial_pid" ]]
+echo "Closed gate PID=$initial_pid rounds=$initial_round..$closed_round sha256=$initial_digest genesis=$genesis external_requests=0"
 for path in "$lab"/catalog/*.json "$artifact" "$artifact.sig"; do
     [[ -f $path ]] || continue
     sum=$(sha256sum "$path" | cut -d' ' -f1); cp "$path" "$lab/state/cache/$sum"
 done
-poll() { "$src/updater.sh" "$1" "$lab/node.json"; }
 call() { local acct=$1; shift; local args=(); for arg in "$@"; do args+=(--app-arg "$arg"); done; goal app call --app-id "$app" --from "$acct" "${args[@]}"; }
 for acct in "$val" "$val2"; do goal app optin --app-id "$app" --from "$acct"; done
 poll apply | grep 'No currently'
@@ -40,8 +86,6 @@ jq --arg k "linux-amd64-$adapter" '.artifacts[$k].urls+=["https://unlisted.inval
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
-initial_digest=$(sha256sum "$bin/algod" | cut -d' ' -f1)
-initial_pid=$(cat "$data/algod.pid")
 call "$creator" str:approve "$target" "$badarg"
 call "$val" str:gate "$target" "int:$expiry"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
@@ -59,13 +103,24 @@ call "$creator" str:approve "$other" "$manifest"; call "$val2" str:gate "$other"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'conflicting' "$lab/refusal"
 call "$val2" str:cancel
+before_check=$(round)
 poll check | grep 'ready to apply'
+after_check=$(advance "$before_check")
+[[ $(cat "$data/algod.pid") == "$initial_pid" ]]
+echo "Verified dry run PID=$initial_pid rounds=$before_check..$after_check"
 if [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
     bash "$src/tests/goal-timer.sh" "$lab/node.json"
 else
     poll apply | grep 'Verified the installed'
 fi
+updated_pid=$(cat "$data/algod.pid")
+[[ $updated_pid != "$initial_pid" && $(keys) == "$initial_keys" && $(sha256sum "$data/config.json") == "$config_hash" ]]
+[[ $(goal node status | awk '/Genesis hash:/{print $NF}') == "$genesis" ]]
+[[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$(awk '$1=="algod"{print $2}' "$lab/args")" ]]
+updated_round=$(advance "$after_check")
 poll apply | grep 'already installed'
+[[ $(cat "$data/algod.pid") == "$updated_pid" ]]
+echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
     call "$val" str:cancel
