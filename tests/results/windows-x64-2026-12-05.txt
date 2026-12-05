@@ -214,3 +214,22 @@ Genesis hash: M6imdA/oxJuNLxvSuxvdicbkVF0rh3DPlyMnwhVNi5M=
 Result=success
 ExecMainStatus=0
 2026-12-05T00:34:59Z Verified the installed daemon and advancing ledger
+
+W8 additional archive faults. The original owner-run 5.0.4 daemon refused the wrong architecture, a downgrade and an unsigned archive under a required-signature policy. It later exited with SIGILL before a planned on-chain cancellation. A first restart probe read the old endpoint. After waiting for the correct private daemon to advance, the following run canceled the gate on-chain while staging. A separate worker was killed immediately after replacing algod. The next unmodified apply recovered the original digest. A later upgrade and explicit rollback both completed.
+PASS archive arch refused before stop PID=251
+PASS archive downgrade refused before stop PID=251
+PASS archive unsigned official archive refused under required signature policy PID=251
+2026-12-05T00:32:24Z Stopped: authorization or installation changed during staging
+PASS archive on-chain revocation during staging preserved PID=32 digest=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:33:45Z Previous installation restored
+PASS archive real partial archive swap recovered, restored original digest 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:34:32Z Verified the installed daemon and advancing ledger
+2026-12-05T00:34:34Z Approved daemon already installed
+2026-12-05T00:34:59Z Previous installation restored
+PASS archive explicit rollback to 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 after upgrade PID=2859 round=199, restored round=204
+A separate non-systemd AlmaLinux archive upgrade and rollback also completed.
+Closed gate PID=5185 rounds=17..19 sha256=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 genesis=yb5IuR367X2c0IGsOIezrp4U0/ApWw+ejIfwdxA+Aro= external_requests=0
+Verified dry run PID=5185 rounds=64..74
+Upgraded PID=9196 round=85 participation_keys=preserved config=preserved noop_pid=9196
+2026-12-05T00:19:18Z Previous installation restored
+Genesis hash: yb5IuR367X2c0IGsOIezrp4U0/ApWw+ejIfwdxA+Aro=
