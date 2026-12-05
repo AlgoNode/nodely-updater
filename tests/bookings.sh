@@ -1,0 +1,130 @@
+#!/bin/bash
+# Real AVM execution on a disposable dev-mode network.
+set -Eeuo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+lab=$(mktemp -d)
+net=$lab/network
+export ALGORAND_DATA=$net/Node
+trap 'goal network stop -r "$net" >/dev/null 2>&1 || :; rm -rf "$lab"' EXIT
+cat > "$lab/template" <<'JSON'
+{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"Rest","Stake":86.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"Rest"}]}]}
+JSON
+goal network create --devMode -r "$net" -n calendar -t "$lab/template" >/dev/null
+algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
+goal network start -r "$net" >/dev/null
+endpoint=$(cat "$ALGORAND_DATA/algod.net")
+[[ $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
+api() { curl -q --noproxy '*' -fsS -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.token")" "http://$endpoint$1"; }
+addr() { jq -er --arg n "$1" '.alloc[]|select(.comment==$n)|.addr' "$ALGORAND_DATA/genesis.json"; }
+tiny=$(addr Tiny); large=$(addr Large); medium=$(addr Medium); two=$(addr Two); rest=$(addr Rest)
+source "$root/tests/governance.sh"
+roster=$(jq -cn --args '$ARGS.positional' "$tiny" "$medium" "$two")
+registry=$(goal app create --creator "$tiny" --approval-prog "$root/tests/fixtures/booking-registry.teal" --clear-prog "$root/contract/clear.teal" --global-byteslices 1 --global-ints 0 --local-ints 0 --local-byteslices 0 | awk '/Created app with app index/{print $NF}')
+pool=$(goal app info --app-id "$registry" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$tiny" -t "$pool" -a 2000000 >/dev/null
+vbox=b64:dgAAAAAAAAAB
+assign() {
+    goal app call --from "$tiny" --app-id "$registry" --app-arg str:set --app-arg "addr:$1" --app-arg "addr:$medium" --app-arg "int:$2" --box "$vbox" >/dev/null
+}
+assign "$tiny" "$registry"
+app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64)void' \
+    --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 5 --local-ints 2 --local-byteslices 4 \
+    --fee 20000 | awk '/Created app with app index/{print $NF}')
+app_state() { api "/v2/applications/$app"; }
+escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$tiny" -t "$escrow" -a 8000000 >/dev/null
+for addr in "$tiny" "$large" "$medium" "$two" "$rest"; do goal app optin --app-id "$app" --from "$addr" >/dev/null; done
+target=$(printf 'calendar test' | openssl dgst -sha256 -binary | openssl base64 -A)
+targ="\"$target\""
+call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goal app method --from "$sender" --app-id "$app" --method "$sig" --fee 100000 "${refs[@]}" "$@" > "$lab/result"; }
+for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ"; done
+approval=$(approval_arg "$target"); consent=$(consent_arg)
+book() {
+    local m
+    m=$(printf '%s======' "$1" | base32 -d | head -c 32 | openssl base64 -A)
+    call "$1" 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],uint64)void' --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg "\"$m\"" --arg "$2" --box str:calendar
+}
+deny() {
+    if "$@" > "$lab/deny" 2>&1; then echo "Unexpected acceptance: $*" >&2; exit 1; fi
+    grep -Eq 'logic eval error' "$lab/deny" || { cat "$lab/deny" >&2; exit 1; }
+}
+permit() {
+    api "/v2/accounts/$1/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes' |
+      python3 -c 'import base64,struct,sys; print(*struct.unpack(">QQQ",base64.b64decode(input())[32:]))'
+}
+book "$tiny" 0
+read -r start end weight <<< "$(permit "$tiny")"
+((start>0 && end==0 && weight<=10000))
+deny book "$rest" 0
+ts=$(api /v2/status | jq -r '."last-round"')
+ts=$(api "/v2/blocks/$ts?header-only=true&format=json" | jq -r .block.ts)
+hour=$(( (ts/3600+2)*3600 ))
+deny book "$large" "$((hour+1))"
+deny book "$large" "$((hour+86400))"
+book "$large" "$hour"
+read -r a end weight <<< "$(permit "$large")"
+((a/3600==hour/3600 && end==a+300 && weight>=59999 && weight<=60001))
+# Capacity is shared even when the owner selects a different approved release.
+first_target=$targ; first_approval=$approval
+second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
+for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 2 --arg "\"$second\"" --arg "$targ"; done
+targ="\"$second\""; approval=$(approval_arg "$second")
+deny book "$medium" "$hour"
+targ=$first_target; approval=$first_approval
+book "$two" "$hour"
+read -r b end weight <<< "$(permit "$two")"
+((b/3600==hour/3600 && b>=a+2700))
+book "$medium" 0
+read -r c end weight <<< "$(permit "$medium")"
+((c>ts && c<hour))
+call "$large" 'cancel()void' --box str:calendar
+book "$medium" "$hour"
+read -r c end weight <<< "$(permit "$medium")"
+((c/3600==hour/3600))
+echo "PASS $HOSTNAME: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation"
+# A second native participant must delegate the exact account set to the signer.
+members=$(python3 -c 'import sys,base64;print(base64.b64encode(b"".join(sorted(base64.b32decode(a+"======")[:32] for a in sys.argv[1:]))).decode())' "$large" "$tiny")
+scope=$(printf '%s' "$members" | openssl base64 -A -d | openssl dgst -sha256 -binary | openssl base64 -A)
+group() { call "$large" 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],uint64)void' --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg "\"$members\"" --arg 0 --app-account "$tiny" --box str:calendar; }
+deny group
+call "$tiny" 'delegate(address,byte[32])void' --arg "\"$large\"" --arg "\"$scope\""
+group
+read -r start end weight <<< "$(permit "$large")"
+((weight>=64999 && weight<=65001 && end==start+300))
+echo "PASS $HOSTNAME: native multi-account booking requires explicit delegation and charges combined stake"
+# The registry is a test double with the upstream getter signatures and validator box layout.
+rkey=$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)
+bkey=$({ printf b; printf '%s' "$rkey" | openssl base64 -A -d; } | openssl base64 -A)
+slots=$(python3 -c 'import struct,base64,sys; print(base64.b64encode(struct.pack(">QQQ",int(sys.argv[1]),0,0)).decode())' "$registry")
+res=(--foreign-app "$registry" --box "$registry,$vbox" --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(release_box "$target")" --app-account "$pool")
+reti() { call "$1" 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],uint64)void'    --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg 1 --arg "$2" --arg "\"$slots\"" --arg 0 "${res[@]}"; }
+deny reti "$medium" 1
+deny reti "$tiny" 2
+reti "$tiny" 1
+# Read the real receipt with the production decoder and a scoped participation inventory.
+source "$root/lib/booking.sh"
+tmp=$lab/view; mkdir "$tmp"; reti_validator=1; reti_node=1; cycle=0
+die() { echo "$*" >&2; exit 1; }
+hex_b64() { printf '%s' "$1" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'; }
+hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
+reader() { api "$1" > "$2"; }
+check_view() {
+    ledger_time=$(date +%s)
+    round=$(api /v2/status | jq -r '."last-round"')
+    app_state > "$tmp/app"; : > "$tmp/pending"
+    printf '%s\t0\n' "$pool" > "$tmp/members"
+    reti_candidate reader
+    verify_bookings reader
+}
+check_view; [[ -s $tmp/gates ]]
+assign "$two" "$registry"
+check_view; [[ ! -s $tmp/gates ]]
+deny reti "$tiny" 1
+reti "$two" 1
+assign "$two" 0
+check_view; [[ ! -s $tmp/gates ]]
+deny reti "$two" 1
+call "$two" 'cancelReti(uint64,uint64)void' --arg 1 --arg 1 "${res[@]}"
+echo "PASS $HOSTNAME: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation"

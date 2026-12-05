@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 cat > "$lab/template.json" <<'JSON'
-{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":100,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}
+{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"Other","Stake":99.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}
 JSON
 goal network create --devMode -r "$net" -n f1qa -t "$lab/template.json" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
@@ -33,7 +33,7 @@ creator=$(generate "$lab/creator.key")
 validator=$(generate "$lab/validator.key")
 admin=$(generate "$lab/admin.key")
 third=$(generate "$lab/third.key")
-parent=$(jq -er '.alloc[] | select(.state.onl==1) | .addr' "$ALGORAND_DATA/genesis.json")
+parent=$(jq -er '.alloc[] | select(.comment=="Validator") | .addr' "$ALGORAND_DATA/genesis.json")
 for account in "$creator" "$validator" "$admin" "$third"; do
     [[ $account =~ ^[A-Z2-7]{58}$ ]]
     goal clerk send -f "$parent" -t "$account" -a 10000000 >/dev/null
@@ -55,20 +55,21 @@ submit() {
         (.txn | has("lsig") or has("sig") or has("msig") | not)' "$lab/confirmed.json" >/dev/null
 }
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
-goal app method --create --from "$creator" --method 'create(address[],address)void' \
-    --arg "$roster" --arg "\"$validator\"" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --global-byteslices 56 --global-ints 4 --local-ints 2 --local-byteslices 2 \
+goal app method --create --from "$creator" --method 'create(address[],address,uint64)void' \
+    --arg "$roster" --arg "\"$validator\"" --arg 0 --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 5 --local-ints 2 --local-byteslices 4 \
     --fee "$((fee+10000))" --out "$unsigned"
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
 api "/v2/applications/$app" | jq -e --arg c "$creator" '.params.creator==$c' >/dev/null
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
-goal clerk send -f "$parent" -t "$app_address" -a 1000000 >/dev/null
+goal clerk send -f "$parent" -t "$app_address" -a 6000000 >/dev/null
 app_balance() { api "/v2/accounts/$app_address?exclude=all" | jq -c '{addr:."auth-addr",amount}'; }
 initial_app_balance=$(app_balance)
 app_tx() {
     local key=$1 sender=$2 action=$3; shift 3
-    goal app "$action" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
+    refs=(); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
+    goal app "$action" "${refs[@]}" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
     submit "$key"
 }
 # Target the current daemon. A successful poll proves the updater reads the gate
@@ -93,7 +94,8 @@ remove=$remove_abi
 method() { local key=$1 addr=$2 sig=$3; shift 3; app_tx "$key" "$addr" method --method "$sig" "$@"; }
 reject() {
     local key=$1 sender=$2 action=$3; shift 3
-    goal app "$action" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
+    refs=(); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
+    goal app "$action" "${refs[@]}" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
     algokey pq sign -k "$key" -t "$unsigned" -o "$signed"
     if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then
         echo 'Unexpectedly accepted a forbidden operation' >&2; exit 1
@@ -121,7 +123,7 @@ vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
 reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900 --rekey-to "$third"
 reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 0
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 40000
+reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 80000
 gate "$validator"
 poll 'Approved daemon already installed'
 reject "$lab/admin.key" "$admin" method --method 'pause()void' --rekey-to "$third"
@@ -167,7 +169,7 @@ app_tx "$lab/validator.key" "$parent" clear
 poll 'No currently authorized release'
 # Fill the release table before growing the roster to its maximum size.
 # Governance must remain usable with every approval slot occupied.
-for release in {1..31}; do
+for release in {1..63}; do
     other=$(printf '%s' "$release" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)
     seq=$(sequence)
     vote creator "$approve" "$seq" --arg "$other" --arg "$manifest_arg"
@@ -177,7 +179,7 @@ overflow=$(printf overflow | openssl dgst -sha256 -binary | openssl base64 -A | 
 seq=$(sequence)
 vote creator "$approve" "$seq" --arg "$overflow" --arg "$manifest_arg"
 reject "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$manifest_arg"
-[[ $(state_field cmVsZWFzZXM= uint) == 32 ]]
+[[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,
 # including the largest quorum, then remove the creator and rotate the guardian.
 members=("$creator" "$admin" "$third")

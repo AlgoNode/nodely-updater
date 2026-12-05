@@ -1,0 +1,63 @@
+#pragma version 11
+// Test registry. The creator assigns validator 1, node 1, to the registry's own account.
+txn ApplicationID
+bz ok
+txna ApplicationArgs 0
+byte "set"
+==
+bnz set
+txna ApplicationArgs 1
+btoi
+int 1
+==
+assert
+byte 0x151f7c75
+txna ApplicationArgs 0
+method "getValidatorOwnerAndManager(uint64)(address,address)"
+==
+bnz roles
+txna ApplicationArgs 0
+method "getNodePoolAssignments(uint64)((uint64[3])[8])"
+==
+assert
+byte 0x760000000000000001
+int 72
+int 192
+box_extract
+concat
+log
+b ok
+roles:
+byte "roles"
+app_global_get
+concat
+log
+b ok
+set:
+txn Sender
+global CreatorAddress
+==
+assert
+byte "roles"
+txna ApplicationArgs 1
+txna ApplicationArgs 2
+concat
+app_global_put
+txna ApplicationArgs 3
+int 184
+bzero
+concat
+// Keep 192 bytes in the fixture's registry box. Only its first slot varies.
+store 0
+byte 0x760000000000000001
+int 1
+itob
+txna ApplicationArgs 1
+concat
+txna ApplicationArgs 2
+concat
+load 0
+concat
+box_put
+ok:
+int 1
