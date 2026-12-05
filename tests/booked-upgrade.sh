@@ -9,7 +9,8 @@ old=$(realpath "$1"); new=$(realpath "$2")
 case ${3:-booked} in
     booked) share=6;;
     small) share=0.6;;
-    *) echo 'Expected booked or small' >&2; exit 2;;
+    reti) share=6;;
+    *) echo 'Expected booked, small or reti' >&2; exit 2;;
 esac
 echo "312ce90bc4b1f5ded20b005ea8173209c2740f4ea84cfe14f79c050a874bc8b1  $old" | sha256sum -c
 echo "d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  $new" | sha256sum -c
@@ -33,7 +34,13 @@ cleanup() {
 trap cleanup EXIT
 tar -xzf "$old" -C "$lab" bin
 export PATH=$lab/bin:$PATH
-jq --argjson share "$share" '.Genesis.Wallets=[{Name:"A",Stake:$share,Online:true},{Name:"Peer",Stake:(100-$share),Online:true}] | .Nodes[0].Wallets=[{Name:"A"}]' "$root/tests/fixtures/upgrade-network.json" > "$lab/template"
+# Leave a reserve offline on the pool network. Synthetic genesis rewards can
+# otherwise push the private network's online supply above the mainnet ceiling.
+reserve=0; [[ ${3:-} != reti ]] || reserve=1
+jq --argjson share "$share" --argjson reserve "$reserve" '
+    .Genesis.Wallets=[{Name:"A",Stake:$share,Online:($reserve==0)},{Name:"Peer",Stake:(100-$share-$reserve),Online:true}]
+      + (if $reserve>0 then [{Name:"Reserve",Stake:$reserve,Online:false}] else [] end)
+    | .Nodes[0].Wallets=[{Name:"A"}]' "$root/tests/fixtures/upgrade-network.json" > "$lab/template"
 if [[ $transition == cohost ]]; then
     [[ ${3:-} == small ]]
     jq '.Genesis.Wallets[0].Stake=0.3 | .Genesis.Wallets += [{Name:"B",Stake:0.3,Online:true}]
@@ -54,9 +61,13 @@ admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 goal clerk send -f "$owner" -t "$admin" -a 1000000 >/dev/null
 roster=$(jq -cn --args '$ARGS.positional' "$owner" "$admin" "$third")
-node_args=()
+registry=0; node_args=()
+if [[ ${3:-} == reti ]]; then
+    source "$root/tests/reti-scheduled.sh"
+    start_reti_pool; node_args=(--reti-validator 1 --reti-node 1)
+fi
 app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64)void' \
-   --arg "$roster" --arg "\"$owner\"" --arg 0 --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
+   --arg "$roster" --arg "\"$owner\"" --arg "$registry" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
    --extra-pages 1 --global-ints 5 --global-byteslices 24 --local-ints 2 --local-byteslices 4 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -90,22 +101,28 @@ pid=$(cat "$ALGORAND_DATA/algod.pid")
 expiry=5000
 if [[ $transition == expire ]]; then expiry=$(( $(api /v2/status | jq -er '."last-round"') + 270 )); fi
 args=(--arg "\"${t#b64:}\"" --arg "$(approval_arg "$t")" --arg "$(consent_arg)" --arg "$expiry")
-if [[ $transition == future ]]; then
-    native_requested "$(( ($(date +%s)/3600+2)*3600 ))"
+if [[ ${3:-} == reti ]]; then
+    book_reti_pool
 else
-    method_refs "$owner" "$gate_abi" "${args[@]}"
-    goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+    if [[ $transition == future ]]; then
+        native_requested "$(( ($(date +%s)/3600+2)*3600 ))"
+    else
+        method_refs "$owner" "$gate_abi" "${args[@]}"
+        goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+    fi
+    if [[ $transition == cohost ]]; then
+        other_owner=$(jq -er '.alloc[]|select(.comment=="B")|.addr' "$ALGORAND_DATA/genesis.json")
+        goal app optin --app-id "$app" --from "$other_owner" >/dev/null
+        method_refs "$other_owner" "$gate_abi" "${args[@]}"
+        goal app method --app-id "$app" --from "$other_owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
+        systemctl --user start "$name.timer"
+    fi
+    receipt=$(api "/v2/accounts/$owner/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes')
 fi
-if [[ $transition == cohost ]]; then
-    other_owner=$(jq -er '.alloc[]|select(.comment=="B")|.addr' "$ALGORAND_DATA/genesis.json")
-    goal app optin --app-id "$app" --from "$other_owner" >/dev/null
-    method_refs "$other_owner" "$gate_abi" "${args[@]}"
-    goal app method --app-id "$app" --from "$other_owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
-    systemctl --user start "$name.timer"
-fi
-receipt=$(api "/v2/accounts/$owner/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes')
 read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[32:]))' "$receipt")
-if [[ $transition == cohost ]]; then
+if [[ ${3:-} == reti ]]; then
+    ((weight>10000 && weight<=25000 && end==start+300)); deadline=$((end+240))
+elif [[ $transition == cohost ]]; then
     ((weight>=2999 && weight<=3001 && end==0))
 elif [[ $share == 6 ]]; then
     ((weight>=60058 && weight<=60063 && end==start+300))
@@ -136,6 +153,11 @@ if [[ $transition == recovery ]]; then
         grep -Fq "/v2/applications/$app" "$lab/$provider.requests"
     done
     journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'consulting both mainnet recovery endpoints'
+fi
+if [[ ${3:-} == reti ]]; then
+    local_port=$(cat "$ALGORAND_DATA/algod.net")
+    printf 'X-Algo-API-Token: %s\n' "$(cat "$ALGORAND_DATA/algod.admin.token")" | curl -fsS --noproxy '*' -H @- "http://127.0.0.1:${local_port##*:}/v2/participation" |
+        jq -ce --arg pool "$pool" 'map(.address)|unique|select(.==[$pool])'
 fi
 "$updater" apply "$lab/config" | tee "$lab/repeat-poll"
 grep -Fq 'already installed' "$lab/repeat-poll"
