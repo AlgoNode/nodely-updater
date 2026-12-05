@@ -1,0 +1,375 @@
+Windows 11 x64 acceptance, 2026-12-05, disposable private ledger updaterqa
+
+Native FUNC 5.5.4 with the entire root relocated to C:\ProgramData\Nodeup QA Relocated FUNC.
+The original ProgramData\func directory was a junction to that root. The published NodeServiceV2.exe wrapper launched GalaxyPay algod.
+ProcessId       : 5596
+ParentProcessId : 3656
+ExecutablePath  : C:\ProgramData\func\bin\algod.exe
+CommandLine     : "C:\ProgramData\func\bin\algod.exe" -d "C:\ProgramData\Nodeup QA Relocated FUNC\algorand"
+PASS identical executable launched outside FUNC refused, PID=5924, service daemon PID=5596
+PASS configured physical binary root C:\ProgramData\Nodeup QA Relocated FUNC while real FUNC runs via junction
+PASS separate binary tree rejected
+No currently authorized release
+No currently authorized release
+PASS closed configure/check/apply rounds=12..18 PID=5596 release_calls=0
+PASS live FUNC 5.0.4 PID=5596 round=19 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Verified 5.0.5; ready to apply
+PASS check while serving PID=5596 rounds=32..96
+Verified the installed daemon and advancing ledger (5.0.5)
+PASS changed PID, preserved participation keys and configuration, cleared journal
+PASS live FUNC 5.0.5 PID=8832 round=181 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS idempotent apply 5.0.5 PID=8832
+Previous installation restored
+PASS live FUNC 5.0.4 PID=6480 round=214 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+No currently authorized release
+
+W3 warm WSL2 AlmaLinux 9, NodeKit 1.7.1, official RPM upgrade from 5.0.5 to 5.1.1.
+An earlier attempt exhausted the consistent-round checks during parallel testing, before a transaction journal was created. This run used the same private ledger with a new authorization application.
+Closed gate PID=127 rounds=202..207 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=gYkxvy5KdM2dQLj3HLkZBzztU4v8b3CuVnVyINFe2Hs= external_requests=0
+Verified dry run PID=127 rounds=283..288
+2026-12-05T00:01:55Z Approved daemon already installed
+Upgraded PID=9987 round=297 participation_keys=preserved config=preserved noop_pid=9987
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: gYkxvy5KdM2dQLj3HLkZBzztU4v8b3CuVnVyINFe2Hs=
+PASS Nodeup-QA-Alma rpm nodekit test
+algorand-5.1.1-1.x86_64
+
+W2 warm WSL2 Ubuntu 24.04, NodeKit 1.7.1, official DEB upgrade from 5.0.5 to 5.1.1.
+An earlier attempt exhausted the consistent-round checks under load. This run used the same private ledger with a new authorization application.
+Closed gate PID=438 rounds=197..203 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=qZuvQskRcx/ApIw3WNZeZoc2eORVNJ+ReE2hx8xMIuI= external_requests=0
+Verified dry run PID=438 rounds=273..287
+2026-12-05T00:04:41Z Approved daemon already installed
+Upgraded PID=5604 round=308 participation_keys=preserved config=preserved noop_pid=5604
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: qZuvQskRcx/ApIw3WNZeZoc2eORVNJ+ReE2hx8xMIuI=
+PASS Nodeup-QA-Ubuntu deb nodekit test
+2026-12-05 00:41:29 status installed algorand:amd64 5.0.5
+2026-12-05 01:03:33 upgrade algorand:amd64 5.0.5 5.1.1
+2026-12-05 01:03:57 status installed algorand:amd64 5.1.1
+
+W8 Ubuntu 24.04 WSL2 without systemd, archive owned by nodeup-archive, goal controller.
+Two earlier cold tasks exited 1 before verifying a live daemon. The first boot command left a stale PID. The second started the process after the updater had checked. The successful run used a distro boot command to launch the private daemon as its owner and the scheduled startup wait.
+Closed gate PID=31 rounds=80..84 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=p+Nf1r2d5I3IYjx9PEyYMQp1yrGCApQtR8UoQUobqio= external_requests=0
+Verified dry run PID=31 rounds=134..153
+Confirmed Nodeup-QA-Ubuntu-NoInit is stopped before triggering scheduled apply as nodeup-archive
+Scheduled task 12/05/2026 01:06:43 Running 267009
+Scheduled task 12/05/2026 01:06:43 Ready 0
+The node was successfully stopped.
+Algorand node successfully started!
+2026-12-05T00:08:32Z Verified the installed daemon and advancing ledger
+PASS running PID=777 start=188868 round=257 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS running PID=777 start=188868 round=284 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS Nodeup-QA-Ubuntu-NoInit cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+PASS stopped-node journal recovery reached updater with exact arguments
+PASS updater exit code 19 propagated
+
+Native FUNC authorization canceled during staging. An initial debugger-based injection did not produce the expected refusal. That run encountered a locked replacement backup and recovered the original 5.0.4 build. In the successful test, a disposable copy of the updater called goal immediately before the final authorization read. The validator canceled its gate on the running private ledger.
+PASS revoked on-chain during staging, PID=10572 rounds=427..536, journal absent
+
+Native FUNC with notify mode and the physical installation root. Each interruption used a fresh worker, terminating it after the stopping journal write, immediately after the first actual file replacement, or after the starting journal write. The next unmodified apply handled the journal.
+Observed forced process exit after stopping, verified 9 backup hashes
+Previous installation restored
+PASS live FUNC 5.0.4 PID=10572 round=604 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Observed forced process exit after swapping, verified 9 backup hashes
+Previous installation restored
+PASS live FUNC 5.0.4 PID=10516 round=644 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=60C8E0D18E158B5F9BEA35CDA5251E9C09FFE942F103B01B2DEF35604F66F4D3
+Observed forced process exit after starting, verified 9 backup hashes
+Verified the installed daemon and advancing ledger (5.0.5)
+PASS live FUNC 5.0.5 PID=6892 round=675 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS idempotent apply 5.0.5 PID=6892
+PASS auto-discovery after real restarts, actual listener before=127.0.0.1:8080 after=127.0.0.1:65034, stable key inventory and configuration
+
+W7 AlmaLinux 9 without systemd. The RPM transaction ran as root and goal controlled the private daemon as algorand. The first ledger exhausted the consistent-round checks and its wallet later refused the fixture API token. This run used a fresh private ledger.
+Closed gate PID=100 rounds=41..44 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=EDHSOCQGqi689vns8I/FGXf9lVQRnOIRy2upLvOc+6A= external_requests=0
+Verified dry run PID=100 rounds=88..92
+2026-12-05T00:11:54Z Approved daemon already installed
+Upgraded PID=4511 round=98 participation_keys=preserved config=preserved noop_pid=4511
+PASS Nodeup-QA-Alma-NoInit rpm goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: EDHSOCQGqi689vns8I/FGXf9lVQRnOIRy2upLvOc+6A=
+algorand-5.1.1-1.x86_64
+
+W6 Ubuntu 24.04 without systemd. The DEB transaction ran as root and goal controlled the private daemon as algorand.
+Closed gate PID=1574 rounds=16..20 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=x4T8dhzVnufMlX9+AgGGayy/WzEC5cJnKPWNgIxwCTo= external_requests=0
+Verified dry run PID=1574 rounds=62..76
+2026-12-05T00:16:42Z Approved daemon already installed
+Upgraded PID=6220 round=89 participation_keys=preserved config=preserved noop_pid=6220
+PASS Nodeup-QA-Ubuntu-NoInit deb goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: x4T8dhzVnufMlX9+AgGGayy/WzEC5cJnKPWNgIxwCTo=
+dpkg-query -W reported algorand 5.1.1
+
+W2 cold scheduled NodeKit upgrade on Ubuntu. FUNC 5.5.4 first adopted the existing apt installation. Only the isolated FUNC discovery view reported the mainnet network name. The real daemon used the private updaterqa genesis throughout.
+PASS actual FUNC 5.5.4 wrote apt adoption record for private service. Only the manager's isolated view used the mainnet network name.
+Unpacking algorand (5.0.5) over (5.1.1) ...
+Closed gate PID=6845 rounds=18..20 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=n9cHlPCbZ3X8wlkv7jiQLM1Oq5AiQsZbZEXOkpZTgtA= external_requests=0
+Verified dry run PID=6845 rounds=67..73
+Confirmed Nodeup-QA-Ubuntu is stopped before triggering scheduled apply as root
+Scheduled task 12/05/2026 01:12:49 Running 267009
+Scheduled task 12/05/2026 01:12:49 Ready 0
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+INFO Algorand stopped successfully 🎉
+Unpacking algorand (5.1.1) over (5.0.5) ...
+INFO Algorand started successfully 🎉
+2026-12-05T00:14:01Z Verified the installed daemon and advancing ledger
+PASS running PID=1332 start=221644 round=86 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS running PID=1332 start=221644 round=111 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS Nodeup-QA-Ubuntu cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+
+Shared authorization and optional recovery decisions on the supplied host. PowerShell 5.1 and WSL exercised duplicate keys in both orders, a catchup response with an eligible local key and a public account marked Offline, either provider unavailable, and independent mutations of account, target and manifest binding. The Offline account and disagreements used controlled RPC responses.
+PowerShell logic checks passed
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+Shell failure scenarios passed
+
+W5 AlmaLinux 9, RPM controlled by systemd. A real package depending on the installed 5.0.5 package caused the RPM transaction test to refuse the upgrade. In an initial fault harness the intended interruption did not trigger. A fresh worker was subsequently killed immediately after the 5.1.1 RPM finished installing, with the package journal on disk. The next unmodified apply recovered the target and verified local ledger progress.
+Closed gate PID=245 rounds=35..38 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=1huImSpoWZ90OMyJJ6KuEeHEJxqOkJQqGW8097PpNkU= external_requests=0
+PASS rpm real dependency refusal original PID=245 digest=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e journal=absent
+Verified dry run PID=245 rounds=102..108
+PASS interrupted real rpm upgrade exit=137 journal=package installed exact target
+2026-12-05T00:22:58Z Approved daemon already installed
+Upgraded PID=5447 round=117 participation_keys=preserved config=preserved noop_pid=5447
+PASS Nodeup-QA-Alma rpm systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: 1huImSpoWZ90OMyJJ6KuEeHEJxqOkJQqGW8097PpNkU=
+algorand-5.1.1-1.x86_64
+
+W1 native FUNC in its default ProgramData location, manual update setting. Real service and releases, 5.0.5 to 5.1.1. The release-call counter was checked against a positive control before the closed-gate test. The Windows task ran the shipped command, with the configuration in a path containing spaces. A second start request during the upgrade returned the same running task instance.
+PASS live FUNC 5.0.5 PID=7264 round=679 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS default manual closed configure/check/apply PID=7264 rounds=683..686 release_calls=0
+PASS default FUNC architecture preserved PID=7264
+PASS default FUNC downgrade preserved PID=7264
+PASS default FUNC signature preserved PID=7264
+Verified 5.1.1; ready to apply
+PASS default dry run PID=7264 rounds=723..778
+PASS overlapping task request retained one instance {5FBE67C6-0E1C-402D-B382-956C309B667E}
+PASS default scheduled upgrade identity=SYSTEM exit=0 log_rotation=verified
+PASS live FUNC 5.1.1 PID=8836 round=867 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=FCFC845918D303E650D30D978E0DDD24248EBA684AF1681E53062F7F2D8EE69B
+PASS idempotent apply 5.1.1 PID=8836
+PASS default changed PID, preserved participation keys and configuration, cleared journal
+
+Both Windows PowerShell 5.1 and WSL Bash accepted two distinct eligible validators authorizing the same digest and binding at their exact expiry round. The existing expired-gate vector verified refusal one round later. The first runner bundle omitted the scheduler example required by the PowerShell parser check. The complete bundle passed both suites.
+
+W4 Ubuntu 24.04 with the explicitly named algorand@qa.service. A local package depended on the installed 5.0.5 DEB. APT refused the resulting removal before shutdown. The worker was then interrupted after dpkg installed the exact target. Unpacking the target again left it unconfigured. Recovery retained the journal until dpkg configured the approved package.
+Closed gate PID=2706 rounds=49..55 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=cir12qbgNeCuzxsn1wafH0cWtdGUMjviqknquR2URpY= external_requests=0
+PASS deb real dependency refusal original PID=2706 digest=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e journal=absent
+Verified dry run PID=2706 rounds=186..195
+PASS interrupted real deb upgrade exit=137 journal=package installed exact target
+2026-12-05T00:28:49Z Approved daemon already installed
+Upgraded PID=12696 round=204 participation_keys=preserved config=preserved noop_pid=12696
+PASS Nodeup-QA-Ubuntu deb systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /usr/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
+Genesis hash: cir12qbgNeCuzxsn1wafH0cWtdGUMjviqknquR2URpY=
+algorand	5.1.1
+E: Packages need to be removed but remove is disabled.
+2026-12-05T00:28:29Z Stopped: incomplete DEB transaction
+PASS incomplete DEB state retained journal until exact package was configured
+
+WSL optional mainnet recovery, real HTTPS reads from the supplied PC. Sequential requests repeatedly exhausted four attempts under load, including an attempt aligned with both providers at round 67583702. One trace showed the first provider advancing from 67583729 to 67583730 during the account read. The updated Bash implementation reads both providers concurrently. Each provider must still return a stable authorization snapshot, matching genesis, fresh block header and matching hash. The two providers must agree on round and validator authorization. Local algod and its participation inventory were simulated. Sample application 552635992 and the zero address had no upgrade gate.
+f113a2c5c1e8c5a1c9d52d265630d222d70aa6c5ad0a30dc28946cc6655c0ce7  /opt/nodeup-accept-src/lib/ledger.sh
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+PASS Nodeup-QA-Alma-NoInit real remote consensus at round 67583857 (sample application, zero-address no gate)
+
+W10 dedicated Linux FUNC. On a separate WSL Ubuntu 24.04 installation, the published FUNC 5.5.4 manager created and enabled its own systemd unit via its authenticated local API in a loopback-only network namespace. The installed manager package SHA-256 was bbcc02de0f54fd3ec9f3bca1f79b6b5dd0978ff427a9d02f0a026c7f2b95a661. The network template had recorded an absolute wallet path before its data directory was moved to the FUNC location. The first test could not open that wallet. Restoring the original path as a link to the same private data directory allowed the test to continue.
+User=func-node
+ExecStart=/usr/share/func/bin/algod -d "/usr/share/func/algorand"
+PASS published Linux FUNC 5.5.4 created and enabled algorand.service, identity=func-node, genesis=updaterqa
+enabled
+User=func-node
+FragmentPath=/usr/lib/systemd/system/algorand.service
+Closed gate PID=206 rounds=28..32 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=wvZvadanpQe+5pfPIUgeMU8psyWv9mS4FbLwobd19pw= external_requests=0
+Verified dry run PID=206 rounds=76..81
+2026-12-05T00:33:45Z Verified the installed daemon and advancing ledger
+2026-12-05T00:33:49Z Approved daemon already installed
+Upgraded PID=5238 round=86 participation_keys=preserved config=preserved noop_pid=5238
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/share/func/bin/algod
+Genesis hash: wvZvadanpQe+5pfPIUgeMU8psyWv9mS4FbLwobd19pw=
+PASS manager-created W10 real dedicated Linux FUNC 5.0.5 to 5.1.1
+A separate AlmaLinux 9 run exercised a recreated Linux FUNC service layout.
+Closed gate PID=6153 rounds=47..50 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY= external_requests=0
+Verified dry run PID=6153 rounds=105..109
+Upgraded PID=10791 round=117 participation_keys=preserved config=preserved noop_pid=10791
+PASS Nodeup-QA-Alma func systemd
+Genesis hash: 6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY=
+
+Windows PowerShell read-only mainnet recovery check with sample application 552635992, its published program pins and a simulated stalled-local response. Actual Nodely and dRPC calls returned the same snapshot with no gate.
+PASS Windows PowerShell live agreement at round 67583891, sample application and absent gate.
+
+W9 Ubuntu archive upgrade using the in-distro systemd timer. A two-hour-old persistent timer stamp triggered the shipped hourly timer with fixture paths and a shortened randomized delay. The journal for nodeup-qa-timed-apply.service showed start at 01:34:15 CET and completion at 01:34:59 CET.
+Closed gate PID=13824 rounds=18..20 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=M6imdA/oxJuNLxvSuxvdicbkVF0rh3DPlyMnwhVNi5M= external_requests=0
+Verified dry run PID=13824 rounds=69..77
+2026-12-05T00:35:03Z Approved daemon already installed
+Upgraded PID=18703 round=85 participation_keys=preserved config=preserved noop_pid=18703
+PASS Nodeup-QA-Ubuntu archive systemd
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-test-archive-systemd/archive/bin/algod
+Genesis hash: M6imdA/oxJuNLxvSuxvdicbkVF0rh3DPlyMnwhVNi5M=
+Result=success
+ExecMainStatus=0
+2026-12-05T00:34:59Z Verified the installed daemon and advancing ledger
+
+W8 additional archive faults. The original owner-run 5.0.4 daemon refused the wrong architecture, a downgrade and an unsigned archive under a required-signature policy. It later exited with SIGILL before a planned on-chain cancellation. A first restart probe read the old endpoint. After waiting for the correct private daemon to advance, the following run canceled the gate on-chain while staging. A separate worker was killed immediately after replacing algod. The next unmodified apply recovered the original digest. A later upgrade and explicit rollback both completed.
+PASS archive arch refused before stop PID=251
+PASS archive downgrade refused before stop PID=251
+PASS archive unsigned official archive refused under required signature policy PID=251
+2026-12-05T00:32:24Z Stopped: authorization or installation changed during staging
+PASS archive on-chain revocation during staging preserved PID=32 digest=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:33:45Z Previous installation restored
+PASS archive real partial archive swap recovered, restored original digest 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:34:32Z Verified the installed daemon and advancing ledger
+2026-12-05T00:34:34Z Approved daemon already installed
+2026-12-05T00:34:59Z Previous installation restored
+PASS archive explicit rollback to 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 after upgrade PID=2859 round=199, restored round=204
+A separate non-systemd AlmaLinux archive upgrade and rollback also completed.
+Closed gate PID=5185 rounds=17..19 sha256=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 genesis=yb5IuR367X2c0IGsOIezrp4U0/ApWw+ejIfwdxA+Aro= external_requests=0
+Verified dry run PID=5185 rounds=64..74
+Upgraded PID=9196 round=85 participation_keys=preserved config=preserved noop_pid=9196
+2026-12-05T00:19:18Z Previous installation restored
+Genesis hash: yb5IuR367X2c0IGsOIezrp4U0/ApWw+ejIfwdxA+Aro=
+
+Additional layout checks on the live service created by Linux FUNC 5.5.4. The adoption marker came from the earlier FUNC adoption of W2. The Voi marker and automatic-update setting were applied individually on the disposable dedicated installation. Each refusal left the same daemon and no journal.
+PASS Linux FUNC manager-written adoption marker refused, PID=167, journal=absent
+PASS Linux FUNC shared Voi marker refused, PID=167, journal=absent
+PASS Linux FUNC automatic node updates refused, PID=167, journal=absent
+
+WSL regression suites from source commit 1c1c234 under an ordinary user on AlmaLinux 9. The initial sources run lacked git in the test distribution. After installing git, the full sweep passed and both compiled contract programs matched the test pins.
+PASS WSL current-source tests/failures.sh
+PASS WSL current-source tests/key-rotation.sh
+PASS WSL current-source tests/sources.sh
+PASS WSL current-source tests/configure.sh
+PASS WSL current-source tests/gates.sh
+PASS compiled approval program matches pinned test bytes
+PASS compiled clear program matches pinned test bytes
+
+W8 scheduled cold-start sync refusal on the same Ubuntu archive ledger. A real algod follower booted with an old block header. The first experiment retried immediately after a new local block and the scheduled poll correctly declined again while the header timestamp was stale. The completed run restored the original private consensus configuration, waited for the confirmed header age to fall below 75 seconds and triggered the same Windows task.
+2026-12-05T00:37:59Z Stopped: stale ledger
+Last committed block: 291
+Genesis hash: p+Nf1r2d5I3IYjx9PEyYMQp1yrGCApQtR8UoQUobqio=
+PASS live cold follower PID=17 round=291 tip_age=1549s journal=absent
+Waiting for a fresh local block: round=291 tip_age=1551s
+Waiting for a fresh local block: round=304 tip_age=1267s
+Waiting for a fresh local block: round=319 tip_age=936s
+Waiting for a fresh local block: round=333 tip_age=629s
+Waiting for a fresh local block: round=349 tip_age=273s
+PASS private consensus resumed rounds=291..358 tip_age=70s
+2026-12-05T00:41:20Z Approved daemon already installed
+PASS running PID=201 start=13486 round=360 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS W8 Windows scheduled apply refused the stale private ledger after cold startup, then exited 0 after consensus resumed
+
+WSL Ubuntu ordinary-user systemd timer driving goal. An earlier runner exited during fresh private-key generation. This run used three private validator accounts and a 6,000-round key range. The default service cleanup mode was refused with the old daemon running. With the shipped KillMode=process drop-in the user timer upgraded 5.0.5 to 5.1.1. The test checked identical PID and advancing rounds 30 seconds after service exit.
+Closed gate PID=818 rounds=13..14 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=zJbA3vpQy3EkyeJDAasO1E3m05AaE4Rw536dZgLa1/M= external_requests=0
+Verified dry run PID=818 rounds=50..53
+2026-12-05T00:44:07Z Stopped: scheduled goal controller requires KillMode=process in the updater service
+Dec 05 01:44:07 Domowy bash[4103]: 2026-12-05T00:44:07Z Stopped: scheduled goal controller requires KillMode=process in the updater service
+Dec 05 01:44:49 Domowy bash[4179]: 2026-12-05T00:44:49Z Verified the installed daemon and advancing ledger
+Dec 05 01:44:49 Domowy systemd[899]: Finished nodely-updater-test-4085.service - Apply validator-authorized Algorand node update.
+2026-12-05T00:44:49Z Verified the installed daemon and advancing ledger
+Upgraded PID=5016 round=70 participation_keys=preserved config=preserved noop_pid=5016
+PASS Nodeup-QA-Ubuntu archive goal
+37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
+9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /var/tmp/nodeup-timer-retry-archive-goal/archive/bin/algod
+Genesis hash: zJbA3vpQy3EkyeJDAasO1E3m05AaE4Rw536dZgLa1/M=
+
+W10 dedicated Linux FUNC recovery using the manager-created unit and its func-node service account. An earlier AlmaLinux worker exited before confirming these faults. On the manager-created Ubuntu installation the unit started automatically when WSL woke, so the first stopped-unit precondition declined. The test stopped the identified private service, preserved the previous ledger and used a fresh 5.0.4 private ledger. Required-signature and authorization refusals preceded shutdown. The worker was killed after replacing algod during the swap. The normal updater recovered the original binary, then installed 5.0.5. After gate cancellation, explicit rollback restored 5.0.4 and the ledger reached round 97.
+Closed gate PID=540 rounds=16..17 sha256=5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0 genesis=0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI= external_requests=0
+PASS func arch refused before stop PID=540
+PASS func downgrade refused before stop PID=540
+PASS func unsigned official archive refused under required signature policy PID=540
+PASS func on-chain revocation during staging preserved PID=540
+Verified dry run PID=540 rounds=78..81
+2026-12-05T00:47:32Z Previous installation restored
+PASS func real partial archive swap recovered, restored original digest 5d6e5cb50f443ddf7b66b72eae92bbb031233a1168977b70198b8d7e25f769c0
+2026-12-05T00:48:02Z Approved daemon already installed
+Upgraded PID=8471 round=91 participation_keys=preserved config=preserved noop_pid=8471
+2026-12-05T00:48:21Z Previous installation restored
+Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
+Last committed block: 97
+Genesis hash: 0+1RFbdpZcgi56FINU7PgnmY1/+ZzhVkRPJ6uHmUWLI=
+PASS manager-created W10 real dedicated Linux FUNC partial swap, successful upgrade and explicit rollback
+
+WSL dual-provider timing regression. A controlled provider pair held its first response until both providers had been contacted. The concurrent reader passed the full gate suite. The pre-change serial reader failed at the intended common-round check.
+missed common provider window
+PASS serial reader negative control missed the common round
+
+Protocol suspension fixture on Windows PowerShell 5.1 and WSL. Both public sources returned an Offline account with incentive eligibility cleared and voting metadata retained. Both implementations required the local eligible key and on-chain gate. With either missing, authorization remained closed.
+PowerShell logic checks passed
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+
+W3 additional cold WSL2 NodeKit/RPM upgrade. A registered Windows task woke the stopped AlmaLinux distro and installed the authorized 5.1.1 RPM. Two early local health reads during service startup preceded verification of the daemon and advancing private ledger.
+Closed gate PID=234 rounds=12..14 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=hfZbbgUebmdgF+9j78gHBa4faTdl5BJ1CDxpiv82hGE= external_requests=0
+Verified dry run PID=234 rounds=49..52
+Confirmed Nodeup-QA-Alma is stopped before triggering scheduled apply as root
+Scheduled task 12/05/2026 01:49:27 Running 267009
+Scheduled task 12/05/2026 01:49:27 Ready 0
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+INFO Algorand stopped successfully 🎉
+INFO Algorand started successfully 🎉
+2026-12-05T00:50:03Z Verified the installed daemon and advancing ledger
+PASS running PID=895 start=84660 round=160 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS running PID=895 start=84660 round=186 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS Nodeup-QA-Alma cold upgrade, same process after scheduled no-op and 70 seconds without interactive clients
+algorand-5.1.1-1.x86_64
+
+W2 scheduled cold start on the FUNC-adopted Ubuntu DEB installation. Forcing the FUNC adapter refused the existing package owner. Using the NodeKit controller, the scheduled updater refused the old header with the follower running. Restoring private consensus let the same scheduled task verify the installed digest.
+2026-12-05T00:51:47Z Stopped: install ownership changed (deb)
+PASS actual FUNC-adopted node refused a forced FUNC adapter, real DEB PID=562 retained
+2026-12-05T00:52:20Z Stopped: stale ledger
+Genesis hash: n9cHlPCbZ3X8wlkv7jiQLM1Oq5AiQsZbZEXOkpZTgtA=
+PASS live cold follower PID=190 round=113 tip_age=2220s journal=absent
+PASS private consensus resumed rounds=113..210 tip_age=69s
+2026-12-05T00:57:05Z Approved daemon already installed
+PASS running PID=895 start=100099 round=214 hash=9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6 config=preserved participation_keys=preserved
+PASS W2 Windows scheduled apply refused the stale private ledger after cold startup, then exited 0 after consensus resumed
+
+Additional RPM package recovery on AlmaLinux. The fixture seeded a package-phase journal and changed the disposable RPM database to 5.0.5 while leaving the 5.1.1 daemon on disk. The updater preserved the journal and kept the service stopped until the database was repaired.
+/mnt/c/ProgramData/Nodeup Acceptance J9eK90Ca/algorand-5.0.5-1.x86_64.rpm: digests signatures OK
+/mnt/c/ProgramData/Nodeup Acceptance J9eK90Ca/algorand-5.1.1-1.x86_64.rpm: digests signatures OK
+2026-12-05T00:57:00Z Stopped: incomplete RPM transaction
+PASS incompatible RPM database 5.0.5-1 with actual 5.1.1 digest 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6, refused before startup, seeded journal preserved
+2026-12-05T00:57:34Z Verified the installed daemon and advancing ledger
+PASS repaired RPM database 5.1.1-1, cleared journal, PID=725 baseline=198 final=206
+
+Windows host after the WSL runs. All five disposable distributions were unregistered. The two native test services were stopped and the private native installation was retained for the pending physical sleep test. Windows requested a restart to finish disabling the optional features.
+Registered distributions=0
+Algorand Node Stopped
+FUNC Stopped
+WSL 3.0.5 uninstall exit=0
+Microsoft-Windows-Subsystem-Linux restartNeeded=True state=Disabled
+VirtualMachinePlatform restartNeeded=True state=Disabled
+
+Physical sleep test on the supplied PC (CET). Both original wake-timer settings were disabled. The operator approved a temporary wake timer. Before the run the active plan was 381b4222-f694-41f0-9685-ff5bb260df2e. The local SYSTEM test runner started and waited for the private ledger to catch up. The last successful observation before the connection dropped was at 02:16:32. SSH subsequently timed out and then reported no route. A targeted network wake request was sent. The connection observations alone do not establish sleep, wake, task execution or final power policy.
+Runner=Running exit=267009
+Time=2026-12-05T02:16:32.0473835+01:00
+ssh: connect to host 192.168.1.5 port 22: Connection timed out
+ssh: connect to host 192.168.1.5 port 22: No route to host
+
+Physical sleep/wake outcome after the operator power-cycled the PC. Times below are CET. The hourly updater was due at 02:17:50 and the one-time wake timer at 02:19:50. Windows booted at 02:33:32 and recorded Kernel-Power 41 and EventLog 6008. No successful resume event was recorded in the test interval. Both scheduled tasks reported 267011 (0x41303, task has not yet run) at inspection after boot. The interrupted test runner left no completion file. The physical test failed and updater catch-up after wake remains unverified. The logs do not establish the underlying cause.
+2026-12-05T02:33:32.7688322+01:00 Microsoft-Windows-Kernel-General 12
+2026-12-05T02:33:35.7317586+01:00 Microsoft-Windows-Kernel-Power 41
+  BugcheckCode=0
+  SleepInProgress=4
+2026-12-05T02:33:46.5535535+01:00 EventLog 6008
+Nodely Algorand Updater state=Ready due=2026-12-05T02:17:50+01:00 last=11/30/1999 00:00:00 result=267011
+Nodeup acceptance wake J9eK90Ca state=Ready due=2026-12-05T02:19:50+01:00 last=11/30/1999 00:00:00 result=267011
+Runner exit file=False
+Original plan 381b4222-f694-41f0-9685-ff5bb260df2e active, temporary plan removed
+Current AC Power Setting Index: 0x00000000
+Current DC Power Setting Index: 0x00000000
+Removed Nodeup Acceptance sleep runner J9eK90Ca
+Removed Nodeup acceptance wake J9eK90Ca
+Removed Nodely Algorand Updater
+[SC] DeleteService SUCCESS
+Native test node, FUNC, and private ledgers removed.
+Verified native services, node data, test tasks, registered test distributions and test scratch removed.
+Current boot UTC: 2026-12-05T01:33:32.5000000Z
+Microsoft-Windows-Subsystem-Linux=Disabled
+VirtualMachinePlatform=Disabled
+Test WSL and FUNC uninstall entries absent
