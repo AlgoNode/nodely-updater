@@ -238,3 +238,12 @@ Additional layout checks on the live service created by Linux FUNC 5.5.4. The ad
 PASS Linux FUNC manager-written adoption marker refused, PID=167, journal=absent
 PASS Linux FUNC shared Voi marker refused, PID=167, journal=absent
 PASS Linux FUNC automatic node updates refused, PID=167, journal=absent
+
+WSL regression suites from source commit 1c1c234 under an ordinary user on AlmaLinux 9. The initial sources run lacked git in the test distribution. After installing git, the full sweep passed and both compiled contract programs matched the test pins.
+PASS WSL current-source tests/failures.sh
+PASS WSL current-source tests/key-rotation.sh
+PASS WSL current-source tests/sources.sh
+PASS WSL current-source tests/configure.sh
+PASS WSL current-source tests/gates.sh
+PASS compiled approval program matches pinned test bytes
+PASS compiled clear program matches pinned test bytes
