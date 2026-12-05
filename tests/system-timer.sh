@@ -14,15 +14,18 @@ cleanup() {
     systemctl daemon-reload
 }
 if [[ ${NODEUP_TEST_KEEP_TIMER:-0} != 1 ]]; then trap cleanup EXIT; fi
+if [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 ]]; then source "$src/tests/package-interruption.sh"; fi
 sed "s|^ExecStart=.*|ExecStart=/bin/bash $src/updater.sh apply $config|" "$src/examples/systemd/nodely-updater.service" > "$dir/$name.service"
 cp "$src/examples/systemd/nodely-updater.timer" "$dir/$name.timer"
 if [[ $(jq -r .controller "$config") == goal ]]; then
     mkdir -p "$dir/$name.service.d"
     cp "$src/examples/systemd/goal-controller.conf" "$dir/$name.service.d/goal.conf"
 fi
+if [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 ]]; then prepare_package_interruption; fi
 systemctl daemon-reload
 since=$(date +%s)
 systemctl enable --now "$name.timer"
+if [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 ]]; then interrupt_package; fi
 message=${NODEUP_TEST_RECOVERY_MESSAGE:-Verified the installed daemon and advancing ledger}
 deadline=$((SECONDS+1200))
 while ((SECONDS<deadline)); do

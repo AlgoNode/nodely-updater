@@ -150,6 +150,23 @@ poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
 [[ $(cat "$data/algod.pid") == "$initial_pid" ]]
 echo "Verified dry run PID=$initial_pid rounds=$before_check..$after_check"
+if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
+    [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && -d $peer ]]
+    seq=$(sequence)
+    for voter in "$creator" "$admin"; do
+        goal app method --from "$voter" --app-id "$app" --method "$remove_abi" --arg "$seq" --arg "\"${target#b64:}\"" \
+            --box "b64:$(release_box "${target#b64:}")" --fee 20000 --sign --out "$lab/withdraw-$voter.tx"
+    done
+fi
+if [[ ${NODEUP_TEST_STOP_BEFORE_PACKAGE:-0} == 1 ]]; then
+    [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]
+    NODEUP_TEST_RECOVERY_MESSAGE='Previous installation restored' bash "$src/tests/system-timer.sh" "$lab/node.json"
+    [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" && $(keys) == "$initial_keys" ]]
+    [[ ! -e $lab/state/transaction.json && $(cat "$data/algod.pid") != "$initial_pid" ]]
+    advance "$after_check"
+    echo "PASS $adapter timer verified intact previous package after interruption before package write"
+    exit 0
+fi
 if [[ ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]; then
     bash "$src/tests/system-timer.sh" "$lab/node.json"
 elif [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
@@ -162,7 +179,11 @@ updated_pid=$(cat "$data/algod.pid")
 [[ $(goal node status | awk '/Genesis hash:/{print $NF}') == "$genesis" ]]
 [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$(awk '$1=="algod"{print $2}' "$lab/args")" ]]
 updated_round=$(advance "$after_check")
-poll apply | grep 'already installed'
+if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
+    poll apply | grep 'No currently authorized release'
+else
+    poll apply | grep 'already installed'
+fi
 [[ $(cat "$data/algod.pid") == "$updated_pid" ]]
 echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
