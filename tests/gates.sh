@@ -23,9 +23,10 @@ first_offline=false; second_fault=; local_catchup=0; account_status=Online
 local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
 public_api() { fixture_api "$recovery_endpoint" "$@"; }
+fixture_dir=$tmp
 fixture_api() {
     local source=$1 route=$2 out=$3 r=10 stalled=$local_stalled age=$local_age network=$genesis
-    echo "$source $route" >> "$tmp/requests"
+    echo "$source $route" >> "$fixture_dir/requests"
     if [[ $source != local ]]; then
         [[ $route != /v2/participation ]] || die 'participation requested remotely'
         stalled=$public_stalled; age=0; network=$remote_genesis
@@ -41,8 +42,8 @@ fixture_api() {
             round) r=11;;
         esac
     fi
-    local view="$tmp/case"
-    if [[ $source == "${recovery_endpoints[1]}" && -f $tmp/second-view ]]; then view="$tmp/second-view"; fi
+    local view="$fixture_dir/case"
+    if [[ $source == "${recovery_endpoints[1]}" && -f $fixture_dir/second-view ]]; then view="$fixture_dir/second-view"; fi
     case $route in
         /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
