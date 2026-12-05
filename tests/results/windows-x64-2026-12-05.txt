@@ -198,3 +198,6 @@ Verified dry run PID=6153 rounds=105..109
 Upgraded PID=10791 round=117 participation_keys=preserved config=preserved noop_pid=10791
 PASS Nodeup-QA-Alma func systemd
 Genesis hash: 6AFPzYw7kSdWdC83RGi8iGMThDw8oZ8a0/hT1kYYHlY=
+
+Windows PowerShell read-only mainnet recovery check with sample application 552635992, its published program pins and a simulated stalled-local response. Actual Nodely and dRPC calls returned the same snapshot with no gate.
+PASS Windows PowerShell live agreement at round 67583891, sample application and absent gate.
