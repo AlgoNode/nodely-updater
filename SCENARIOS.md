@@ -36,6 +36,7 @@ A validator can authorize an exact release from another machine. The node acts o
 | Participation | Decision round equals the first or last valid round of a key; all other applicable intervals cover that round | Count its gate | — | Count its gate |
 | Participation | Local effective bounds absent; registered pair matches and both voting intervals cover the decision round | Count its gate | — | Count its gate |
 | Participation | Same registered key copied to two hosts, valid on both | Both can count its gate | — | Both can count its gate |
+| Validator gate | Direct F1 account or parent rekeyed to F1 signs a confirmed gate; the parent has matching registered participation keys | Count its gate | — | Count its gate |
 | Validator gate | No opt-in, opted in without authorizing, canceled, closed out, or cleared | Skip account | — | Skip account |
 | Validator gate | Exact approval selected; gate unexpired or decision round equals its expiry | Count authorization | — | Count authorization |
 | Validator gate | Decision round exceeds gate expiry, even though key is still valid | Skip account | — | Skip account |
