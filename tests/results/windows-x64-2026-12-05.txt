@@ -137,3 +137,17 @@ PASS Nodeup-QA-Alma rpm systemd
 9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6  /usr/bin/algod
 Genesis hash: 1huImSpoWZ90OMyJJ6KuEeHEJxqOkJQqGW8097PpNkU=
 algorand-5.1.1-1.x86_64
+
+W1 native FUNC in its default ProgramData location, manual update setting. Real service and releases, 5.0.5 to 5.1.1. The release-call counter was checked against a positive control before the closed-gate test. The Windows task ran the shipped command, with the configuration in a path containing spaces. A second start request during the upgrade returned the same running task instance.
+PASS live FUNC 5.0.5 PID=7264 round=679 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=5A6632A798E343865102674C9413D912843997BA6B57D4AC1264390221FE1A9D
+PASS default manual closed configure/check/apply PID=7264 rounds=683..686 release_calls=0
+PASS default FUNC architecture preserved PID=7264
+PASS default FUNC downgrade preserved PID=7264
+PASS default FUNC signature preserved PID=7264
+Verified 5.1.1; ready to apply
+PASS default dry run PID=7264 rounds=723..778
+PASS overlapping task request retained one instance {5FBE67C6-0E1C-402D-B382-956C309B667E}
+PASS default scheduled upgrade identity=SYSTEM exit=0 log_rotation=verified
+PASS live FUNC 5.1.1 PID=8836 round=867 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=FCFC845918D303E650D30D978E0DDD24248EBA684AF1681E53062F7F2D8EE69B
+PASS idempotent apply 5.1.1 PID=8836
+PASS default changed PID, preserved participation keys and configuration, cleared journal
