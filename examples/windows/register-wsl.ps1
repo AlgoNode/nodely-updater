@@ -1,0 +1,36 @@
+# Run as the Windows user who owns the WSL distribution.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')][string]$Distribution,
+    [Parameter(Mandatory)][ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
+    [Parameter(Mandatory)][string]$Updater,
+    [Parameter(Mandatory)][string]$Config,
+    [Parameter(Mandatory)][string]$LogFile
+)
+$ErrorActionPreference='Stop'
+foreach ($path in $Updater,$Config,$LogFile) {
+    if (!$path.StartsWith('/') -or $path -match '["\\\x00-\x1f]') { throw 'Supply absolute Linux file paths' }
+}
+$wsl=Join-Path $env:SystemRoot 'System32\wsl.exe'
+$name="Nodely Algorand Updater - $Distribution"
+$keep="$name - Keep running"
+# A foreground WSL client keeps the distro and its validator alive between polls.
+$hold=New-ScheduledTaskAction -Execute $wsl -Argument "--distribution $Distribution --user nobody --exec /bin/sleep infinity"
+$wrapper=$Updater.Substring(0,$Updater.LastIndexOf('/')+1)+'examples/windows/wsl-apply.sh'
+$apply=New-ScheduledTaskAction -Execute $wsl -Argument ('--distribution {0} --user {1} --exec /bin/bash "{2}" "{3}" "{4}" "{5}"' -f $Distribution,$LinuxUser,$wrapper,$Updater,$Config,$LogFile)
+$owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+$principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U
+$hourly=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes((Get-Random -Minimum 1 -Maximum 61)) -RepetitionInterval (New-TimeSpan -Hours 1)
+$holdSettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$applySettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+if ((Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) -or (Get-ScheduledTask -TaskName $keep -ErrorAction SilentlyContinue)) {
+    throw "A scheduled task already exists for $Distribution"
+}
+Register-ScheduledTask -TaskName $keep -Action $hold -Trigger @((New-ScheduledTaskTrigger -AtStartup),$hourly) -Principal $principal -Settings $holdSettings | Out-Null
+try {
+    Register-ScheduledTask -TaskName $name -Action $apply -Trigger $hourly -Principal $principal -Settings $applySettings | Out-Null
+} catch {
+    Unregister-ScheduledTask -TaskName $keep -Confirm:$false
+    throw
+}
+Start-ScheduledTask -TaskName $keep

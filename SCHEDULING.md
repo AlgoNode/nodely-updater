@@ -30,7 +30,13 @@ Install `examples/windows/wsl-apply.sh` with the Linux updater. On a cold start 
 
 Use the installed distribution name from `wsl.exe --list --quiet`. For a standalone node, substitute its Linux user. If systemd is disabled, select `--controller goal` for a standalone daemon with its normal startup already configured. For an official Linux package owned by the algorand service account, schedule the updater as root. It uses `runuser` for `goal` service control and root for the exact package transaction. On a cold WSL start the local node needs time to sync before it can authorize upgrades. Use the Windows trigger or the in-distro timer as your regular scheduler. [Microsoft WSL systemd documentation](https://learn.microsoft.com/windows/wsl/systemd)
 
-For continuous participation, verify that the WSL distribution stays running between polls. On the tested Windows 11 host, a scheduled poll succeeded and the daemon answered immediately afterward, but Windows listed the distribution as stopped 65 seconds after the last client exited. This happened with both systemd and standalone `goal`. From Windows, `wsl.exe --list --running` checks the distribution without starting it. [Windows acceptance results](TESTING.md#wsl2-on-the-windows-11-x64-host)
+For continuous participation, use the registration script from an elevated PowerShell session under the Windows account that owns the distro. Keep the Linux helper in `examples/windows/wsl-apply.sh` under the updater’s installation root.
+
+```powershell
+.\examples\windows\register-wsl.ps1 -Distribution Ubuntu -LinuxUser root -Updater /opt/nodely-updater/updater.sh -Config /etc/nodely-updater/node.json -LogFile /var/log/nodely-updater.log
+```
+
+The script registers an hourly update task and a second task that keeps a foreground WSL client open as the Linux user `nobody`. The latter starts at registration and Windows startup. Use `wsl.exe --list --running` from Windows to check the distro without waking it. On the Windows 11 acceptance host the standalone validator kept its PID and advanced 27 rounds after its scheduled no-op and 70 seconds without interactive clients. [Windows acceptance results](tests/results/windows-x64-2026-12-05.txt)
 
 ## macOS launchd
 
