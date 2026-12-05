@@ -4,6 +4,18 @@ lab=$1 bin=$2 artifact=$3 adapter=$4 controller=${5:-goal}
 src=$(cd "$(dirname "$0")/.." && pwd)
 data=$lab/net/Primary
 [[ $(jq -r .network "$data/genesis.json") == updaterqa ]] || exit 1
+# The peer keeps the private chain advancing during the swap. Give it its own
+# executable inode, just as a validator on a separate host would have.
+peer=$lab/net/Secondary
+if [[ -d $peer ]]; then
+    "$bin/algocfg" set -d "$data" -p NetAddress -v "$(sed 's|^http://||' "$data/algod-listen.net")"
+    mkdir -p "$lab/peer-tools"
+    cp "$bin/goal" "$bin/algod" "$lab/peer-tools/"
+    if [[ -s $peer/algod.pid && /proc/$(cat "$peer/algod.pid")/exe -ef $bin/algod ]]; then "$bin/goal" node stop -d "$peer"; fi
+    if [[ ! -s $peer/algod.pid ]]; then
+        "$lab/peer-tools/goal" node start -d "$peer" -p "$(cat "$data/algod-listen.net")"
+    fi
+fi
 goal() { "$bin/goal" "$@" -d "$data"; }
 accounts=$(goal account list | awk '/^\[online\]/{print $2}')
 creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
@@ -13,15 +25,18 @@ admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 1000000; done
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
-app=$(goal app method --create --from "$creator" --method 'create(address[],address)void' \
-    --arg "$roster" --arg "\"$third\"" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
-    --fee 10000 --global-byteslices 56 --global-ints 4 --local-byteslices 2 --local-ints 2 | awk '/Created app with app index/{print $NF}')
-app_state() {
+app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64)void' \
+    --arg "$roster" --arg "\"$third\"" --arg 0 --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
+    --fee 20000 --extra-pages 1 --global-byteslices 24 --global-ints 5 --local-byteslices 4 --local-ints 2 | awk '/Created app with app index/{print $NF}')
+api() {
     local endpoint
     endpoint=$(cat "$data/algod.net")
     printf 'X-Algo-API-Token: %s\n' "$(cat "$data/algod.token")" |
-        curl -q --noproxy '*' -fsS --header @- "http://127.0.0.1:${endpoint##*:}/v2/applications/$app"
+        curl -q --noproxy '*' -fsS --header @- "http://127.0.0.1:${endpoint##*:}$1"
 }
+app_state() { api "/v2/applications/$app"; }
+escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$creator" -t "$escrow" -a 2000000
 [[ $app =~ ^[0-9]+$ ]]
 release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
@@ -90,7 +105,7 @@ for path in "$lab"/catalog/*.json "$artifact" "$artifact.sig"; do
     [[ -f $path ]] || continue
     sum=$(sha256sum "$path" | cut -d' ' -f1); cp "$path" "$lab/state/cache/$sum"
 done
-method() { local acct=$1 sig=$2; shift 2; goal app method --app-id "$app" --from "$acct" --method "$sig" "$@"; }
+method() { local acct=$1 sig=$2; shift 2; method_refs "$acct" "$sig" "$@"; goal app method "${refs[@]}" --fee 10000 --app-id "$app" --from "$acct" --method "$sig" "$@"; }
 release_vote() {
     local sig=$1 seq target_json acct
     shift
