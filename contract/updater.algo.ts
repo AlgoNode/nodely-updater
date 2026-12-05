@@ -9,7 +9,7 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 56, globalUints: 4, localBytes: 2, localUints: 2 } })
+@contract({ name: 'Updater', avmVersion: 10, stateTotals: { globalBytes: 24, globalUints: 4, localBytes: 2, localUints: 2 } })
 export class Updater extends Contract {
   seats = GlobalState<uint64>({ key: 'seats' })
   guardian = GlobalState<bytes>({ key: 'guardian' })
@@ -40,7 +40,7 @@ export class Updater extends Contract {
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 56 && Txn.globalNumUint === 4 &&
+    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 4 &&
       Txn.localNumByteSlice === 2 && Txn.localNumUint === 2, 'invalid schema')
     this.guardian.value = guardian.bytes
     this.consent.value = Txn.txId
@@ -109,22 +109,22 @@ export class Updater extends Contract {
   @abimethod()
   approveRelease(sequence: uint64, target: bytes<32>, manifest: bytes<32>): void {
     if (this.majority(sequence, target.concat(manifest))) {
-      const [, exists] = op.AppGlobal.getExBytes(0, target)
+      const [, exists] = op.Box.get(Bytes('t').concat(target))
       if (!exists) {
-        assert(this.releases.value < 32, 'release table full')
+        assert(this.releases.value < 64, 'release table full')
         this.releases.value++
       }
-      op.AppGlobal.put(target, Txn.txId.concat(manifest))
+      op.Box.put(Bytes('t').concat(target), Txn.txId.concat(manifest))
       emit('ReleaseApproved', sequence, target, manifest)
     }
   }
 
   @abimethod()
   removeRelease(sequence: uint64, target: bytes<32>): void {
-    const [, exists] = op.AppGlobal.getExBytes(0, target)
+    const [, exists] = op.Box.get(Bytes('t').concat(target))
     assert(exists, 'unknown release')
     if (this.majority(sequence, target)) {
-      op.AppGlobal.delete(target)
+      op.Box.delete(Bytes('t').concat(target))
       this.releases.value--
       emit('ReleaseRemoved', sequence, target)
     }
@@ -175,7 +175,7 @@ export class Updater extends Contract {
   gate(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): void {
     assert(this.cycle.value % 2 === 0, 'paused')
     assert(until > Global.round && until <= Global.round + 30000, 'invalid expiry')
-    const [approval, exists] = op.AppGlobal.getExBytes(0, target)
+    const [approval, exists] = op.Box.get(Bytes('t').concat(target))
     assert(exists && approval.length === 64, 'unknown release')
     assert(op.extract(approval, 0, 32).equals(approvalId), 'release approval changed')
     assert(this.consent.value.equals(consent), 'consent predates resume')
