@@ -57,6 +57,16 @@ check_scheduler() {
         mode=$(busctl "$scope" get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/self org.freedesktop.systemd1.Service KillMode 2>/dev/null) || continue
         [[ $mode != 's "process"' ]] || return 0
     done
+    # Minimal systemd user managers can have a private control socket without
+    # a session bus. Verify the calling cgroup's unit and the same invocation.
+    local unit properties
+    unit=$(awk -F: -v manager="/user@$EUID.service/" '($2=="" || $2=="name=systemd") && index($3,manager) {
+        n=split($3, path, "/")
+        for (i=n; i>0; i--) if (path[i] ~ /\.service$/) { print path[i]; exit }
+    }' /proc/self/cgroup)
+    if [[ -n $unit ]] && properties=$(systemctl --user show -p InvocationID -p KillMode -- "$unit" 2>/dev/null); then
+        if grep -Fxq "InvocationID=$INVOCATION_ID" <<< "$properties" && grep -Fxq 'KillMode=process' <<< "$properties"; then return 0; fi
+    fi
     die "scheduled goal controller requires KillMode=process in the updater service"
 }
 service_action() {
