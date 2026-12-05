@@ -6,6 +6,10 @@ txna ApplicationArgs 0
 byte "set"
 ==
 bnz set
+txna ApplicationArgs 0
+byte "online"
+==
+bnz online
 txna ApplicationArgs 1
 btoi
 int 1
@@ -32,6 +36,33 @@ byte "roles"
 app_global_get
 concat
 log
+b ok
+online:
+txn Sender
+global CreatorAddress
+==
+assert
+itxn_begin
+int keyreg
+itxn_field TypeEnum
+txna ApplicationArgs 1
+itxn_field VotePK
+txna ApplicationArgs 2
+itxn_field SelectionPK
+txna ApplicationArgs 3
+itxn_field StateProofPK
+txna ApplicationArgs 4
+btoi
+itxn_field VoteFirst
+txna ApplicationArgs 5
+btoi
+itxn_field VoteLast
+txna ApplicationArgs 6
+btoi
+itxn_field VoteKeyDilution
+int 0
+itxn_field Fee
+itxn_submit
 b ok
 set:
 txn Sender
