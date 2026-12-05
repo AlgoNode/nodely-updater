@@ -7,6 +7,11 @@ lab=$(mktemp -d)
 net=$lab/network
 export ALGORAND_DATA=$net/Node
 trap 'goal network stop -r "$net" >/dev/null 2>&1 || :; rm -rf "$lab"' EXIT
+# The updater checks that one daemon owns its binary. Each private network
+# gets a separate inode even when multiple acceptance jobs share the host.
+mkdir "$lab/bin"
+for tool in algod goal kmd algocfg algokey; do cp "$(command -v "$tool")" "$lab/bin/$tool"; done
+export PATH=$lab/bin:$PATH
 cat > "$lab/template" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"Rest","Stake":86.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"Rest"}]}]}
 JSON
