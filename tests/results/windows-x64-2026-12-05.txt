@@ -151,3 +151,5 @@ PASS default scheduled upgrade identity=SYSTEM exit=0 log_rotation=verified
 PASS live FUNC 5.1.1 PID=8836 round=867 genesis=kbFwgRECzY7AFghQbj6623UA51WXbqa9bvAARvpkgEo= SHA256=FCFC845918D303E650D30D978E0DDD24248EBA684AF1681E53062F7F2D8EE69B
 PASS idempotent apply 5.1.1 PID=8836
 PASS default changed PID, preserved participation keys and configuration, cleared journal
+
+Both Windows PowerShell 5.1 and WSL Bash accepted two distinct eligible validators authorizing the same digest and binding at their exact expiry round. The existing expired-gate vector verified refusal one round later. The first runner bundle omitted the scheduler example required by the PowerShell parser check. The complete bundle passed both suites.
