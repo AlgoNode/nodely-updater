@@ -77,7 +77,11 @@ service_action() {
         echo "NodeKit failed; using its native service" >&2
         if [[ $os == Linux ]]; then systemctl "$act" algorand.service; else sudo -n launchctl "$act" com.algorand.algod; fi;;
       systemd) systemctl "$act" "$unit";;
-      launchd) if [[ $act == stop ]]; then launchctl bootout "system/$label"; else launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"; fi;;
+      launchd)
+        local launch=(/bin/launchctl)
+        if ((EUID != 0)); then launch=(/usr/bin/sudo -n /bin/launchctl); fi
+        if [[ $act == stop ]]; then "${launch[@]}" bootout "system/$label"
+        else "${launch[@]}" bootstrap system "/Library/LaunchDaemons/$label.plist"; fi;;
     esac
 } 9>&-  # Daemons must not inherit the updater lock.
 prune_cache() {
