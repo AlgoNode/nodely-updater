@@ -36,7 +36,7 @@ reti_candidate() {
     key="72$(word_hex "$reti_validator")$(word_hex "$reti_node")"
     box_read "$reader" "$app" "$key" "$tmp/reti-permit" || return 2
     state=$(cat "$tmp/reti-permit"); [[ -n $state ]] || return 0
-    [[ $state =~ ^[a-f0-9]{448}$ ]] || die 'malformed reti consent'
+    [[ ${#state} == 448 && $state != *[!a-f0-9]* ]] || die 'malformed reti consent'
     box_read "$reader" "$registry" "76$(word_hex "$reti_validator")" "$tmp/reti-registry" || return 2
     local config; config=$(cat "$tmp/reti-registry")
     [[ ${#config} -ge 464 && ${config:0:16} == "$(word_hex "$reti_validator")" ]] || die 'invalid reti registry record'
