@@ -95,8 +95,8 @@ test_hop() (
         if [[ $destination == "$url" ]]; then printf '302 %s' "$test_location"; else printf '%s' "$test_second"; fi
     }
     if download_file "$url" "$tmp/out" 4096 "$test_kind"; then [[ $want == pass ]]; else [[ $want == fail ]]; fi
-    if [[ $want == pass || ( $test_location == "${cdn}a-b?sig=ok" && $test_kind == asset ) ]]; then [[ $(wc -l < "$tmp/requests") == 2 ]]
-    else [[ $(wc -l < "$tmp/requests") == 1 ]]; fi
+    if [[ $want == pass || ( $test_location == "${cdn}a-b?sig=ok" && $test_kind == asset ) ]]; then [[ $(wc -l < "$tmp/requests") -eq 2 ]]
+    else [[ $(wc -l < "$tmp/requests") -eq 1 ]]; fi
 )
 test_hop "${cdn}a-b?sig=ok" asset 200 pass
 test_hop "${cdn}a-b?sig=ok" asset 302 fail
