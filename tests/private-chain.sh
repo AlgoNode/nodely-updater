@@ -48,6 +48,11 @@ case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 2;;
 case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
+if [[ -d $peer ]]; then
+    jq -n --arg d "$data" --arg b "$bin" --arg p "$peer" --arg pb "$lab/peer-tools" --arg a "${NODEUP_TEST_COHOST:-}" \
+        '[{data_dir:$d,binary_dir:$b},{data_dir:$p,binary_dir:$pb}] + (if $a!="" then [{data_dir:($a+"/data"),binary_dir:$a}] else [] end)' > "$lab/installations.json"
+    config_args+=(--installation-inventory "$lab/installations.json")
+fi
 if [[ $adapter == brew ]]; then release_args+=(--formula "${NODEUP_TEST_BREW_FORMULA:?supply the approved Homebrew formula}"); fi
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
