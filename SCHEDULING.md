@@ -7,17 +7,17 @@ Run one scheduler per installation. The interpreter, scripts, release whitelist,
 For a packaged or FUNC service, provision the files as root. The following commands assume /opt and /etc already contain the scripts and validated configuration from the quick start.
 
 ```sh
-sudo install -m 644 examples/systemd/nodely-updater.service /etc/systemd/system/
-sudo install -m 644 examples/systemd/nodely-updater.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now nodely-updater.timer
+sudo /opt/nodely-updater/install-scheduler.sh /etc/nodely-updater/node.json
 systemctl list-timers nodely-updater.timer
 journalctl -u nodely-updater.service -n 40
 ```
 
 The timer assigns a stable delay of up to 290 seconds per host. Use systemd 247 or newer for `FixedRandomDelay`.
 
-For a standalone archive owned by a non-root user, set `User=` in the service to its owner. For any `--controller goal` installation, run `sudo install -Dm644 examples/systemd/goal-controller.conf /etc/systemd/system/nodely-updater.service.d/goal-controller.conf` and reload systemd before enabling the timer. This sets `KillMode=process` so the daemon survives the job that started it. Give that account a dedicated state directory, mode 0700, outside the binary and data trees. For an Algorand template service pass its actual unit name to `updater.sh configure --controller systemd --unit algorand@NAME.service`. Multiple running nodes sharing a binary directory require coordinated maintenance.
+Install the checkout's `examples/systemd` directory alongside the installer. It selects the archive owner for a standalone archive and installs `KillMode=process` for goal. Existing customized units are preserved by refusing replacement. A private state directory, mode 0700, must be outside the installation. Use one system timer per configured installation. The standard installer owns the single name `nodely-updater.timer`.
+
+Registration checks the effective APT periodic policy and package exclusion, or the standard DNF automatic timers and apply settings. An active install policy or uncertain package scope refuses registration. To register despite that policy, append `--force` (WSL registration accepts `-Force`). This option applies only to registration. A running package transaction still refuses installation, and subsequent polls still refuse an unresolved conflict. A download-only timer does not install algod. Independently scheduled custom scripts and a manual package command can still run after a preflight snapshot. Remove those overlaps before enabling the timer.
+
 
 WSL uses the Linux adapter inside the distro. An in-distro timer runs when WSL is running. To wake a stopped distro, use Windows Task Scheduler under **the Windows account that registered that distro**. Choose a random offset within the five-minute interval for this installation and create a trigger repeating every five minutes indefinitely, with “Run task as soon as possible after a scheduled start is missed”. Choose “Run whether user is logged on or not” if appropriate for that account. Use this action for a packaged systemd node, quoting paths with spaces.
 

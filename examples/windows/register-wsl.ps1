@@ -5,13 +5,18 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
     [Parameter(Mandatory)][string]$Updater,
     [Parameter(Mandatory)][string]$Config,
-    [Parameter(Mandatory)][string]$LogFile
+    [Parameter(Mandatory)][string]$LogFile,
+    [switch]$Force
 )
 $ErrorActionPreference='Stop'
 foreach ($path in $Updater,$Config,$LogFile) {
     if (!$path.StartsWith('/') -or $path -match '["\\\x00-\x1f]') { throw 'Supply absolute Linux file paths' }
 }
 $wsl=Join-Path $env:SystemRoot 'System32\wsl.exe'
+$preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight',$Config)
+if ($Force) { $preflight+='--force' }
+& $wsl @preflight
+if ($LASTEXITCODE -ne 0) { throw 'Linux scheduler preflight refused registration' }
 $name="Nodely Algorand Updater - $Distribution"
 $keep="$name - Keep running"
 # A foreground WSL client keeps the distro and its validator alive between polls.
