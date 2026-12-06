@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-shellcheck -x updater.sh release.sh
+shellcheck -x updater.sh release.sh install-scheduler.sh examples/launchd/register.sh dry-upgrade.sh enable-nodely-telemery.sh
+bash tests/telemetry.sh
+bash tests/package-policy.sh
+bash tests/deb-service-scope.sh
 bash tests/failures.sh
 bash tests/key-rotation.sh
 bash tests/sources.sh
