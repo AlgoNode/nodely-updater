@@ -2,7 +2,8 @@
 # Supply the two official Darwin universal archives in ascending version order.
 set -euo pipefail
 umask 077
-[[ $(uname -s) == Darwin && $(uname -m) == arm64 && $# == 2 ]] || exit 2
+[[ $(uname -s) == Darwin && $# == 2 ]] || exit 2
+case $(uname -m) in arm64|x86_64) ;; *) exit 2;; esac
 if ! command -v base32 >/dev/null; then
     # The signing fixture needs a decoder for Algorand account addresses.
     python3 -c 'import base64' || exit 1
