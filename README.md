@@ -88,3 +88,7 @@ See [failure handling and recovery](OPERATIONS.md#failure-handling) and [validat
 ## License
 
 Nodely Updater is licensed under the GNU Affero General Public License, version 3 or, at your option, any later version (`AGPL-3.0-or-later`). [Full license text](LICENSE)
+
+### Preview an upgrade
+
+Run `./dry-upgrade.sh /absolute/path/to/node.json` as the account that runs NodeUp. The report shows the verified PID, data and executable paths, controller, participation matches, consent and booking. A refusal exits nonzero. The preview uses temporary scratch space and reads the chain. It leaves the daemon, packages, services, work directory and persistent cache untouched. Release download, signature verification and staging are part of `updater.sh check` or `apply`.
