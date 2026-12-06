@@ -1,6 +1,10 @@
 # Sourced only by the read-only preview entry point.
+preview_time() {
+    if [[ $os == Darwin ]]; then date -ur "$1" '+%Y-%m-%d %H:%M:%S UTC'
+    else date -u -d "@$1" '+%Y-%m-%d %H:%M:%S UTC'; fi
+}
 preview_upgrade() {
-    local original_pid original_install snapshot current manifest file next_version owner window
+    local original_pid original_install snapshot current manifest file next_version owner window start end expiry d b seen neighbor_pid
     printf '🔎  NodeUp · dry upgrade\n    Config      %q\n    Data        %q\n    Executable  %q\n' "$config" "$data" "$bin/algod"
     if [[ -e $state ]]; then
         [[ -d $state && -r $state && -x $state && $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || die 'cannot verify private updater state'
@@ -21,7 +25,15 @@ preview_upgrade() {
     printf '\n'
     if [[ -n $inventory ]]; then
         printf '📋  Inventory   %q\n' "$inventory"
-        jq -r '.[] | "    " + (.data_dir|@json) + " → " + (.binary_dir|@json)' "$inventory"
+        while IFS= read -r -d '' d && IFS= read -r -d '' b; do
+            seen='no verified live PID'
+            if [[ $d -ef $data ]]; then seen="selected PID $pid"
+            elif [[ -r $d/algod.pid ]]; then
+                neighbor_pid=$(cat "$d/algod.pid")
+                if grep -Fxq -- "$neighbor_pid" "$tmp/algod-pids"; then seen="neighbor PID $neighbor_pid"; fi
+            fi
+            printf '    %-20s %q → %q\n' "$seen" "$d" "$b"
+        done < "$tmp/installations"
     fi
     printf '📡  Telemetry   %s\n' "$(telemetry_status)"
     if [[ $adapter == deb || $adapter == rpm || $adapter == brew ]]; then
@@ -52,6 +64,9 @@ preview_upgrade() {
     printf '    SHA-256     %s\n' "$target"
     if booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then window=open; else window=waiting; fi
     printf '🕒  Booking     %s\n' "$window"
-    awk -F '\t' '{printf "    Starts %s UTC epoch · ends %s\n",$5,($6==0 ? "at consent expiry" : $6 " UTC epoch")}' "$tmp/gates"
+    while IFS=$'\t' read -r start end expiry; do
+        if ((end)); then end=$(preview_time "$end"); else end="consent expiry at round $expiry"; fi
+        printf '    %s → %s\n' "$(preview_time "$start")" "$end"
+    done < <(cut -f4-6 "$tmp/gates" | awk -F '\t' 'BEGIN{OFS="\t"} {print $2,$3,$1}' | sort -u)
     printf '📝  Planned actions when the booking opens and release verification passes\n    1. Verify and stage the release. Recheck consent and installation identity.\n    2. Stop the selected daemon via %s. Install using %s.\n    3. Start the selected daemon and verify its digest and advancing rounds.\n' "$controller" "$adapter"
 }
