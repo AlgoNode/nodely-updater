@@ -240,7 +240,10 @@ layout() {
     # Recheck ownership even for hand-edited configurations.
     discover "$bin" "$exe"; [[ $discovered == "$adapter" ]] || die "install ownership changed ($discovered)"
     if [[ $adapter == func ]]; then check_func; fi
-    if [[ $adapter == deb ]]; then check_debian_updates; fi
+    if [[ $adapter == deb ]]; then
+        check_debian_updates
+        if [[ -d /run/systemd/system ]]; then check_deb_services; fi
+    fi
     if [[ $controller == goal ]]; then check_goal_owner; fi
     endpoint="http://$host:$port"
 }
@@ -340,6 +343,7 @@ set +e
       ((SECONDS < end)) || die "service failed to stop"; sleep 1
   done
   check_binary_users ''
+  if [[ $adapter == deb && -d /run/systemd/system ]]; then check_deb_services; fi
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
   install_prepared 9>&-
   [[ $(hash_file "$bin/algod") == "$target" ]] || die "installed daemon differs"

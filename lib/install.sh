@@ -33,6 +33,18 @@ check_binary_users() {
         done <<< "$holders"
     fi
 }
+# The DEB maintainer script can restart both the default unit and instantiated
+# algorand@ units. Refuse when either could act on a different node.
+check_deb_services() {
+    local listing instances default_state
+    listing=$(systemctl list-units --all --plain --no-legend 'algorand@*.service') || die "cannot inspect Algorand service instances"
+    instances=$(systemctl list-unit-files --no-legend 'algorand@*.service') || die "cannot inspect installed Algorand services"
+    if awk '$1 ~ /^algorand@.+\.service$/ {found=1} END{exit !found}' <<< "$listing
+$instances"; then die "DEB install hooks could restart an Algorand service instance"; fi
+    if [[ $controller == nodekit || ( $controller == systemd && $unit == algorand.service ) ]]; then return 0; fi
+    default_state=$(systemctl show -p LoadState --value algorand.service) || die "cannot inspect default Algorand service"
+    [[ $default_state == masked ]] || die "DEB install hooks could restart algorand.service outside the configured controller"
+}
 discover() {
     local directory=$1 exe=$2 result rootdir prefix
     rootdir=${FUNC_DATA_DIR:-/usr/share/func}
