@@ -157,7 +157,7 @@ set_offset() {
     curl -q --noproxy '*' -fsS -X POST -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.admin.token")" "http://$endpoint/v2/devmode/blocks/offset/$1" >/dev/null
 }
 advance_to() {
-    set_offset "$(("$1"-$(timestamp)))"
+    set_offset "$(($1-$(timestamp)))"
     goal clerk send -f "$tiny" -t "$tiny" -a 0 >/dev/null
     set_offset 1
 }
