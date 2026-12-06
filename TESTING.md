@@ -5,8 +5,8 @@ The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** re
 | Environment | Coverage |
 |---|---|
 | Ubuntu 24.04 x86-64 on testbox | Official tarball, standalone `goal` controller, three real participation accounts on a private ledger. |
-| Debian 12 disposable container | Setup and upgrade with Python absent, real signed DEB install, APT simulation, dpkg database, local signature verification, process restart and idempotent subsequent poll. |
-| Rocky Linux 9 disposable container | Real signed RPM, embedded and detached signature verification, package transaction and advancing ledger. |
+| Debian 12 disposable container | DEB in Docker is now a refusal case. Real DEB upgrades run in a Debian guest. [Active and stopped co-installations](tests/results/linux-multi-install-2026-12-06.md) |
+| Rocky Linux 9 disposable container | RPM in Docker is now a refusal case. Supported RPM upgrades run in full-system guests. |
 | Ubuntu 24.04 KVM guest on testbox | NodeKit v1.7.1 controlling a real systemd service across an exact DEB update. The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory. |
 | Windows 11 Home x64, Windows PowerShell 5.1 | Real FUNC 5.5.4 service, private ledger, on-chain authorizations, NTFS and Task Scheduler. The retest verified the published GalaxyPay stable builds with development-channel banners. See the native FUNC retest below. |
 | macOS 27.2.1 on an Apple M6 Mac mini | Six NodeUp installation/controller combinations passed on the physical host. The upstream tarball installer and both upgrade paths also passed. The production system scheduler delivered polls 300 seconds apart. Sleep/wake and reboot during an interrupted upgrade remain open. [macOS results](tests/results/macos-arm64-2026-12-06.md) |
@@ -81,7 +81,7 @@ The supported rows are `archive-goal`, `archive-systemd`, `func-systemd`, and `d
 - For guest suspend, run `booked-upgrade.sh` as a user with `NODEUP_TEST_TRANSITION=suspend` and `NODEUP_TEST_SLEEP_MARKER` set to a guest file. The file records the start, end, PID and unit. Suspend the guest before the start, check the QEMU monitor for the suspended state, then send `system_wakeup` after the end. Inspect the guest timer journal and the kernel’s suspend entry and exit.
 - For reboot, set `NODEUP_TEST_KEEP_TIMER=1` and run the archive systemd row with a guest service start hook that pauses once when the journal reaches `starting`. Persist the independent peer’s start configuration, reboot the guest and verify a different boot ID, the target digest, local ledger progress and journal removal on the persistent timer.
 
-## Reproduce the package runs on a disposable Linux host
+## Reproduce Docker package-installation refusals
 
 From a checkout with `gh`, Docker, GnuPG and network access, create a new scratch directory. The scripts mount the fixtures read-only and use separate disposable containers.
 
