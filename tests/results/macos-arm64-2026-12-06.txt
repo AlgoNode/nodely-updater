@@ -1,0 +1,531 @@
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+GNU bash, version 3.2.57(1)-release (arm64-apple-darwin26)
+LaunchAgent output: load-* ran at load. booking-reti and calendar-suite were kicked explicitly after the headless calendar failed to fire.
+2026-12-06T20:10:06Z explicit launchctl kickstart of the loaded job after owner-booked start
+2026-12-06T20:10:13Z explicit launchctl kickstart after zero calendar deliveries
+	state = not running
+	runs = 0
+	last exit code = (never exited)
+2026-12-06T20:20:59Z explicit kickstart for the expired grant after observing a missed calendar tick
+	state = not running
+	runs = 1
+	last exit code = 1
+2026-12-06T20:22:30Z explicit retry after inconsistent round
+
+[signed-archive]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+PASS official signed Darwin archive and manifest
+
+[real-tap]
+PASS official tap ahead of older approved recipe; tap HEAD preserved
+PASS dirty tap; tap HEAD preserved
+PASS local commit outside official branch; tap HEAD preserved
+
+[require-signature]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+2026-12-06T20:16:24Z No currently authorized release
+2026-12-06T20:16:24Z No currently authorized release
+Closed gate PID=66772 rounds=9..10 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=MQ+t5IjaGjrMEYYChadx4Hz5O06ZhsMU4S3s6MDI9No= external_requests=0
+2026-12-06T20:16:38Z No currently authorized release
+2026-12-06T20:16:56Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-06T20:17:27Z No currently authorized release
+2026-12-06T20:17:39Z No currently authorized release
+2026-12-06T20:18:03Z Stopped: conflicting validator gates
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+Verified dry run PID=66772 rounds=44..45
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+2026-12-06T20:22:13Z Verified the installed daemon and advancing ledger
+2026-12-06T20:22:13Z Approved daemon already installed
+Upgraded PID=84849 round=140 participation_keys=preserved config=preserved noop_pid=84849
+
+[reproduce-archive-final]
+2026-12-06T20:16:38Z No currently authorized release
+2026-12-06T20:16:38Z No currently authorized release
+Closed gate PID=67073 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=L3Rk9tGqHVnuvpS7aMAZJDHjzy/54n+OjCQCSWGXodw= external_requests=0
+2026-12-06T20:16:50Z No currently authorized release
+2026-12-06T20:17:08Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-06T20:17:38Z No currently authorized release
+2026-12-06T20:17:50Z No currently authorized release
+2026-12-06T20:18:14Z Stopped: conflicting validator gates
+Verified dry run PID=67073 rounds=43..44
+2026-12-06T20:19:20Z Verified the installed daemon and advancing ledger
+2026-12-06T20:19:20Z Approved daemon already installed
+Upgraded PID=79556 round=65 participation_keys=preserved config=preserved noop_pid=79556
+
+[reproduce-rollback-final]
+2026-12-06T20:16:49Z No currently authorized release
+2026-12-06T20:16:49Z No currently authorized release
+Closed gate PID=67269 rounds=8..9 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=Ync+Or7rXHfA/8SevRMCl1Di9OOeaajWdPmijlPNVrw= external_requests=0
+2026-12-06T20:17:01Z No currently authorized release
+2026-12-06T20:17:19Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-06T20:17:50Z No currently authorized release
+2026-12-06T20:18:02Z No currently authorized release
+2026-12-06T20:18:26Z Stopped: conflicting validator gates
+Verified dry run PID=67269 rounds=43..44
+2026-12-06T20:19:53Z Verified the installed daemon and advancing ledger
+2026-12-06T20:19:53Z Approved daemon already installed
+Upgraded PID=79628 round=74 participation_keys=preserved config=preserved noop_pid=79628
+2026-12-06T20:20:23Z Previous installation restored
+2026-12-06T20:20:23Z No currently authorized release
+
+[archive-retest]
+2026-12-06T19:51:55Z No currently authorized release
+2026-12-06T19:51:55Z No currently authorized release
+Closed gate PID=37703 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=uwIvLu/XwiVC9vSWieVZjISNrf0xuQAM/eONyhbFJZg= external_requests=0
+2026-12-06T19:52:07Z No currently authorized release
+2026-12-06T19:52:25Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-06T19:52:56Z No currently authorized release
+2026-12-06T19:53:08Z No currently authorized release
+2026-12-06T19:53:32Z Stopped: conflicting validator gates
+Verified dry run PID=37703 rounds=43..44
+2026-12-06T19:57:47Z Verified the installed daemon and advancing ledger
+2026-12-06T19:57:47Z Approved daemon already installed
+Upgraded PID=80990 round=140 participation_keys=preserved config=preserved noop_pid=80990
+PASS archive-retest
+
+[compatible-resume]
+2026-12-06T19:56:50Z Verified the installed daemon and advancing ledger
+
+[compatible-rollback]
+2026-12-06T19:57:21Z Approved daemon already installed
+2026-12-06T19:57:44Z Previous installation restored
+2026-12-06T19:57:44Z No currently authorized release
+PASS 5.0.4 -> 5.0.5 -> 5.0.4 verified previous digest and gate
+
+[archive-crash-fresh]
+2026-12-06T20:05:40Z No currently authorized release
+2026-12-06T20:05:40Z No currently authorized release
+Closed gate PID=9742 rounds=8..9 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=pbB/JhcYantwV8mWuR9BMAgVvS17ZHqInuVQ7oEEsdY= external_requests=0
+2026-12-06T20:05:53Z No currently authorized release
+2026-12-06T20:06:11Z Stopped: asset or signature URL is outside the local release whitelist
+2026-12-06T20:06:41Z No currently authorized release
+2026-12-06T20:06:53Z No currently authorized release
+2026-12-06T20:07:17Z Stopped: conflicting validator gates
+Verified dry run PID=9742 rounds=43..44
+2026-12-06T20:08:18Z Previous installation restored
+PASS apply SIGKILL after first rename in swapping; journal restored old daemon
+2026-12-06T20:09:21Z Verified the installed daemon and advancing ledger
+2026-12-06T20:09:21Z Approved daemon already installed
+Upgraded PID=24165 round=88 participation_keys=preserved config=preserved noop_pid=24165
+2026-12-06T20:10:26Z Previous installation restored
+PASS rollback SIGKILL after first rename in rollback-swapping; journal restored old daemon
+2026-12-06T20:10:27Z No currently authorized release
+PASS crash-fresh
+
+[gates]
+Shared gate vectors passed
+Mainnet recovery ledger checks passed
+Booking clock boundary checks passed
+
+[identity]
+2026-12-06T19:59:45Z No currently authorized release
+2026-12-06T19:59:45Z Stopped: API port ownership mismatch
+2026-12-06T19:59:45Z Stopped: state must be owned by updater and mode 0700
+2026-12-06T19:59:45Z Stopped: another poll is running
+2026-12-06T19:59:48Z No currently authorized release
+2026-12-06T19:59:48Z Stopped: unsupported adapter/controller combination
+2026-12-06T19:59:48Z Stopped: unexpected running executable
+PASS local identity, ownership, active/stale locks and unsupported controller
+
+[darwin-failures]
+Previous installation restored
+Previous installation restored
+Shell failure scenarios passed
+
+[sources-final]
+Release source checks passed
+
+[live-sources]
+Release source checks passed
+
+[key-rotation-short]
+gpgv: Good signature from "Old <test-Old@example.invalid>"
+gpgv: Good signature from "New <test-New@example.invalid>"
+gpgv: Good signature from "New <test-New@example.invalid>"
+gpgv: Good signature from "New <test-New@example.invalid>"
+Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer
+
+[mac-native-f1]
+2026-12-06T19:52:57Z Approved daemon already installed
+2026-12-06T19:52:57Z No currently authorized release
+2026-12-06T19:52:58Z No currently authorized release
+2026-12-06T19:52:59Z Approved daemon already installed
+2026-12-06T19:52:59Z No currently authorized release
+2026-12-06T19:53:00Z Approved daemon already installed
+2026-12-06T19:53:01Z No currently authorized release
+2026-12-06T19:53:02Z No currently authorized release
+2026-12-06T19:53:03Z Approved daemon already installed
+2026-12-06T19:53:03Z No currently authorized release
+Native F1, all majority thresholds, pause, consent, immutability and application account checks passed
+
+[booking-contract-final]
+PASS MD-M6-35.local: exactly 1% takes small path, exactly 10% fits and consumes a full hour
+PASS MD-M6-35.local: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation
+PASS MD-M6-35.local: native multi-account booking requires explicit delegation and charges combined stake
+PASS MD-M6-35.local: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation
+2026-12-06T19:59:46Z Approved daemon already installed
+2026-12-06T19:59:46Z No currently authorized release
+PASS MD-M6-35.local: registered 2% pool, protocol lookback, owner-booked window, actual local participation and owner-transfer refusal
+PASS MD-M6-35.local: clear-state retains charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours
+
+[direct-ledger]
+PASS offline_with_cleared_registration/local - No currently authorized release
+PASS offline_with_cleared_registration/two-rpc - No currently authorized release
+PASS rotated_vote_key/local - No currently authorized release
+PASS rotated_vote_key/two-rpc - No currently authorized release
+PASS rotated_selection_key/local - No currently authorized release
+PASS rotated_selection_key/two-rpc - No currently authorized release
+PASS split_across_two_local_keys/local - No currently authorized release
+PASS split_across_two_local_keys/two-rpc - No currently authorized release
+PASS rotated_with_new_match/local - Approved daemon already installed
+PASS rotated_with_new_match/two-rpc - Approved daemon already installed
+PASS local_key_expired_since_round_five/local - No currently authorized release
+PASS local_key_expired_since_round_five/two-rpc - No currently authorized release
+PASS registered_range_expired/local - No currently authorized release
+PASS registered_range_expired/two-rpc - No currently authorized release
+PASS inclusive_key_boundaries/local - Approved daemon already installed
+PASS inclusive_key_boundaries/two-rpc - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/local - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/two-rpc - Approved daemon already installed
+PASS duplicate_key_same_account/local - Approved daemon already installed
+PASS duplicate_key_same_account/two-rpc - Approved daemon already installed
+PASS duplicate_key_older_first/local - Approved daemon already installed
+PASS duplicate_key_older_first/two-rpc - Approved daemon already installed
+PASS no_local_keys/local - No currently authorized release
+PASS no_local_keys/two-rpc - No currently authorized release
+PASS future_key/local - No currently authorized release
+PASS future_key/two-rpc - No currently authorized release
+PASS effective_suspension/local - No currently authorized release
+PASS effective_suspension/two-rpc - No currently authorized release
+PASS active/local - Approved daemon already installed
+PASS active/two-rpc - Approved daemon already installed
+PASS two_validators_agree_at_expiry/local - Approved daemon already installed
+PASS two_validators_agree_at_expiry/two-rpc - Approved daemon already installed
+PASS expired/local - No currently authorized release
+PASS expired/two-rpc - No currently authorized release
+PASS revoked/local - No currently authorized release
+PASS revoked/two-rpc - No currently authorized release
+PASS conflicting/local - conflicting validator gates
+PASS conflicting/two-rpc - conflicting validator gates
+PASS malformed/local - malformed gate
+PASS malformed/two-rpc - malformed gate
+PASS unregistered/local - No currently authorized release
+PASS unregistered/two-rpc - No currently authorized release
+PASS paused/local - No currently authorized release
+PASS paused/two-rpc - No currently authorized release
+PASS consent_predates_pause/local - No currently authorized release
+PASS consent_predates_pause/two-rpc - No currently authorized release
+PASS hash - disagree on the block hash
+PASS round - consistent ledger round
+PASS genesis - unexpected public network
+PASS remote-stale - stale or behind
+PASS behind - stale or behind
+PASS first-down - HTTP 503
+PASS second-down - HTTP 503
+PASS unstable - consistent ledger round
+PASS partial - invalid public account state
+PASS revoked - disagree on validator authorization
+PASS registration - disagree on validator registration
+PASS cycle-disagree - disagree on the governance cycle
+PASS app-id - unexpected application
+PASS creator - unexpected application
+PASS program - unrecognized contract
+PASS cycle-bad - invalid governance cycle
+PASS inventory-down - HTTP 503
+PASS future-header - block timestamp is in the future
+PASS invalid-header - invalid block header
+PASS invalid-status - invalid algod status
+PASS removed - No currently authorized release
+PASS stake-growth - No currently authorized release
+PASS suspended-two-rpc - Approved daemon already installed
+PASS healthy-recovery-enabled - Approved daemon already installed
+PASS stalled-standard - node stalled or catching up
+PASS catchup-two-rpc - Approved daemon already installed
+PASS local-stale-two-rpc - Approved daemon already installed
+PASS catchpoint-two-rpc - Approved daemon already installed
+PASS zero-round-two-rpc - Approved daemon already installed
+PASS pinned-port-changed - port changed
+PASS discovered-port-changed - Approved daemon already installed
+PASS ineligible-network - missing matching mainnet recovery endpoints
+PASS unsupported-controller - unsupported adapter/controller
+PASS wrong-local-network - unexpected network/build
+PASS missing-platform - missing platform
+PASS downgrade - release mismatch or downgrade
+PASS same-version-new-bytes - release mismatch or downgrade
+PASS unstable-channel - release mismatch or downgrade
+PASS wrong-daemon - release mismatch or downgrade
+PASS staging-space - insufficient staging space
+PASS install-space - insufficient installation space
+SCHEDULED LEDGER SUITE PASSED
+
+[booking-cancel]
+booked grant start=1796587200 end=1796587500 reserved=60060 at 1796586952, PID 74040
+2026-12-06T19:59:33Z Stopped: another poll is running
+PASS cancel: authorization or installation changed during staging; PID 74040 and installed digest preserved, no journal
+
+[booking-pause]
+booked grant start=1796587200 end=1796587500 reserved=60060 at 1796587172, PID 88109
+2026-12-06T20:01:26Z Stopped: another poll is running
+PASS pause: authorization or installation changed during staging; PID 88109 and installed digest preserved, no journal
+
+[booking-withdraw]
+booked grant start=1796587500 end=1796587800 reserved=60060 at 1796587296, PID 97460
+2026-12-06T20:02:48Z Stopped: another poll is running
+PASS withdraw: authorization or installation changed during staging; PID 97460 and installed digest preserved, no journal
+
+[booking-future]
+booked grant start=1796590800 end=1796591100 reserved=60060 at 1796587172, PID 88119
+PASS future: Release cached; outside booking window; PID 88119 and installed digest preserved, no journal
+
+[booking-missed]
+booked grant start=1796587200 end=1796587500 reserved=60060 at 1796587172, PID 88122
+PASS missed: No currently authorized release; PID 88122 and installed digest preserved, no journal
+
+[booking-overrun]
+booked grant start=1796587500 end=1796587800 reserved=60060 at 1796587352, PID 1469
+2026-12-06T20:05:59Z Stopped: another poll is running
+PASS overrun: authorization or installation changed during staging; PID 1469 and installed digest preserved, no journal
+
+[booking-cohost]
+small grant start=1796587707 end=0 reserved=3000 at 1796587572, PID 9775
+2026-12-06T20:08:21Z Stopped: another poll is running
+PASS cohost: booking changed during staging; PID 9775 and installed digest preserved, no journal
+
+[booking-rotate]
+small grant start=1796588007 end=0 reserved=6000 at 1796587863, PID 34329
+2026-12-06T20:15:21Z Stopped: another poll is running
+PASS rotate: authorization or installation changed during staging; PID 34329 and installed digest preserved, no journal
+
+[booking-replace]
+booked grant start=1796587800 end=1796588100 reserved=60060 at 1796587771, PID 25579
+2026-12-06T20:11:03Z Stopped: another poll is running
+PASS replace: booking changed during staging; PID 25579 and installed digest preserved, no journal
+
+[booking-expire]
+booked grant start=1796588100 end=1796588400 reserved=60060 at 1796587925, PID 54443
+2026-12-06T20:14:03Z Stopped: another poll is running
+PASS expire: authorization or installation changed during staging; PID 54443 and installed digest preserved, no journal
+
+[booking-diverge]
+small grant start=1796587566 end=0 reserved=6000 at 1796587382, PID 2704
+2026-12-06T20:04:42Z Stopped: another poll is running
+PASS diverge: disagree on the block hash; PID 2704 and installed digest preserved, no journal
+
+[booking-long-run]
+booked grant start=1796587800 end=1796588100 reserved=60060 at 1796587628, PID 14353
+2026-12-06T20:08:23Z Stopped: another poll is running
+Booked upgrade failed at line 32
+
+[load-small]
+small grant start=1796587666 end=0 reserved=6000 at 1796587671, PID 16618
+Load in authorized window at 1796587674
+1796587993 2026-12-06T20:13:13Z Verified the installed daemon and advancing ledger
+2026-12-06T20:13:15Z Approved daemon already installed
+PASS MD-M6-35.local: small grant (6000 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[load-booked]
+booked grant start=1796587800 end=1796588100 reserved=60060 at 1796587671, PID 16617
+Load in authorized window at 1796587808
+1796587881 2026-12-06T20:11:21Z Verified the installed daemon and advancing ledger
+2026-12-06T20:11:23Z Approved daemon already installed
+PASS MD-M6-35.local: booked grant (60060 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[load-recovery]
+small grant start=1796587716 end=0 reserved=6000 at 1796587671, PID 16616
+Load in authorized window at 1796587724
+1796587761 2026-12-06T20:09:21Z Verified the installed daemon and advancing ledger
+2026-12-06T20:09:23Z Approved daemon already installed
+PASS MD-M6-35.local: small grant (6000 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[booking-reti]
+reti grant start=1796587800 end=1796588100 reserved=21075 at 1796587776, PID 74045
+1796587235 2026-12-06T20:00:35Z No currently authorized release
+1796588118 2026-12-06T20:15:18Z Verified the installed daemon and advancing ledger
+2026-12-06T20:15:19Z No currently authorized release
+2026-12-06T20:15:19Z No currently authorized release
+PASS MD-M6-35.local: reti grant (21075 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[calendar-suite]
+PASS offline_with_cleared_registration/local - No currently authorized release
+PASS offline_with_cleared_registration/two-rpc - No currently authorized release
+PASS rotated_vote_key/local - No currently authorized release
+PASS rotated_vote_key/two-rpc - No currently authorized release
+PASS rotated_selection_key/local - No currently authorized release
+PASS rotated_selection_key/two-rpc - No currently authorized release
+PASS split_across_two_local_keys/local - No currently authorized release
+PASS split_across_two_local_keys/two-rpc - No currently authorized release
+PASS rotated_with_new_match/local - Approved daemon already installed
+PASS rotated_with_new_match/two-rpc - Approved daemon already installed
+PASS local_key_expired_since_round_five/local - No currently authorized release
+PASS local_key_expired_since_round_five/two-rpc - No currently authorized release
+PASS registered_range_expired/local - No currently authorized release
+PASS registered_range_expired/two-rpc - No currently authorized release
+PASS inclusive_key_boundaries/local - Approved daemon already installed
+PASS inclusive_key_boundaries/two-rpc - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/local - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/two-rpc - Approved daemon already installed
+PASS duplicate_key_same_account/local - Approved daemon already installed
+PASS duplicate_key_same_account/two-rpc - Approved daemon already installed
+PASS duplicate_key_older_first/local - Approved daemon already installed
+PASS duplicate_key_older_first/two-rpc - Approved daemon already installed
+PASS no_local_keys/local - No currently authorized release
+PASS no_local_keys/two-rpc - No currently authorized release
+PASS future_key/local - No currently authorized release
+PASS future_key/two-rpc - No currently authorized release
+PASS effective_suspension/local - No currently authorized release
+PASS effective_suspension/two-rpc - No currently authorized release
+PASS active/local - Approved daemon already installed
+PASS active/two-rpc - Approved daemon already installed
+PASS two_validators_agree_at_expiry/local - Approved daemon already installed
+PASS two_validators_agree_at_expiry/two-rpc - Approved daemon already installed
+PASS expired/local - No currently authorized release
+PASS expired/two-rpc - No currently authorized release
+PASS revoked/local - No currently authorized release
+PASS revoked/two-rpc - No currently authorized release
+PASS conflicting/local - conflicting validator gates
+PASS conflicting/two-rpc - conflicting validator gates
+PASS malformed/local - malformed gate
+PASS malformed/two-rpc - malformed gate
+PASS unregistered/local - No currently authorized release
+PASS unregistered/two-rpc - No currently authorized release
+PASS paused/local - No currently authorized release
+PASS paused/two-rpc - No currently authorized release
+PASS consent_predates_pause/local - No currently authorized release
+PASS consent_predates_pause/two-rpc - No currently authorized release
+PASS hash - disagree on the block hash
+PASS round - consistent ledger round
+PASS genesis - unexpected public network
+PASS remote-stale - stale or behind
+PASS behind - stale or behind
+PASS first-down - HTTP 503
+PASS second-down - HTTP 503
+PASS unstable - consistent ledger round
+PASS partial - invalid public account state
+PASS revoked - disagree on validator authorization
+PASS registration - disagree on validator registration
+PASS cycle-disagree - disagree on the governance cycle
+PASS app-id - unexpected application
+PASS creator - unexpected application
+PASS program - unrecognized contract
+PASS cycle-bad - invalid governance cycle
+PASS inventory-down - HTTP 503
+PASS future-header - block timestamp is in the future
+PASS invalid-header - invalid block header
+PASS invalid-status - invalid algod status
+PASS removed - No currently authorized release
+PASS stake-growth - No currently authorized release
+PASS suspended-two-rpc - Approved daemon already installed
+PASS healthy-recovery-enabled - Approved daemon already installed
+PASS stalled-standard - node stalled or catching up
+PASS catchup-two-rpc - Approved daemon already installed
+PASS local-stale-two-rpc - Approved daemon already installed
+PASS catchpoint-two-rpc - Approved daemon already installed
+PASS zero-round-two-rpc - Approved daemon already installed
+PASS pinned-port-changed - port changed
+PASS discovered-port-changed - Approved daemon already installed
+PASS ineligible-network - missing matching mainnet recovery endpoints
+PASS unsupported-controller - unsupported adapter/controller
+PASS wrong-local-network - unexpected network/build
+PASS missing-platform - missing platform
+PASS downgrade - release mismatch or downgrade
+PASS same-version-new-bytes - release mismatch or downgrade
+PASS unstable-channel - release mismatch or downgrade
+PASS wrong-daemon - release mismatch or downgrade
+PASS staging-space - insufficient staging space
+PASS install-space - insufficient installation space
+SCHEDULED LEDGER SUITE PASSED
+
+[cadence]
+[cadence exit status]
+RuntimeError: []
+1
+
+[guest boot]
+Console owner at collection: root
+VZErrorDomain Code=-9
+Failed to get current host key
+
+[developer tools]
+Done with Command Line Tools for Xcode 27.2
+
+[host-brew-goal]
+Closed gate PID=93996 rounds=10..11 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=kIpTdft1xQ0kxazmwfbJ7LqGLC2CdNWmto9VC4h9yT4= external_requests=0
+Verified dry run PID=93996 rounds=45..47
+2026-12-06T20:52:36Z Verified the installed daemon and advancing ledger
+2026-12-06T20:52:36Z Approved daemon already installed
+Upgraded PID=8178 round=139 participation_keys=preserved config=preserved noop_pid=8178
+PASS physical Mac Homebrew/goal 5.0.5 to 5.1.1
+Network Stopped under /private/tmp/nu.5Z8wRg/net
+Exit status 0
+
+[host-brew-interrupt-confirmed]
+Closed gate PID=43462 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=TE33I3DVvk3+ZNyDx6NzjSyQCICTh2RbknbU1dcuqrg= external_requests=0
+Verified dry run PID=43462 rounds=43..44
+2026-12-06T21:09:04Z Previous installation restored
+PASS interrupted before Homebrew upgrade, recovered digest 618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 at round 165
+2026-12-06T21:09:52Z Verified the installed daemon and advancing ledger
+PASS interrupted after Homebrew upgrade, recovered digest cdc9bcd836c2f29b75ba7e304a698ffa56a949adc9f7351d379e3a5e249ea9d0 at round 184
+2026-12-06T21:09:52Z Stopped: rollback requires archive or FUNC installation
+2026-12-06T21:09:53Z Approved daemon already installed
+Upgraded PID=53924 round=184 participation_keys=preserved config=preserved noop_pid=53924
+PASS physical Mac Homebrew/goal 5.0.5 to 5.1.1
+Network Stopped under /private/tmp/nu.oczkpV/net
+Exit status 0
+
+[incompatible-archive]
+Closed gate PID=8721 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=M2qW1kM68fLN8oU44sqVP0oADAPGHVUSeQlSGgkVGT4= external_requests=0
+Verified dry run PID=8721 rounds=43..44
+2026-12-06T20:56:06Z Verified the installed daemon and advancing ledger
+2026-12-06T20:56:06Z Approved daemon already installed
+Upgraded PID=19094 round=92 participation_keys=preserved config=preserved noop_pid=19094
+{"file":"main.go","function":"main.run","level":"error","line":381,"msg":"couldn't initialize the node: unable to initialize participation registry database: database schema version is 2, but algod only supports up to 1","time":"2026-12-06T12:56:16.531216-08:00"}
+PASS incompatible archive rollback retained rollback-starting and restored 618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36
+Network Stopped under /private/tmp/nodeup.b6kBTw/net
+Exit status 0
+
+[rosetta-5.0.4]
+Process:         algod [95992]
+Code Type:       X86-64 (translated)
+Process:         algod [18284]
+Code Type:       X86-64 (translated)
+x86_64
+Closed gate PID=95992 rounds=14..15 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=5lfIeRaB2elWBBYdiuBAUlct3hQQ1TYfXZNLQ8kheZM= external_requests=0
+Verified dry run PID=95992 rounds=49..54
+2026-12-06T20:55:55Z Verified the installed daemon and advancing ledger
+2026-12-06T20:55:58Z Approved daemon already installed
+Upgraded PID=18284 round=188 participation_keys=preserved config=preserved noop_pid=18284
+2026-12-06T20:56:51Z Previous installation restored
+Network Stopped under /private/tmp/nodeup.g5FjHY/net
+Exit status 0
+
+[rosetta-5.0.5]
+x86_64
+Closed gate PID=95978 rounds=12..13 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=SUMdh9T9BmSgqIQzVoEOyn8Qan/VFLZuI/Zosws1FtQ= external_requests=0
+Verified dry run PID=95978 rounds=48..53
+2026-12-06T20:51:55Z Verified the installed daemon and advancing ledger
+2026-12-06T20:51:57Z Approved daemon already installed
+Upgraded PID=6594 round=93 participation_keys=preserved config=preserved noop_pid=6594
+Network Stopped under /private/tmp/nodeup.hZtLxx/net
+Exit status 0
+
+[rosetta-final]
+Closed gate PID=31223 rounds=10..11 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=llkWu16/JxhmdJ+TYz672fr9uan+fJQhi0YpsrM2fFQ= external_requests=0
+Verified dry run PID=31223 rounds=45..47
+2026-12-06T21:03:57Z Verified the installed daemon and advancing ledger
+2026-12-06T21:03:59Z Approved daemon already installed
+Upgraded PID=46902 round=140 participation_keys=preserved config=preserved noop_pid=46902
+2026-12-06T21:04:51Z Previous installation restored
+Network Stopped under /private/tmp/nodeup.ZDp8Qb/net
+Exit status 0
+
+[booking-long-channel]
+booked grant start=1796590200 end=1796590500 reserved=60668 at 1796589965, PID 92945
+2026-12-06T20:51:48Z Stopped: another poll is running
+Explicit launchctl kickstart to recheck the expired grant
+PASS same service invocation across two five-minute intervals, explicit subsequent launch reevaluated expired grant
+PASS long-run: authorization or installation changed during staging; PID 92945 and installed digest preserved, no journal
+Staging barrier created 1796590307, released 1796590918, elapsed 611 seconds
+Exit status 0
