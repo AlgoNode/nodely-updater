@@ -85,7 +85,7 @@ usage() {
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry) shift;; *) usage >&2; exit 2;; esac
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
@@ -143,6 +143,14 @@ configure() {
 }
 if [[ $action == configure ]]; then configure "$@"; config=$tmp/config
 else
+    if [[ $action == telemetry ]]; then
+        telemetry_name=anon
+        if [[ $# == 3 && $2 == --public-name ]]; then
+            public_name=${3#@}
+            [[ -n $public_name && ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* && $public_name != *:* && $public_name != @* ]] || die 'invalid public telemetry name'
+            telemetry_name=@$public_name; set -- "$1"
+        fi
+    fi
     if [[ $action == apply && ${2:-} == --splay ]]; then
         [[ ${3:-} =~ ^[1-9][0-9]{0,3}$ && $3 -le 3600 ]] || die "splay must be 1 to 3600 seconds"
         # Include the config path to spread multiple installations on one host.
@@ -155,7 +163,7 @@ else
         sleep "$((slot % $3))"
         config_arg=$1; shift 3; set -- "$config_arg" "$@"
     fi
-    if [[ $action != preview && $# == 3 && $2 == --log-file && $3 == /* ]]; then
+    if [[ $action != preview && $action != telemetry && $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
         exec >> "$logfile" 2>&1
@@ -263,7 +271,10 @@ layout() {
 # shellcheck source=lib/ledger.sh
 source "$root/lib/ledger.sh"
 jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="array")' "$policy" >/dev/null || die "missing local release whitelist for this installation"
-if [[ $action == configure ]]; then layout; decision; cat "$config"; exit 0; fi
+# shellcheck source=lib/telemetry.sh
+source "$root/lib/telemetry.sh"
+if [[ $action == configure ]]; then layout; printf 'Telemetry: %s\n' "$(telemetry_status)" >&2; decision; cat "$config"; exit 0; fi
+if [[ $action == telemetry ]]; then layout; enable_telemetry; exit 0; fi
 if [[ $action == preview ]]; then
     # shellcheck source=lib/preview.sh
     source "$root/lib/preview.sh"
@@ -298,7 +309,7 @@ if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
 if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
-layout; oldpid=$pid; selected_install=$(installation_id); decision
+layout; log "Telemetry: $(telemetry_status)"; oldpid=$pid; selected_install=$(installation_id); decision
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
