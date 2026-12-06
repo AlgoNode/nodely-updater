@@ -1,0 +1,787 @@
+Selected acceptance output from testbox and its disposable guests. Times are UTC.
+
+Private Linux installation outcomes
+===================================
+[again-archive-systemd]
+Closed gate PID=1123 rounds=33..36 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=sKr/ckksJWDrRH6HjXODlbcevZDqb9Z4vv17UStCCoQ= external_requests=0
+Verified dry run PID=1123 rounds=78..82
+2026-12-05T21:16:49Z Starting scheduled upgrade at decision round 180 (ledger timestamp 1796505405)
+Upgraded PID=8240 round=210 participation_keys=preserved config=preserved noop_pid=8240
+PASS archive-systemd
+
+[again-func-systemd]
+Closed gate PID=1120 rounds=46..49 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=EopHpkbkoQEQewMyC2XmpSQRNZNQJZxGjjslmuR3Dmo= external_requests=0
+Verified dry run PID=1120 rounds=91..95
+2026-12-05T21:19:54Z Starting scheduled upgrade at decision round 268 (ledger timestamp 1796505589)
+Upgraded PID=8819 round=271 participation_keys=preserved config=preserved noop_pid=8819
+PASS func-systemd
+
+[again-deb-systemd]
+Closed gate PID=1226 rounds=41..44 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=jP5SWSC7nmJov8bmFR5ivsjyT2wCCS+QA//vSWhaHfM= external_requests=0
+Verified dry run PID=1226 rounds=84..87
+2026-12-05T21:17:10Z Starting scheduled upgrade at decision round 199 (ledger timestamp 1796505426)
+Upgraded PID=8366 round=212 participation_keys=preserved config=preserved noop_pid=8366
+PASS deb-systemd
+
+[again-deb-goal]
+Closed gate PID=1202 rounds=42..45 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=EZRZ/Lr1VHfs+it+a5zuWOBwIN5KTUIWd+/lx+aRWTY= external_requests=0
+Verified dry run PID=1202 rounds=85..88
+2026-12-05T21:18:38Z Starting scheduled upgrade at decision round 235 (ledger timestamp 1796505513)
+Upgraded PID=8613 round=259 participation_keys=preserved config=preserved noop_pid=8613
+PASS deb-goal
+
+[again-deb-nodekit]
+Closed gate PID=1234 rounds=32..35 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=tFaT/C11W1T+RusJlYD4APHa/WfoAbUXNQgwyujSu9w= external_requests=0
+Verified dry run PID=1234 rounds=75..78
+2026-12-05T21:18:04Z Starting scheduled upgrade at decision round 210 (ledger timestamp 1796505481)
+Upgraded PID=8438 round=236 participation_keys=preserved config=preserved noop_pid=8438
+PASS deb-nodekit
+
+[again-rpm-systemd]
+Closed gate PID=15168 rounds=63..65 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=a6AzuH68kKSOdeBGV/hYh92p22n88EuSi53R2ke8i2Q= external_requests=0
+Verified dry run PID=15168 rounds=104..105
+2026-12-05T21:18:55Z Starting scheduled upgrade at decision round 267 (ledger timestamp 1796505530)
+Upgraded PID=22119 round=285 participation_keys=preserved config=preserved noop_pid=22119
+PASS rpm-systemd
+
+[again-rpm-goal]
+Closed gate PID=15068 rounds=64..66 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=8rZpH6xce0ZhymWL4Xxu2t0Lxpm14NFc4RYsL+xfz80= external_requests=0
+Verified dry run PID=15068 rounds=105..107
+2026-12-05T21:19:07Z Starting scheduled upgrade at decision round 273 (ledger timestamp 1796505544)
+Upgraded PID=22001 round=284 participation_keys=preserved config=preserved noop_pid=22001
+PASS rpm-goal
+
+[again-rpm-nodekit]
+Closed gate PID=15174 rounds=62..64 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=b5DPwjO5yCl27wZJatncLh3fOLqVErGmOqma6Nhagmg= external_requests=0
+Verified dry run PID=15174 rounds=103..104
+2026-12-05T21:16:09Z Starting scheduled upgrade at decision round 200 (ledger timestamp 1796505365)
+Upgraded PID=22078 round=212 participation_keys=preserved config=preserved noop_pid=22078
+PASS rpm-nodekit
+
+[container-deb]
+Verified Python is absent from the Debian node
+Closed gate PID=3131 rounds=9..11 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=K7K2tloGOyCLtVuOVq6cWol0gSXDjsO69CXUcezOjtc= external_requests=0
+Verified dry run PID=3131 rounds=48..50
+Upgraded PID=9396 round=163 participation_keys=preserved config=preserved noop_pid=9396
+
+[container-rpm]
+Closed gate PID=356 rounds=8..9 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=zFRfXMoPdPxrzHcTCiqPWWGCWE5aT2fFQoAdgM/9Dus= external_requests=0
+Verified dry run PID=356 rounds=44..45
+Upgraded PID=6281 round=165 participation_keys=preserved config=preserved noop_pid=6281
+
+[goal-user]
+Closed gate PID=1143621 rounds=9..10 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=JVbAddIRx68QttidnGjEEkjEA1fo/2hz6IPYoVljuDw= external_requests=0
+Verified dry run PID=1143621 rounds=44..45
+Dec 05 22:16:24 testbox bash[1157444]: 2026-12-05T22:16:24Z Starting scheduled upgrade at decision round 112 (ledger timestamp 1796508980)
+Upgraded PID=1158564 round=154 participation_keys=preserved config=preserved noop_pid=1158564
+PASS unprivileged user goal timer rejected default cleanup, upgraded with the drop-in and the new process advanced rounds for 30 seconds
+
+[service-layout]
+Closed gate PID=841 rounds=9..11 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=BjAuRW0zrY2uEcKy5Em4VP4ywtFEf6vfo/qEmg34X8I= external_requests=0
+Verified dry run PID=841 rounds=52..54
+2026-12-05T21:39:32Z Starting scheduled upgrade at decision round 193 (ledger timestamp 1796506767)
+Upgraded PID=7917 round=196 participation_keys=preserved config=preserved noop_pid=7917
+Closed gate PID=9035 rounds=11..14 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=FHnNLt2KTJ0qWxTjtIyrAjPQscRENqOoHtBecDzzk/8= external_requests=0
+
+[service-layout-reserve]
+Closed gate PID=22319 rounds=10..12 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=PCS8wpEuxRpPR41RCgCYZXEt1oOnBrc9VmqeH959tUo= external_requests=0
+Verified dry run PID=22319 rounds=51..55
+2026-12-05T22:14:33Z Starting scheduled upgrade at decision round 104 (ledger timestamp 1796508868)
+Upgraded PID=28810 round=117 participation_keys=preserved config=preserved noop_pid=28810
+PASS dedicated unprivileged FUNC system unit with offline genesis reserve
+
+Post-refusal ARM64 observations
+===============================
+[observed-arm-archive]
+OBSERVED archive-systemd running 5.0.5.stable round=365 PID=6156 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-archive-goal]
+OBSERVED archive-goal running 5.0.5.stable round=302 PID=2392 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-deb-goal]
+OBSERVED deb-goal running 5.0.5.stable round=293 PID=2139 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-deb-nodekit]
+OBSERVED deb-nodekit running 5.0.5.stable round=395 PID=3326 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-deb-systemd]
+OBSERVED deb-systemd running 5.0.5.stable round=68 PID=1635 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-func-systemd]
+OBSERVED func-systemd running 5.0.5.stable round=391 PID=3158 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+[observed-arm-rpm-goal]
+OBSERVED rpm-goal running 5.1.1.stable round=150 PID=23318 sha256=1a9bdb123fe12ed183dc6275e4f2e4e44d63e2bdc816091a1b18109320026721 journal=none
+
+[observed-arm-rpm-systemd]
+OBSERVED rpm-systemd running 5.0.5.stable round=138 PID=18173 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 journal=none
+
+Emulated Linux installation outcomes
+====================================
+[arm-archive-final]
+2026-12-05T21:51:56Z Stopped: could not read a consistent ledger round
+
+[arm-archive-goal-final]
+2026-12-05T22:08:10Z Stopped: could not read a consistent ledger round
+
+[arm-func-systemd-retry]
+2026-12-05T22:01:48Z Stopped: could not read a consistent ledger round
+
+[arm-func-systemd-final]
+2026-12-05T22:17:23Z Stopped: could not read a consistent ledger round
+
+[arm-rpm-nodekit-final]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+2026-12-05T21:51:03Z Stopped: could not read a consistent ledger round
+
+[arm-rpm-goal-final]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+Closed gate PID=15883 rounds=79..87 sha256=157b835635e00ab372ea86c96ff71190c83e915cf32994ee38cfd44e2ef09cf7 genesis=9LJGVXlW1S5/bMUw5ONqxLzTcZhUhDzrGI2RD3IPjcs= external_requests=0
+2026-12-05T22:03:20Z Stopped: could not read a consistent ledger round
+
+[arm-rpm-systemd]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+2026-12-05T21:51:25Z Stopped: could not read a consistent ledger round
+
+[arm-rpm-systemd-final]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+
+[arm-deb-systemd]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+
+[arm-deb-goal-retry]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+
+[arm-deb-nodekit-retry]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+2026-12-05T22:12:05Z Stopped: could not read a consistent ledger round
+
+[arm-deb-nodekit-final]
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+2026-12-05T22:24:46Z Stopped: could not read a consistent ledger round
+
+[arm-positive-archive-goal]
+PASS archive-goal signed release and validator consent at round 291
+2026-12-05T22:25:48Z Stopped: stale ledger
+
+[arm-positive-archive-systemd]
+PASS archive-systemd signed release and validator consent at round 347
+2026-12-05T22:15:21Z Stopped: stale ledger
+
+[arm-positive-deb-goal]
+PASS deb-goal signed release and validator consent at round 276
+2026-12-05T22:04:12Z Stopped: stale ledger
+
+[arm-positive-deb-nodekit]
+PASS deb-nodekit signed release and validator consent at round 393
+2026-12-05T22:31:09Z Stopped: stale ledger
+
+[arm-positive-deb-systemd]
+PASS deb-systemd signed release and validator consent at round 62
+2026-12-05T22:19:48Z Stopped: stale ledger
+
+[arm-positive-func-systemd]
+PASS func-systemd signed release and validator consent at round 389
+2026-12-05T22:25:43Z Stopped: stale ledger
+
+[arm-positive-rpm-goal]
+PASS rpm-goal signed release and validator consent at round 136
+
+[arm-positive-rpm-nodekit]
+PASS rpm-nodekit signed release and validator consent at round 171
+2026-12-05T22:04:03Z Stopped: stale ledger
+
+[arm-positive-rpm-systemd]
+PASS rpm-systemd signed release and validator consent at round 126
+
+[arm-clock-archive-systemd]
+2026-12-05T22:23:42Z Stopped: stale ledger
+
+[arm-clock-deb-goal]
+2026-12-05T22:14:21Z Stopped: could not read a consistent ledger round
+
+[arm-timer-rpm-systemd]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+2026-12-05T22:15:50Z Stopped: stale ledger
+
+[arm-verified-rpm-nodekit]
+2026-12-05T22:12:11Z Starting scheduled upgrade at decision round 179 (ledger timestamp 1796508620)
+2026-12-05T22:14:52Z Verified the installed daemon and advancing ledger
+PASS arm64 rpm/nodekit scheduled signed upgrade, digest and registered keys verified, post-install rounds 183..184 and stable PID 21003
+
+[arm-verified-rpm-goal]
+2026-12-05T22:19:52Z Starting scheduled upgrade at decision round 146 (ledger timestamp 1796509091)
+2026-12-05T22:22:37Z Verified the installed daemon and advancing ledger
+PASS arm64 rpm/goal scheduled signed upgrade, digest and registered keys verified, post-install rounds 149..150 and stable PID 23318
+
+Native, pool and stalled-node permits
+=====================================
+[cadence]
+PASS testbox: two read-only scheduled apply polls at 1796505769 1796506069, interval 300s, fixture PID 853554 survived
+
+[positive-small]
+small grant start=1796505782 end=0 reserved=6000 at 1796505612, PID 855054
+1796505935.060678 testbox bash[914729]: 2026-12-05T21:25:35Z Starting scheduled upgrade at decision round 138 (ledger timestamp 1796505930)
+1796505990.490866 testbox bash[914729]: 2026-12-05T21:26:30Z Verified the installed daemon and advancing ledger
+2026-12-05T21:26:32Z Approved daemon already installed
+PASS testbox: small grant (6000 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[positive-booked]
+booked grant start=1796505900 end=1796506200 reserved=60060 at 1796505611, PID 855029
+1796505950.289706 testbox bash[916412]: 2026-12-05T21:25:50Z Starting scheduled upgrade at decision round 144 (ledger timestamp 1796505945)
+1796505988.959914 testbox bash[916412]: 2026-12-05T21:26:28Z Verified the installed daemon and advancing ledger
+2026-12-05T21:26:29Z Approved daemon already installed
+PASS testbox: booked grant (60060 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[reti-final]
+reti grant start=1796507100 end=1796507400 reserved=20224 at 1796507036, PID 974527
+1796507302.471892 testbox bash[1071883]: 2026-12-05T21:48:22Z Starting scheduled upgrade at decision round 441 (ledger timestamp 1796507297)
+1796507311.510320 testbox bash[1071883]: 2026-12-05T21:48:31Z Verified the installed daemon and advancing ledger
+
+[reti-dedicated]
+reti grant start=1796508300 end=1796508600 reserved=21075 at 1796508252, PID 1077760
+1796508448.312041 testbox bash[1132366]: 2026-12-05T22:07:28Z Starting scheduled upgrade at decision round 414 (ledger timestamp 1796508445)
+1796508483.248082 testbox bash[1132366]: 2026-12-05T22:08:03Z Verified the installed daemon and advancing ledger
+2026-12-05T22:08:05Z Approved daemon already installed
+PASS testbox: reti grant (21075 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+[reti-warm]
+reti grant start=1796509500 end=1796509800 reserved=21075 at 1796509338, PID 1135394
+1796509762.623390 testbox bash[1200281]: 2026-12-05T22:29:22Z Starting scheduled upgrade at decision round 505 (ledger timestamp 1796509759)
+1796509802.874204 testbox bash[1200281]: 2026-12-05T22:30:02Z Verified the installed daemon and advancing ledger
+
+[reti-warm-witness]
+PASS recorded natural Réti upgrade start=1796509762 end=1796509800 health=1796509802, recorded closed no-op at 1796509805, sampled expired tip at round 522, PID 1135394 -> 1201701 and unchanged pool key ID
+
+[recovery-swap]
+0.6% owner start=1796505308 end=0 reserved=6000 at 1796505095, PID 818931
+1796505579.291599 testbox bash[862600]: Local round 202: node stalled or catching up; consulting both mainnet recovery endpoints
+1796505585.788691 testbox bash[862600]: Local round 205: node stalled or catching up; consulting both mainnet recovery endpoints
+1796505586.477410 testbox bash[862600]: 2026-12-05T21:19:46Z Starting scheduled upgrade at decision round 205 (ledger timestamp 1796505582)
+1796505661.287309 testbox bash[862600]: 2026-12-05T21:21:01Z Verified the installed daemon and advancing ledger
+Local round 202: node stalled or catching up; consulting both mainnet recovery endpoints
+Local round 205: node stalled or catching up; consulting both mainnet recovery endpoints
+2026-12-05T21:21:03Z Approved daemon already installed
+PASS testbox: 0.6% validator, five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+
+Admission, locks and changed authority
+======================================
+[transition-future]
+6% owner start=1796511600 end=1796511900 reserved=60060 at 1796504979, PID 797461
+PASS future: Release cached; outside booking window; PID 797461 and installed digest preserved, no journal
+
+[transition-missed]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504979, PID 797077
+PASS missed: No currently authorized release; PID 797077 and installed digest preserved, no journal
+
+[transition-cancel]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504979, PID 797234
+2026-12-05T21:13:58Z Stopped: another poll is running
+PASS cancel: authorization or installation changed during staging; PID 797234 and installed digest preserved, no journal
+
+[transition-pause]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504979, PID 797075
+2026-12-05T21:11:27Z Stopped: another poll is running
+PASS pause: authorization or installation changed during staging; PID 797075 and installed digest preserved, no journal
+
+[transition-withdraw]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504980, PID 797602
+2026-12-05T21:10:25Z Stopped: another poll is running
+PASS withdraw: authorization or installation changed during staging; PID 797602 and installed digest preserved, no journal
+
+[transition-replace]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504976, PID 797113
+2026-12-05T21:12:40Z Stopped: another poll is running
+PASS replace: booking changed during staging; PID 797113 and installed digest preserved, no journal
+
+[transition-overrun]
+6% owner start=1796505000 end=1796505300 reserved=60060 at 1796504979, PID 797166
+2026-12-05T21:10:10Z Stopped: another poll is running
+PASS overrun: authorization or installation changed during staging; PID 797166 and installed digest preserved, no journal
+
+[transition-diverge]
+small grant start=1796505781 end=0 reserved=6000 at 1796505628, PID 863032
+2026-12-05T21:29:19Z Stopped: another poll is running
+PASS diverge: disagree on the block hash; PID 863032 and installed digest preserved, no journal
+
+[transition-long]
+booked grant start=1796506500 end=1796506800 reserved=60060 at 1796506481, PID 984946
+2026-12-05T21:35:46Z Stopped: another poll is running
+PASS same service invocation across two five-minute intervals, following tick reevaluated expired grant
+PASS long-run: authorization or installation changed during staging; PID 984946 and installed digest preserved, no journal
+
+[transition-cohost]
+small grant start=1796507281 end=0 reserved=3000 at 1796507105, PID 1043092
+2026-12-05T21:50:39Z Stopped: another poll is running
+PASS cohost: booking changed during staging; PID 1043092 and installed digest preserved, no journal
+
+[transition-rotate]
+small grant start=1796507301 end=0 reserved=6000 at 1796507093, PID 1042983
+2026-12-05T21:48:43Z Stopped: another poll is running
+Transaction LCWHANGUSCMGLG2XCHRQTNW4JA4PNPFO3HQU6VL654C3S5IBJKLQ committed in round 105
+PASS rotate: authorization or installation changed during staging; PID 1042983 and installed digest preserved, no journal
+
+[transition-expire]
+small grant start=1796507238 end=0 reserved=6000 at 1796507093, PID 1042924
+2026-12-05T21:47:03Z Stopped: another poll is running
+PASS expire: authorization or installation changed during staging; PID 1042924 and installed digest preserved, no journal
+
+Suspend, reboot and scheduler identity
+======================================
+[sleep-repeat]
+Before sleep 21:27:15, permit 1796506200..1796506500; PID 5097
+VM status: paused (suspended)
+PASS suspend: No currently authorized release; PID 5097 and installed digest preserved, no journal
+1796507054.965237 s3-test bash[13753]: 2026-12-05T21:44:14Z No currently authorized release
+PM: suspend entry (deep)
+PM: suspend exit
+
+[boot-resume]
+enabled
+2026-12-05T21:24:56Z Verified the installed daemon and advancing ledger
+PASS reboot recovery, before 6138377e-c254-4e35-9801-ed8c11dbc574, after 56aa1493-009f-4520-93af-160787b03328
+
+[identity-ubuntu-final]
+scheduled goal controller requires KillMode=process in the updater service
+PASS scheduler identity control-group
+PASS scheduler identity process
+PASS scheduler identity mismatch
+
+[identity-debian-confirmed]
+scheduled goal controller requires KillMode=process in the updater service
+PASS scheduler identity control-group
+PASS scheduler identity process
+PASS scheduler identity mismatch
+
+Package faults and rollback
+===========================
+[deb-final]
+Verified dry run PID=1250 rounds=67..73
+2026-12-05T21:45:31Z Stopped: repair dpkg first
+2026-12-05T21:45:38Z Stopped: algorand is held
+2026-12-05T21:45:51Z Stopped: APT would change other packages
+PASS deb preflight, retained PID 1250
+2026-12-05T21:51:16Z Stopped: interrupted transaction; apply to recover
+2026-12-05T21:51:18Z Stopped: rollback requires archive or FUNC installation
+PASS publisher withdrawal confirmed on independent peer after shutdown
+2026-12-05T21:51:35Z Stopped: incomplete DEB transaction
+PASS deb interrupted after package write, refused inconsistent database and retained journal; awaiting next timer
+Upgraded PID=11921 round=323 participation_keys=preserved config=preserved noop_pid=11921
+PASS deb-systemd
+
+[rpm-interrupt]
+Verified dry run PID=15450 rounds=49..53
+	algorand >= 5.1.1 conflicts with (installed) nodeup-qa-conflict-1-1.noarch
+PASS rpm preflight, retained PID 15450
+2026-12-05T21:27:07Z Stopped: interrupted transaction; apply to recover
+2026-12-05T21:27:07Z Stopped: rollback requires archive or FUNC installation
+2026-12-05T21:27:10Z Stopped: incomplete RPM transaction
+PASS rpm interrupted after package write, refused inconsistent database and retained journal; awaiting next timer
+Upgraded PID=25297 round=332 participation_keys=preserved config=preserved noop_pid=25297
+PASS rpm-systemd
+
+[deb-resume]
+2026-12-05T21:27:28Z Stopped: incomplete DEB transaction
+PASS stopped daemon stayed down with unpacked DEB; journal unchanged
+PASS repaired DEB recovered on next timer
+
+[deb-old-repeat]
+2026-12-05T21:54:12Z Stopped: repair dpkg first
+2026-12-05T21:54:17Z Stopped: algorand is held
+2026-12-05T21:54:29Z Stopped: APT would change other packages
+PASS deb preflight, retained PID 1230
+2026-12-05T21:59:39Z Stopped: interrupted transaction; apply to recover
+2026-12-05T21:59:40Z Stopped: rollback requires archive or FUNC installation
+2026-12-05T21:59:43Z Stopped: incomplete DEB transaction
+PASS deb rejected damaged old installation before restart; restored original package files
+2026-12-05T22:05:00Z Previous installation restored
+PASS deb timer verified intact previous package after interruption before package write
+
+[rpm-old]
+Verified dry run PID=15202 rounds=56..58
+	algorand >= 5.1.1 conflicts with (installed) nodeup-qa-conflict-1-1.noarch
+PASS rpm preflight, retained PID 15202
+2026-12-05T21:56:22Z Stopped: interrupted transaction; apply to recover
+2026-12-05T21:56:23Z Stopped: rollback requires archive or FUNC installation
+2026-12-05T21:56:27Z Stopped: incomplete RPM transaction
+PASS rpm rejected damaged old installation before restart; restored original package files
+2026-12-05T22:01:17Z Stopped: incomplete RPM transaction
+
+[rpm-old-repaired]
+2026-12-05T22:02:20Z Stopped: incomplete RPM transaction
+PASS repaired vendor ownership, rejected and restored separately damaged executable
+2026-12-05T22:07:12Z Previous installation restored
+PASS rpm timer verified intact previous package after interruption before package write
+
+[archive-crash]
+Verified dry run PID=1130 rounds=52..57
+2026-12-05T21:34:12Z Stopped: node restarted during interrupted swap; inspect journal
+2026-12-05T21:37:37Z Previous installation restored
+PASS apply interrupted after first atomic rename; refused unexpected restart, restored prior digest on timer
+Upgraded PID=10840 round=326 participation_keys=preserved config=preserved noop_pid=10840
+2026-12-05T21:43:51Z Stopped: node restarted during interrupted rollback
+2026-12-05T21:47:39Z Previous installation restored
+PASS rollback interrupted after first atomic rename; refused unexpected restart, restored prior digest on timer
+PASS archive-systemd
+
+[archive-back-retry]
+Verified dry run PID=1133 rounds=87..93
+Upgraded PID=9222 round=327 participation_keys=preserved config=preserved noop_pid=9222
+2026-12-05T21:31:46Z Previous installation restored
+
+[func-back-retry]
+Verified dry run PID=982 rounds=53..59
+Upgraded PID=8285 round=212 participation_keys=preserved config=preserved noop_pid=8285
+2026-12-05T21:37:15Z Previous installation restored
+
+[post-archive-systemd]
+2026-12-05T21:21:00Z Stopped: rollback configuration changed
+2026-12-05T21:21:02Z Stopped: missing verified rollback set
+2026-12-05T21:21:03Z Stopped: backup digest mismatch: algod
+{"file":"node.go","function":"github.com/algorand/go-algorand/node.MakeFull","level":"error","line":266,"msg":"unable to initialize the participation registry database: unable to initialize participation registry database: database schema version is 2, but algod only supports up to 1","time":"2026-12-05T21:21:06.772903Z"}
+{"file":"main.go","function":"main.run","level":"error","line":381,"msg":"couldn't initialize the node: unable to initialize participation registry database: database schema version is 2, but algod only supports up to 1","time":"2026-12-05T21:21:06.773177Z"}
+PASS archive incompatible rollback retained rollback-starting and restored 37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e
+
+[post-func-systemd]
+2026-12-05T21:21:00Z Stopped: rollback configuration changed
+2026-12-05T21:21:02Z Stopped: missing verified rollback set
+2026-12-05T21:21:03Z Stopped: backup digest mismatch: algod
+{"file":"node.go","function":"github.com/algorand/go-algorand/node.MakeFull","level":"error","line":266,"msg":"unable to initialize the participation registry database: unable to initialize participation registry database: database schema version is 2, but algod only supports up to 1","time":"2026-12-05T21:21:06.642989Z"}
+{"file":"main.go","function":"main.run","level":"error","line":381,"msg":"couldn't initialize the node: unable to initialize participation registry database: database schema version is 2, but algod only supports up to 1","time":"2026-12-05T21:21:06.643077Z"}
+PASS func incompatible rollback retained rollback-starting and restored 37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e
+
+[func-layout]
+2026-12-05T21:37:54Z Stopped: disable automatic FUNC node updates
+2026-12-05T21:37:55Z Stopped: adopted or shared FUNC node
+2026-12-05T21:37:56Z Stopped: systemd PID mismatch
+2026-12-05T21:37:57Z Stopped: state must be owned by updater and mode 0700
+2026-12-05T21:37:58Z Stopped: invalid local API token
+2026-12-05T21:37:59Z Stopped: port changed
+2026-12-05T21:38:04Z Stopped: API port ownership mismatch
+PASS dedicated FUNC policy, service identity, state permissions, token, socket owner, discovery and stopped-daemon checks
+
+[post-deb-systemd]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS deb package rollback refused
+
+[post-deb-goal]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS deb package rollback refused
+
+[post-deb-nodekit]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS deb package rollback refused
+
+[post-rpm-systemd]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS rpm package rollback refused
+
+[post-rpm-goal]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS rpm package rollback refused
+
+[post-rpm-nodekit]
+2026-12-05T21:21:00Z Stopped: rollback requires archive or FUNC installation
+PASS rpm package rollback refused
+
+Scheduled ledger, release records and signing
+=============================================
+[ledger-space]
+PASS offline_with_cleared_registration/local - No currently authorized release
+PASS offline_with_cleared_registration/two-rpc - No currently authorized release
+PASS rotated_vote_key/local - No currently authorized release
+PASS rotated_vote_key/two-rpc - No currently authorized release
+PASS rotated_selection_key/local - No currently authorized release
+PASS rotated_selection_key/two-rpc - No currently authorized release
+PASS split_across_two_local_keys/local - No currently authorized release
+PASS split_across_two_local_keys/two-rpc - No currently authorized release
+PASS rotated_with_new_match/local - Approved daemon already installed
+PASS rotated_with_new_match/two-rpc - Approved daemon already installed
+PASS local_key_expired_since_round_five/local - No currently authorized release
+PASS local_key_expired_since_round_five/two-rpc - No currently authorized release
+PASS registered_range_expired/local - No currently authorized release
+PASS registered_range_expired/two-rpc - No currently authorized release
+PASS inclusive_key_boundaries/local - Approved daemon already installed
+PASS inclusive_key_boundaries/two-rpc - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/local - Approved daemon already installed
+PASS missing_effective_bounds_with_ledger_match/two-rpc - Approved daemon already installed
+PASS duplicate_key_same_account/local - Approved daemon already installed
+PASS duplicate_key_same_account/two-rpc - Approved daemon already installed
+PASS duplicate_key_older_first/local - Approved daemon already installed
+PASS duplicate_key_older_first/two-rpc - Approved daemon already installed
+PASS no_local_keys/local - No currently authorized release
+PASS no_local_keys/two-rpc - No currently authorized release
+PASS future_key/local - No currently authorized release
+PASS future_key/two-rpc - No currently authorized release
+PASS effective_suspension/local - No currently authorized release
+PASS effective_suspension/two-rpc - No currently authorized release
+PASS active/local - Approved daemon already installed
+PASS active/two-rpc - Approved daemon already installed
+PASS two_validators_agree_at_expiry/local - Approved daemon already installed
+PASS two_validators_agree_at_expiry/two-rpc - Approved daemon already installed
+PASS expired/local - No currently authorized release
+PASS expired/two-rpc - No currently authorized release
+PASS revoked/local - No currently authorized release
+PASS revoked/two-rpc - No currently authorized release
+PASS conflicting/local - conflicting validator gates
+PASS conflicting/two-rpc - conflicting validator gates
+PASS malformed/local - malformed gate
+PASS malformed/two-rpc - malformed gate
+PASS unregistered/local - No currently authorized release
+PASS unregistered/two-rpc - No currently authorized release
+PASS paused/local - No currently authorized release
+PASS paused/two-rpc - No currently authorized release
+PASS consent_predates_pause/local - No currently authorized release
+PASS consent_predates_pause/two-rpc - No currently authorized release
+PASS hash - disagree on the block hash
+PASS round - consistent ledger round
+PASS genesis - unexpected public network
+PASS remote-stale - stale or behind
+PASS behind - stale or behind
+PASS first-down - HTTP 503
+PASS second-down - HTTP 503
+PASS unstable - consistent ledger round
+PASS partial - invalid public account state
+PASS revoked - disagree on validator authorization
+PASS registration - disagree on validator registration
+PASS cycle-disagree - disagree on the governance cycle
+PASS app-id - unexpected application
+PASS creator - unexpected application
+PASS program - unrecognized contract
+PASS cycle-bad - invalid governance cycle
+PASS inventory-down - HTTP 503
+PASS future-header - block timestamp is in the future
+PASS invalid-header - invalid block header
+PASS invalid-status - invalid algod status
+PASS removed - No currently authorized release
+PASS stake-growth - No currently authorized release
+PASS suspended-two-rpc - Approved daemon already installed
+PASS healthy-recovery-enabled - Approved daemon already installed
+PASS stalled-standard - node stalled or catching up
+PASS catchup-two-rpc - Approved daemon already installed
+PASS local-stale-two-rpc - Approved daemon already installed
+PASS catchpoint-two-rpc - Approved daemon already installed
+PASS zero-round-two-rpc - Approved daemon already installed
+PASS pinned-port-changed - port changed
+PASS discovered-port-changed - Approved daemon already installed
+PASS ineligible-network - missing matching mainnet recovery endpoints
+PASS unsupported-controller - unsupported adapter/controller
+PASS wrong-local-network - unexpected network/build
+PASS missing-platform - missing platform
+PASS downgrade - release mismatch or downgrade
+PASS same-version-new-bytes - release mismatch or downgrade
+PASS unstable-channel - release mismatch or downgrade
+PASS wrong-daemon - release mismatch or downgrade
+PASS staging-space - insufficient staging space
+PASS install-space - insufficient installation space
+SCHEDULED LEDGER SUITE PASSED
+
+[live-public-read]
+PASS live read-only mainnet samples, provider tips 67611693 and 67611693, common round 67611693 hash 7P53ABHPYR2GETMLXOLEVHUCNLRU6F6JZPHYNXDEDQIOEMRENFNQ and identical sample app program pair
+
+[live-rpm]
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+Passed published detached and embedded signatures in an initially empty RPM database
+
+[arm-final]
+PASS 5.0.5 historical DEB refused with current vendor certificate
+gpgv: Good signature from "Algorand RPM <rpm@algorand.com>"
+PASS Linux arm64 5.0.5 rpm packaging
+5.0.5.stable [rel/stable] (commit #31186e99)
+PASS Linux arm64 5.0.5 archive packaging
+PASS Linux arm64 5.0.5 func packaging
+gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+PASS Linux arm64 5.1.1 deb packaging
+PASS Linux arm64 5.1.1 rpm packaging
+5.1.1.stable [rel/stable] (commit #0cb826e3)
+PASS Linux arm64 5.1.1 archive packaging
+PASS Linux arm64 5.1.1 func packaging
+
+[key-revocation]
+gpgv: Good signature from "Old <test-Old@example.invalid>"
+gpgv: Good signature from "New <test-New@example.invalid>"
+expired or invalid signing key
+Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer
+
+Second manager and regression
+=============================
+[ledger-debian]
+SCHEDULED LEDGER SUITE PASSED
+
+[contract-build]
+info: Writing out/Updater.approval.teal
+info: Writing out/Updater.clear.teal
+PASS reproduced both pinned TEAL programs, their bytecode and ARC-56
+
+[linux-pwsh-live-repeat]
+PowerShell logic checks passed
+
+[clean-checkout]
+Shell failure scenarios passed
+Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer
+Release source checks passed
+Mainnet recovery ledger checks passed
+Booking clock boundary checks passed
+PowerShell logic checks passed
+contract/approval.teal: VVZXAD4OW5NBKGEYYDF4STN7QVGX7O43FDKM5LUFKPIMEXREQIWOFUIKWA (salted: YO4CINEQNZNKLKW6LL5WHM33B2GEKX6VR5YGHIWBMMOOZXRNCDB5MAN5TM)
+contract/clear.teal: 74XQDOUMP27NMKK6IX55GRY7WLE7V5Z5E64PCTUKENQ3YP67RT4ZCSTDJE (salted: R5SXPLA3RAW65S7ROXV4L6E3Q5HHOCKWJBIPRE7A33WMXIF6T3DB2CSBWM)
+PASS final committed checkout regressions
+
+[regression]
+Shell failure scenarios passed
+Passed existing signer, rotation, offline retry, unrelated signer and tampered package
+Release source checks passed
+Mainnet recovery ledger checks passed
+Booking clock boundary checks passed
+PowerShell logic checks passed
+contract/approval.teal: VVZXAD4OW5NBKGEYYDF4STN7QVGX7O43FDKM5LUFKPIMEXREQIWOFUIKWA (salted: YO4CINEQNZNKLKW6LL5WHM33B2GEKX6VR5YGHIWBMMOOZXRNCDB5MAN5TM)
+contract/clear.teal: 74XQDOUMP27NMKK6IX55GRY7WLE7V5Z5E64PCTUKENQ3YP67RT4ZCSTDJE (salted: R5SXPLA3RAW65S7ROXV4L6E3Q5HHOCKWJBIPRE7A33WMXIF6T3DB2CSBWM)
+Native F1, all majority thresholds, pause, consent, immutability and application account checks passed
+PASS testbox: exactly 1% takes small path, exactly 10% fits and consumes a full hour
+PASS testbox: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation
+PASS testbox: native multi-account booking requires explicit delegation and charges combined stake
+PASS testbox: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation
+PASS testbox: registered 2% pool, protocol lookback, owner-booked window, actual local participation and owner-transfer refusal
+PASS testbox: clear-state retains charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours
+
+[regression-client-final]
+Shell failure scenarios passed
+Passed existing signer, rotation, offline retry, unrelated signer and tampered package
+Release source checks passed
+Mainnet recovery ledger checks passed
+Booking clock boundary checks passed
+PowerShell logic checks passed
+contract/approval.teal: VVZXAD4OW5NBKGEYYDF4STN7QVGX7O43FDKM5LUFKPIMEXREQIWOFUIKWA (salted: YO4CINEQNZNKLKW6LL5WHM33B2GEKX6VR5YGHIWBMMOOZXRNCDB5MAN5TM)
+contract/clear.teal: 74XQDOUMP27NMKK6IX55GRY7WLE7V5Z5E64PCTUKENQ3YP67RT4ZCSTDJE (salted: R5SXPLA3RAW65S7ROXV4L6E3Q5HHOCKWJBIPRE7A33WMXIF6T3DB2CSBWM)
+
+[regression-release-final]
+Shell failure scenarios passed
+Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer
+Release source checks passed
+Mainnet recovery ledger checks passed
+Booking clock boundary checks passed
+PowerShell logic checks passed
+contract/approval.teal: VVZXAD4OW5NBKGEYYDF4STN7QVGX7O43FDKM5LUFKPIMEXREQIWOFUIKWA (salted: YO4CINEQNZNKLKW6LL5WHM33B2GEKX6VR5YGHIWBMMOOZXRNCDB5MAN5TM)
+contract/clear.teal: 74XQDOUMP27NMKK6IX55GRY7WLE7V5Z5E64PCTUKENQ3YP67RT4ZCSTDJE (salted: R5SXPLA3RAW65S7ROXV4L6E3Q5HHOCKWJBIPRE7A33WMXIF6T3DB2CSBWM)
+
+Exceptional runs and recoveries
+===============================
+[reti-rate-limit-retry]
+The first natural poll refused HTTP 403. Replaying a verified cached record on a manual systemd retry at 22:07:21.
+
+[reti-dedicated]
+1796508402.663525 testbox bash[1130303]: 2026-12-05T22:06:42Z Stopped: official release API access or rate limit (HTTP 403); retry later
+
+[deb-old]
+2026-12-05T21:52:29Z Stopped: official release API access or rate limit (HTTP 403); retry later
+
+[service-layout-timer]
+2026-12-05T22:01:00Z Stopped: could not read a consistent ledger round
+
+[metrics-unit-layout]
+{"current_round":573,"online-money":10000139987780534,"online-stake":10000059995885258,"total-money":10000139999700620}
+
+[rpm-old]
+.....UG..    /var/lib/algorand/config.json.example
+.....UG..  c /var/lib/algorand/genesis.json
+.....UG..    /var/lib/algorand/genesis/alphanet/genesis.json
+.....UG..    /var/lib/algorand/genesis/betanet/genesis.json
+.....UG..    /var/lib/algorand/genesis/devnet/genesis.json
+.....UG..    /var/lib/algorand/genesis/mainnet/genesis.json
+.....UG..    /var/lib/algorand/genesis/testnet/genesis.json
+.....UG..  c /var/lib/algorand/system.json
+
+[rpm-old-repaired]
+.....UG..    /var/lib/algorand/config.json.example
+.....UG..  c /var/lib/algorand/genesis.json
+.....UG..    /var/lib/algorand/genesis/alphanet/genesis.json
+.....UG..    /var/lib/algorand/genesis/betanet/genesis.json
+.....UG..    /var/lib/algorand/genesis/devnet/genesis.json
+.....UG..    /var/lib/algorand/genesis/mainnet/genesis.json
+.....UG..    /var/lib/algorand/genesis/testnet/genesis.json
+.....UG..  c /var/lib/algorand/system.json
+S.5....T.    /usr/bin/algokey
+PASS repaired vendor ownership, rejected and restored separately damaged executable
+
+Selected exit codes (0 = passed)
+================================
+again-archive-systemd 0
+again-func-systemd 0
+again-deb-systemd 0
+again-deb-goal 0
+again-deb-nodekit 0
+again-rpm-systemd 0
+again-rpm-goal 0
+again-rpm-nodekit 0
+container-deb 0
+container-rpm 0
+goal-user 0
+contract-build 0
+linux-pwsh-live-repeat 0
+clean-checkout 0
+live-public-read 0
+cadence 0
+positive-small 0
+positive-booked 0
+reti-final 1
+reti-dedicated 0
+reti-warm 1
+reti-warm-witness 0
+ledger-space 0
+ledger-debian 0
+sleep-repeat 0
+boot-resume 0
+regression-release-final 0
+archive-crash 0
+archive-back-retry 0
+func-back-retry 0
+func-layout 0
+service-layout 1
+service-layout-reserve 0
+deb-final 0
+rpm-interrupt 0
+deb-old-repeat 0
+rpm-old 1
+rpm-old-repaired 0
+arm-final 0
+transition-future 0
+transition-missed 0
+transition-cancel 0
+transition-pause 0
+transition-withdraw 0
+transition-replace 0
+transition-overrun 0
+transition-diverge 0
+transition-long 0
+transition-cohost 0
+transition-rotate 0
+transition-expire 0
+arm-archive-final 1
+arm-archive-goal 1
+arm-archive-goal-final 1
+arm-func-systemd-retry 1
+arm-func-systemd-final 1
+arm-rpm-nodekit-final 1
+arm-rpm-goal-final 1
+arm-rpm-systemd 1
+arm-rpm-systemd-final 1
+arm-deb-systemd 1
+arm-deb-goal-retry 1
+arm-deb-nodekit-retry 1
+arm-deb-nodekit-final 1
+arm-positive-archive-goal 1
+arm-positive-archive-systemd 1
+arm-positive-deb-goal 1
+arm-positive-deb-nodekit 1
+arm-positive-deb-systemd 1
+arm-positive-func-systemd 1
+arm-positive-rpm-goal 2
+arm-positive-rpm-nodekit 1
+arm-positive-rpm-systemd 1
+arm-clock-archive-systemd 1
+arm-clock-deb-goal 1
+arm-clock-rpm-nodekit 2
+arm-clock-rpm-systemd 1
+arm-timer-rpm-systemd 1
+arm-verified-rpm-nodekit 0
+arm-verified-rpm-goal 0
