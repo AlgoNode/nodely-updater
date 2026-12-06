@@ -13,6 +13,7 @@ function Invoke-Update {
         Assert-That ($DataDir -and $StateDir -and $AppId -and $Creator -and $GenesisHash -and $Mirror) 'Supply DataDir, StateDir, AppId, Creator, GenesisHash and Mirror'
         $rootDir=if ($env:FUNC_DATA_DIR) { $env:FUNC_DATA_DIR } else { Join-Path $env:ProgramData 'func' }
         $dataPath=[IO.Path]::GetFullPath($DataDir)
+        Test-DockerDataDirectory $dataPath
         $net=[IO.File]::ReadAllText((Join-Path $dataPath 'algod.net')).Trim()
         Assert-That ($net -match ':([0-9]{1,5})$') 'Invalid algod.net'
         $defaultUrl="http://127.0.0.1:$($Matches[1])"
@@ -26,7 +27,7 @@ function Invoke-Update {
         if ($RetiValidator -or $RetiNode) { $cfg.reti_validator=$RetiValidator; $cfg.reti_node=$RetiNode }
         if ($MainnetRecovery) { $cfg.mainnet_recovery=$true }
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
-    } else { $cfg=Read-JsonFile $Config }
+    } else { $cfg=Read-JsonFile $Config; Test-DockerDataDirectory $cfg.data_dir }
     Assert-That ($cfg.adapter -notin 'docker','container') 'unsupported install method: Docker/container'
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
     if ($null -ne $cfg.reti_validator -or $null -ne $cfg.reti_node) { Assert-That ((Get-UInt $cfg.reti_validator) -gt 0 -and (Get-UInt $cfg.reti_node) -in (1..8)) 'Invalid Reti node' }
