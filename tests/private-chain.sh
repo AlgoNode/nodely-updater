@@ -178,7 +178,15 @@ if [[ ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]; then
 elif [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
     bash "$src/tests/goal-timer.sh" "$lab/node.json"
 else
-    poll apply | grep 'Verified the installed'
+    # A fresh block may still precede the booking start when the clock first crosses it.
+    for _ in 1 2 3; do
+        poll apply > "$lab/apply-result" || { cat "$lab/apply-result"; exit 1; }
+        cat "$lab/apply-result"
+        if grep -Fq 'Verified the installed' "$lab/apply-result"; then break; fi
+        grep -Fq 'Outside authorized start window' "$lab/apply-result" || exit 1
+        sleep 5
+    done
+    grep -Fq 'Verified the installed' "$lab/apply-result"
 fi
 updated_pid=$(cat "$data/algod.pid")
 [[ $updated_pid != "$initial_pid" && $(keys) == "$initial_keys" && $(sha256sum "$data/config.json") == "$config_hash" ]]
