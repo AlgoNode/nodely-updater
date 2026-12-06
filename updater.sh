@@ -205,10 +205,15 @@ fi
 health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config") || die "health_timeout must be 1 to 86400 seconds"
 
 layout() {
-    local net listeners fd inodes owner p
+    local net listeners fd inodes
+    [[ -r $data/algod.pid ]] || die "no readable algod.pid for $data"
     pid=$(cat "$data/algod.pid")
     [[ $pid =~ ^[1-9][0-9]*$ && $pid != 1 ]] || die "invalid algod PID"
-    local exe; exe=$(process_path "$pid"); [[ "$bin/algod" -ef "$exe" ]] || die "unexpected running executable"
+    local exe; exe=$(process_path "$pid") || die "cannot verify executable for PID $pid"; [[ "$bin/algod" -ef "$exe" ]] || die "unexpected running executable"
+    check_data_process "$pid"
+    if [[ $controller == goal ]]; then
+        [[ $(ps -p "$pid" -o uid= | tr -d ' ') == "$(owner_of "$data")" ]] || die "standalone algod must run as the data owner"
+    fi
     net=$(cat "$data/algod.net"); port=${net##*:}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "invalid algod port"
     [[ $port == "$configured_port" || $(jq -r '.follow_algod_port // false' "$config") == true ]] || die "port changed"
@@ -219,9 +224,6 @@ layout() {
         # Read all descriptor links in one process. A disappearing non-listening FD is harmless.
         listeners=$(readlink /proc/"$pid"/fd/* || :)
         for fd in $inodes; do grep -Fxq "socket:[$fd]" <<< "$listeners" || die "API port ownership mismatch"; done
-        for p in /proc/[0-9]*/exe; do
-            if [[ "$p" != "/proc/$pid/exe" && "$p" -ef "$bin/algod" ]]; then die "another process shares algod"; fi
-        done
         if [[ $controller == systemd || $controller == nodekit ]]; then
             [[ $(systemctl show "$unit" -p MainPID --value) == "$pid" ]] || die "systemd PID mismatch"
         fi
@@ -234,6 +236,7 @@ layout() {
             launchctl print "system/$job" | grep -E "^[[:space:]]*pid = ${pid}[[:space:]]*$" >/dev/null || die "launchd PID mismatch"
         fi
     fi
+    check_binary_users "$pid"
     # Recheck ownership even for hand-edited configurations.
     discover "$bin" "$exe"; [[ $discovered == "$adapter" ]] || die "install ownership changed ($discovered)"
     if [[ $adapter == func ]]; then check_func; fi
@@ -274,7 +277,7 @@ if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
 if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
-layout; decision
+layout; oldpid=$pid; decision
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
@@ -309,14 +312,13 @@ cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
 now=$(date +%s)
 if ((next>now)); then sleep "$((next-now+3))"; fi
 avail=$(df -Pk "$bin" | awk 'END{print $4}'); ((avail*1024 > size*2+134217728)) || die "insufficient installation space"
-oldpid=$pid
 if [[ $adapter == brew ]]; then check_brew_formula; fi
 if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
     rpmkeys --import "$work/rpm-key.asc"
     rpm_signature_ok "$work/algorand.rpm" || die "RPM signature invalid after key import"
     rpm -U --test "$work/algorand.rpm"
 fi
-layout; decision
+layout; [[ $pid == "$oldpid" ]] || die "algod PID changed during staging"; decision
 [[ $target == "$selected" && $binding == "$ticket" && $previous == "$version" && $channel == stable && $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
 cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"
 cmp -s "$tmp/staged-consent" "$tmp/fresh-consent" || die 'booking changed during staging'
@@ -329,6 +331,7 @@ phase stopping
 set +e
 (
   set -e
+  layout; [[ $pid == "$oldpid" ]] || die "algod PID changed before stop"
   service_action stop
   end=$((SECONDS+60))
   # A lookup failure is expected once the stopped process exits. Keep Bash 3's
@@ -336,6 +339,7 @@ set +e
   while live=$(process_path "$oldpid" 2>/dev/null || exit 1) && [[ "$live" -ef "$bin/algod" ]]; do
       ((SECONDS < end)) || die "service failed to stop"; sleep 1
   done
+  check_binary_users ''
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
   install_prepared 9>&-
   [[ $(hash_file "$bin/algod") == "$target" ]] || die "installed daemon differs"

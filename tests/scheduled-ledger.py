@@ -137,9 +137,10 @@ def serve():
         (lab / (source + ".port")).write_text(str(server.server_port))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
-    (lab / "data/algod.pid").write_text(str(os.getpid()))
-    (lab / "data/algod.net").write_text("127.0.0.1:" + (lab / "local.port").read_text())
-    threading.Event().wait()
+    with (lab / "data/algod.lock").open("a"):
+        (lab / "data/algod.pid").write_text(str(os.getpid()))
+        (lab / "data/algod.net").write_text("127.0.0.1:" + (lab / "local.port").read_text())
+        threading.Event().wait()
 
 
 def suite():

@@ -3,6 +3,36 @@ process_path() {
     if [[ $os == Linux ]]; then readlink "/proc/$1/exe"
     else /usr/sbin/lsof -a -p "$1" -d txt -Fn | awk '/^n.*\/algod$/{print substr($0,2); found++} END {if(found!=1)exit 1}'; fi
 }
+check_data_process() {
+    local node_pid=$1 fd holders
+    [[ -f $data/algod.lock && ! -L $data/algod.lock ]] || die "missing or linked algod data lock"
+    if [[ $os == Linux ]]; then
+        for fd in /proc/"$node_pid"/fd/*; do
+            if [[ $fd -ef $data/algod.lock ]]; then return 0; fi
+        done
+    else
+        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null) || holders=''
+        if grep -Fxq "p$node_pid" <<< "$holders"; then return 0; fi
+    fi
+    die "algod PID does not hold the configured data directory's lock file"
+}
+check_binary_users() {
+    local allowed_pid=$1 p holders
+    if [[ $os == Linux ]]; then
+        for p in /proc/[0-9]*/exe; do
+            if [[ $p != "/proc/$allowed_pid/exe" && $p -ef $bin/algod ]]; then die "another process shares algod"; fi
+        done
+    else
+        # -d txt limits the query to mapped executables, excluding ordinary reads.
+        holders=$(/usr/sbin/lsof -nP -a -d txt -Fp "$bin/algod" 2>/dev/null) || {
+            # lsof returns one when a stopped daemon has no matching process.
+            [[ -z $holders && -z $allowed_pid && -f $bin/algod ]] || die "cannot verify users of the configured algod"
+        }
+        while IFS= read -r p; do
+            if [[ $p == p[0-9]* && ${p#p} != "$allowed_pid" ]]; then die "another process shares algod"; fi
+        done <<< "$holders"
+    fi
+}
 discover() {
     local directory=$1 exe=$2 result rootdir prefix
     rootdir=${FUNC_DATA_DIR:-/usr/share/func}
@@ -72,8 +102,8 @@ check_scheduler() {
 service_action() {
     local act=$1
     case "$controller" in
-      goal) if [[ $(owner_of "$data") == "$EUID" ]]; then "$bin/goal" node "$act" -d "$data"; else runuser -u algorand -- "$bin/goal" node "$act" -d "$data"; fi;;
-      nodekit) if "$nodekit" "$act" -d "$data" </dev/null; then return; fi
+      goal) if [[ $(owner_of "$data") == "$EUID" ]]; then ALGORAND_DATA="$data" "$bin/goal" node "$act" -d "$data"; else runuser -u algorand -- env ALGORAND_DATA="$data" "$bin/goal" node "$act" -d "$data"; fi;;
+      nodekit) if ALGORAND_DATA="$data" "$nodekit" "$act" -d "$data" </dev/null; then return; fi
         echo "NodeKit failed; using its native service" >&2
         if [[ $os == Linux ]]; then systemctl "$act" algorand.service; else sudo -n launchctl "$act" com.algorand.algod; fi;;
       systemd) systemctl "$act" "$unit";;
