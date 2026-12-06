@@ -1,4 +1,35 @@
 # Sourced by updater.sh. Inputs are authenticated artifacts or trusted local configuration.
+refuse_container() {
+    local directory=$1 node_pid='' scope
+    if [[ -f /.dockerenv || -f /run/.containerenv ]]; then die "unsupported install method: Docker/container"; fi
+    if [[ $os == Linux && -r $directory/algod.pid ]]; then
+        node_pid=$(cat "$directory/algod.pid")
+        if [[ $node_pid =~ ^[1-9][0-9]*$ && -d /proc/$node_pid ]]; then
+            scope=/proc/$node_pid
+            if [[ -e $scope/root/.dockerenv || -e $scope/root/run/.containerenv ]] ||
+               grep -Eq '(/docker/|docker-[[:xdigit:]]{12,}|/kubepods|/libpod-)' "$scope/cgroup"; then
+                die "unsupported install method: Docker/container"
+            fi
+        fi
+    fi
+    # A bind mount can expose a container-local PID in a host-side data
+    # directory. Check only a local Docker socket and request mount metadata.
+    if [[ -d $directory ]] && command -v docker >/dev/null; then
+        local socket=/var/run/docker.sock ids id mount real
+        if [[ ! -S $socket && -n ${XDG_RUNTIME_DIR:-} ]]; then socket=$XDG_RUNTIME_DIR/docker.sock; fi
+        if [[ -S $socket && -w $socket ]]; then
+            ids=$(docker --host "unix://$socket" ps -aq) || die "cannot inspect local Docker installations"
+            real=$(cd -P -- "$directory" && pwd)
+            for id in $ids; do
+                docker --host "unix://$socket" inspect --format '{{json .Mounts}}' "$id" > "$tmp/docker-mounts" || die "cannot inspect local Docker mounts"
+                jq -r '.[] | select(.Destination=="/algod" or .Destination=="/algod/data" or .Destination=="/var/lib/algorand") | .Source' "$tmp/docker-mounts" > "$tmp/docker-paths"
+                while IFS= read -r mount; do
+                    if [[ $directory -ef $mount || $real == "$mount/"* ]]; then die "unsupported install method: Docker/container"; fi
+                done < "$tmp/docker-paths"
+            done
+        fi
+    fi
+}
 process_path() {
     if [[ $os == Linux ]]; then readlink "/proc/$1/exe"
     else /usr/sbin/lsof -a -p "$1" -d txt -Fn | awk '/^n.*\/algod$/{print substr($0,2); found++} END {if(found!=1)exit 1}'; fi
