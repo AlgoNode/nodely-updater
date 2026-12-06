@@ -226,7 +226,8 @@ layout() {
             [[ $(systemctl show "$unit" -p MainPID --value) == "$pid" ]] || die "systemd PID mismatch"
         fi
     else
-        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fp | sort -u)
+        # Apple's lsof emits descriptor records even when only PID fields are requested.
+        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fp | awk '/^p[0-9]+$/' | sort -u)
         [[ $listeners == "p$pid" ]] || die "API port ownership mismatch"
         if [[ $controller == launchd || $controller == nodekit ]]; then
             local job=$label; [[ $controller != nodekit ]] || job=com.algorand.algod
