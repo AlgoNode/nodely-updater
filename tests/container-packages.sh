@@ -13,7 +13,6 @@ deb)
     dpkg -i /fixtures/algorand_stable_linux-amd64_5.0.5.deb
 printf '%s\n' 'Unattended-Upgrade::Package-Blacklist { "^algorand$"; };' > /etc/apt/apt.conf.d/99-nodely-updater
     cp /fixtures/release.gpg .
-    artifact=/fixtures/algorand_stable_linux-amd64_5.1.1.deb
     ;;
 rpm)
     microdnf install -y jq openssl tar gzip util-linux gnupg2 dnf-automatic systemd shadow-utils procps-ng diffutils findutils
@@ -21,7 +20,6 @@ rpm)
     rpm --import /fixtures/rpm.asc
     rpm -U /fixtures/algorand-5.0.5-1.x86_64.rpm
     cp /fixtures/rpm.gpg .
-    artifact=/fixtures/algorand-5.1.1-1.x86_64.rpm
     ;;
 *) exit 2 ;;
 esac
@@ -34,5 +32,16 @@ if [ "$1" = deb ]; then
 fi
 cp -R /fixtures/src /lab/updater
 chown -R root:root /lab/updater
+chmod -R go-w /lab/updater
 goal network create -r /lab/net -t /fixtures/template.json -n updaterqa -s
-bash /lab/updater/tests/private-chain.sh /lab /usr/bin "$artifact" "$1"
+data=/lab/net/Primary
+pid=$(cat "$data/algod.pid")
+digest=$(sha256sum /usr/bin/algod)
+if /lab/updater/updater.sh configure --data-dir "$data" --state-dir /lab/state \
+    --creator "$(printf '%058d' 0 | tr 0 A)" --app-id 1 --genesis-hash fixture \
+    --mirror https://fixture.invalid --controller goal >/lab/result 2>&1; then exit 1; fi
+grep -F 'unsupported install method: Docker/container' /lab/result
+test "$(cat "$data/algod.pid")" = "$pid"
+test "$(sha256sum /usr/bin/algod)" = "$digest"
+test ! -e /lab/state
+echo "PASS $1 in Docker refused with original daemon and executable"
