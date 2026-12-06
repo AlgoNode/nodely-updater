@@ -6,6 +6,8 @@ The test host was `testbox`, Ubuntu 24.04.5 LTS on x86-64. The user and system t
 
 All nine x86-64 installation/controller combinations completed an authorized 5.0.5 → 5.1.1 upgrade and passed local health. The RPM finding below affects recovery of the previous package after an interruption. The ARM64 column reports full-system CPU emulation on this x86-64 host. Two of nine emulated combinations completed a verified upgrade under slower private consensus. The other seven retained 5.0.5 and had no transaction journal.
 
+The archive fixtures unpacked the official tarball directly and used NodeUp for the upgrade. Installation through Algorand’s `update.sh` and subsequent upgrade of that installation remain untested on Linux.
+
 | Installation | Controller | x86-64 result | ARM64 emulation |
 |---|---|---|---|
 | Archive | goal | ✓ 0.6% and 6% bookings, both verified | Refused a stale tip on the scheduled attempt |
