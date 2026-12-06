@@ -208,3 +208,9 @@ Pass `--installation-inventory /absolute/path/to/installations.json` to `updater
 ```
 
 NodeUp binds its configured data directory to a live PID, its open data lock, executable, API listener and controller, then reads that instance's participation records. It refuses to choose between installations by shell search path or home directory. A second running daemon requires an inventory and enough OS visibility to verify it. NodeUp refuses a declared sibling that shares the selected executable or data directory, even when the sibling is stopped. An undeclared stopped installation has no process to discover. Update the inventory before adding a node or reusing its binaries.
+
+### Upgrader events at the telemetry proxy
+
+A local test of tproxy revision `6e1bfa5` passed synthetic `/Upgrader/Intent`, `/Upgrader/Started`, `/Upgrader/Succeeded` and `/Upgrader/Failed` events through the same parser used for algod. All four produced the existing `telemetry.4160.all` record with the event name preserved. HTTP POST with JSON is technically sufficient. The current ingress checks HTTP Basic authentication and a mainnet path. Shared client credentials cannot establish which process originated an event.
+
+A dedicated event type is optional for ingestion. For production reporting, provide a scoped updater credential or an explicit updater ingress with a bounded schema. Send a normalized phase, target digest and failure code, gated by explicit reporting consent and the selected node's Nodely settings. Keep tokens, raw errors, paths and key material out of events. Treat reports as observations and never use them to authorize upgrades. NodeUp currently only reads and configures telemetry. The compatibility test used synthetic data locally.
