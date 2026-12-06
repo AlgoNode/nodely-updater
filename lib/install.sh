@@ -3,6 +3,16 @@ process_path() {
     if [[ $os == Linux ]]; then readlink "/proc/$1/exe"
     else /usr/sbin/lsof -a -p "$1" -d txt -Fn | awk '/^n.*\/algod$/{print substr($0,2); found++} END {if(found!=1)exit 1}'; fi
 }
+directory_id() {
+    if [[ $os == Linux ]]; then stat -Lc '%d:%i' "$1"; else stat -Lf '%d:%i' "$1"; fi
+}
+installation_id() {
+    local d b=brew
+    d=$(directory_id "$data") || die "cannot identify data directory"
+    # Homebrew legitimately moves its opt symlink to the new keg.
+    if [[ $adapter != brew ]]; then b=$(directory_id "$bin") || die "cannot identify binary directory"; fi
+    printf '%s/%s\n' "$d" "$b"
+}
 check_data_process() {
     local node_pid=$1 fd holders
     [[ -f $data/algod.lock && ! -L $data/algod.lock ]] || die "missing or linked algod data lock"

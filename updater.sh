@@ -282,7 +282,7 @@ if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
 if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
-layout; oldpid=$pid; decision
+layout; oldpid=$pid; selected_install=$(installation_id); decision
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
@@ -323,20 +323,20 @@ if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
     rpm_signature_ok "$work/algorand.rpm" || die "RPM signature invalid after key import"
     rpm -U --test "$work/algorand.rpm"
 fi
-layout; [[ $pid == "$oldpid" ]] || die "algod PID changed during staging"; decision
+layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed during staging"; decision
 [[ $target == "$selected" && $binding == "$ticket" && $previous == "$version" && $channel == stable && $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
 cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"
 cmp -s "$tmp/staged-consent" "$tmp/fresh-consent" || die 'booking changed during staging'
-jq -n --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
+jq -n --arg installation "$selected_install" --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
   --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
-  '{native:2,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+  '{native:2,installation:$installation,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then log "Outside authorized start window"; exit 0; fi
 log "Starting scheduled upgrade at decision round $round (ledger timestamp $ledger_time)"
 phase stopping
 set +e
 (
   set -e
-  layout; [[ $pid == "$oldpid" ]] || die "algod PID changed before stop"
+  layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed before stop"
   service_action stop
   end=$((SECONDS+60))
   # A lookup failure is expected once the stopped process exits. Keep Bash 3's
@@ -344,6 +344,7 @@ set +e
   while live=$(process_path "$oldpid" 2>/dev/null || exit 1) && [[ "$live" -ef "$bin/algod" ]]; do
       ((SECONDS < end)) || die "service failed to stop"; sleep 1
   done
+  [[ $(installation_id) == "$selected_install" ]] || die "installation directory changed after stop"
   check_binary_users ''
   if [[ $adapter == deb && -d /run/systemd/system ]]; then check_deb_services; fi
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
