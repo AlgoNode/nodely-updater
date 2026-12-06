@@ -48,6 +48,7 @@ case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 2;;
 case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
+if [[ $adapter == brew ]]; then release_args+=(--formula "${NODEUP_TEST_BREW_FORMULA:?supply the approved Homebrew formula}"); fi
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
