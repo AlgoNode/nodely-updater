@@ -51,7 +51,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/org.nodely.updater.plist
 sudo launchctl print system/org.nodely.updater
 ```
 
-Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and every five minutes. The updater waits a stable host-specific interval of up to 290 seconds before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. Native macOS service activation remains a host-acceptance item. [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
+Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and every five minutes. The updater waits a stable host-specific interval of up to 290 seconds before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. The physical Mac acceptance run observed two consecutive system LaunchDaemon polls 300 seconds apart. [Host results](tests/results/macos-arm64-2026-12-06.md) [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
 
 ## Native Windows FUNC
 

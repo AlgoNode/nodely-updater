@@ -9,7 +9,7 @@ The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** re
 | Rocky Linux 9 disposable container | Real signed RPM, embedded and detached signature verification, package transaction and advancing ledger. |
 | Ubuntu 24.04 KVM guest on testbox | NodeKit v1.7.1 controlling a real systemd service across an exact DEB update. The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory. |
 | Windows 11 Home x64, Windows PowerShell 5.1 | Real FUNC 5.5.4 service, private ledger, on-chain authorizations, NTFS and Task Scheduler. The retest verified the published GalaxyPay stable builds with development-channel banners. See the native FUNC retest below. |
-| macOS | Native service, scheduler and Homebrew acceptance require a macOS host. |
+| macOS 27.2.1 on an Apple M6 Mac mini | Six NodeUp installation/controller combinations passed on the physical host. The upstream tarball installer and both upgrade paths also passed. The production system scheduler delivered polls 300 seconds apart. Sleep/wake and reboot during an interrupted upgrade remain open. [macOS results](tests/results/macos-arm64-2026-12-06.md) |
 | WSL2 on the same Windows 11 PC | Ubuntu 24.04 and AlmaLinux 9 private-ledger upgrades, with Windows Task Scheduler starting stopped distributions. See the WSL2 results below. |
 
 The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. The private ledger also approves a manifest containing an unlisted URL while the official package is cached. The poll must refuse it without restarting the node or creating a journal. The fixtures need HTTPS access to the official release API for the initial provenance check. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
@@ -33,7 +33,7 @@ Run `bash tests/sources.sh --live` to verify a real Algorand release record and 
 
 ## Five-minute scheduling on Linux
 
-The testbox acceptance record includes timer intervals, booked start times and verified versions. [Linux acceptance results](tests/results/linux-booking-2026-12-05.md)
+The Linux records include measured intervals and start windows, per-controller binary swaps, interrupt and resume tests, and scenario coverage. [Full testbox matrix](tests/results/linux-full-2026-12-05.md) · [Initial booking runs](tests/results/linux-booking-2026-12-05.md)
 
 Run the following on a disposable Linux host with `goal`, `kmd`, `algod`, `algocfg`, `algokey`, Python 3, and a systemd user manager. The fixtures generate their own accounts and private ledgers. The signed setup calls belong to the test harness. The scheduled updater uses read-only algod requests.
 
@@ -48,6 +48,38 @@ bash tests/booked-upgrade.sh /path/to/node_stable_linux-amd64_5.0.5.tar.gz /path
 Add `small` as the third argument to `booked-upgrade.sh` to exercise a 0.6% validator. The optional `NODEUP_TEST_RETI_POOL=1` case funds an application account with 2% of the private network stake, registers its real participation keys, advances a protocol lookback and checks the owner consent through the production updater.
 
 The booking suite covers first available and requested hours, capacity shared across releases, native multi-account delegation, the Réti registry ABI and pool assignments, cancellation, close/clear behavior and reuse of a calendar row. With `pwsh` on PATH it also runs the native FUNC registry decoder against the private ledger. The two timer tests use the shipped five-minute calendar and host-specific delay. The booked upgrade fixture provisions separate binaries for the 6% validator and its peer, verifies both official archives, checks the old PID through slot opening, and checks the start time, new executable digest and follow-up poll.
+
+### Reproduce the extended Linux tests
+
+On the disposable scheduling host, set `old` and `new` to absolute paths to the official 5.0.5 and 5.1.1 Linux amd64 archives. Each booking run creates a private ledger. Allow the Réti pool to complete its voting-balance lookback. To model a validator with a warm official cache, set `NODEUP_TEST_RELEASE_RECORD` to a previously downloaded official v5.1.1 release record.
+
+```sh
+bash tests/scheduler-identity.sh
+NODEUP_TEST_ARCHIVE="$new" bash tests/scheduled-ledger.sh
+for mode in small booked reti; do bash tests/booked-upgrade.sh "$old" "$new" "$mode" || exit 1; done
+for change in cancel pause withdraw replace overrun missed future long-run; do
+    NODEUP_TEST_TRANSITION=$change bash tests/booked-upgrade.sh "$old" "$new" || exit 1
+done
+for change in recovery diverge rotate expire cohost; do
+    NODEUP_TEST_TRANSITION=$change bash tests/booked-upgrade.sh "$old" "$new" small || exit 1
+done
+```
+
+For system service tests, create one fresh Debian or Rocky Linux KVM/QEMU guest per installation. Place the checkout under a root-owned path such as `/opt/nodeup`, remove group and other write permissions and create `/run/nodeup-qa-guest`. Expose the release archives, packages, detached signatures, vendor keyrings and private network template from the package procedure below through a guest-accessible fixture server. Serve the published NodeKit v1.7.1 executable as `nodekit` on amd64 or `nodekit-arm64` on arm64. Use each official upstream package filename. In each guest, run the row for its installation and controller. A Debian NodeKit guest uses the following command.
+
+```sh
+export NODEUP_FIXTURE_ORIGIN=http://10.0.2.2:8787
+bash /opt/nodeup/tests/linux-guest.sh deb-nodekit
+```
+
+For CPU-emulated ARM64 guests, the ordinary run uses the same release, controller and freshness checks. For the slower-round diagnostic, the fixture server can supply a private template with a `Consensus` object containing the full upstream parameters keyed by the genesis protocol. The 65-second run set `DynamicFilterTimeout=false`, `AgreementFilterTimeoutPeriod0=65000000000`, `AgreementDeadlineTimeoutPeriod0=72000000000` and `MaxTimestampIncrement=3600`. Set `NODEUP_TEST_ROUND_WAIT_SECONDS=180` for the harness’s round-progress assertions. Keep the shipped updater and five-minute timer settings.
+
+The supported rows are `archive-goal`, `archive-systemd`, `func-systemd`, and `deb-` or `rpm-` with `goal`, `systemd` or `nodekit`. The real system timer calls the installed updater. The fixture checks the installed daemon, local rounds, participation keys, configuration and repeat poll.
+
+- In a fresh DEB or RPM systemd guest, set `NODEUP_TEST_PACKAGE_INTERRUPTION=1` to kill a scheduled install after the package manager writes its target. Set `NODEUP_TEST_REVOKE_AFTER_STOP=1` to have the independent peer submit the publisher votes while the validator is stopped. In a separate guest, set `NODEUP_TEST_STOP_BEFORE_PACKAGE=1` with `NODEUP_TEST_PACKAGE_INTERRUPTION=1` to kill the worker before the write, corrupt one old package file, verify refusal, restore that file and observe the next timer.
+- For compatible amd64 archive or FUNC rollback, also supply the 5.0.4 official archive and set `NODELY_TEST_ROLLBACK=1`. Set `NODEUP_TEST_ARCHIVE_CRASH=1` to interrupt both the upgrade and the rollback after the first binary rename. Run `tests/guest-layout.sh` after the FUNC rollback to exercise owner, port, permission and dedicated-service checks.
+- For guest suspend, run `booked-upgrade.sh` as a user with `NODEUP_TEST_TRANSITION=suspend` and `NODEUP_TEST_SLEEP_MARKER` set to a guest file. The file records the start, end, PID and unit. Suspend the guest before the start, check the QEMU monitor for the suspended state, then send `system_wakeup` after the end. Inspect the guest timer journal and the kernel’s suspend entry and exit.
+- For reboot, set `NODEUP_TEST_KEEP_TIMER=1` and run the archive systemd row with a guest service start hook that pauses once when the journal reaches `starting`. Persist the independent peer’s start configuration, reboot the guest and verify a different boot ID, the target digest, local ledger progress and journal removal on the persistent timer.
 
 ## Reproduce the package runs on a disposable Linux host
 
