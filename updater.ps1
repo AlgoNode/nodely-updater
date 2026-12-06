@@ -1,10 +1,10 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
@@ -27,6 +27,7 @@ function Invoke-Update {
         if ($MainnetRecovery) { $cfg.mainnet_recovery=$true }
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
     } else { $cfg=Read-JsonFile $Config }
+    Assert-That ($cfg.adapter -notin 'docker','container') 'unsupported install method: Docker/container'
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
     if ($null -ne $cfg.reti_validator -or $null -ne $cfg.reti_node) { Assert-That ((Get-UInt $cfg.reti_validator) -gt 0 -and (Get-UInt $cfg.reti_node) -in (1..8)) 'Invalid Reti node' }
     $healthTimeout=600
@@ -52,7 +53,30 @@ function Invoke-Update {
             Assert-That ($url -is [string] -and $url -cmatch '\Ahttps://[a-zA-Z0-9.-]+[a-zA-Z0-9]\z') 'Invalid recovery endpoint in the local whitelist'
         }
     }
-    if ($Action -eq 'configure') { Test-Layout; $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
+    if ($Action -eq 'telemetry') {
+        Test-Layout
+        $name='anon'
+        if ($PSBoundParameters.ContainsKey('PublicName') -or $PublicName) {
+            $name=$PublicName -replace '^@',''
+            Assert-That ($name -and $name -notmatch '^@|[:\x00-\x1f\x7f]' -and [Text.Encoding]::UTF8.GetByteCount($name) -le 254) 'Invalid public telemetry name'
+            $name='@'+$name
+        }
+        Set-NodelyTelemetry $cfg.data_dir $name
+        Write-Output 'Nodely telemetry configured for the selected node. Effective on its next restart.'
+        return
+    }
+    if ($Action -eq 'preview') {
+        Test-Layout
+        Assert-That (!(Test-Path -LiteralPath (Join-Path $cfg.state_dir transaction.json))) 'Interrupted transaction'
+        $g=Get-Decision
+        Write-Output ("{0}  FUNC service / PID {1} / {2}" -f [char]0x2713,([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim()),$cfg.binary_dir)
+        Write-Output ("Data: {0} / Telemetry: {1}" -f $cfg.data_dir,(Get-NodelyTelemetry $cfg.data_dir))
+        if (!$g.target) { 'No currently authorized release. Leave the node running.' }
+        elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { 'Approved daemon already installed.' }
+        else { "Round $($g.round). Conditional plan: verify $($g.target), recheck consent and booking, stop the selected FUNC service, replace approved binaries, restart and verify fresh rounds." }
+        return
+    }
+    if ($Action -eq 'configure') { Test-Layout; [Console]::Error.WriteLine(('Telemetry: '+(Get-NodelyTelemetry $cfg.data_dir))); $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
     $state=$cfg.state_dir.TrimEnd('\')
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
         $dir=$p.TrimEnd('\')+'\'
@@ -79,7 +103,7 @@ function Invoke-Update {
         }
         $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
         Remove-StaleCache $cache
-        Test-Layout; $gate=Get-Decision
+        Test-Layout; [Console]::Error.WriteLine(("Telemetry: "+(Get-NodelyTelemetry $cfg.data_dir))); $gate=Get-Decision
         if (!$gate.target) { 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { 'Approved daemon already installed'; return }
@@ -154,6 +178,8 @@ function Invoke-Update {
 }
 try {
     if ($Action -eq 'version') { (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib/VERSION') -Raw).Trim(); return }
+    if ($Action -in 'preview','telemetry' -and $LogFile) { throw 'LogFile is unavailable for this action' }
+    if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
     if ($LogFile) {

@@ -23,6 +23,7 @@ preview_upgrade() {
         printf '📋  Inventory   %q\n' "$inventory"
         jq -r '.[] | "    " + (.data_dir|@json) + " → " + (.binary_dir|@json)' "$inventory"
     fi
+    printf '📡  Telemetry   %s\n' "$(telemetry_status)"
     decision
     snapshot=$tmp
     if [[ -f $tmp/second/identity ]]; then snapshot=$tmp/second; fi
