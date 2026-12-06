@@ -24,6 +24,14 @@ preview_upgrade() {
         jq -r '.[] | "    " + (.data_dir|@json) + " → " + (.binary_dir|@json)' "$inventory"
     fi
     printf '📡  Telemetry   %s\n' "$(telemetry_status)"
+    if [[ $adapter == deb || $adapter == rpm || $adapter == brew ]]; then
+        local conflict
+        conflict=$(package_auto_reason) || die 'cannot inspect automatic package updates'
+        printf '📅  Automatic package upgrades: %s\n' "${conflict:-no overlapping standard job detected}"
+        [[ -z $conflict ]] || die "$conflict"
+        check_package_writer
+        if [[ $adapter == deb ]]; then check_debian_updates; fi
+    fi
     decision
     snapshot=$tmp
     if [[ -f $tmp/second/identity ]]; then snapshot=$tmp/second; fi
