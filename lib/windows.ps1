@@ -754,3 +754,26 @@ function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     }
     Write-AtomicJson $file $v
 }
+
+function Test-DockerDataDirectory([string]$Directory) {
+    $docker=Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
+    if (!(Test-Path -LiteralPath $docker -PathType Leaf)) { return }
+    # Query only the local Docker Desktop engine, irrespective of the selected
+    # context. Only inspect mount metadata for the supported algod data mounts.
+    $endpoint='npipe:////./pipe/docker_engine'
+    $ids=@(& $docker --host $endpoint ps -aq 2>$null)
+    if ($LASTEXITCODE -ne 0 -or !$ids.Count) { return }
+    $lines=@(& $docker --host $endpoint inspect --format '{{json .Mounts}}' @ids)
+    Assert-That ($LASTEXITCODE -eq 0) 'Cannot inspect Docker Desktop mounts'
+    $selected=[IO.Path]::GetFullPath($Directory).TrimEnd('\')
+    foreach ($line in $lines) {
+        foreach ($mount in (ConvertFrom-Json -InputObject $line)) {
+            if ($mount.Destination -notin '/algod','/algod/data','/var/lib/algorand') { continue }
+            $source=[string]$mount.Source
+            if ($source -match '^/(?:run/desktop/mnt/host|host_mnt)/([a-z])/(.*)$') { $source=$Matches[1]+':\'+$Matches[2] }
+            if ($source -notmatch '^[a-z]:[/\\]') { continue }
+            $hostPath=[IO.Path]::GetFullPath($source).TrimEnd('\')
+            if ($selected -eq $hostPath -or $selected.StartsWith($hostPath+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'unsupported install method: Docker/container' }
+        }
+    }
+}

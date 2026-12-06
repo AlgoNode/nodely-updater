@@ -106,6 +106,7 @@ configure() {
     done
     [[ $data_dir == /* && $state_dir == /* && $app_id =~ ^[1-9][0-9]*$ && $creator =~ ^[A-Z2-7]{58}$ && -n $genesis ]] || die "supply absolute directories and deployment identity"
     local pid exe kind
+    refuse_container "$data_dir"
     pid=$(cat "$data_dir/algod.pid"); [[ $pid =~ ^[1-9][0-9]*$ ]] || die "bad algod.pid"
     exe=$(process_path "$pid")
     [[ ${exe##*/} == algod ]] || die "algod.pid does not identify a live algod"
@@ -175,7 +176,10 @@ else
     fi
 fi
 data=$(cfg .data_dir); bin=$(cfg .binary_dir); state=$(cfg .state_dir); tokenfile=$(cfg .token_file)
-adapter=$(cfg .adapter); controller=$(cfg .controller); app=$(cfg .app_id); genesis=$(cfg .genesis_hash)
+adapter=$(cfg .adapter)
+[[ $adapter != docker && $adapter != container ]] || die "unsupported install method: Docker/container"
+refuse_container "$data"
+controller=$(cfg .controller); app=$(cfg .app_id); genesis=$(cfg .genesis_hash)
 reti_validator=$(jq -er 'if has("reti_validator") or has("reti_node") then .reti_validator | select(type=="number" and floor==. and .>0 and .<1e15) else "" end' "$config") || die 'invalid reti validator'
 reti_node=$(jq -er 'if has("reti_validator") or has("reti_node") then .reti_node | select(type=="number" and floor==. and .>=1 and .<=8) else "" end' "$config") || die 'invalid reti node'
 creator=$(cfg .creator); url=$(cfg .algod_url); unit=$(cfg '.unit // "algorand.service"')
@@ -221,6 +225,7 @@ health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floo
 
 layout() {
     local net listeners fd inodes
+    refuse_container "$data"
     [[ -r $data/algod.pid ]] || die "no readable algod.pid for $data"
     pid=$(cat "$data/algod.pid")
     [[ $pid =~ ^[1-9][0-9]*$ && $pid != 1 ]] || die "invalid algod PID"
