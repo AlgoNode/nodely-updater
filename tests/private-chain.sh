@@ -53,6 +53,9 @@ if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
     release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$lab/$ring.gpg")
     config_args+=(--keyring "$lab/$ring.gpg")
+elif [[ -n ${NODEUP_TEST_ARCHIVE_KEYRING:-} ]]; then
+    release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$NODEUP_TEST_ARCHIVE_KEYRING")
+    config_args+=(--keyring "$NODEUP_TEST_ARCHIVE_KEYRING")
 fi
 # Bash 3 / nounset compatibility for an empty array.
 "$src/release.sh" "$artifact" --version "$release_version" --platform "$platform-$arch-$adapter" --url "$url" --output "$lab/catalog" \
