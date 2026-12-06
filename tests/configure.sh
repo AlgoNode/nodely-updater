@@ -25,6 +25,10 @@ mkdir -p "$XDG_CONFIG_HOME/nodely-updater"
 cp "$tmp/config" "$XDG_CONFIG_HOME/nodely-updater/node.json"
 "$root/dry-upgrade.sh" </dev/null > "$tmp/report"
 grep -Fq "PID $before holds the data lock" "$tmp/report"
+"$root/updater.sh" upgrade --dry </dev/null | grep -F 'No currently authorized release'
+"$root/updater.sh" apply "$tmp/config" --dry | grep -F "PID $before holds the data lock"
+if "$root/updater.sh" apply --dry "$tmp/config" --log-file "$tmp/unwanted-log"; then exit 1; fi
+[[ ! -e $tmp/state && ! -e $tmp/unwanted-log && $(cat "$tmp/data/algod.pid") == "$before" ]]
 "$root/enable-nodely-telemery.sh" --public-name fixture </dev/null
 jq -e '.Name=="@fixture"' "$tmp/data/logging.config" >/dev/null
 "$root/dry-upgrade.sh" "$tmp/config" > "$tmp/preview"
