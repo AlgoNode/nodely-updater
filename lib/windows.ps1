@@ -709,3 +709,48 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
     if ($Tx.phase -in 'stopping','rollback-starting') { 'Previous installation restored'; return }
     Write-Output "Verified the installed daemon and advancing ledger ($version)"
 }
+
+function Get-NodelyTelemetry([string]$Directory) {
+    $file=Join-Path $Directory 'logging.config'
+    $scope='instance'
+    if (![IO.File]::Exists($file)) {
+        try {
+            $pidValue=[int][IO.File]::ReadAllText((Join-Path $Directory 'algod.pid'))
+            $proc=Get-CimInstance Win32_Process -Filter "ProcessId=$pidValue"
+            $owner=Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid
+            Assert-That ($owner.ReturnValue -eq 0) 'Unknown daemon account'
+            $profile=Get-CimInstance Win32_UserProfile -Filter "SID='$($owner.Sid)'"
+            $file=Join-Path $profile.LocalPath '.algorand\logging.config'
+            $scope='account'
+            if (!(Test-Path -LiteralPath $file -ErrorAction Stop)) { return 'unconfigured' }
+        } catch { return 'unknown (daemon account configuration inaccessible)' }
+    }
+    try {
+        $entry=Get-Item -LiteralPath $file -Force -ErrorAction Stop
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'unknown (linked configuration)' }
+        $v=Read-JsonFile $file
+        if ($v.Enable -isnot [bool]) { return 'unknown (invalid configuration)' }
+        if (!$v.Enable) { return "disabled ($scope configuration)" }
+        if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') { return "enabled with another provider ($scope configuration)" }
+        $name=if ($v.Name -ceq 'anon') { 'anonymous name' } elseif ($v.Name -like '@*') { 'public name' } else { 'custom or default name' }
+        return "Nodely enabled ($name, $scope configuration)"
+    } catch { return 'unknown (unreadable configuration)' }
+}
+function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
+    $file=Join-Path $Directory 'logging.config'
+    $v=[PSCustomObject]@{}
+    if (Test-Path -LiteralPath $file) {
+        $entry=Get-Item -LiteralPath $file -Force
+        Assert-That (!$entry.PSIsContainer -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected telemetry file type'
+        $v=Read-JsonFile $file
+        Assert-That ($v -is [PSCustomObject]) 'Invalid telemetry configuration'
+    }
+    if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') {
+        $v.PSObject.Properties.Remove('UserName'); $v.PSObject.Properties.Remove('Password')
+    }
+    if (!$v.GUID) { Add-Member -InputObject $v -NotePropertyName GUID -NotePropertyValue ([guid]::NewGuid().ToString()) -Force }
+    foreach ($pair in @{Enable=$true;URI='https://tel.4160.nodely.io';Name=$Name}.GetEnumerator()) {
+        Add-Member -InputObject $v -NotePropertyName $pair.Key -NotePropertyValue $pair.Value -Force
+    }
+    Write-AtomicJson $file $v
+}

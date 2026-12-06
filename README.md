@@ -92,3 +92,7 @@ Nodely Updater is licensed under the GNU Affero General Public License, version 
 ### Preview an upgrade
 
 Run `./dry-upgrade.sh /absolute/path/to/node.json` as the account that runs NodeUp. The report shows the verified PID, data and executable paths, controller, participation matches, consent and booking. A refusal exits nonzero. The preview uses temporary scratch space and reads the chain. It leaves the daemon, packages, services, work directory and persistent cache untouched. Release download, signature verification and staging are part of `updater.sh check` or `apply`.
+
+### Nodely telemetry
+
+Run `./enable-nodely-telemery.sh /absolute/path/to/node.json` for the anonymous name `anon`. Add `--public-name MyNode` to publish `@MyNode`. On native Windows FUNC, use `updater.ps1 telemetry C:\path\to\node.json [-PublicName MyNode]`. The helper writes the selected installation's `logging.config`. It retains an existing per-node GUID or creates a new one for that data directory. Settings take effect at the daemon's next restart. The preview and preflight show the configured provider and naming mode. A configured provider alone cannot confirm delivery. Telemetry associates node activity with a persistent GUID. [Nodely quickstart](https://nodely.io/docs/telemetry/quickstart/)
