@@ -56,6 +56,9 @@ begin_rollback() {
         jq -e --slurpfile plan "$work/plan" 'del(.phase)==$plan[0]' "$journal" >/dev/null || die "rollback plan differs from journal"
     fi
     [[ $(hash_file "$bin/algod") == "$(jq -er .target "$work/plan")" ]] || die "installed daemon differs from rollback plan"
+    local recorded
+    recorded=$(jq -r '.installation // ""' "$work/plan")
+    [[ -z $recorded || $(installation_id) == "$recorded" ]] || die "installation directory changed since upgrade"
     check_backup
     jq --arg source "$source" '.phase="rollback-stopping" | .rollback_source=$source' "$work/plan" > "$journal.new"
     sync; mv -f "$journal.new" "$journal"; sync
@@ -128,6 +131,9 @@ recover() {
     local p wanted build baseline h pv status current cfgsum
     cfgsum=$(hash_file "$config")
     jq -e --arg h "$cfgsum" '.native==2 and .config==$h' "$journal" >/dev/null || die "pre-whitelist transaction or configuration changed; inspect journal"
+    local recorded
+    recorded=$(jq -r '.installation // ""' "$journal")
+    [[ -z $recorded || $(installation_id) == "$recorded" ]] || die "installation directory changed since transaction"
     p=$(jq -er .phase "$journal"); baseline=$(jq -er .round "$journal")
     if [[ $p == rollback-* ]]; then resume_rollback "$p"; return; fi
     if [[ $p == swapping ]]; then
