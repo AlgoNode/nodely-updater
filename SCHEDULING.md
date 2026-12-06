@@ -46,10 +46,11 @@ For FUNC use the system Bash and root-owned scripts and utilities. Ensure jq is 
 
 ```sh
 plutil -lint org.nodely.updater.plist
-sudo install -o root -g wheel -m 644 org.nodely.updater.plist /Library/LaunchDaemons/
-sudo launchctl bootstrap system /Library/LaunchDaemons/org.nodely.updater.plist
+sudo /opt/nodely-updater/examples/launchd/register.sh /absolute/root-owned/path/org.nodely.updater.plist
 sudo launchctl print system/org.nodely.updater
 ```
+
+The registration helper checks the prepared plist's updater, configuration and execution account. A Homebrew autoupdate job configured to upgrade packages blocks registration. A metadata-only update job passes. Use `--force` to register despite an overlapping automatic upgrade. The runtime conflict check remains active.
 
 Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and every five minutes. The updater waits a stable host-specific interval of up to 290 seconds before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. The physical Mac acceptance run observed two consecutive system LaunchDaemon polls 300 seconds apart. [Host results](tests/results/macos-arm64-2026-12-06.md) [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
 
