@@ -33,6 +33,18 @@ package_auto_reason() {
         if timer_scheduled apt-daily-upgrade.timer || [[ ! -d /run/systemd/system && -x /etc/cron.daily/apt-compat ]]; then
             echo 'APT periodic unattended installation is scheduled and algorand has no verified exclusion'
         fi;;
+      brew)
+        local job=com.github.domt4.homebrew-autoupdate script
+        script="$HOME/Library/Application Support/$job/brew_autoupdate"
+        if [[ -e $HOME/Library/LaunchAgents/$job.plist ]] ||
+           launchctl print "gui/$EUID/$job" >/dev/null 2>&1 ||
+           launchctl print "user/$EUID/$job" >/dev/null 2>&1; then
+            if [[ ! -r $script ]] || ! grep -Eq 'brew[[:space:]]+update([[:space:]]|$)' "$script"; then
+                echo 'cannot establish the scope of the Homebrew autoupdate job'
+            elif grep -Eq 'brew[[:space:]]+upgrade([[:space:]]|$)' "$script"; then
+                echo 'Homebrew autoupdate is configured with package upgrades'
+            fi
+        fi;;
       rpm)
         for timer in dnf-automatic-install.timer dnf-automatic.timer dnf5-automatic.timer yum-cron.service; do
             if ! timer_scheduled "$timer"; then continue; fi
