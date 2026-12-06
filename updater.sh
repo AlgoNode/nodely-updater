@@ -49,6 +49,8 @@ fi
 source "$root/lib/install.sh"
 # shellcheck source=lib/sources.sh
 source "$root/lib/sources.sh"
+# shellcheck source=lib/package-policy.sh
+source "$root/lib/package-policy.sh"
 case "$os" in Linux|Darwin) ;; *) die "use updater.ps1 on Windows";; esac
 case $(uname -m) in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported architecture";; esac
 case "$os" in Linux) platform=linux;; Darwin) platform=darwin;; esac
@@ -85,7 +87,7 @@ usage() {
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight) shift;; *) usage >&2; exit 2;; esac
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
@@ -143,6 +145,7 @@ configure() {
 }
 if [[ $action == configure ]]; then configure "$@"; config=$tmp/config
 else
+    if [[ $action == scheduler-preflight && $# == 2 && $2 == --force ]]; then force_scheduler=true; set -- "$1"; else force_scheduler=false; fi
     if [[ $action == telemetry ]]; then
         telemetry_name=anon
         if [[ $# == 3 && $2 == --public-name ]]; then
@@ -163,7 +166,7 @@ else
         sleep "$((slot % $3))"
         config_arg=$1; shift 3; set -- "$config_arg" "$@"
     fi
-    if [[ $action != preview && $action != telemetry && $# == 3 && $2 == --log-file && $3 == /* ]]; then
+    if [[ $action != preview && $action != telemetry && $action != scheduler-preflight && $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
         exec >> "$logfile" 2>&1
@@ -261,9 +264,10 @@ layout() {
     discover "$bin" "$exe"; [[ $discovered == "$adapter" ]] || die "install ownership changed ($discovered)"
     if [[ $adapter == func ]]; then check_func; fi
     if [[ $adapter == deb ]]; then
-        check_debian_updates
+        case $action in check|apply|rollback) check_debian_updates;; esac
         if [[ -d /run/systemd/system ]]; then check_deb_services; fi
     fi
+    case $action in check|apply|rollback|scheduler-preflight) check_package_policy;; esac
     if [[ $controller == goal ]]; then check_goal_owner; fi
     endpoint="http://$host:$port"
 }
@@ -275,6 +279,7 @@ jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="
 source "$root/lib/telemetry.sh"
 if [[ $action == configure ]]; then layout; printf 'Telemetry: %s\n' "$(telemetry_status)" >&2; decision; cat "$config"; exit 0; fi
 if [[ $action == telemetry ]]; then layout; enable_telemetry; exit 0; fi
+if [[ $action == scheduler-preflight ]]; then layout; echo 'Scheduler preflight passed'; exit 0; fi
 if [[ $action == preview ]]; then
     # shellcheck source=lib/preview.sh
     source "$root/lib/preview.sh"
@@ -306,7 +311,7 @@ mkdir -p "$cache"
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
 if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
-if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; recover; exit 0; fi
+if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; check_package_writer; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
 layout; log "Telemetry: $(telemetry_status)"; oldpid=$pid; selected_install=$(installation_id); decision
@@ -373,6 +378,8 @@ set +e
   done
   [[ $(installation_id) == "$selected_install" ]] || die "installation directory changed after stop"
   check_binary_users ''
+  check_package_policy
+  [[ $(hash_file "$bin/algod") == "$old" ]] || die "installed daemon changed after stop"
   if [[ $adapter == deb && -d /run/systemd/system ]]; then check_deb_services; fi
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
   install_prepared 9>&-
