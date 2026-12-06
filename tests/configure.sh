@@ -2,6 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
+tmp=$(cd -P "$tmp" && pwd)
 mkdir "$tmp/data" "$tmp/bin"
 genesis=$(jq -er .mainnet_recovery.genesis_hash "$root/release-sources.json")
 echo "$genesis" > "$tmp/data/genesis-hash"
