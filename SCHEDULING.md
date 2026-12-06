@@ -42,7 +42,7 @@ The script registers a five-minute update task and a second task that keeps a fo
 
 Use [the launchd template](examples/launchd/org.nodely.updater.plist). Apple Silicon Homebrew commonly uses `/opt/homebrew`; Intel Homebrew commonly uses `/usr/local`.
 
-For FUNC use the system Bash and root-owned scripts and utilities. Ensure jq is available on the configured PATH. Keep user-owned Homebrew directories out of a root job's PATH. Use a system LaunchDaemon. For Homebrew packages add its bin directory to PATH, and run the LaunchDaemon with `UserName` set to the Homebrew owner, set `HOME` to that account's actual home, and give it writable log and private state paths. Verify NodeKit's service commands can run noninteractively as that account. Scope any sudo permission to its specific launchctl service operations.
+For FUNC use the system Bash and root-owned scripts and utilities. Ensure jq is available on the configured PATH. Keep user-owned Homebrew directories out of a root job's PATH. Use a system LaunchDaemon. For Homebrew packages add its bin directory to PATH, and run the LaunchDaemon with `UserName` set to the Homebrew owner, set `HOME` to that account's actual home, and give it writable log and private state paths. With the launchd controller, grant that account passwordless sudo for `/bin/launchctl bootout system/LABEL` and `/bin/launchctl bootstrap system /Library/LaunchDaemons/LABEL.plist`, using the actual node service label. With NodeKit, verify its service commands can run noninteractively as that account. Scope any sudo permission to its specific launchctl service operations.
 
 ```sh
 plutil -lint org.nodely.updater.plist

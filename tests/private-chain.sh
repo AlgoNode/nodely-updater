@@ -48,6 +48,7 @@ case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 2;;
 case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
+if [[ $adapter == brew ]]; then release_args+=(--formula "${NODEUP_TEST_BREW_FORMULA:?supply the approved Homebrew formula}"); fi
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
@@ -184,6 +185,15 @@ if [[ ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]; then
     bash "$src/tests/system-timer.sh" "$lab/node.json"
 elif [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
     bash "$src/tests/goal-timer.sh" "$lab/node.json"
+elif [[ ${NODEUP_TEST_BREW_INTERRUPTION:-0} == 1 ]]; then
+    [[ $adapter == brew && $controller == goal ]]
+    source "$src/tests/brew-interruption.sh"
+    interrupt_brew before
+    interrupt_brew after
+    recovered_pid=$(cat "$data/algod.pid")
+    if poll rollback > "$lab/rollback-refusal" 2>&1; then exit 1; fi
+    grep -F 'rollback requires archive or FUNC installation' "$lab/rollback-refusal"
+    [[ $(cat "$data/algod.pid") == "$recovered_pid" && ! -e $lab/state/transaction.json ]]
 else
     # A fresh block may still precede the booking start when the clock first crosses it.
     for _ in 1 2 3; do
