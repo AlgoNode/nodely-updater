@@ -20,13 +20,15 @@ refuse_container() {
         if [[ -S $socket && -w $socket ]]; then
             ids=$(docker --host "unix://$socket" ps -aq) || die "cannot inspect local Docker installations"
             real=$(cd -P -- "$directory" && pwd)
-            for id in $ids; do
-                docker --host "unix://$socket" inspect --format '{{json .Mounts}}' "$id" > "$tmp/docker-mounts" || die "cannot inspect local Docker mounts"
-                jq -r '.[] | select(.Destination=="/algod" or .Destination=="/algod/data" or .Destination=="/var/lib/algorand") | .Source' "$tmp/docker-mounts" > "$tmp/docker-paths"
+            local docker_ids=()
+            while IFS= read -r id; do [[ -z $id ]] || docker_ids+=("$id"); done <<< "$ids"
+            if [[ -n ${docker_ids[0]:-} ]]; then
+                docker --host "unix://$socket" inspect --format '{{json .Mounts}}' "${docker_ids[@]}" > "$tmp/docker-mounts" || die "cannot inspect local Docker mounts"
+                jq -r '.[] | select(.Destination=="/algod" or .Destination=="/algod/data" or .Destination=="/var/lib/algorand") | .Source' "$tmp/docker-mounts" > "$tmp/docker-paths" || die "cannot identify Docker mount sources"
                 while IFS= read -r mount; do
                     if [[ $directory -ef $mount || $real == "$mount/"* ]]; then die "unsupported install method: Docker/container"; fi
                 done < "$tmp/docker-paths"
-            done
+            fi
         fi
     fi
 }
