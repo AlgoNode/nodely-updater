@@ -76,7 +76,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
-    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
+    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
@@ -84,14 +84,14 @@ case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
-    local recovery=false rv='' rn=''
+    local inventory_file='' recovery=false rv='' rn=''
     while (( $# )); do
         if [[ $1 == --mainnet-recovery ]]; then recovery=true; shift; continue; fi
         [[ $# -ge 2 && -n $2 ]] || die "missing value for $1"
         case "$1" in
             --data-dir) data_dir=$2;; --state-dir) state_dir=$2;; --creator) creator=$2;;
             --app-id) app_id=$2;; --genesis-hash) genesis=$2;; --nodekit) nodekit=$2;;
-            --keyring) ring=$2;; --controller) ctl=$2;; --binary-dir) binary=$2;;
+            --installation-inventory) inventory_file=$2;; --keyring) ring=$2;; --controller) ctl=$2;; --binary-dir) binary=$2;;
             --reti-validator) rv=$2;; --reti-node) rn=$2;;
             --algod-url) url=$2; follow=false;; --unit) unit=$2;; --label) label=$2;;
             --mirror) mirrors=$(jq -c --arg u "$2" '.+[$u]' <<< "$mirrors");;
@@ -123,11 +123,12 @@ configure() {
     if [[ -n $rv || -n $rn ]]; then
         [[ $rv =~ ^[1-9][0-9]{0,14}$ && $rn =~ ^[1-8]$ ]] || die 'supply a valid reti validator and node'
     fi
-    jq -n --arg rv "$rv" --arg rn "$rn" --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
+    jq -n --arg inventory "$inventory_file" --arg rv "$rv" --arg rn "$rn" --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
       --arg cr "$creator" --argjson id "$app_id" --arg g "$genesis" --argjson m "$mirrors" --arg u "$url" \
       --argjson recovery "$recovery" --argjson f "$follow" --arg n "$nodekit" --arg k "$ring" --arg unit "$unit" --arg joblabel "${label:-func.algorand}" \
       '{data_dir:$d,state_dir:$s,binary_dir:$b,adapter:$a,controller:$c,creator:$cr,app_id:$id,genesis_hash:$g,
         manifest_mirrors:$m,algod_url:$u,follow_algod_port:$f,token_file:($d+"/algod.admin.token")}
+        + (if $inventory!="" then {installation_inventory:$inventory} else {} end)
         + (if $rv!="" then {reti_validator:($rv|tonumber),reti_node:($rn|tonumber)} else {} end)
         + (if $recovery then {mainnet_recovery:true} else {} end)
         + (if $n!="" then {nodekit:$n} else {} end)
@@ -193,6 +194,7 @@ if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false
     command -v gpgv >/dev/null || command -v gpgv2 >/dev/null || die "missing gpgv"
 fi
 
+inventory=$(jq -er 'if has("installation_inventory") then .installation_inventory | select(type=="string" and startswith("/")) else "" end' "$config") || die "invalid installation inventory path"
 mainnet_recovery=$(jq -r 'if has("mainnet_recovery") then .mainnet_recovery | select(type=="boolean") else false end' "$config")
 [[ $mainnet_recovery == true || $mainnet_recovery == false ]] || die "mainnet_recovery must be a boolean"
 if [[ $mainnet_recovery == true ]]; then

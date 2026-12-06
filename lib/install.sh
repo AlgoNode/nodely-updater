@@ -16,8 +16,47 @@ check_data_process() {
     fi
     die "algod PID does not hold the configured data directory's lock file"
 }
+# Refresh the declared topology before every control operation, including
+# crash recovery while the selected daemon is stopped.
+check_installation_scope() {
+    local allowed_pid=$1 d b other live found i count=0 selected=0
+    local dirs=() bins=()
+    if [[ -n ${inventory:-} ]]; then
+        [[ -f $inventory && -r $inventory ]] || die "cannot read installation inventory"
+        if ((EUID==0)); then trusted_path "$inventory"; fi
+        jq -ej 'def path: type=="string" and startswith("/") and (test("[[:cntrl:]]")|not);
+          select(type=="array" and length>0 and all(.[];(.data_dir|path) and (.binary_dir|path))) |
+          .[] | .data_dir,"\u0000",.binary_dir,"\u0000"' "$inventory" > "$tmp/installations" || die "invalid installation inventory"
+        while IFS= read -r -d '' d && IFS= read -r -d '' b; do
+            [[ -d $d && -f $b/algod ]] || die "cannot identify declared installation: $d ($b/algod)"
+            if [[ $d -ef $data || $b/algod -ef $bin/algod ]]; then
+                [[ $d -ef $data && $b/algod -ef $bin/algod ]] || die "shared binary or data directory in inventory: $d ($b/algod)"
+                selected=$((selected+1))
+            else
+                dirs+=("$d"); bins+=("$b"); count=$((count+1))
+            fi
+        done < "$tmp/installations"
+        [[ $selected == 1 ]] || die "inventory must identify configured installation exactly once"
+    fi
+    ps -A -o pid=,stat=,comm= > "$tmp/processes" || die "cannot inspect running daemons"
+    awk '$2 !~ /^Z/ && $0 ~ /(^|[[:space:]\/])algod$/ {print $1}' "$tmp/processes" > "$tmp/algod-pids"
+    while IFS= read -r other; do
+        [[ $other != "$allowed_pid" ]] || continue
+        [[ -n ${inventory:-} ]] || die "another algod is running; supply a complete installation inventory"
+        live=$(process_path "$other") || die "cannot identify neighboring algod PID $other"
+        found=false
+        for ((i=0;i<count;i++)); do
+            if [[ $live -ef ${bins[i]}/algod && -r ${dirs[i]}/algod.pid && $(cat "${dirs[i]}/algod.pid") == "$other" ]]; then
+                (data=${dirs[i]}; check_data_process "$other") || die "cannot verify neighboring data directory for PID $other"
+                found=true; break
+            fi
+        done
+        [[ $found == true ]] || die "unidentified or shared algod PID $other"
+    done < "$tmp/algod-pids"
+}
 check_binary_users() {
     local allowed_pid=$1 p holders
+    check_installation_scope "$allowed_pid"
     if [[ $os == Linux ]]; then
         for p in /proc/[0-9]*/exe; do
             if [[ $p != "/proc/$allowed_pid/exe" && $p -ef $bin/algod ]]; then die "another process shares algod"; fi

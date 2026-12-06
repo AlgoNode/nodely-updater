@@ -195,3 +195,16 @@ gpg --local-user "$signing_fingerprint" --armor --detach-sign SHA256SUMS
 ```
 
 Publish the archive, checksum list and detached signature together. On the node, verify `gpgv --keyring /absolute/path/to/updater-release.gpg SHA256SUMS.asc SHA256SUMS` against the independently provisioned maintainer key, then run `sha256sum -c SHA256SUMS` (`shasum -a 256 -c SHA256SUMS` on macOS). For source checkouts verify the signed tag with `git verify-tag` and check its signer fingerprint. Stop scheduling, finish any outstanding journal with the installed updater, replace the entire script and policy bundle together, run `updater.sh version` or `updater.ps1 version` and `check`, then re-enable scheduling.
+
+### Hosts with multiple Unix installations
+
+Pass `--installation-inventory /absolute/path/to/installations.json` to `updater.sh configure`, or set `installation_inventory` in the node configuration. Use the same inventory for each installation on that host. List every data directory, including stopped nodes, and the directory containing its actual executable. An inventory used by root must be administrator-owned.
+
+```json
+[
+  {"data_dir":"/var/lib/algorand","binary_dir":"/usr/bin"},
+  {"data_dir":"/home/validator/node/data","binary_dir":"/home/validator/node"}
+]
+```
+
+NodeUp binds its configured data directory to a live PID, its open data lock, executable, API listener and controller, then reads that instance's participation records. It refuses to choose between installations by shell search path or home directory. A second running daemon requires an inventory and enough OS visibility to verify it. NodeUp refuses a declared sibling that shares the selected executable or data directory, even when the sibling is stopped. An undeclared stopped installation has no process to discover. Update the inventory before adding a node or reusing its binaries.
