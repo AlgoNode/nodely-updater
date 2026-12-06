@@ -529,3 +529,124 @@ PASS same service invocation across two five-minute intervals, explicit subseque
 PASS long-run: authorization or installation changed during staging; PID 92945 and installed digest preserved, no journal
 Staging barrier created 1796590307, released 1796590918, elapsed 611 seconds
 Exit status 0
+
+[Physical Mac, system-service acceptance]
+
+[physical-archive-launchd-v2]
+2026-12-06T21:22:03Z No currently authorized release
+2026-12-06T21:22:03Z No currently authorized release
+Closed gate PID=59627 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=x8ECsBK0DY67ZeY2YthA2960CLDd+pUtxPhVK/peJY0= external_requests=0
+2026-12-06T21:22:15Z No currently authorized release
+2026-12-06T21:23:03Z No currently authorized release
+2026-12-06T21:23:15Z No currently authorized release
+Verified dry run PID=59627 rounds=43..44
+2026-12-06T21:27:41Z Verified the installed daemon and advancing ledger
+2026-12-06T21:27:43Z Approved daemon already installed
+Upgraded PID=81104 round=136 participation_keys=preserved config=preserved noop_pid=81104
+PASS archive-launchd 5.0.5 -> 5.1.1 rollback=0
+Network Stopped under /private/tmp/nu.TA8i2w/net
+Exit status 0
+
+[physical-func-launchd-v2]
+2026-12-06T21:22:03Z No currently authorized release
+2026-12-06T21:22:03Z No currently authorized release
+Closed gate PID=59624 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=vd3Vxgf1Bo/+nC6pqNzmFxbR6pc8MlOJRStRPhXYJ/o= external_requests=0
+2026-12-06T21:22:15Z No currently authorized release
+2026-12-06T21:23:03Z No currently authorized release
+2026-12-06T21:23:15Z No currently authorized release
+Verified dry run PID=59624 rounds=43..44
+2026-12-06T21:26:42Z Verified the installed daemon and advancing ledger
+2026-12-06T21:26:45Z Approved daemon already installed
+Upgraded PID=76505 round=113 participation_keys=preserved config=preserved noop_pid=76505
+PASS func-launchd 5.0.5 -> 5.1.1 rollback=0
+Network Stopped under /private/tmp/nu.CdWaUY/net
+Exit status 0
+
+[physical-archive-launchd-rollback]
+2026-12-06T21:28:23Z No currently authorized release
+2026-12-06T21:28:23Z No currently authorized release
+Closed gate PID=85274 rounds=8..9 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=vZWY9yMktI75jv3NIHN9QdhZ8YMfHdgNoohIQpD//5M= external_requests=0
+2026-12-06T21:28:35Z No currently authorized release
+2026-12-06T21:29:24Z No currently authorized release
+2026-12-06T21:29:36Z No currently authorized release
+Verified dry run PID=85274 rounds=43..44
+2026-12-06T21:31:13Z Verified the installed daemon and advancing ledger
+2026-12-06T21:31:15Z Approved daemon already installed
+Upgraded PID=3133 round=69 participation_keys=preserved config=preserved noop_pid=3133
+2026-12-06T21:31:57Z Previous installation restored
+Last committed block: 86
+2026-12-06T21:31:59Z No currently authorized release
+PASS archive-launchd 5.0.4 -> 5.0.5 rollback=1
+Network Stopped under /private/tmp/nu.44J9M0/net
+Exit status 0
+
+[physical-func-launchd-rollback]
+2026-12-06T21:27:29Z No currently authorized release
+2026-12-06T21:27:30Z No currently authorized release
+Closed gate PID=80617 rounds=9..10 sha256=d791e956f5272dda8da7548183d087426ec10565b38a7c197d15287d719e1888 genesis=mYhyqIcBU7+a/JpDcGbcknVOpvTtsLxG4bKEwINVTic= external_requests=0
+2026-12-06T21:27:43Z No currently authorized release
+2026-12-06T21:28:31Z No currently authorized release
+2026-12-06T21:28:44Z No currently authorized release
+Verified dry run PID=80617 rounds=44..45
+2026-12-06T21:30:19Z Verified the installed daemon and advancing ledger
+2026-12-06T21:30:21Z Approved daemon already installed
+Upgraded PID=97018 round=69 participation_keys=preserved config=preserved noop_pid=97018
+2026-12-06T21:31:06Z Previous installation restored
+Last committed block: 88
+2026-12-06T21:31:08Z No currently authorized release
+PASS func-launchd 5.0.4 -> 5.0.5 rollback=1
+Network Stopped under /private/tmp/nu.SPoD29/net
+Exit status 0
+
+[physical-brew-launchd-v2]
+2026-12-06T21:22:07Z No currently authorized release
+2026-12-06T21:22:08Z No currently authorized release
+Closed gate PID=59706 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=Y72r1gVV4YvIHZzcO9cezySq3jpaary4UB4VOrhCzAQ= external_requests=0
+2026-12-06T21:22:19Z No currently authorized release
+2026-12-06T21:23:08Z No currently authorized release
+2026-12-06T21:23:20Z No currently authorized release
+Verified dry run PID=59706 rounds=43..44
+Boot-out failed: 1: Operation not permitted
+2026-12-06T21:25:28Z Previous installation restored
+Network Stopped under /private/tmp/nu.OvKa7b/net
+Exit status 1
+
+[physical-brew-nodekit-v2]
+2026-12-06T21:26:12Z No currently authorized release
+2026-12-06T21:26:13Z No currently authorized release
+Closed gate PID=76182 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=KralnVw9mSGGvWOZYcixYoHdS9Zo+ayAHU8TJ/NR3Ms= external_requests=0
+2026-12-06T21:26:24Z No currently authorized release
+2026-12-06T21:27:13Z No currently authorized release
+2026-12-06T21:27:25Z No currently authorized release
+Verified dry run PID=76182 rounds=43..44
+DEBU Running: sudo launchctl stop com.algorand.algod
+DEBU Running: sudo launchctl start com.algorand.algod
+2026-12-06T21:30:02Z Verified the installed daemon and advancing ledger
+2026-12-06T21:30:03Z Approved daemon already installed
+Upgraded PID=95179 round=93 participation_keys=preserved config=preserved noop_pid=95179
+PASS brew-nodekit 5.0.5 -> 5.1.1 rollback=0
+Network Stopped under /private/tmp/nu.kVJ6Pu/net
+Exit status 0
+
+[physical-brew-launchd-v3]
+2026-12-06T21:30:46Z No currently authorized release
+2026-12-06T21:30:46Z No currently authorized release
+Closed gate PID=1626 rounds=8..9 sha256=618084e9ee5911a003deee2bff0ae7aa82a800a77475d928e1d9c121b74cce36 genesis=vtKo9wWPpBkMwvDSPgtAOHg0ZS5PItUB9j96+ld5tIA= external_requests=0
+2026-12-06T21:30:58Z No currently authorized release
+2026-12-06T21:31:46Z No currently authorized release
+2026-12-06T21:31:58Z No currently authorized release
+Verified dry run PID=1626 rounds=43..44
+2026-12-06T21:34:37Z Verified the installed daemon and advancing ledger
+2026-12-06T21:34:39Z Approved daemon already installed
+Upgraded PID=12552 round=93 participation_keys=preserved config=preserved noop_pid=12552
+PASS brew-launchd 5.0.5 -> 5.1.1 rollback=0
+Network Stopped under /private/tmp/nu.HJZGlC/net
+Exit status 0
+
+[physical-cadence-system]
+Installed five-minute calendar and shipped 290-second splay /private/tmp/nu.y2pfhmg8
+2026-12-06T21:29:27Z No currently authorized release
+2026-12-06T21:34:27Z No currently authorized release
+PASS cadence, seconds 300.0
+Exit status 0
+PASS unprivileged controller bootstrapped and removed its system LaunchDaemon using noninteractive sudo
