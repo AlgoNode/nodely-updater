@@ -165,6 +165,7 @@ poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
 [[ $(cat "$data/algod.pid") == "$initial_pid" ]]
 echo "Verified dry run PID=$initial_pid rounds=$before_check..$after_check"
+if [[ -n ${NODEUP_TEST_COHOST:-} ]]; then bash "$src/tests/multi-install-preview.sh" "$lab" "$initial_pid"; fi
 if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
     [[ ${NODEUP_TEST_PACKAGE_INTERRUPTION:-0} == 1 && -d $peer ]]
     seq=$(sequence)

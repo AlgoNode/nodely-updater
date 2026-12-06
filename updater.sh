@@ -31,7 +31,11 @@ set -Eeuo pipefail
 umask 077
 export LC_ALL=C
 stamp() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
-die() { echo "$(stamp) Stopped: $*" >&2; exit 1; }
+die() {
+    if [[ ${action:-} == preview ]]; then printf '🛑  Refused · %s\n' "$*" >&2
+    else echo "$(stamp) Stopped: $*" >&2; fi
+    exit 1
+}
 log() { echo "$(stamp) $*"; }
 trap 'echo "$(stamp) Command failed at ${BASH_SOURCE[0]}:$LINENO" >&2' ERR
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
@@ -77,10 +81,11 @@ trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
+    echo '       dry-upgrade.sh /absolute/path/to/node.json'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview) shift;; *) usage >&2; exit 2;; esac
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
@@ -149,7 +154,7 @@ else
         sleep "$((slot % $3))"
         config_arg=$1; shift 3; set -- "$config_arg" "$@"
     fi
-    if [[ $# == 3 && $2 == --log-file && $3 == /* ]]; then
+    if [[ $action != preview && $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
         exec >> "$logfile" 2>&1
@@ -254,6 +259,12 @@ layout() {
 source "$root/lib/ledger.sh"
 jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="array")' "$policy" >/dev/null || die "missing local release whitelist for this installation"
 if [[ $action == configure ]]; then layout; decision; cat "$config"; exit 0; fi
+if [[ $action == preview ]]; then
+    # shellcheck source=lib/preview.sh
+    source "$root/lib/preview.sh"
+    preview_upgrade
+    exit 0
+fi
 # Use a dedicated, private work root. Never remove an operator's existing work directory.
 mkdir -p "$state"
 state=$(cd -P -- "$state" && pwd)
