@@ -2,6 +2,8 @@
 set -euo pipefail
 lab=$1 bin=$2 artifact=$3 adapter=$4 controller=${5:-goal}
 src=$(cd "$(dirname "$0")/.." && pwd)
+os=$(uname -s)
+source "$src/lib/install.sh"
 data=$lab/net/Primary
 [[ $(jq -r .network "$data/genesis.json") == updaterqa ]] || exit 1
 # The peer keeps the private chain advancing during the swap. Give it its own
@@ -10,11 +12,12 @@ peer=$lab/net/Secondary
 if [[ -d $peer ]]; then
     "$bin/algocfg" set -d "$data" -p NetAddress -v "$(sed 's|^http://||' "$data/algod-listen.net")"
     mkdir -p "$lab/peer-tools"
-    if [[ ! -s $peer/algod.pid || /proc/$(cat "$peer/algod.pid")/exe -ef $bin/algod ]]; then
-        cp "$bin/goal" "$bin/algod" "$lab/peer-tools/"
+    if [[ -s $peer/algod.pid ]]; then
+        peer_exe=$(process_path "$(cat "$peer/algod.pid")")
+        if [[ $peer_exe -ef $bin/algod ]]; then "$bin/goal" node stop -d "$peer"; fi
     fi
-    if [[ -s $peer/algod.pid && /proc/$(cat "$peer/algod.pid")/exe -ef $bin/algod ]]; then "$bin/goal" node stop -d "$peer"; fi
     if [[ ! -s $peer/algod.pid ]]; then
+        cp "$bin/goal" "$bin/algod" "$lab/peer-tools/"
         "$lab/peer-tools/goal" node start -d "$peer" -p "$(cat "$data/algod-listen.net")"
     fi
 fi
@@ -41,7 +44,8 @@ escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}'
 goal clerk send -f "$creator" -t "$escrow" -a 2000000
 [[ $app =~ ^[0-9]+$ ]]
 release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
-case $(uname -m) in x86_64) arch=amd64;; aarch64) arch=arm64;; *) exit 2;; esac
+case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 2;; esac
+case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
 release_args=(); config_args=(--controller "$controller")
 if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
@@ -49,9 +53,12 @@ if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
     release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$lab/$ring.gpg")
     config_args+=(--keyring "$lab/$ring.gpg")
+elif [[ -n ${NODEUP_TEST_ARCHIVE_KEYRING:-} ]]; then
+    release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$NODEUP_TEST_ARCHIVE_KEYRING")
+    config_args+=(--keyring "$NODEUP_TEST_ARCHIVE_KEYRING")
 fi
 # Bash 3 / nounset compatibility for an empty array.
-"$src/release.sh" "$artifact" --version "$release_version" --platform "linux-$arch-$adapter" --url "$url" --output "$lab/catalog" \
+"$src/release.sh" "$artifact" --version "$release_version" --platform "$platform-$arch-$adapter" --url "$url" --output "$lab/catalog" \
     ${release_args[@]+"${release_args[@]}"} > "$lab/args"
 target=$(awk '$1=="algod"{print $3}' "$lab/args"); manifest=$(awk '$1=="manifest"{print $3}' "$lab/args")
 genesis=$(goal node status | awk '/Genesis hash:/{print $NF}')
@@ -110,7 +117,7 @@ for path in "$lab"/catalog/*.json "$artifact" "$artifact.sig"; do
     [[ -f $path ]] || continue
     sum=$(sha256sum "$path" | cut -d' ' -f1); cp "$path" "$lab/state/cache/$sum"
 done
-method() { local acct=$1 sig=$2; shift 2; method_refs "$acct" "$sig" "$@"; goal app method "${refs[@]}" --fee 10000 --app-id "$app" --from "$acct" --method "$sig" "$@"; }
+method() { local acct=$1 sig=$2; shift 2; method_refs "$acct" "$sig" "$@"; goal app method ${refs[@]+"${refs[@]}"} --fee 10000 --app-id "$app" --from "$acct" --method "$sig" "$@"; }
 release_vote() {
     local sig=$1 seq target_json acct
     shift
@@ -126,7 +133,7 @@ poll apply | grep 'No currently'
 if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\""; then exit 1; fi
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
 # A genuine validator gate and cached official package cannot authorize a different origin.
-jq --arg k "linux-$arch-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
+jq --arg k "$platform-$arch-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
@@ -178,7 +185,15 @@ if [[ ${NODELY_TEST_SYSTEM_TIMER:-0} == 1 ]]; then
 elif [[ ${NODELY_TEST_GOAL_TIMER:-0} == 1 ]]; then
     bash "$src/tests/goal-timer.sh" "$lab/node.json"
 else
-    poll apply | grep 'Verified the installed'
+    # A fresh block may still precede the booking start when the clock first crosses it.
+    for _ in 1 2 3; do
+        poll apply > "$lab/apply-result" || { cat "$lab/apply-result"; exit 1; }
+        cat "$lab/apply-result"
+        if grep -Fq 'Verified the installed' "$lab/apply-result"; then break; fi
+        grep -Fq 'Outside authorized start window' "$lab/apply-result" || exit 1
+        sleep 5
+    done
+    grep -Fq 'Verified the installed' "$lab/apply-result"
 fi
 updated_pid=$(cat "$data/algod.pid")
 [[ $updated_pid != "$initial_pid" && $(keys) == "$initial_keys" && $(sha256sum "$data/config.json") == "$config_hash" ]]
