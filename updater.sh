@@ -331,7 +331,9 @@ set +e
   set -e
   service_action stop
   end=$((SECONDS+60))
-  while live=$(process_path "$oldpid" 2>/dev/null) && [[ "$live" -ef "$bin/algod" ]]; do
+  # A lookup failure is expected once the stopped process exits. Keep Bash 3's
+  # inherited ERR trap from logging that normal exit as an updater failure.
+  while live=$(process_path "$oldpid" 2>/dev/null || exit 1) && [[ "$live" -ef "$bin/algod" ]]; do
       ((SECONDS < end)) || die "service failed to stop"; sleep 1
   done
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
