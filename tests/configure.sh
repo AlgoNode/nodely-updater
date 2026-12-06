@@ -14,6 +14,13 @@ for ((i=0;i<100;i++)); do [[ ! -s $tmp/data/algod.net ]] || break; sleep .05; do
 configure=("$root/updater.sh" configure --controller goal --data-dir "$tmp/data" --state-dir "$tmp/state"
     --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$genesis" --mirror https://fixture.invalid)
 "${configure[@]}" > "$tmp/config"
+before=$(cat "$tmp/data/algod.pid")
+"$root/dry-upgrade.sh" "$tmp/config" > "$tmp/preview"
+grep -Fq 'No currently authorized release' "$tmp/preview"
+grep -Fq "PID $before holds the data lock" "$tmp/preview"
+[[ ! -e $tmp/state && $(cat "$tmp/data/algod.pid") == "$before" ]]
+if "$root/updater.sh" preview "$tmp/config" --log-file "$tmp/unwanted-log"; then exit 1; fi
+[[ ! -e $tmp/unwanted-log ]]
 jq -e 'has("mainnet_recovery")|not' "$tmp/config" >/dev/null
 "${configure[@]}" --mainnet-recovery > "$tmp/recovery"
 jq -e '.mainnet_recovery==true' "$tmp/recovery" >/dev/null
