@@ -8,7 +8,14 @@ running_daemon() {
     [[ -f $data/algod.pid ]] || return 1
     p=$(cat "$data/algod.pid")
     [[ $p =~ ^[1-9][0-9]*$ ]] || return 1
-    if exe=$(process_path "$p" 2>/dev/null); then [[ "$exe" -ef "$bin/algod" ]]; return; fi
+    if exe=$(process_path "$p" 2>/dev/null); then
+        if [[ ! "$exe" -ef "$bin/algod" ]]; then
+            [[ ${exe##*/} != algod ]] || die "data directory PID belongs to another algod"
+            return 1
+        fi
+        check_data_process "$p"
+        return 0
+    fi
     if [[ $os == Linux && -d /proc/$p ]]; then die "cannot verify process identity for PID $p"; fi
     if [[ $os == Darwin ]]; then
         local command_name
@@ -18,7 +25,7 @@ running_daemon() {
     return 1
 }
 start_if_needed() {
-    if ! running_daemon; then service_action start; fi
+    if ! running_daemon; then check_binary_users ''; service_action start; fi
 }
 # The journal records which backup belongs to an explicitly requested rollback.
 rollback_phase() {
@@ -72,6 +79,7 @@ resume_rollback() {
     fi
     if [[ $p == rollback-swapping ]]; then
         if running_daemon; then die "node restarted during interrupted rollback"; fi
+        check_binary_users ''
         swap_files backup
         rollback_phase rollback-starting; p=rollback-starting
     fi
@@ -124,6 +132,7 @@ recover() {
     if [[ $p == rollback-* ]]; then resume_rollback "$p"; return; fi
     if [[ $p == swapping ]]; then
         if running_daemon; then die "node restarted during interrupted swap; inspect journal"; fi
+        check_binary_users ''
         swap_files backup; phase stopping; p=stopping
     fi
     h=$(hash_file "$bin/algod")

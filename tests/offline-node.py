@@ -37,7 +37,7 @@ class Algod(BaseHTTPRequestHandler):
         pass
 
 
-with HTTPServer(("127.0.0.1", 0), Algod) as server:
+with (data / "algod.lock").open("a"), HTTPServer(("127.0.0.1", 0), Algod) as server:
     (data / "algod.pid").write_text(str(os.getpid()))
     (data / "algod.admin.token").write_text("fixture")
     (data / "algod.net").write_text(f"127.0.0.1:{server.server_port}")
