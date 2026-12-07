@@ -24,7 +24,7 @@ class Algod(BaseHTTPRequestHandler):
             "/v2/blocks/10?format=json&header-only=true": {"block": {"rnd": 10, "ts": int(time.time())}},
             "/v2/applications/1": {"id": 1, "params": {"creator": creator, **programs,
                 "global-state": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}]}},
-            "/v2/participation": [],
+            "/v2/participation": None,
         }
         if self.path not in routes:
             self.send_error(404)
