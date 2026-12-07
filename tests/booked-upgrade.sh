@@ -61,23 +61,30 @@ admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 goal clerk send -f "$owner" -t "$admin" -a 1000000 >/dev/null
 roster=$(jq -cn --args '$ARGS.positional' "$owner" "$admin" "$third")
+endpoint=$(cat "$ALGORAND_DATA/algod.net")
+endpoint="127.0.0.1:${endpoint##*:}"
+source "$root/tests/private-grants.sh"
+delegation=$(private_registry "$owner")
+delegate=$(goal account new | awk '{print $NF}')
 registry=0; node_args=()
 if [[ ${3:-} == reti ]]; then
     source "$root/tests/reti-scheduled.sh"
     start_reti_pool; node_args=(--reti-validator 1 --reti-node 1)
 fi
-app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64)void' \
-   --arg "$roster" --arg "\"$owner\"" --arg "$registry" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-   --extra-pages 1 --global-ints 5 --global-byteslices 24 --local-ints 2 --local-byteslices 4 --fee 20000 | awk '/Created app with app index/{print $NF}')
+app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
+   --arg "$roster" --arg "\"$owner\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
+   --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null
-goal app optin --app-id "$app" --from "$owner" >/dev/null
 source "$root/tests/governance.sh"
 genesis=$(api /versions | jq -er .genesis_hash_b64)
 if [[ $transition == recovery || $transition == diverge ]]; then
     source "$root/tests/recovery-scheduled.sh"; recovery_fixture
 fi
+jq -n --arg d "$ALGORAND_DATA" --arg b "$lab/bin" --arg pd "$net/Secondary" --arg pb "$lab/peer" \
+    '[{data_dir:$d,binary_dir:$b},{data_dir:$pd,binary_dir:$pb}]' > "$lab/inventory.json"
+node_args+=(--installation-inventory "$lab/inventory.json")
 "$updater" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid "${node_args[@]}" > "$lab/config"
 url=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
 "$root/release.sh" "$new" --version 5.1.1 --platform linux-amd64-archive --url "$url" --output "$lab/catalog" > "$lab/args"
@@ -106,30 +113,30 @@ original_digest=$(sha256sum "$lab/bin/algod" | cut -d' ' -f1)
 pid=$(cat "$ALGORAND_DATA/algod.pid")
 expiry=5000
 if [[ $transition == expire ]]; then expiry=$(( $(api /v2/status | jq -er '."last-round"') + 270 )); fi
-args=(--arg "\"${t#b64:}\"" --arg "$(approval_arg "$t")" --arg "$(consent_arg)" --arg "$expiry")
+targ="\"${t#b64:}\""
+approval=$(approval_arg "$t"); consent=$(consent_arg)
+args=(--arg "$targ" --arg "$approval" --arg "$consent" --arg "$expiry")
+native_members=("$owner")
 if [[ ${3:-} == reti ]]; then
     book_reti_pool
 else
-    if [[ $transition == future ]]; then
-        native_requested "$(( ($(date +%s)/3600+2)*3600 ))"
-    else
-        method_refs "$owner" "$gate_abi" "${args[@]}"
-        goal app method --app-id "$app" --from "$owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
-    fi
+    requested=0
+    if [[ $transition == future ]]; then requested=$(( ($(date +%s)/3600+2)*3600 )); fi
     if [[ $transition == cohost ]]; then
         other_owner=$(jq -er '.alloc[]|select(.comment=="B")|.addr' "$ALGORAND_DATA/genesis.json")
-        goal app optin --app-id "$app" --from "$other_owner" >/dev/null
-        method_refs "$other_owner" "$gate_abi" "${args[@]}"
-        goal app method --app-id "$app" --from "$other_owner" --method "$gate_abi" "${args[@]}" "${refs[@]}" --box str:calendar --fee 100000 >/dev/null
-        systemctl --user start "$name.timer"
+        native_members+=("$other_owner")
     fi
-    receipt=$(api "/v2/accounts/$owner/applications/$app" | jq -er '."app-local-state"."key-value"[]|select(.key=="cGVybWl0")|.value.bytes')
+    native_requested "$requested"
+    box=$(unhex "$node_key" | openssl base64 -A | jq -sRr @uri)
+    receipt=$(api "/v2/applications/$app/box?name=b64:$box" | jq -er .value | python3 -c 'import sys,base64;print(base64.b64encode(base64.b64decode(input())[112:168]).decode())')
+    if [[ $transition == cohost ]]; then systemctl --user start "$name.timer"; fi
 fi
 read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[32:]))' "$receipt")
 if [[ ${3:-} == reti ]]; then
     ((weight>10000 && weight<=25000 && end==start+300)); deadline=$((end+240))
 elif [[ $transition == cohost ]]; then
-    ((weight>=2999 && weight<=3001 && end==0))
+    ((weight>=5999 && weight<=6001 && end==0))
+    deadline=$((start+900))
 elif [[ $share == 6 ]]; then
     ((weight>=60058 && weight<=60063 && end==start+300))
     deadline=$((end+180))
