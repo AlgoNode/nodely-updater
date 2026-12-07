@@ -10,6 +10,7 @@ foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','lib/discovery.
 . (Join-Path $root 'lib/windows.ps1')
 & (Join-Path $PSScriptRoot 'upgrader-events.ps1')
 & (Join-Path $PSScriptRoot 'enrollment-scope.ps1')
+& (Join-Path $PSScriptRoot 'delegation-proof-window.ps1')
 if ($env:OS -eq 'Windows_NT') { & (Join-Path $PSScriptRoot 'windows-discovery.ps1') }
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($tmp)
