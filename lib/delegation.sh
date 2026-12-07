@@ -259,7 +259,7 @@ watch_delegation() {
 # Called only from an operator-requested interactive scheduler preflight.
 enroll_delegation() {
     local work="$tmp/enrollment" gate_state="$tmp/app" registry reti scope registry_address owner delegate expiry
-    local minfee workfile first owner_key ids='' d existing response stored metadata addr last round_start
+    local minfee workfile first owner_key ids='' d existing response metadata addr last round_start key registration
     local rv='' rn='' nfd network data_file scope_now account_state
     [[ $terminal == true && $onboarding == true && -z $sync_problem ]] || die 'delegation enrollment requires a synchronized local node and an interactive terminal'
     [[ -x $bin/goal ]] || die "selected installation is missing $bin/goal"
@@ -273,7 +273,8 @@ enroll_delegation() {
     registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
     printf 'Participation keys on %s at round %s\n' "$data" "$round" >&2
     network=$(jq -er .mainnet_recovery.genesis_hash "$policy")
-    while IFS=$'\t' read -r addr first last; do
+    while IFS= read -r key; do
+        IFS=$'\t' read -r addr first last < <(jq -er '[.address,.key."vote-first-valid",.key."vote-last-valid"]|@tsv' <<< "$key")
         [[ $addr =~ ^[A-Z2-7]{58}$ ]] || die 'invalid participation account'
         nfd=''
         if [[ $network == "$genesis" ]]; then
@@ -281,9 +282,15 @@ enroll_delegation() {
                 "https://api.nf.domains/nfd/lookup?address=$addr&view=tiny" 2>/dev/null |
                 jq -er --arg a "$addr" '.[$a].name|strings|select(test("^[a-z0-9.-]{1,253}\\.algo\\z"))' 2>/dev/null) || nfd=''
         fi
-        if grep -Fq "$addr"$'\t' "$tmp/members"; then response=matched; else response='unmatched or expired'; fi
+        response='unmatched or expired'
+        if [[ -f $tmp/account-$addr ]] && grep -Fq "$addr"$'\t' "$tmp/members"; then
+            registration=$(account_registration "$tmp/account-$addr" "$addr") || die 'invalid ledger participation'
+            jq -s '.' <<< "$key" > "$work/display-key"
+            participation_candidates "$work/display-key" > "$work/display-candidate"
+            if registration_matches "$work/display-candidate" "$addr" "$registration"; then response=matched; fi
+        fi
         printf '  %s  %s–%s  %s  %s\n' "$addr" "$first" "$last" "$response" "$nfd" >&2
-    done < <(jq -r '.[]|[.address,.key."vote-first-valid",.key."vote-last-valid"]|@tsv' "$tmp/keys")
+    done < <(jq -c '.[]' "$tmp/keys")
     scope=$(discover_delegation_scope "$work" "$reti") || die 'cannot verify node ownership and scope'
     [[ $scope =~ ^[a-f0-9]{64}$ ]] || die 'invalid authorization scope'
     if [[ -s $work/reti-node ]]; then read -r rv rn < "$work/reti-node"; fi

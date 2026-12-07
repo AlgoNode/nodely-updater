@@ -442,6 +442,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
     $tip.matchingAccounts=@()
+    $tip.matchingRegistrations=@{}
     $tip.enrolled=@()
     $registrations = [Collections.Generic.List[string]]::new()
     foreach ($addr in ($accounts.Keys | Sort-Object)) {
@@ -468,6 +469,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         })
         if (!$matching.Count -or $first -gt $tip.round -or $lastVote -lt $tip.round) { continue }
         $tip.matchingAccounts+=$addr
+        $tip.matchingRegistrations[$addr]=$registered
         $members+=Get-AddressHex $addr
         Assert-That ($status -cin 'Online','Offline') 'Invalid participating balance'
         if ($status -ceq 'Online') { $balance+=Get-UInt $amount }

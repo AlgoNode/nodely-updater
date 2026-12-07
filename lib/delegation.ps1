@@ -258,7 +258,12 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
                     if ($nfd -cmatch '\A[a-z0-9.-]{1,253}\.algo\z') { $name=$nfd }
                 } catch { $name='' }
             }
-            $match=if ($Gate.matchingAccounts -ccontains $k.address) { 'matched' } else { 'unmatched or expired' }
+            $registered=$Gate.matchingRegistrations[$k.address]
+            $candidate=Get-InRangeParticipation @($k) $Gate.round
+            $match='unmatched or expired'
+            if ($registered -and $candidate.ContainsKey($k.address) -and
+                $k.key.'vote-participation-key' -ceq $registered.'vote-participation-key' -and
+                $k.key.'selection-participation-key' -ceq $registered.'selection-participation-key') { $match='matched' }
             Write-Host "$($k.address)  $($k.key.'vote-first-valid')-$($k.key.'vote-last-valid')  $match  $name"
         }
         $scope=Get-EnrollmentScope $Gate $reti $work
