@@ -268,6 +268,13 @@ watch_delegation() {
         sleep 2
     done
 }
+# An optional display label. Ownership always uses the complete ledger address.
+delegation_nfd() {
+    [[ $2 == "$3" && $1 =~ ^[A-Z2-7]{58}$ ]] || return 1
+    curl -q -fsS --proto '=https' --max-time 3 --max-filesize 32768 \
+        "https://api.nf.domains/nfd/lookup?address=$1&view=tiny" 2>/dev/null |
+        jq -er --arg a "$1" '.[$a].name|strings|select(test("^[a-z0-9.-]{1,253}\\.algo\\z"))' 2>/dev/null
+}
 # Called only from an operator-requested interactive scheduler preflight.
 enroll_delegation() {
     local work="$tmp/enrollment" gate_state="$tmp/app" registry reti scope registry_address owner delegate expiry
@@ -288,12 +295,7 @@ enroll_delegation() {
     while IFS= read -r key; do
         IFS=$'\t' read -r addr first last < <(jq -er '[.address,.key."vote-first-valid",.key."vote-last-valid"]|@tsv' <<< "$key")
         [[ $addr =~ ^[A-Z2-7]{58}$ ]] || die 'invalid participation account'
-        nfd=''
-        if [[ $network == "$genesis" ]]; then
-            nfd=$(curl -q -fsS --proto '=https' --max-time 3 --max-filesize 32768 \
-                "https://api.nf.domains/nfd/lookup?address=$addr&view=tiny" 2>/dev/null |
-                jq -er --arg a "$addr" '.[$a].name|strings|select(test("^[a-z0-9.-]{1,253}\\.algo\\z"))' 2>/dev/null) || nfd=''
-        fi
+        nfd=$(delegation_nfd "$addr" "$genesis" "$network") || nfd=''
         response='unmatched or expired'
         if [[ -f $tmp/account-$addr ]] && grep -Fq "$addr"$'\t' "$tmp/members"; then
             registration=$(account_registration "$tmp/account-$addr" "$addr") || die 'invalid ledger participation'

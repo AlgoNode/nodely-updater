@@ -44,3 +44,18 @@ Test-Refusal 'incomplete'
 $roles=''
 Test-Refusal 'Invalid Reti validator record'
 'PASS Reti enrollment selects the owner of the exact pool set and refuses unresolved or ambiguous assignments'
+$addr=$fixture.pool100
+function Invoke-RestMethod($Uri,$TimeoutSec,$MaximumRedirection) {
+    $script:lookedUp=$true
+    if (!$response) { throw 'NFD unavailable' }
+    return $response
+}
+$response=[pscustomobject]@{$addr=@{name='validator.algo'}}
+Assert-That ((Get-EnrollmentNfd $addr mainnet mainnet) -ceq 'validator.algo') 'Missing valid NFD label'
+$response=[pscustomobject]@{$addr=@{name="invalid.algo`n"}}
+Assert-That ($null -eq (Get-EnrollmentNfd $addr mainnet mainnet)) 'Displayed malformed NFD label'
+$script:lookedUp=$false
+$response=$null
+Assert-That ($null -eq (Get-EnrollmentNfd $addr private mainnet) -and !$script:lookedUp) 'Queried NFD for a private network'
+Assert-That ($null -eq (Get-EnrollmentNfd $addr mainnet mainnet) -and $script:lookedUp) 'Unavailable NFD service interrupted enrollment'
+'PASS NFD display validates the label, skips private networks and tolerates an unavailable service'

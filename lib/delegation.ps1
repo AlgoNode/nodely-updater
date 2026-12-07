@@ -249,6 +249,14 @@ function Show-DelegationPayment($Request) {
     }
     Write-Host "Destination (D)  $($Request.escrow)`nAmount           $($Request.amount) microAlgos`nSelect A in Pera and leave the note empty."
 }
+function Get-EnrollmentNfd([string]$Address,[string]$Genesis,[string]$Mainnet) {
+    if ($Genesis -cne $Mainnet -or $Address -cnotmatch '\A[A-Z2-7]{58}\z') { return }
+    try {
+        $names=Invoke-RestMethod -Uri "https://api.nf.domains/nfd/lookup?address=$Address&view=tiny" -TimeoutSec 3 -MaximumRedirection 0
+        $name=$names.PSObject.Properties[$Address].Value.name
+        if ($name -is [string] -and $name -cmatch '\A[a-z0-9.-]{1,253}\.algo\z') { return $name }
+    } catch { Write-Verbose 'NFD lookup unavailable' }
+}
 function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
     Assert-That (!$Gate.public) 'Delegation enrollment requires a synchronized local node'
     $configPath=[IO.Path]::GetFullPath($ConfigPath)
@@ -269,14 +277,7 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         $appAddress=Get-EnrollmentAppAddress $registry
         Write-Host "Participation keys on $($cfg.data_dir) at round $($Gate.round)"
         foreach ($k in (Get-AlgodJson '/v2/participation')) {
-            $name=''
-            if ($cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and $k.address -cmatch '\A[A-Z2-7]{58}\z') {
-                try {
-                    $names=Invoke-RestMethod -Uri "https://api.nf.domains/nfd/lookup?address=$($k.address)&view=tiny" -TimeoutSec 3 -MaximumRedirection 0
-                    $nfd=$names.PSObject.Properties[$k.address].Value.name
-                    if ($nfd -cmatch '\A[a-z0-9.-]{1,253}\.algo\z') { $name=$nfd }
-                } catch { $name='' }
-            }
+            $name=Get-EnrollmentNfd $k.address $cfg.genesis_hash $policy.mainnet_recovery.genesis_hash
             $registered=$Gate.matchingRegistrations[$k.address]
             $candidate=Get-InRangeParticipation @($k) $Gate.round
             $match='unmatched or expired'
