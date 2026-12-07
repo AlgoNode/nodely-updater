@@ -305,6 +305,7 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
                 $null = $res.EnsureSuccessStatusCode()
                 # Preserve an empty or single-element participation JSON array on PS 5.1 as well.
                 $wrapped = ConvertFrom-Json -InputObject ('{"result":'+$raw+'}')
+                if ($Route -eq '/v2/participation' -and $null -eq $wrapped.result) { return ,@() }
                 return ,$wrapped.result
             } finally { $memory.Dispose() }
         } finally { $res.Dispose() }
