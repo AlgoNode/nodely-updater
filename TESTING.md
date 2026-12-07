@@ -1,6 +1,8 @@
 # Validation
 
-The Linux acceptance scenario uses official **5.0.5-stable → 5.1.1-stable** releases, a fresh private network and disposable funded accounts. It deploys the actual TEAL contract using `goal`, opts in two validators, rejects an unauthorized publisher, removes and reapproves a release, verifies that the old gate stays closed, detects conflicting gates, cancels one, stages the approved artifact, upgrades the node and runs the next poll. Success requires the new binary hash, the expected build on the original genesis, and further rounds after startup.
+The Linux acceptance scenario upgrades an official 5.0.5-stable installation to 5.1.1-stable on a private network. It deploys the gate and delegation registry, proves a funding payment from each of three participation accounts, and books the exact node through their delegate. The suite checks that an unauthorized publisher cannot approve a release, removal invalidates an existing booking, and a booking for a subset of accounts cannot authorize the full node. After upgrade, it checks the binary hash, genesis, participation keys, configuration, advancing rounds and the repeat poll.
+
+The delegated onboarding record identifies the host, signing scheme, wallet interaction and node lifecycle covered by each run. [Delegated acceptance results](tests/results/delegated-onboarding-2026-12-07.md)
 
 | Environment | Coverage |
 |---|---|
