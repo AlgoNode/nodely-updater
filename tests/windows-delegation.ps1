@@ -45,7 +45,7 @@ try {
     Add-Member -InputObject $cfg -NotePropertyName genesis_hash -NotePropertyValue (Get-AlgodJson '/versions').genesis_hash_b64
     Write-AtomicJson "$work/profile.json" $cfg
     $Action='scheduler-preflight'
-    $tip=@{round=(Get-AlgodJson '/v2/status').'last-round';public=$false;matchingAccounts=@($owner)}
+    $tip=Get-Decision
     function Read-Host([string]$Prompt) {
         if ($Prompt -like '*wallet address*') { return $delegateAddress }
         if ($Prompt -like 'Last round*') { return '900' }
