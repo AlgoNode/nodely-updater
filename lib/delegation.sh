@@ -218,7 +218,7 @@ show_delegation_qr() {
 # Locate the confirmed PAY in algod's ordered block payset. Pending transaction
 # cache eviction cannot hide a valid payment inside the accessible block window.
 watch_delegation() {
-    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record
+    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record balance balance_round
     IFS=$'\t' read -r cursor expiry owner escrow amount registry < <(jq -er '[.start,.expiry,.owner,.escrow,.amount,.registry]|@tsv' "$file")
     while :; do
         api /v2/status "$work/tip"
@@ -229,7 +229,13 @@ watch_delegation() {
             return 0
         fi
         ((tip<expiry)) || die "grant expired; escrow refund destination is $owner"
-        ((cursor+1000>=tip)) || die "saved payment search predates the proof window; check the escrow before issuing another payment"
+        # A request can be old while its payment is recent. Only an included
+        # payment ages out of the proof window.
+        if ((cursor+1000<tip)); then cursor=$((tip-1000)); fi
+        api "/v2/accounts/$escrow?exclude=all" "$work/watched-account"
+        read -r balance balance_round < <(jq -er --arg d "$escrow" '
+            select(.address==$d)|[.amount,.round]|select(all(.[];type=="number" and .>=0 and floor==.))|@tsv' "$work/watched-account") || die 'invalid escrow account'
+        if ((balance==0 && cursor<=balance_round)); then cursor=$((balance_round+1)); fi
         while ((cursor<=tip)); do
             api "/v2/blocks/$cursor?format=json" "$work/block"
             idx=$(jq -er --arg a "$owner" --arg d "$escrow" --argjson q "$amount" --argjson r "$cursor" '
@@ -244,6 +250,9 @@ watch_delegation() {
             fi
             cursor=$((cursor+1))
         done
+        if ((balance>0 && cursor>tip && balance_round<=tip)); then
+            die "Funded escrow has no matching payment in the proof window. Keep the request for refund to $owner after round $expiry."
+        fi
         sleep 2
     done
 }
