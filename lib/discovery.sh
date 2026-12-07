@@ -99,7 +99,7 @@ select_node() {
     local pids=() dirs=() bins=() activity=() files=() rows=() selectable=() scan_dirs=()
     ps -A -o pid=,stat=,comm= > "$tmp/chooser-processes" || die 'cannot enumerate running nodes'
     awk '$2 !~ /^Z/ && $0 ~ /(^|[[:space:]\/])algod$/ {print $1}' "$tmp/chooser-processes" > "$tmp/chooser-pids"
-    printf '🔎  Local Algorand nodes\n' >&2
+    report_line '🔎' 'Local Algorand nodes' >&2
     while IFS= read -r p; do
         exe=$(process_path "$p" 2>/dev/null) || exe=''
         d=$(node_lock_path "$p" 2>/dev/null) || d=''
@@ -160,7 +160,7 @@ select_node() {
         ((choices>0)) || die 'the detected node needs a matching NodeUp deployment profile'
         if ((choices==1)); then
             choice=${selectable[0]}
-            printf '✓  Selected PID %s · %q\n' "${pids[preferred]}" "${files[choice]}" >&2
+            report_line '✅' "Selected PID ${pids[preferred]} · $(printf '%q' "${files[choice]}")" >&2
             printf '%s\n' "${files[choice]}"; return 0
         fi
     fi

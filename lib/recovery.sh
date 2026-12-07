@@ -74,6 +74,7 @@ resume_rollback() {
         [[ $(hash_file "$bin/algod") == "$(jq -er .target "$journal")" ]] || die "installed daemon differs from rollback plan"
         if running_daemon; then
             layout
+            if [[ ${terminal:-false} == true ]]; then report_layout; terminal_line '⏹' "Stopping PID $pid via $controller"; fi
             service_action stop
             end=$((SECONDS+60))
             while running_daemon; do (( SECONDS < end )) || die "service failed to stop"; sleep 1; done
@@ -83,6 +84,7 @@ resume_rollback() {
     if [[ $p == rollback-swapping ]]; then
         if running_daemon; then die "node restarted during interrupted rollback"; fi
         check_binary_users ''
+        if [[ ${terminal:-false} == true ]]; then terminal_line '⏪' 'Restoring the verified backup'; fi
         swap_files backup
         rollback_phase rollback-starting; p=rollback-starting
     fi

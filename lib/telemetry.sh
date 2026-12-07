@@ -40,5 +40,5 @@ enable_telemetry() {
         else writer=(sudo -n -u "#$uid" --); fi
     fi
     ${writer[@]+"${writer[@]}"} /bin/bash "$root/lib/write-telemetry.sh" "$data" "$telemetry_name" "$id_at_start"
-    printf '📡  %s. Settings take effect at the selected daemon\047s next restart.\n' "$(telemetry_status)"
+    report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
 }

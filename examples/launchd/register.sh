@@ -10,7 +10,12 @@ root=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 source "$root/updater.sh"
 # shellcheck disable=SC2034
 os=Darwin
-die() { echo "$*" >&2; exit 1; }
+# shellcheck source=lib/terminal.sh
+source "$root/lib/terminal.sh"
+use_terminal
+die() { terminal_error "$@"; }
+terminal_line '🔎' 'NodeUp · install launchd scheduler'
+terminal_line '🧰' 'Checking scheduler installation tools'
 require_tools /usr/libexec/PlistBuddy sudo env install cmp launchctl
 dest=/Library/LaunchDaemons/org.nodely.updater.plist
 if (( $# )); then
@@ -67,3 +72,4 @@ job_path=$(entry EnvironmentVariables:PATH)
 sudo -n -H -u "$user" env PATH="$job_path" "$root/updater.sh" scheduler-preflight "$cfg" ${force[@]+"${force[@]}"}
 if [[ -e $dest || -L $dest ]]; then cmp -s "$plist" "$dest" || die 'existing launch daemon differs'; else install -o root -g wheel -m 644 "$plist" "$dest"; fi
 if ! launchctl print system/org.nodely.updater >/dev/null 2>&1; then launchctl bootstrap system "$dest"; fi
+terminal_line '✅' 'Scheduler installed and active'

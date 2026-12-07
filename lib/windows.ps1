@@ -424,6 +424,8 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
     $accounts=Get-InRangeParticipation $keys $tip.round
     $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
+    $tip.keyCount=$keys.Count
+    $tip.matchingAccounts=@()
     $registrations = [Collections.Generic.List[string]]::new()
     $pending = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
         $route="/v2/accounts/$addr"
@@ -459,6 +461,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $_.'vote-participation-key' -ceq $vote -and $_.'selection-participation-key' -ceq $selection
         })
         if (!$matching.Count -or $first -gt $tip.round -or $lastVote -lt $tip.round) { continue }
+        $tip.matchingAccounts+=$addr
         $members+=Get-AddressHex $addr
         Assert-That ($status -cin 'Online','Offline') 'Invalid participating balance'
         if ($status -ceq 'Online') { $balance+=Get-UInt $amount }
@@ -673,11 +676,16 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
         Test-RollbackFiles $Tx $work
         if ($Tx.phase -ceq 'rollback-stopping') {
             Assert-That ((Get-Sha $binary) -ceq $Tx.target) 'Installed daemon differs from rollback plan'
-            if ((Get-Service -Name 'Algorand Node').Status -ne 'Stopped') { Test-Layout; Set-NodeService stop }
+            if ((Get-Service -Name 'Algorand Node').Status -ne 'Stopped') {
+                Test-Layout
+                if ($terminal) { Show-Layout; Write-Step 0x23F9 'Stopping the selected FUNC service' }
+                Set-NodeService stop
+            }
             $Tx.phase='rollback-swapping'; Write-AtomicJson $journal $Tx
         }
         if ($Tx.phase -ceq 'rollback-swapping') {
             Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during rollback'
+            if ($terminal) { Write-Step 0x23EA 'Restoring the verified backup' }
             Install-FileSet (Join-Path $work backup) $Tx.names
             $Tx.phase='rollback-starting'; Write-AtomicJson $journal $Tx
         }

@@ -39,14 +39,27 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
+terminal=false
 stamp() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 die() {
-    if [[ ${action:-} == preview ]]; then printf '🛑  Refused · %s\n' "$*" >&2
+    if [[ ${terminal:-false} == true ]]; then terminal_line '🛑' "Stopped: $*"
     else echo "$(stamp) Stopped: $*" >&2; fi
     exit 1
 }
-log() { echo "$(stamp) $*"; }
-trap 'echo "$(stamp) Command failed at ${BASH_SOURCE[0]}:$LINENO" >&2' ERR
+log() {
+    if [[ $terminal == true ]]; then terminal_line '📋' "$*"; else echo "$(stamp) $*"; fi
+}
+# The preview also serves redirected callers. Emit one plain log record per detail.
+report_line() {
+    if [[ $terminal == true ]]; then terminal_line "$1" "$2"; else log "$2"; fi
+}
+# Called by the ERR trap.
+# shellcheck disable=SC2329
+command_failed() {
+    if [[ $terminal == true ]]; then terminal_line '🛑' "Command failed at $1:$2"
+    else echo "$(stamp) Command failed at $1:$2" >&2; fi
+}
+trap 'command_failed "${BASH_SOURCE[0]}" "$LINENO"' ERR
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 os=$(uname -s)
 policy=$root/release-sources.json
@@ -54,6 +67,10 @@ if (( EUID == 0 )); then
     trusted_path "$root"; trusted_path "$policy"; trusted_path "$root/lib/contract-pins.json"
     for path in "$root/updater.sh" "$root"/lib/*.sh; do trusted_path "$path"; done
 fi
+# shellcheck source=lib/terminal.sh
+source "$root/lib/terminal.sh"
+use_terminal "${1:-}"
+for arg in "$@"; do if [[ $arg == --log-file ]]; then terminal=false; fi; done
 # Dispatch before creating scratch/state, sleeping for a booking or opening a log.
 dry_requested=false
 case ${1:-} in
@@ -80,6 +97,11 @@ case "$os" in Linux|Darwin) ;; *) die "use updater.ps1 on Windows";; esac
 case $(uname -m) in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported architecture";; esac
 case "$os" in Linux) platform=linux;; Darwin) platform=darwin;; esac
 if [[ ${1:-} == version ]]; then cat "$root/lib/VERSION"; exit 0; fi
+case ${1:-} in
+    preview) terminal_line '🔎' 'NodeUp · dry upgrade';;
+    apply|check|configure|rollback|scheduler-preflight|select-node|telemetry) terminal_line '🔎' "NodeUp · $1";;
+esac
+terminal_line '🧰' 'Checking required tools'
 if ((BASH_VERSINFO[0] < 3 || (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] < 2))); then die 'Bash 3.2 or newer required'; fi
 require_tools jq curl openssl tar gzip
 if [[ $os == Linux ]]; then require_tools flock
@@ -311,20 +333,32 @@ source "$root/lib/ledger.sh"
 jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="array")' "$policy" >/dev/null || die "missing local release whitelist for this installation"
 # shellcheck source=lib/telemetry.sh
 source "$root/lib/telemetry.sh"
-if [[ $action == configure ]]; then layout; printf 'Telemetry: %s\n' "$(telemetry_status)" >&2; decision; cat "$config"; exit 0; fi
-if [[ $action == telemetry ]]; then layout; enable_telemetry; exit 0; fi
-if [[ $action == scheduler-preflight ]]; then
-    check_scheduler_tools
-    layout
-    echo "Scheduler preflight passed ($adapter / $controller)"
-    exit 0
+# shellcheck source=lib/preview.sh
+source "$root/lib/preview.sh"
+if [[ $action == preview || $terminal == true ]]; then
+    if [[ $action != configure ]]; then report_line '📄' "Config      $(printf '%q' "$config")"; fi
+    report_line '📂' "Data        $(printf '%q' "$data")"
+    report_line '⚙️' "Executable  $(printf '%q' "$bin/algod")"
 fi
-if [[ $action == preview ]]; then
-    # shellcheck source=lib/preview.sh
-    source "$root/lib/preview.sh"
-    preview_upgrade
-    exit 0
-fi
+case $action in
+    configure)
+        layout
+        if [[ $terminal == true ]]; then report_layout; else printf 'Telemetry: %s\n' "$(telemetry_status)" >&2; fi
+        decision
+        if [[ $terminal == true ]]; then report_decision; fi
+        cat "$config"; exit 0;;
+    telemetry)
+        layout
+        if [[ $terminal == true ]]; then report_layout; fi
+        enable_telemetry; exit 0;;
+    scheduler-preflight)
+        terminal_line '🧰' "Checking scheduled tools for $adapter / $controller"
+        check_scheduler_tools; layout
+        if [[ $terminal == true ]]; then report_layout; fi
+        report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
+        exit 0;;
+    preview) preview_upgrade; exit 0;;
+esac
 # Use a dedicated, private work root. Never remove an operator's existing work directory.
 mkdir -p "$state"
 state=$(cd -P -- "$state" && pwd)
@@ -349,15 +383,19 @@ jq -e '.format==1' "$state/nodely-state-v1" >/dev/null || die "unknown state for
 mkdir -p "$cache"
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
-if [[ $action == rollback ]]; then begin_rollback; exit 0; fi
-if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; check_package_writer; recover; exit 0; fi
+if [[ $action == rollback ]]; then terminal_line '⏪' 'Checking the recorded installation for rollback'; begin_rollback; exit 0; fi
+if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; terminal_line '🔧' 'Recovering the interrupted transaction'; check_package_writer; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
-layout; log "Telemetry: $(telemetry_status)"; oldpid=$pid; selected_install=$(installation_id); decision
+layout
+if [[ $terminal == true ]]; then report_layout; else log "Telemetry: $(telemetry_status)"; fi
+oldpid=$pid; selected_install=$(installation_id); decision
+if [[ $terminal == true ]]; then report_decision; fi
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
 previous=$version; selected=$target; ticket=$binding
+terminal_line '📦' "Verifying the approved release for $platform-$arch-$adapter"
 manifest=${binding:64}
 fetch "$manifest" "$(jq -c --arg m "$manifest" '[.manifest_mirrors[]|rtrimstr("/")+"/"+$m+".json"]' "$config")" 1048576
 jq -se --arg k "$platform-$arch-$adapter" 'select(length==1)|.[0]|select(.schema==1)|.artifacts[$k] // error("missing platform")' "$cache/$manifest" > "$tmp/item"
@@ -408,6 +446,7 @@ set +e
 (
   set -e
   layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed before stop"
+  terminal_line '⏹' "Stopping PID $oldpid via $controller"
   service_action stop
   end=$((SECONDS+60))
   # A lookup failure is expected once the stopped process exits. Keep Bash 3's
@@ -421,9 +460,11 @@ set +e
   [[ $(hash_file "$bin/algod") == "$old" ]] || die "installed daemon changed after stop"
   if [[ $adapter == deb && -d /run/systemd/system ]]; then check_deb_services; fi
   if [[ $adapter == archive || $adapter == func ]]; then phase swapping; else phase package; fi
+  terminal_line '📦' "Installing verified $newver via $adapter"
   install_prepared 9>&-
   [[ $(hash_file "$bin/algod") == "$target" ]] || die "installed daemon differs"
   phase starting
+  terminal_line '▶️' "Starting the selected node and checking for advancing rounds"
 )
 rc=$?; set -e
 recover
