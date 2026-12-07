@@ -364,6 +364,17 @@ settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$t
 api "/v2/accounts/$delegate" | jq -e --argjson min "$((12*259000))" '.amount-."min-balance">=$min' >/dev/null
 registry_after=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 [[ $((registry_after-registry_before)) == "$storage" && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
+# Re-fund the closed address so a duplicate settlement can reach the registry.
+# Its original proof is still valid, and the fresh group has distinct TXIDs.
+grant_record() {
+    api "/v2/applications/$app/box?name=b64:$(unhex "$granthex" | openssl base64 -A | jq -sRr @uri)" | jq -er .value
+}
+active_record=$(grant_record)
+goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
+tip=$(api /v2/status | jq -er '."last-round"')
+group "$tip" "$((tip+20))" 10000
+reject 'duplicate settlement while the grant is active'
+[[ $(grant_record) == "$active_record" && $(balance "$d") == 200000 && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
 mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
 grant_delegate=$delegate; grant_storage=$storage
@@ -413,8 +424,11 @@ cp grant-fixture/* .
 d=$grant; delegate=$grant_delegate; storage=$grant_storage
 goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
 fv=$(api /v2/status | jq -er '."last-round"')
+revoked_record=$(grant_record)
+[[ $revoked_record != "$active_record" ]]
 group "$fv" "$((fv+20))" 10000
 reject 'settlement replay after revocation'
+[[ $(grant_record) == "$revoked_record" && $(balance "$d") == 400000 ]]
 echo 'PASS revocation by ordinary PAY and permanent consumed escrow'
 expiry=$((fv+5))
 make_request 0 "$delegate" "$expiry" "$scope"
