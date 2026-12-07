@@ -27,3 +27,17 @@ show_opt_in_wizard() {
             printf "\033[30;107m%s\033[0m\n",line
         }' >&2
 }
+
+read_menu_choice() {
+    local maximum=$1
+    while true; do
+        printf 'Select 1–%s [1], or q to cancel: ' "$maximum" >&2
+        IFS= read -r menu_choice || die 'onboarding cancelled'
+        case $menu_choice in
+            '') menu_choice=1; return;;
+            q|Q) die 'onboarding cancelled';;
+            [1-3]) if ((menu_choice <= maximum)); then return; fi;;
+        esac
+        printf 'Choose one of the listed numbers.\n' >&2
+    done
+}

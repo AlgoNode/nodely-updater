@@ -41,7 +41,7 @@ job_path=$(sed -n 's/^Environment=PATH=//p' "$root/examples/systemd/nodely-updat
 if [[ $controller == goal ]]; then
     "${runner[@]}" env PATH="$job_path" busctl --version >/dev/null || die 'systemd goal controller requires busctl on the service PATH'
 fi
-"${runner[@]}" env PATH="$job_path" /bin/bash "$root/updater.sh" scheduler-preflight "$@"
+"${runner[@]}" env PATH="$job_path" /bin/bash "$root/updater.sh" scheduler-preflight --onboard "$@"
 # Quote the two explicit systemd arguments. Reject control characters.
 quote_unit() {
     local v=$1

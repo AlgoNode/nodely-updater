@@ -80,6 +80,23 @@ assert json.loads(profile) == json.loads(config.read_text())
 status, selected = terminal([updater, "select-node"], capture_stdout=True)
 assert Path(selected.strip()).samefile(config.parent / "conf/nodely-updater/node.json")
 sequence(status, "🔎", "Local Algorand nodes", "Selected PID")
+menu = [updater, "scheduler-preflight", "--onboard", config]
+settings = Path(json.loads(config.read_text())["data_dir"]) / "logging.config"
+original = settings.read_bytes()
+for answer in ("2", "q", "1\nq"):
+    terminal(menu, success=False, answer=answer)
+    assert settings.read_bytes() == original
+text, _ = terminal(menu, answer="invalid\n1\n1")
+sequence(text, "Upgrade authorization", "Choose one of the listed numbers", "Algod telemetry", "Scheduler preflight passed")
+assert settings.read_bytes() == original
+for choice, enabled in ((3, False), (2, True)):
+    terminal(menu, answer=f"1\n{choice}")
+    values = json.loads(settings.read_text())
+    assert values["Enable"] is enabled
+    assert values["GUID"] == json.loads(original)["GUID"]
+settings.write_bytes(original)
+r = subprocess.run(menu, stdin=subprocess.DEVNULL, capture_output=True)
+assert r.returncode == 0 and b"Select 1" not in r.stderr and settings.read_bytes() == original
 enrollment = config.parent / "data/optin.json"
 saved = enrollment.read_bytes()
 enrollment.unlink()

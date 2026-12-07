@@ -71,7 +71,7 @@ entry() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 cfg=$(entry ProgramArguments:3)
 user=$(entry UserName 2>/dev/null || echo root)
 job_path=$(entry EnvironmentVariables:PATH)
-sudo -n -H -u "$user" env PATH="$job_path" "$root/updater.sh" scheduler-preflight "$cfg" ${force[@]+"${force[@]}"}
+sudo -n -H -u "$user" env PATH="$job_path" "$root/updater.sh" scheduler-preflight --onboard "$cfg" ${force[@]+"${force[@]}"}
 if [[ -e $dest || -L $dest ]]; then cmp -s "$plist" "$dest" || die 'existing launch daemon differs'; else install -o root -g wheel -m 644 "$plist" "$dest"; fi
 if ! launchctl print system/org.nodely.updater >/dev/null 2>&1; then launchctl bootstrap system "$dest"; fi
 terminal_line '✅' 'Scheduler installed and active'

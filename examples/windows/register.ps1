@@ -30,7 +30,7 @@ try {
     $options=@('-NoProfile')
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected -or ([Environment]::GetCommandLineArgs() -contains '-NonInteractive')) { $options+='-NonInteractive' }
     if ($RemoteSigned) { $options+=@('-ExecutionPolicy','RemoteSigned') }
-    & $shell @options -File $Updater scheduler-preflight $Config
+    & $shell @options -File $Updater scheduler-preflight $Config -Onboard
     if ($LASTEXITCODE -ne 0) { throw 'Windows scheduler preflight failed. See the error above.' }
 } finally {
     $env:Path=$previousPath

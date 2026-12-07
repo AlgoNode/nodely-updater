@@ -796,6 +796,16 @@ function Get-NodelyTelemetry([string]$Directory) {
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
 }
+function Read-MenuChoice([int]$Maximum) {
+    while ($true) {
+        [Console]::Error.Write("Select 1-$Maximum [1], or q to cancel: ")
+        $reply=[Console]::ReadLine()
+        if ($null -eq $reply -or $reply -eq 'q') { throw 'Onboarding cancelled' }
+        if ($reply -eq '') { return 1 }
+        if ($reply -match '^[1-3]$' -and [int]$reply -le $Maximum) { return [int]$reply }
+        [Console]::Error.WriteLine('Choose one of the listed numbers.')
+    }
+}
 function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     $file=Join-Path $Directory 'logging.config'
     $v=[PSCustomObject]@{}
@@ -804,6 +814,11 @@ function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
         Assert-That (!$entry.PSIsContainer -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected telemetry file type'
         $v=Read-JsonFile $file
         Assert-That ($v -is [PSCustomObject]) 'Invalid telemetry configuration'
+    }
+    if ($Name -ceq 'off') {
+        Add-Member -InputObject $v -NotePropertyName Enable -NotePropertyValue $false -Force
+        Write-AtomicJson $file $v
+        return
     }
     if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') {
         $v.PSObject.Properties.Remove('UserName'); $v.PSObject.Properties.Remove('Password')
