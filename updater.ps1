@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
@@ -119,6 +119,14 @@ function Invoke-Update {
             if (!$gate.enrolled.Count) { Show-OptInWizard $gate }
             Assert-That ($gate.enrolled.Count -gt 0) "No matching participation account is opted in to app $($cfg.app_id)"
             foreach ($account in $gate.enrolled) { Write-Result 0x1F511 "Opted in to app $($cfg.app_id) at round $($gate.round): $account" }
+        }
+        if ($Onboard -and $terminal) {
+            $name=Read-OnboardingMenu (Get-NodelyTelemetry $cfg.data_dir) $cfg.data_dir
+            if ($name -ne 'keep') {
+                Test-Layout
+                Set-NodelyTelemetry $cfg.data_dir $name
+                Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
+            }
         }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return

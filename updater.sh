@@ -198,7 +198,7 @@ tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
-    echo '       updater.sh scheduler-preflight /absolute/path/to/node.json [--force]'
+    echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
     echo '       updater.sh apply|upgrade --dry [node.json]'
     echo '       dry-upgrade.sh [node.json]'
     echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
@@ -275,6 +275,8 @@ configure() {
 }
 if [[ $action == configure ]]; then configure "$@"; config=$tmp/config
 else
+    onboarding=false
+    if [[ $action == scheduler-preflight && ${1:-} == --onboard ]]; then onboarding=$terminal; shift; fi
     if [[ $action == scheduler-preflight && $# == 2 && $2 == --force ]]; then force_scheduler=true; set -- "$1"; else force_scheduler=false; fi
     if [[ $action == telemetry ]]; then
         telemetry_name=anon
@@ -435,6 +437,10 @@ case $action in
                 die "no matching participation account is opted in to app $app"
             fi
             while IFS= read -r account; do report_line '🔑' "Opted in to app $app at round $round: $account"; done < "$tmp/enrolled"
+        fi
+        if [[ $onboarding == true ]]; then
+            telemetry_name=$(onboarding_menu "$(telemetry_status)" "$data") || die 'onboarding cancelled'
+            if [[ $telemetry_name != keep ]]; then enable_telemetry; fi
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;

@@ -17,6 +17,28 @@ function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
     throw "Expected $Pattern"
 }
 try {
+    & {
+        function Show-OnboardingMenu($Status,$Focus,$Checked) { $frames.Add("$Focus/$Checked") }
+        function Read-OnboardingKey { return $keys.Dequeue() }
+        $frames=[Collections.Generic.List[string]]::new()
+        $keys=[Collections.Generic.Queue[string]]::new()
+        foreach ($key in 'DownArrow','Spacebar','Tab','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'disabled') -eq 'anon') 'Enable choice failed'
+        Assert-That (($frames -join ',') -eq '0/False,1/False,1/True,2/True') 'Unexpected onboarding navigation'
+        foreach ($key in 'Tab','Spacebar','Tab','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'Nodely enabled (public name)') -eq 'off') 'Disable choice failed'
+        foreach ($key in 'UpArrow','LeftArrow','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'Nodely enabled (public name)') -eq 'keep') 'Unedited configuration changed'
+        foreach ($key in 'Tab','Spacebar','Tab','Tab','Enter') { $keys.Enqueue($key) }
+        Expect-Failure { Read-OnboardingMenu 'disabled' } 'cancelled'
+    }
+    Set-NodelyTelemetry $tmp 'anon'
+    $loggingFile=Join-Path $tmp 'logging.config'
+    $prior=Read-JsonFile $loggingFile
+    Set-NodelyTelemetry $tmp 'off'
+    $disabled=Read-JsonFile $loggingFile
+    Assert-That (!$disabled.Enable -and $disabled.GUID -eq $prior.GUID -and $disabled.URI -eq $prior.URI) 'Disable changed telemetry identity'
+    Write-Output 'PASS Windows onboarding choices and telemetry settings'
     $clockGate=@{windows=@(@{start=300;end=600},@{start=900;end=1200});time=300}
     Assert-That (Test-BookingWindow $clockGate 300) 'Rejects exact booking start'
     Assert-That (!(Test-BookingWindow $clockGate 299)) 'Accepts early host clock'

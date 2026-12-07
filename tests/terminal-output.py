@@ -80,6 +80,28 @@ assert json.loads(profile) == json.loads(config.read_text())
 status, selected = terminal([updater, "select-node"], capture_stdout=True)
 assert Path(selected.strip()).samefile(config.parent / "conf/nodely-updater/node.json")
 sequence(status, "🔎", "Local Algorand nodes", "Selected PID")
+menu = [updater, "scheduler-preflight", "--onboard", config]
+settings = Path(json.loads(config.read_text())["data_dir"]) / "logging.config"
+original = settings.read_bytes()
+down, up = "\x1b[B", "\x1b[A"
+for answer in ("q", down + " " + down + down, down + " q"):
+    terminal(menu, success=False, answer=answer)
+    assert settings.read_bytes() == original
+text, _ = terminal(menu, answer=up + up)
+sequence(text, "Upgrade authorization", "Delegated account [unavailable", "Algod telemetry", "[x]", "Apply choices", "Cancel", "Scheduler preflight passed")
+assert settings.read_bytes() == original
+terminal(menu, answer="\t  \t")  # Toggle twice, preserve the existing public name.
+assert settings.read_bytes() == original
+for enabled in (False, True):
+    terminal(menu, answer=down + " " + down)
+    values = json.loads(settings.read_text())
+    assert values["Enable"] is enabled
+    assert values["GUID"] == json.loads(original)["GUID"]
+    if enabled:
+        assert values["Name"] == "anon"
+settings.write_bytes(original)
+r = subprocess.run(menu, stdin=subprocess.DEVNULL, capture_output=True)
+assert r.returncode == 0 and b"NodeUp onboarding" not in r.stderr and settings.read_bytes() == original
 enrollment = config.parent / "data/optin.json"
 saved = enrollment.read_bytes()
 enrollment.unlink()
