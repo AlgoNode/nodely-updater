@@ -192,6 +192,10 @@ book() {
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
         --arg 0 "${refs[@]}" --fee 12000 --out book
+    if [[ ${1:-} == reuse ]]; then
+        algokey pq sign --keyfile "$lab/delegate.key" --txfile book --outfile signed
+        return
+    fi
     goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+232)))" --out rent
     sign_booking
 }
@@ -260,7 +264,8 @@ if [[ ${TEST_DELEGATION_WIZARD:-0} == 1 ]]; then
     genesis=$(jq -er '."genesis-hash"' network.json)
     "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
         --genesis-hash "$genesis" --app-id "$gate" --mirror https://fixture.invalid > "$lab/profile.json"
-    python3 "$root/tests/delegated-onboarding.py" "$root" "$lab/profile.json" "$owner" "$delegate" 901
+    wizard_delegate=$(goal account new | awk '{print $NF}')
+    python3 "$root/tests/delegated-onboarding.py" "$root" "$lab/profile.json" "$owner" "$wizard_delegate" 901
 fi
 make_request 0 "$delegate" 900 "$scope"
 source "$root/lib/delegation.sh"
@@ -358,6 +363,7 @@ group "$((round+1))" "$((round+20))" 16000
 reject 'over-budget settlement fee'
 [[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$escrow_balance_before" ]]
 group "$((round+1))" "$((round+20))" 10000
+[[ $(balance "$delegate") == 0 ]]
 settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$txid" \
     "$(api /v2/status | jq -er '."last-round"')" "$registry" > accepted
 [[ $(grep -c 'committed in round' accepted) == 3 ]]
@@ -391,6 +397,18 @@ api "/v2/transactions/pending/$bookid" > booking.json
 inner=$(jq '[..|objects|."inner-txns"? // empty|length]|add // 0' booking.json)
 if [[ -f $lab/delegate.key ]]; then jq -e '.txn.pqsig.sch=="ZjE="' booking.json >/dev/null; fi
 echo "PASS ${1:-ed25519} delegate booked scoped native permit through pinned registry with $inner inner transactions"
+if [[ -f $lab/delegate.key ]]; then
+    # The first booking paid the permit deposit. Subsequent approvals need only
+    # the native Falcon-signed application call and its inner execution fee.
+    remaining=$(balance "$grant_delegate")
+    for ((approval_number=2;approval_number<=12;approval_number++)); do
+        book reuse
+        goal clerk rawsend -f signed > rebooked
+        grep -q 'committed in round' rebooked
+    done
+    [[ $(balance "$grant_delegate") == "$((remaining-11*12000))" ]]
+    echo 'PASS twelve confirmed native Falcon approvals funded by one owner payment with no delegate top-up'
+fi
 snapshot booked
 if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
     (
