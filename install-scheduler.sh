@@ -15,6 +15,8 @@ os=Linux
 # shellcheck source=lib/terminal.sh
 source "$root/lib/terminal.sh"
 use_terminal
+# shellcheck disable=SC2034 # consumed by require_tools
+offer_packages=true
 die() { terminal_error "$@"; }
 terminal_line '🔎' 'NodeUp · install systemd scheduler'
 terminal_line '🧰' 'Checking scheduler installation tools'
