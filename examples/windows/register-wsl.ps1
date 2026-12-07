@@ -17,6 +17,14 @@ if (!$Config) {
 foreach ($path in $Updater,$Config,$LogFile) {
     if (!$path.StartsWith('/') -or $path -match '["\\\x00-\x1f]') { throw 'Supply absolute Linux file paths' }
 }
+$wrapper=$Updater.Substring(0,$Updater.LastIndexOf('/')+1)+'examples/windows/wsl-apply.sh'
+& $wsl --distribution $Distribution --user $LinuxUser --exec /bin/bash -n $wrapper
+if ($LASTEXITCODE -ne 0) { throw "Cannot run /bin/bash or read $wrapper in WSL distribution $Distribution as $LinuxUser" }
+& $wsl --distribution $Distribution --user nobody --exec /bin/sleep 0
+if ($LASTEXITCODE -ne 0) { throw 'WSL keep-running task requires /bin/sleep for user nobody' }
+foreach ($name in 'Register-ScheduledTask','Unregister-ScheduledTask','Start-ScheduledTask') {
+    $null=Get-Command $name -ErrorAction Stop
+}
 $preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight',$Config)
 if ($Force) { $preflight+='--force' }
 & $wsl @preflight
@@ -25,7 +33,6 @@ $name="Nodely Algorand Updater - $Distribution"
 $keep="$name - Keep running"
 # A foreground WSL client keeps the distro and its validator alive between polls.
 $hold=New-ScheduledTaskAction -Execute $wsl -Argument "--distribution $Distribution --user nobody --exec /bin/sleep infinity"
-$wrapper=$Updater.Substring(0,$Updater.LastIndexOf('/')+1)+'examples/windows/wsl-apply.sh'
 $apply=New-ScheduledTaskAction -Execute $wsl -Argument ('--distribution {0} --user {1} --exec /bin/bash "{2}" "{3}" "{4}" "{5}"' -f $Distribution,$LinuxUser,$wrapper,$Updater,$Config,$LogFile)
 $owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U
