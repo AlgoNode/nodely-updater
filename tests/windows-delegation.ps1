@@ -72,6 +72,16 @@ try {
     'PASS Windows private-ledger interrupted enrollment, wallet PAY, D-funded settlement and preflight'
     $grantFile=@(Get-ChildItem -LiteralPath $work -Filter 'profile.json.delegation-*.json')[0].FullName
     $grant=Read-JsonFile $grantFile
+    $terminal=$true
+    $Action='revoke-delegation'
+    function Show-DelegationPayment($Request) {
+        Assert-That ($Request.kind -eq 1 -and $Request.owner -ceq $owner -and $Request.delegate -ceq $owner -and
+            $Request.escrow -cne $grant.escrow -and $Request.amount -eq 131700) 'Unexpected revocation payment'
+        $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$Request.escrow,'-a',"$($Request.amount)",'--noteb64=')
+    }
+    Invoke-DelegationManagement $grantFile
+    Assert-That ((Get-EnrollmentBox $registry (Get-AddressHex $grant.escrow)).EndsWith('00')) 'Revocation did not invalidate grant'
+    Invoke-DelegationManagement $grantFile
     $round=Get-SyncedRound
     $refundFile="$work/refund.json"
     $refund=New-EnrollmentRequest @{version=1;kind=0;owner=$owner;delegate=$delegateAddress;scope=$grant.scope;genesis=$grant.genesis;
@@ -86,7 +96,7 @@ try {
     $after=Get-UInt (Get-AlgodJson "/v2/accounts/${owner}?exclude=all").amount
     Assert-That ($after-$before -eq 3280300) 'Refund did not close balance to original sender minus one fee'
     Invoke-DelegationManagement $refundFile
-    'PASS Windows early refund refusal, permissionless refund and repeat calls'
+    'PASS Windows wallet revocation, early refund refusal, permissionless refund and repeat calls'
 
 } finally {
     $localClient.Dispose()

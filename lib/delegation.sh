@@ -59,7 +59,7 @@ prepare_delegation() (
     storage=$((2500+400*(32+(kind==0 ? 105 : 1))))
     quote=$((100000+storage+16*minfee+(kind==0 ? 12*259*minfee : 0)))
     if [[ ! -e $file ]]; then
-        stage=$(mktemp "$file.XXXXXXXX")
+        stage=$(mktemp "$(dirname "$file")/.nodeup-grant.XXXXXXXX")
         trap 'rm -f -- "$stage"' EXIT
         for ((attempt=0;attempt<128;attempt++)); do
             nonce=$(openssl rand -hex 32)
@@ -218,14 +218,15 @@ show_delegation_qr() {
 # Locate the confirmed PAY in algod's ordered block payset. Pending transaction
 # cache eviction cannot hide a valid payment inside the accessible block window.
 watch_delegation() {
-    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record balance balance_round
-    IFS=$'\t' read -r cursor expiry owner escrow amount registry < <(jq -er '[.start,.expiry,.owner,.escrow,.amount,.registry]|@tsv' "$file")
+    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record balance balance_round kind
+    IFS=$'\t' read -r cursor expiry owner escrow amount registry kind < <(jq -er '[.start,.expiry,.owner,.escrow,.amount,.registry,(.kind//0)]|@tsv' "$file")
     while :; do
         api /v2/status "$work/tip"
         tip=$(jq -er '."last-round"|select(.>0 and floor==.)' "$work/tip")
         record=$(delegation_box "$registry" "$(delegation_key "$escrow")" "$work/grant-state") || die 'could not read delegation escrow status'
         if [[ -n $record ]]; then
-            [[ ${#record} == 210 && ${record:208:2} == 01 && $tip -le $expiry ]] || die 'delegation is consumed, revoked or expired'
+            if [[ $kind == 1 && $record == 00 ]]; then return 0; fi
+            [[ $kind == 0 && ${#record} == 210 && ${record:208:2} == 01 && $tip -le $expiry ]] || die 'delegation is consumed, revoked or expired'
             return 0
         fi
         ((tip<expiry)) || die "grant expired; escrow refund destination is $owner"
@@ -351,9 +352,11 @@ enroll_delegation() {
     mv -f "$staged" "$config"
     reti_validator=$rv; reti_node=$rn
 }
-
+# The stored public request is sufficient even if the owner's participation
+# keys have moved. A refund requires only the genesis, escrow and expiry.
 manage_delegation() {
-    local file=$1 work owner delegate expiry registry scope escrow fee amount
+    local file=$1 work owner delegate expiry registry scope escrow key fee amount record reply until
+    local revocation_file revocation_address registry_address
     work=$(mktemp -d "$tmp/manage.XXXXXXXX")
     if ((EUID==0)); then trusted_path "$bin/goal"; trusted_path "$root/contract/delegation/escrow.teal"; fi
     jq -e --arg g "$genesis" '.version==1 and .genesis==$g' "$file" >/dev/null || die 'request is for a different network or version'
@@ -362,13 +365,36 @@ manage_delegation() {
     IFS=$'\t' read -r owner delegate expiry registry scope < <(jq -er '[.owner,.delegate,.expiry,.registry,.scope]|@tsv' "$file")
     api /v2/transactions/params "$work/terms"
     fee=$(jq -er --arg g "$genesis" 'select(."genesis-hash"==$g)|."min-fee"|select(type=="number" and .>0 and .<=1000000 and floor==.)' "$work/terms") || die 'invalid network fee'
-    ((round>=expiry)) || die "escrow refundable after round $expiry"
-    api "/v2/accounts/$escrow?exclude=all" "$work/account"
-    amount=$(jq -er --arg d "$escrow" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid escrow account'
-    if ((amount==0)); then printf 'Escrow %s has zero balance.\n' "$escrow"; return; fi
-    printf 'Closing %s to original sender %s at a fee of %s microAlgos.\n' "$escrow" "$owner" "$fee"
-    delegation_goal clerk send -f "$escrow" -t "$owner" -a 0 --close-to "$owner" --fee "$fee" \
-        --firstvalid "$((round+1))" --lastvalid "$((round+13))" --out "$work/refund"
-    delegation_goal clerk sign -i "$work/refund" -o "$work/signed" --program "$work/escrow.teal"
-    delegation_goal clerk rawsend -f "$work/signed"
+    if [[ $action == refund-delegation ]]; then
+        ((round>=expiry)) || die "escrow refundable after round $expiry"
+        api "/v2/accounts/$escrow?exclude=all" "$work/account"
+        amount=$(jq -er --arg d "$escrow" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid escrow account'
+        if ((amount==0)); then printf 'Escrow %s has zero balance.\n' "$escrow"; return; fi
+        printf 'Closing %s to original sender %s at a fee of %s microAlgos.\n' "$escrow" "$owner" "$fee"
+        delegation_goal clerk send -f "$escrow" -t "$owner" -a 0 --close-to "$owner" --fee "$fee" \
+            --firstvalid "$((round+1))" --lastvalid "$((round+13))" --out "$work/refund"
+        delegation_goal clerk sign -i "$work/refund" -o "$work/signed" --program "$work/escrow.teal"
+        delegation_goal clerk rawsend -f "$work/signed"
+        return
+    fi
+    [[ $terminal == true && $(jq -er .kind "$file") == 0 ]] || die 'revocation requires an interactive terminal and a grant request'
+    delegation_registry "$registry" "$work"
+    key=$(delegation_key "$escrow")
+    record=$(delegation_box "$registry" "$key" "$work/record") || die 'cannot verify grant'
+    [[ ${#record} == 210 && ${record:0:208} == "$(delegation_key "$owner")$(delegation_key "$delegate")$scope$(word_hex "$expiry")" ]] || die 'grant does not match request'
+    if [[ ${record:208:2} == 00 || $round -ge $expiry ]]; then printf 'Delegated authority has ended.\n'; return; fi
+    [[ ${record:208:2} == 01 ]] || die 'invalid grant status'
+    revocation_file="$(dirname "$file")/revoke-$key.json"
+    if ((EUID==0)); then trusted_path "$root/lib/payment-qr.awk"; if [[ -e $revocation_file ]]; then trusted_path "$revocation_file"; fi; fi
+    until=$expiry
+    printf 'Revoke grant %s from %s to %s for %s microAlgos. Type yes to continue: ' "$escrow" "$owner" "$delegate" "$((115700+16*fee))" >&2
+    IFS= read -r reply && [[ $reply == yes ]] || die 'revocation cancelled'
+    revocation_address=$(prepare_delegation "$work" "$revocation_file" "$owner" "$owner" "$registry" "$until" "$key" 1 "$genesis" "$round" "$fee") || die 'cannot prepare revocation'
+    api "/v2/accounts/$revocation_address?exclude=all" "$work/account"
+    amount=$(jq -er --arg d "$revocation_address" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid revocation escrow account'
+    printf 'Saved revocation request %s\n' "$revocation_file" >&2
+    if ((amount==0)); then show_delegation_qr "$revocation_file"; fi
+    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
+    watch_delegation "$work" "$revocation_file" "$registry_address"
+    printf 'Revoked grant %s.\n' "$escrow"
 }

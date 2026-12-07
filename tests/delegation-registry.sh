@@ -364,6 +364,17 @@ settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$t
 api "/v2/accounts/$delegate" | jq -e --argjson min "$((12*259000))" '.amount-."min-balance">=$min' >/dev/null
 registry_after=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 [[ $((registry_after-registry_before)) == "$storage" && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
+# Re-fund the closed address so a duplicate settlement can reach the registry.
+# Its original proof is still valid, and the fresh group has distinct TXIDs.
+grant_record() {
+    api "/v2/applications/$app/box?name=b64:$(unhex "$granthex" | openssl base64 -A | jq -sRr @uri)" | jq -er .value
+}
+active_record=$(grant_record)
+goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
+tip=$(api /v2/status | jq -er '."last-round"')
+group "$tip" "$((tip+20))" 10000
+reject 'duplicate settlement while the grant is active'
+[[ $(grant_record) == "$active_record" && $(balance "$d") == 200000 && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
 mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
 grant_delegate=$delegate; grant_storage=$storage
@@ -381,10 +392,27 @@ inner=$(jq '[..|objects|."inner-txns"? // empty|length]|add // 0' booking.json)
 if [[ -f $lab/delegate.key ]]; then jq -e '.txn.pqsig.sch=="ZjE="' booking.json >/dev/null; fi
 echo "PASS ${1:-ed25519} delegate booked scoped native permit through pinned registry with $inner inner transactions"
 snapshot booked
-make_request 1 "$owner" 900 "$granthex"
-fund
-group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
-goal clerk rawsend -f signed >/dev/null
+if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
+    (
+        tmp="$lab/operator"; mkdir "$tmp"
+        terminal=true; action=revoke-delegation; endpoint="http://$endpoint"; tokenfile=$ALGORAND_DATA/algod.admin.token
+        source "$root/lib/ledger.sh"
+        die() { echo "$*" >&2; exit 1; }
+        round=$(jq -er '."confirmed-round"' booking.json)
+        show_delegation_qr() {
+            local revoke=$1
+            jq -e --arg owner "$owner" --arg grant "$granthex" \
+                '.kind==1 and .owner==$owner and .delegate==$owner and .scope==$grant and .amount==131700' "$revoke" >/dev/null
+            goal clerk send -f "$owner" -t "$(jq -er .escrow "$revoke")" -a 131700 --noteb64 '' >/dev/null
+        }
+        manage_delegation "$lab/product/grant.json" <<< yes
+    )
+else
+    make_request 1 "$owner" 900 "$granthex"
+    fund
+    group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
+    goal clerk rawsend -f signed >/dev/null
+fi
 goal app call --from "$owner" --app-id "$app" --app-arg str:grant --app-arg "addr:$grant" --box "addr:$grant" --out check
 goal clerk sign -i check -o signed
 reject 'revoked grant lookup'
@@ -396,8 +424,11 @@ cp grant-fixture/* .
 d=$grant; delegate=$grant_delegate; storage=$grant_storage
 goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
 fv=$(api /v2/status | jq -er '."last-round"')
+revoked_record=$(grant_record)
+[[ $revoked_record != "$active_record" ]]
 group "$fv" "$((fv+20))" 10000
 reject 'settlement replay after revocation'
+[[ $(grant_record) == "$revoked_record" && $(balance "$d") == 400000 ]]
 echo 'PASS revocation by ordinary PAY and permanent consumed escrow'
 expiry=$((fv+5))
 make_request 0 "$delegate" "$expiry" "$scope"
@@ -416,7 +447,6 @@ before=$(balance "$owner")
 goal clerk rawsend -f signed >/dev/null
 [[ $(balance "$owner") == "$((before+quote-1000))" ]]
 echo 'PASS permissionless expiry refund with one minimum fee'
-
 if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
     (
         tmp="$lab/operator-refund"; mkdir "$tmp"
@@ -437,7 +467,7 @@ if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
         jq -e '.amount==0' "$tmp/empty" >/dev/null
         tmp="$lab/operator-repeat"; mkdir "$tmp"
         manage_delegation "$lab/product/refundable.json" | grep -F 'zero balance'
-        echo 'PASS operator expiry refund from the saved public request'
+        echo 'PASS operator revocation and expiry refund from the saved public request'
     )
 fi
 
