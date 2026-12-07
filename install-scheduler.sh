@@ -3,8 +3,8 @@
 set -euo pipefail
 export LC_ALL=C
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
-if [[ $# -lt 1 || $# -gt 2 || $1 != /* || ( $# == 2 && $2 != --force ) ]]; then
-    echo 'Usage: install-scheduler.sh /absolute/path/to/node.json [--force]' >&2; exit 2
+if [[ $# -gt 2 || ( $# == 2 && $2 != --force ) || ( $# -gt 0 && $1 != /* && $1 != --force ) || ( $# == 2 && $1 == --force ) ]]; then
+    echo 'Usage: install-scheduler.sh [absolute-node.json] [--force]' >&2; exit 2
 fi
 [[ $EUID == 0 && -d /run/systemd/system ]] || { echo 'Install as root on a running systemd host' >&2; exit 1; }
 # shellcheck source=/dev/null
@@ -13,6 +13,10 @@ source "$root/updater.sh"
 # shellcheck disable=SC2034
 os=Linux
 die() { echo "$*" >&2; exit 1; }
+if [[ $# == 0 || $1 == --force ]]; then
+    config=$("$root/updater.sh" select-node)
+    set -- "$config" "$@"
+fi
 config=$1
 for path in "$root" "$root/install-scheduler.sh" "$root/examples/systemd/nodely-updater.service" "$root/examples/systemd/nodely-updater.timer" "$config"; do trusted_path "$path"; done
 controller=$(jq -er .controller "$config")

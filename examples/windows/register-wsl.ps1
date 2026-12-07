@@ -4,15 +4,19 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')][string]$Distribution,
     [Parameter(Mandatory)][ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
     [Parameter(Mandatory)][string]$Updater,
-    [Parameter(Mandatory)][string]$Config,
+    [string]$Config,
     [Parameter(Mandatory)][string]$LogFile,
     [switch]$Force
 )
 $ErrorActionPreference='Stop'
+$wsl=Join-Path $env:SystemRoot 'System32\wsl.exe'
+if (!$Config) {
+    $Config=& $wsl --distribution $Distribution --user $LinuxUser --exec /bin/bash $Updater select-node
+    if ($LASTEXITCODE -ne 0 -or $Config -isnot [string]) { throw 'Linux node selection failed' }
+}
 foreach ($path in $Updater,$Config,$LogFile) {
     if (!$path.StartsWith('/') -or $path -match '["\\\x00-\x1f]') { throw 'Supply absolute Linux file paths' }
 }
-$wsl=Join-Path $env:SystemRoot 'System32\wsl.exe'
 $preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight',$Config)
 if ($Force) { $preflight+='--force' }
 & $wsl @preflight
