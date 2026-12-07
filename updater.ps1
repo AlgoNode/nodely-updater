@@ -167,6 +167,7 @@ function Invoke-Update {
     }
     $null=[IO.Directory]::CreateDirectory($state)
     Test-PrivateDirectory $state
+    $heartbeatAfterLayout=$false
     $reportBuild=$null
     $reportTarget=''
     $reportFailure='preparation'
@@ -185,6 +186,8 @@ function Invoke-Update {
             [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
             $reportBuild=Get-UpdaterBuild $PSScriptRoot
             if (!$reportBuild) { Write-Result 0x2139 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available' }
+            elseif ([IO.File]::Exists((Join-Path $cfg.data_dir 'logging.config'))) { Send-DueHeartbeat }
+            else { $heartbeatAfterLayout=$true }
         }
         $work=Join-Path $state work; $journal=Join-Path $state transaction.json; $binary=Join-Path $cfg.binary_dir algod.exe
         if ($Action -eq 'rollback') { Write-Step 0x23EA 'Checking the recorded installation for rollback'; Start-OperatorRollback; return }
@@ -196,6 +199,7 @@ function Invoke-Update {
         $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
         Remove-StaleCache $cache
         Test-Layout
+        if ($heartbeatAfterLayout) { Send-DueHeartbeat }
         if ($terminal) { Show-Layout } else { [Console]::Error.WriteLine(("Telemetry: "+(Get-NodelyTelemetry $cfg.data_dir))) }
         $gate=Get-Decision
         if ($terminal) { Show-Decision $gate }
