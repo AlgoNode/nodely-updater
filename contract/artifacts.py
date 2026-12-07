@@ -23,6 +23,12 @@ def check_inner_transactions(teal):
         ("itxn_field", "ApplicationID"), ("pushint", "6"), ("itxn_field", "TypeEnum"),
         ("pushint", "0"), ("itxn_field", "Fee"),
     ]
+    grant = [
+        ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
+        ("pushbytes", '"grant"'), ("itxn_field", "ApplicationArgs"),
+        ("frame_dig", "-4"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
+        ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
+    ]
     previous = []
     prefix = []
     registry_source = [
@@ -47,13 +53,13 @@ def check_inner_transactions(teal):
         elif op.startswith("bytec_") or op == "bytec":
             fields = ["pushbytes", byte_constants[int(op[6:] if "_" in op else fields[1])]]
         if fields == ["callsub", "registryRead"]:
-            if len(previous) < 2 or previous[-2] not in selectors or previous[-1][0] not in ("dig", "frame_dig"):
+            if len(previous) < 2 or previous[-2] not in selectors or previous[-1][0] not in ("dig", "frame_dig", "swap"):
                 raise SystemExit("Unexpected registry method selector")
         if op == "itxn_begin" and block is None:
             prefix = previous[-6:]
             block = []
         elif op == "itxn_submit":
-            if block != budget and (block != registry or prefix != registry_source):
+            if block not in (budget, grant) and (block != registry or prefix != registry_source):
                 raise SystemExit("Unexpected inner transaction shape or destination")
             block = None
         elif block is not None:

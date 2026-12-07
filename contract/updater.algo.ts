@@ -1,5 +1,5 @@
 import {
-  arc4, abimethod, baremethod, contract, Contract, Global, GlobalState, Txn,
+  arc4, abimethod, contract, Contract, Global, GlobalState, Txn, gtxn,
   Bytes, bytes, uint64, urange, op, assert, emit, Account, BigUint, itxn,
 } from '@algorandfoundation/algorand-typescript'
 
@@ -11,7 +11,7 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 11, stateTotals: { globalBytes: 24, globalUints: 5, localBytes: 4, localUints: 2 } })
+@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 6, localBytes: 0, localUints: 0 } })
 export class Updater extends Contract {
   seats = GlobalState<uint64>({ key: 'seats' })
   guardian = GlobalState<bytes>({ key: 'guardian' })
@@ -21,6 +21,7 @@ export class Updater extends Contract {
   consent = GlobalState<bytes>({ key: 'consent' })
   releases = GlobalState<uint64>({ key: 'releases' })
 
+  delegationRegistry = GlobalState<uint64>({ key: 'delegation' })
   registry = GlobalState<uint64>({ key: 'registry' })
 
   approvalProgram(): boolean {
@@ -30,28 +31,33 @@ export class Updater extends Contract {
     if (n > 0) {
       const selector = Txn.applicationArgs(0)
       let expected: uint64 = 3 // create, removeRelease, replaceAdmins, rotateGuardian
-      if (selector.equals(arc4.methodSelector(Updater.prototype.gate))) expected = 5
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
+      if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
       else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
-               selector.equals(arc4.methodSelector(Updater.prototype.cancel))) expected = 1
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 7
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 9
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.create))) expected = 4
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.pause))) expected = 1
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 8
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 10
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.create))) expected = 5
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
       assert(n === expected, 'wrong argument count')
     }
     return super.approvalProgram()
   }
 
   @abimethod({ onCreate: 'require' })
-  create(admins: Roster, guardian: arc4.Address, registry: uint64): void {
+  create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 5 &&
-      Txn.localNumByteSlice === 4 && Txn.localNumUint === 2, 'invalid schema')
+    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+      Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
     }
+    const [approval, exists] = op.AppParams.appApprovalProgram(delegation)
+    const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
+    assert(delegation !== 0 && exists && hasClear &&
+      Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+      Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
+    this.delegationRegistry.value = delegation
     this.registry.value = registry
     this.guardian.value = guardian.bytes
     this.consent.value = Txn.txId
@@ -179,11 +185,6 @@ export class Updater extends Contract {
     }
   }
 
-  @baremethod({ allowActions: ['OptIn', 'CloseOut'] })
-  membership(): void {
-    assert(Txn.numAppArgs === 0, 'unexpected membership arguments')
-  }
-
   private approval(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): bytes {
     assert(this.cycle.value % 2 === 0, 'paused')
     assert(until > Global.round && until <= Global.round + 60000, 'invalid expiry')
@@ -194,35 +195,55 @@ export class Updater extends Contract {
     return approval
   }
 
-  // Account bytes in ascending unsigned order. Every additional native account
-  // must explicitly delegate this exact membership and signer before booking.
-  private weight(members: bytes, delegated: boolean): uint64 {
+  private weight(members: bytes): uint64 {
     assert(members.length !== 0 && members.length % 32 === 0, 'invalid membership')
-    const delegation = Txn.sender.bytes.concat(op.sha256(members))
     let previous: bytes = Bytes('')
     let total: uint64 = 0
-    let hasOwner = false
     for (const i of urange(members.length / 32)) {
       budget(350)
       const member = op.extract(members, i * 32, 32)
       assert(i === 0 || BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
       previous = member
-      const account = Account(member)
-      if (account === Txn.sender) hasOwner = true
-      else if (delegated) {
-        const [grant, exists] = op.AppLocal.getExBytes(account, 0, Bytes('delegate'))
-        assert(exists && grant.equals(delegation), 'missing member delegation')
-      }
-      const [balance, online] = op.VoterParams.voterBalance(account)
+      const [balance, online] = op.VoterParams.voterBalance(Account(member))
       if (online) total += balance
     }
-    assert(!delegated || hasOwner, 'signer outside membership')
     return stakeUnits(total, op.onlineStake())
   }
 
-  @abimethod()
-  delegate(owner: arc4.Address, scope: bytes<32>): void {
-    op.AppLocal.put(Txn.sender, Bytes('delegate'), owner.bytes.concat(scope))
+  private scope(key: bytes): bytes {
+    return op.sha256(Bytes('NodeUp/v1').concat(op.itob(Global.currentApplicationId.id)).concat(key))
+  }
+
+  private requireGrant(id: bytes, owner: bytes, scope: bytes, until: uint64): void {
+    const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
+      appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
+    assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
+      reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
+      reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
+      op.getByte(reply,108) === 1, 'invalid delegation')
+  }
+
+  private nativeGrants(members: bytes, grants: bytes, until: uint64): bytes {
+    assert(members.length > 0 && members.length % 32 === 0 && members.length === grants.length)
+    const key = Bytes('n').concat(op.sha256(members))
+    const scope = this.scope(key)
+    for (const i of urange(members.length / 32)) {
+      this.requireGrant(op.extract(grants,i*32,32),op.extract(members,i*32,32),scope,until)
+    }
+    return key
+  }
+
+  // A new scoped permit pays for its box. Updating the same scope reuses it.
+  private writePermit(key: bytes, value: bytes): void {
+    const [oldSize, exists] = op.Box.length(key)
+    if (!exists) {
+      assert(Txn.groupIndex > 0)
+      const deposit = gtxn.PaymentTxn(Txn.groupIndex - 1)
+      assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
+        deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
+        deposit.amount === 2500 + 400 * (key.length + value.length), 'missing permit storage deposit')
+    } else assert(oldSize === value.length)
+    op.Box.put(key,value)
   }
 
   // The receipt survives close-out/clear. Replacing a future booking returns
@@ -247,25 +268,13 @@ export class Updater extends Contract {
     return op.sha256(members).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight))
   }
 
-  private native(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, requested: uint64): void {
-    const approval = this.approval(target, approvalId, consent, until)
-    const permit = this.window(Txn.sender.bytes, members, this.weight(members, true), requested, target)
-    op.AppLocal.put(Txn.sender, Bytes('permit'), permit)
-    op.AppLocal.put(Txn.sender, Bytes('target'), target)
-    op.AppLocal.put(Txn.sender, Bytes('approval'), approval)
-    op.AppLocal.put(Txn.sender, Bytes('until'), until)
-    op.AppLocal.put(Txn.sender, Bytes('cycle'), this.cycle.value)
+  @abimethod()
+  bookNative(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, grants: bytes, requested: uint64): void {
+    const approval = this.approval(target,approvalId,consent,until)
+    const key = this.nativeGrants(members,grants,until)
+    const permit = this.window(key,members,this.weight(members),requested,target)
+    this.writePermit(key,target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(Txn.sender.bytes).concat(grants))
     emit('GateOpened', Txn.sender, target, until, this.cycle.value)
-  }
-
-  @abimethod()
-  gate(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): void {
-    this.native(target, approvalId, consent, until, Txn.sender.bytes, 0)
-  }
-
-  @abimethod()
-  bookNative(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, requested: uint64): void {
-    this.native(target, approvalId, consent, until, members, requested)
   }
 
   private registryRead(selector: bytes, validator: uint64): bytes {
@@ -275,15 +284,13 @@ export class Updater extends Contract {
     return reply.slice(4)
   }
 
-  private retiOwner(validator: uint64): void {
+  private retiOwner(validator: uint64): bytes {
     const roles = this.registryRead(arc4.methodSelector('getValidatorOwnerAndManager(uint64)(address,address)'), validator)
-    assert(roles.length === 64 && op.extract(roles, 0, 32).equals(Txn.sender.bytes), 'not reti owner')
+    assert(roles.length === 64, 'invalid reti roles')
+    return roles.slice(0,32)
   }
 
-  @abimethod()
-  bookReti(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, validator: uint64, node: uint64, expected: bytes<24>, requested: uint64): void {
-    const approval = this.approval(target, approvalId, consent, until)
-    this.retiOwner(validator)
+  private retiMembers(validator: uint64, node: uint64, expected: bytes<24>): bytes {
     assert(node >= 1 && node <= 8)
     const assignments = this.registryRead(arc4.methodSelector('getNodePoolAssignments(uint64)((uint64[3])[8])'), validator)
     assert(assignments.length === 192 && op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
@@ -297,16 +304,27 @@ export class Updater extends Contract {
         members = members.slice(0, offset).concat(member).concat(members.slice(offset))
       }
     }
+    return members
+  }
+
+  @abimethod()
+  bookReti(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, validator: uint64, node: uint64, expected: bytes<24>, grant: bytes<32>, requested: uint64): void {
+    const approval = this.approval(target, approvalId, consent, until)
+    const owner = this.retiOwner(validator)
+    const members = this.retiMembers(validator,node,expected)
     const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
-    const permit = this.window(key, members, this.weight(members, false), requested, target)
-    op.Box.put(key, target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(expected).concat(Txn.sender.bytes))
+    this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),until)
+    const permit = this.window(key, members, this.weight(members), requested, target)
+    this.writePermit(key, target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(expected).concat(owner).concat(Txn.sender.bytes).concat(grant))
     emit('RetiGateOpened', validator, node, target, until)
   }
 
   @abimethod()
-  cancelReti(validator: uint64, node: uint64): void {
-    this.retiOwner(validator)
+  cancelReti(validator: uint64, node: uint64, expected: bytes<24>, grant: bytes<32>): void {
+    const owner = this.retiOwner(validator)
+    const members = this.retiMembers(validator,node,expected)
     const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
+    this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
     this.cancelBooking(key)
     op.Box.delete(key)
   }
@@ -321,13 +339,10 @@ export class Updater extends Contract {
   }
 
   @abimethod()
-  cancel(): void {
-    this.cancelBooking(Txn.sender.bytes)
-    op.AppLocal.delete(Txn.sender, Bytes('permit'))
-    op.AppLocal.delete(Txn.sender, Bytes('target'))
-    op.AppLocal.delete(Txn.sender, Bytes('approval'))
-    op.AppLocal.delete(Txn.sender, Bytes('until'))
-    op.AppLocal.delete(Txn.sender, Bytes('cycle'))
+  cancel(members: bytes, grants: bytes): void {
+    const key = this.nativeGrants(members,grants,Global.round)
+    this.cancelBooking(key)
+    op.Box.delete(key)
     emit('GateCancelled', Txn.sender)
   }
 }

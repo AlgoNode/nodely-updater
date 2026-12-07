@@ -30,7 +30,12 @@ api() {
         curl -q --noproxy '*' -fsS --header @- "http://$endpoint$1"
 }
 owner=$(jq -er '.alloc[]|select(.comment=="Validator")|.addr' "$ALGORAND_DATA/genesis.json")
-delegate=$(goal account new | awk '{print $NF}')
+if [[ ${1:-ed25519} == f1 ]]; then
+    algokey pq generate --scheme f1 --keyfile "$lab/delegate.key" >/dev/null
+    delegate=$(algokey pq info --keyfile "$lab/delegate.key" | awk '/Address:/{print $NF}')
+else
+    delegate=$(goal account new | awk '{print $NF}')
+fi
 program=$root/contract/delegation
 goal app create --creator "$owner" --approval-prog "$program/approval.teal" --clear-prog "$program/clear.teal" \
     --global-ints 0 --global-byteslices 0 --local-ints 0 --local-byteslices 0 > "$lab/created"
@@ -109,7 +114,57 @@ reject() {
     echo "PASS refused $1"
 }
 balance() { api "/v2/accounts/$1" | jq -er .amount; }
-scope=$(printf 'native private test' | openssl dgst -sha256 -r | cut -d' ' -f1)
+source "$root/lib/booking.sh"
+source "$root/tests/governance.sh"
+app_state() { api "/v2/applications/$gate"; }
+create_gate() {
+    local second third roster
+    second=$(goal account new | awk '{print $NF}')
+    third=$(goal account new | awk '{print $NF}')
+    roster=$(jq -cn --args '$ARGS.positional' "$owner" "$second" "$third")
+    goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
+        --arg "$roster" --arg "\"$owner\"" --arg 0 --arg "$app" --foreign-app "$app" --fee 10000 \
+        --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
+        --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
+    gate=$(awk '/Created app with app index/{print $NF}' created-gate)
+    gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
+    goal clerk send -f "$owner" -t "$gate_address" -a 200000 >/dev/null
+    goal clerk send -f "$owner" -t "$second" -a 200000 >/dev/null
+    target=$(printf 'private binary' | openssl dgst -sha256 -binary | openssl base64 -A)
+    for voter in "$owner" "$second"; do
+        goal app method --app-id "$gate" --from "$voter" --method "$approve_abi" --arg 1 \
+            --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --fee 10000 >/dev/null
+    done
+    members=$(printf '%s\n' "$owner" | address_hex)
+    nodekey="6e$(unhex "$members" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+    scope=$({ printf NodeUp/v1; unhex "$(word_hex "$gate")$nodekey"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
+}
+book() {
+    local approval binding
+    binding=$(api "/v2/applications/$gate/box?name=b64:$(release_box "$target" | jq -sRr @uri)" | jq -er .value)
+    approval=$(printf '%s' "$binding" | openssl base64 -d -A | head -c 32 | openssl base64 -A)
+    local refs=(--app-account "$owner" --foreign-app "$app" --box "$app,addr:$grant"
+        --box "b64:$(release_box "$target")" --box "b64:$(unhex "$nodekey" | openssl base64 -A)"
+        --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
+    goal app method --app-id "$gate" --from "$grant_delegate" \
+        --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
+        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 \
+        --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
+        --arg 0 "${refs[@]}" --fee 12000 --out book
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+232)))" --out rent
+    cat rent book > booking
+    goal clerk group -i booking -o grouped
+    if [[ -f $lab/delegate.key ]]; then
+        goal clerk split -i grouped -o member.txn
+        for index in 0 1; do
+            algokey pq sign --keyfile "$lab/delegate.key" --txfile "member-$index.txn" --outfile "sig-$index"
+        done
+        cat sig-0 sig-1 > signed
+    else
+        goal clerk sign -i grouped -o signed
+    fi
+}
+create_gate
 make_request 0 "$delegate" 900 "$scope"
 fund
 grant=$d
@@ -135,6 +190,13 @@ mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
 grant_delegate=$delegate; grant_storage=$storage
 echo "PASS historical PAY and three D signatures; registry MBR increased by $storage microAlgos"
+book
+goal clerk rawsend -f signed > booked
+bookid=$(awk '/^Raw transaction ID /{id=$4}END{print id}' booked)
+api "/v2/transactions/pending/$bookid" > booking.json
+inner=$(jq '[..|objects|."inner-txns"? // empty|length]|add // 0' booking.json)
+if [[ -f $lab/delegate.key ]]; then jq -e '.txn.pqsig.sch=="ZjE="' booking.json >/dev/null; fi
+echo "PASS ${1:-ed25519} delegate booked scoped native permit through pinned registry with $inner inner transactions"
 make_request 1 "$owner" 900 "$granthex"
 fund
 group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
@@ -142,6 +204,8 @@ goal clerk rawsend -f signed >/dev/null
 goal app call --from "$owner" --app-id "$app" --app-arg str:grant --app-arg "addr:$grant" --box "addr:$grant" --out check
 goal clerk sign -i check -o signed
 reject 'revoked grant lookup'
+book
+reject 'booking with revoked grant'
 # Refund D into existence and resubmit the original proof with fresh validity.
 cp grant-fixture/* .
 d=$grant; delegate=$grant_delegate; storage=$grant_storage
