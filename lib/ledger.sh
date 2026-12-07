@@ -7,6 +7,10 @@ api() {
     status=$(printf 'X-Algo-API-Token: %s\n' "$token" | curl -q --silent --show-error --noproxy '*' \
         --proto '=http' --max-time 12 --max-filesize 8388608 --header @- -o "$out" -w '%{http_code}' "$endpoint$route")
     check_api_response "$status" "$route" "$out" "${3:-}"
+    # Algod 5.1.1 serializes an empty participation inventory as JSON null.
+    if [[ $route == /v2/participation ]] && jq -se 'length==1 and .[0]==null' "$out" >/dev/null; then
+        printf '[]\n' > "$out"
+    fi
 }
 public_api() {
     local route=$1 out=$2 status
