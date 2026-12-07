@@ -52,3 +52,13 @@ PASS revoked check public=False
 PASS revoked check public=True
 PASS revoked scheduler-preflight public=False
 PASS revoked scheduler-preflight public=True
+
+Private Réti fixture with upstream getter signatures, ed25519
+PASS current Réti owner delegated node booking to manager
+PASS refused grant from manager after Réti owner transfer
+PASS refused Réti booking after pool reassignment
+
+Private Réti fixture with upstream getter signatures, f1
+PASS current Réti owner delegated node booking to manager
+PASS refused grant from manager after Réti owner transfer
+PASS refused Réti booking after pool reassignment
