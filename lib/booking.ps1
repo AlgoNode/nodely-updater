@@ -31,19 +31,59 @@ function Get-BookingBox($App,[string]$Key,$Tip,[string]$PublicEndpoint) {
     if ((Get-UInt $box.round) -ne $Tip.round) { $Tip.retry=$true; return '' }
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
-function Get-RetiConsent($Tip,$Registry,$Cycle,[string]$PublicEndpoint) {
-    $key='72'+'{0:x16}{1:x16}' -f [uint64]$cfg.reti_validator,[uint64]$cfg.reti_node
+function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,[string]$PublicEndpoint) {
+    [Array]::Sort($Members,[StringComparer]::Ordinal)
+    $memberHash=Get-ScopeHash $Members
+    $subjects=$Members
+    $suffix=''
+    $slots=''
+    if ($cfg.reti_validator) {
+        $reti=$Globals['cmVnaXN0cnk=']
+        Assert-That ($reti.type -eq 2 -and (Get-UInt $reti.uint) -gt 0) 'Invalid Reti registry'
+        $key='72'+('{0:x16}{1:x16}' -f [uint64]$cfg.reti_validator,[uint64]$cfg.reti_node)
+        $roles=Get-BookingBox $reti.uint ('76'+('{0:x16}' -f [uint64]$cfg.reti_validator)) $Tip $PublicEndpoint
+        if ($Tip.retry) { return }
+        Assert-That ($roles.Length -ge 464 -and $roles.Substring(0,16) -ceq ('{0:x16}' -f [uint64]$cfg.reti_validator)) 'Invalid Reti registry record'
+        $slots=$roles.Substring($roles.Length-384+48*($cfg.reti_node-1),48)
+        $subjects=@($roles.Substring(16,64))
+        $suffix=$slots+$memberHash
+        $expected=576
+        $offset=448
+    } else {
+        $key='6e'+$memberHash
+        $expected=400+64*$Members.Count
+        $offset=336
+    }
     $raw=Get-BookingBox $cfg.app_id $key $Tip $PublicEndpoint
-    if (!$raw) { return }
-    Assert-That ($raw.Length -eq 448) 'Malformed Reti consent'
-    $record=Get-BookingBox $Registry ('76'+'{0:x16}' -f [uint64]$cfg.reti_validator) $Tip $PublicEndpoint
     if ($Tip.retry) { return }
-    Assert-That ($record.Length -ge 464 -and $record.Substring(0,16) -ceq ('{0:x16}' -f [uint64]$cfg.reti_validator)) 'Invalid Reti registry record'
-    $offset=$record.Length-384+48*($cfg.reti_node-1)
-    if ($record.Substring($offset,48) -cne $raw.Substring(336,48) -or $record.Substring(16,64) -cne $raw.Substring(384,64)) { return }
+    $delegate=''
+    if ($raw) {
+        Assert-That ($raw.Length -eq $expected) 'Malformed delegated permit'
+        if ($slots -and ($slots -cne $raw.Substring(336,48) -or $subjects[0] -cne $raw.Substring(384,64))) { return }
+        $delegate=$raw.Substring($offset,64)
+        $ids=$raw.Substring($offset+64)
+    } else {
+        if ($Action -ne 'scheduler-preflight') { return }
+        $ids=($cfg.delegation_grants -join '')
+        if ($ids.Length -ne 64*$subjects.Count -or $ids -cnotmatch '\A[0-9a-f]+\z') { return }
+    }
+    $scope=Get-ProgramDigest ([Convert]::ToBase64String((ConvertFrom-Hex ('4e6f646555702f7631'+('{0:x16}' -f [uint64]$cfg.app_id)+$key+$suffix))))
+    $summary=''
+    for ($i=0;$i -lt $subjects.Count;$i++) {
+        $id=$ids.Substring(64*$i,64)
+        $record=Get-BookingBox $Registry $id $Tip $PublicEndpoint
+        if ($record.Length -ne 210 -or $record.Substring(0,64) -cne $subjects[$i] -or
+            $record.Substring(128,64) -cne $scope -or $record.Substring(208) -cne '01' -or
+            [Convert]::ToUInt64($record.Substring(192,16),16) -lt $Tip.round) { return }
+        if (!$delegate) { $delegate=$record.Substring(64,64) }
+        if ($delegate -cne $record.Substring(64,64)) { return }
+        $summary+=$id+$record
+    }
+    $Tip.enrolled=@("$key $delegate $summary")
+    if (!$raw) { return }
     $expiry=[Convert]::ToUInt64($raw.Substring(192,16),16)
     if ($expiry -lt $Tip.round -or $Cycle%2 -or $Cycle -ne [Convert]::ToUInt64($raw.Substring(208,16),16)) { return }
-    return @{owner="reti-$($cfg.reti_validator)-$($cfg.reti_node)-$($raw.Substring(384,64))-$($raw.Substring(336,48))";target=$raw.Substring(0,64);binding=$raw.Substring(64,128);expiry=$expiry;permit=$raw.Substring(224,112)}
+    return @{owner="$key-$delegate-$summary";target=$raw.Substring(0,64);binding=$raw.Substring(64,128);expiry=$expiry;permit=$raw.Substring(224,112)}
 }
 function Test-BookingWindow($Gate,[long]$Now) {
     foreach ($w in $Gate.windows) {
