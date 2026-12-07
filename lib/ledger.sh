@@ -58,20 +58,37 @@ read_synced_round() {
     probe_round api
     [[ -z $sync_problem ]] || die "$sync_problem"
 }
-# Read the effective gates from one source, bracketed by status reads at the same round.
-read_gates() {
-    local ledger_reader=$1 acct registration field encoded code last statefile cycle
-    stable_snapshot=false
-    "$ledger_reader" "/v2/applications/$app" "$tmp/app"
-    jq --argjson r "$round" '
+participation_candidates() {
+    jq -se --argjson r "$round" '
       def uint: type=="number" and .>=0 and floor==.;
+      select(length==1) | .[0] |
       if type!="array" or any(.[]; (.address|test("^[A-Z2-7]{58}\\z")|not) or
         ([.key."vote-first-valid",.key."vote-last-valid", (."effective-first-valid"//0),(."effective-last-valid"//0)] | all(.[];uint)|not))
       then error("invalid participation response") else
         map(select(.key."vote-first-valid"<=$r and .key."vote-last-valid">=$r
           and (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)) |
         group_by(.address) | map({key:.[0].address, value:map(.key | [."vote-participation-key",."selection-participation-key"])}) |
-        from_entries end' "$tmp/keys" > "$tmp/candidates"
+        from_entries end' "$1"
+}
+account_registration() {
+    jq -ce --arg addr "$2" '
+          def uint: type=="number" and .>=0 and floor==.;
+          def pubkey: type=="string" and test("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\\z") and .!=("A"*43+"=");
+          select(.address==$addr and (.round|uint)) |
+          .participation | if .==null then [] else
+            [."vote-participation-key",."selection-participation-key",."vote-first-valid",."vote-last-valid"] |
+            select((.[0:2]|all(.[];pubkey)) and (.[2:]|all(.[];uint))) end' "$1"
+}
+registration_matches() {
+    jq -e --arg a "$2" --argjson r "$round" --argjson reg "$3" \
+        '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]?; .==$reg[0:2])' "$1" >/dev/null
+}
+# Read the effective gates from one source, bracketed by status reads at the same round.
+read_gates() {
+    local ledger_reader=$1 acct registration field encoded code last statefile cycle
+    stable_snapshot=false
+    "$ledger_reader" "/v2/applications/$app" "$tmp/app"
+    participation_candidates "$tmp/keys" > "$tmp/candidates"
     jq -r 'keys[]' "$tmp/candidates" > "$tmp/accounts"
     # Fetch all responses inside the round bracket before processing them.
     while IFS= read -r acct; do
@@ -99,13 +116,7 @@ read_gates() {
     : > "$tmp/pending"; : > "$tmp/members"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
-        registration=$(jq -ce --arg addr "$acct" '
-          def uint: type=="number" and .>=0 and floor==.;
-          def pubkey: type=="string" and test("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\\z") and .!=("A"*43+"=");
-          select(.address==$addr and (.round|uint)) |
-          .participation | if .==null then [] else
-            [."vote-participation-key",."selection-participation-key",."vote-first-valid",."vote-last-valid"] |
-            select((.[0:2]|all(.[];pubkey)) and (.[2:]|all(.[];uint))) end' "$tmp/account-$acct") || die "invalid ledger participation"
+        registration=$(account_registration "$tmp/account-$acct" "$acct") || die "invalid ledger participation"
         [[ $(jq -er .round "$tmp/account-$acct") == "$round" ]] || return 0
         printf '%s\t%s\n' "$acct" "$registration" >> "$tmp/registrations"
         statefile="$tmp/state-$acct"
@@ -118,7 +129,7 @@ read_gates() {
               {round, "app-local-state":$matches[0]}' "$tmp/account-$acct" > "$tmp/local" || die "invalid public account state"
             statefile="$tmp/local"
         fi
-        if jq -e --arg a "$acct" --argjson r "$round" --argjson reg "$registration"             '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]; .==$reg[0:2])' "$tmp/candidates" >/dev/null; then
+        if registration_matches "$tmp/candidates" "$acct" "$registration"; then
             local balance
             balance=$(jq -er 'if .status=="Offline" then 0 elif .status=="Online" then .amount else error("invalid participation status") end |
                select(type=="number" and floor==. and .>=0 and .<=9007199254740991)' "$tmp/account-$acct") || die "invalid participating balance"

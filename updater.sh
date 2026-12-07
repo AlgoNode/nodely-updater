@@ -83,11 +83,20 @@ trap 'exit 143' TERM
 tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
+    echo '       updater.sh select-node'
     echo '       dry-upgrade.sh /absolute/path/to/node.json'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node) shift;; *) usage >&2; exit 2;; esac
+
+if [[ $action == select-node ]]; then
+    [[ $# == 0 ]] || die 'select-node takes no arguments'
+    # shellcheck source=lib/discovery.sh
+    source "$root/lib/discovery.sh"
+    select_node
+    exit 0
+fi
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
@@ -227,7 +236,7 @@ fi
 health_timeout=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config") || die "health_timeout must be 1 to 86400 seconds"
 
 layout() {
-    local net listeners fd inodes
+    local net
     refuse_container "$data"
     [[ -r $data/algod.pid ]] || die "no readable algod.pid for $data"
     pid=$(cat "$data/algod.pid")
@@ -240,20 +249,12 @@ layout() {
     net=$(cat "$data/algod.net"); port=${net##*:}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "invalid algod port"
     [[ $port == "$configured_port" || $(jq -r '.follow_algod_port // false' "$config") == true ]] || die "port changed"
+    verify_api_listener "$pid" "$port"
     if [[ $os == Linux ]]; then
-        local tables=(/proc/net/tcp); [[ ! -e /proc/net/tcp6 ]] || tables+=(/proc/net/tcp6)
-        inodes=$(awk -v port="$(printf '%04X' "$port")" '$4=="0A" && substr($2,length($2)-3)==port {print $10}' "${tables[@]}")
-        [[ -n $inodes ]] || die "no listening socket"
-        # Read all descriptor links in one process. A disappearing non-listening FD is harmless.
-        listeners=$(readlink /proc/"$pid"/fd/* || :)
-        for fd in $inodes; do grep -Fxq "socket:[$fd]" <<< "$listeners" || die "API port ownership mismatch"; done
         if [[ $controller == systemd || $controller == nodekit ]]; then
             [[ $(systemctl show "$unit" -p MainPID --value) == "$pid" ]] || die "systemd PID mismatch"
         fi
     else
-        # Apple's lsof emits descriptor records even when only PID fields are requested.
-        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fp | awk '/^p[0-9]+$/' | sort -u)
-        [[ $listeners == "p$pid" ]] || die "API port ownership mismatch"
         if [[ $controller == launchd || $controller == nodekit ]]; then
             local job=$label; [[ $controller != nodekit ]] || job=com.algorand.algod
             launchctl print "system/$job" | grep -E "^[[:space:]]*pid = ${pid}[[:space:]]*$" >/dev/null || die "launchd PID mismatch"

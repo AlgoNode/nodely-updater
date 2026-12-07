@@ -8,6 +8,7 @@ bash tests/deb-service-scope.sh
 bash tests/failures.sh
 bash tests/key-rotation.sh
 bash tests/sources.sh
+bash tests/discovery.sh
 bash tests/configure.sh
 bash tests/gates.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
