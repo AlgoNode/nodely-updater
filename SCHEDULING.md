@@ -2,12 +2,16 @@
 
 Run one scheduler per installation. The interpreter, scripts, release whitelist, configuration, node manager and all their parent directories must be writable only by trusted administrators or the dedicated installation owner. A privileged scheduled job must use an administrator-owned copy of NodeKit. Use absolute paths throughout. Keep the local admin token inside the node data directory. Restrict its read access to the scheduled identity.
 
+With an existing NodeUp configuration, omit its path at registration. Discovery lists local `algod` processes, data directories, and participation accounts. It selects the sole running node, or the sole node with a current online registration matching its local voting and selection keys. If multiple nodes remain plausible, choose a numbered profile. A stopped node is ineligible. An inaccessible or stale participation snapshot cannot break a tie. Byte-identical profile copies count once. Distinct profiles for the selected daemon require a choice. Registration saves the selected path for subsequent polls.
+
+On Unix, save profiles in `/etc/nodely-updater/` or `~/.config/nodely-updater/` (also honors `XDG_CONFIG_HOME`). On native Windows use `%ProgramData%\Nodely Updater\`. Discovery also checks the working directory, the updater directory and directories next to the running node. If the node lacks a deployment profile, generate one with `configure` using the displayed data directory and your deployment details. An explicit configuration path still works for custom locations. On Unix, `updater.sh select-node` shows the selection without registering a job.
+
 ## Linux and WSL with systemd
 
 For a packaged or FUNC service, provision the files as root. The following commands assume /opt and /etc already contain the scripts and validated configuration from the quick start.
 
 ```sh
-sudo /opt/nodely-updater/install-scheduler.sh /etc/nodely-updater/node.json
+sudo /opt/nodely-updater/install-scheduler.sh
 systemctl list-timers nodely-updater.timer
 journalctl -u nodely-updater.service -n 40
 ```
@@ -33,7 +37,7 @@ Use the installed distribution name from `wsl.exe --list --quiet`. For a standal
 For continuous participation, use the registration script from an elevated PowerShell session under the Windows account that owns the distro. Keep the Linux helper in `examples/windows/wsl-apply.sh` under the updater’s installation root.
 
 ```powershell
-.\examples\windows\register-wsl.ps1 -Distribution Ubuntu -LinuxUser root -Updater /opt/nodely-updater/updater.sh -Config /etc/nodely-updater/node.json -LogFile /var/log/nodely-updater.log
+.\examples\windows\register-wsl.ps1 -Distribution Ubuntu -LinuxUser root -Updater /opt/nodely-updater/updater.sh -LogFile /var/log/nodely-updater.log
 ```
 
 The script registers a five-minute update task and a second task that keeps a foreground WSL client open as the Linux user `nobody`. The latter starts at registration and Windows startup. Use `wsl.exe --list --running` from Windows to check the distro without waking it. On the Windows 11 acceptance host the standalone validator kept its PID and advanced 27 rounds after its scheduled no-op and 70 seconds without interactive clients. [Windows acceptance results](tests/results/windows-x64-2026-12-05.txt)
@@ -45,12 +49,11 @@ Use [the launchd template](examples/launchd/org.nodely.updater.plist). Apple Sil
 For FUNC use the system Bash and root-owned scripts and utilities. Ensure jq is available on the configured PATH. Keep user-owned Homebrew directories out of a root job's PATH. Use a system LaunchDaemon. For Homebrew packages add its bin directory to PATH, and run the LaunchDaemon with `UserName` set to the Homebrew owner, set `HOME` to that account's actual home, and give it writable log and private state paths. With the launchd controller, grant that account passwordless sudo for `/bin/launchctl bootout system/LABEL` and `/bin/launchctl bootstrap system /Library/LaunchDaemons/LABEL.plist`, using the actual node service label. With NodeKit, verify its service commands can run noninteractively as that account. Scope any sudo permission to its specific launchctl service operations.
 
 ```sh
-plutil -lint org.nodely.updater.plist
-sudo /opt/nodely-updater/examples/launchd/register.sh /absolute/root-owned/path/org.nodely.updater.plist
+sudo /opt/nodely-updater/examples/launchd/register.sh
 sudo launchctl print system/org.nodely.updater
 ```
 
-The registration helper checks the prepared plist's updater, configuration and execution account. A Homebrew autoupdate job configured to upgrade packages blocks registration. A metadata-only update job passes. Use `--force` to register despite an overlapping automatic upgrade. The runtime conflict check remains active.
+The helper creates the job from the template and selected profile, or reuses the installed job if it targets that profile. To supply custom execution settings, pass an absolute path to a prepared root-owned plist. The helper checks the updater, configuration and execution account. A Homebrew autoupdate job configured to upgrade packages blocks registration. A metadata-only update job passes. Use `--force` to register despite an overlapping automatic upgrade. The runtime conflict check remains active.
 
 Keep `AbandonProcessGroup` enabled when using the `goal` controller so launchd leaves the restarted daemon running. The example triggers at load and every five minutes. The updater waits a stable host-specific interval of up to 290 seconds before polling. launchd coalesces missed calendar triggers on wake. Check the configured log for the result. Provision the log file with the scheduled user's ownership and enable local log rotation. The physical Mac acceptance run observed two consecutive system LaunchDaemon polls 300 seconds apart. [Host results](tests/results/macos-arm64-2026-12-06.md) [Apple scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
 
@@ -75,7 +78,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Configuration check failed' }
 $json | Set-Content -Encoding UTF8 -LiteralPath $config
 & powershell.exe -NoProfile -File "$scripts\updater.ps1" check $config
 if ($LASTEXITCODE -ne 0) { throw 'Updater check failed' }
-.\examples\windows\register.ps1 -Updater "$scripts\updater.ps1" -Config $config
+.\examples\windows\register.ps1 -Updater "$scripts\updater.ps1"
 Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater'
 ```
 
