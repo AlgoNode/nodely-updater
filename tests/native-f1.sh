@@ -59,10 +59,12 @@ submit() {
         (.txn.pqsig.pk|length)>0 and (.txn.pqsig.sig|length)>0 and
         (.txn | has("lsig") or has("sig") or has("msig") | not)' "$lab/confirmed.json" >/dev/null
 }
+source "$root/tests/private-grants.sh"
+delegation=$(private_registry "$parent")
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
-goal app method --create --from "$creator" --method 'create(address[],address,uint64)void' \
-    --arg "$roster" --arg "\"$validator\"" --arg 0 --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 5 --local-ints 2 --local-byteslices 4 \
+goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
+    --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 6 --local-ints 0 --local-byteslices 0 \
     --fee "$((fee+10000))" --out "$unsigned"
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
@@ -111,24 +113,71 @@ vote() {
     local who=$1 sig=$2 sequence=$3; shift 3
     method "$lab/$who.key" "${!who}" "$sig" --arg "$sequence" "$@"
 }
-gate() { method "$lab/validator.key" "$1" "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900; }
+native_abi='bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void'
+membership=$(printf '%s\n' "$parent" "$validator" | address_hex | LC_ALL=C sort | tr -d '\n')
+node_key="6e$(unhex "$membership" | delegation_digest)"
+scope=$(private_scope "$node_key")
+encoded_members=$(unhex "$membership" | openssl base64 -A | jq -Rs .)
+# Create independent scopes for the two delegates before the parent rekeys.
+# Each delegate must have a grant from BOTH matched parents.
+for signer in "$validator" "$parent"; do
+    ids=''
+    while IFS= read -r hex; do
+        a=$(delegation_address "$hex"); key=''
+        if [[ $a == "$validator" ]]; then key=$lab/validator.key; fi
+        grant=$(private_grant "$a" "$signer" "$scope" "$key")
+        ids+=$(delegation_key "$grant")
+        printf '%s\n' "$grant" >> "$lab/grants-$signer"
+    done < <(printf '%s\n' "$parent" "$validator" | address_hex | LC_ALL=C sort)
+    unhex "$ids" | openssl base64 -A | jq -Rs . > "$lab/ids-$signer"
+done
+signed_booking() {
+    local sender=$1 operation=$2 expected=$3; shift 3
+    local id refs=(--access --foreign-app "$delegation" --app-account "$parent" --app-account "$validator"
+        --box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
+    while IFS= read -r id; do refs+=(--box "$delegation,addr:$id"); done < "$lab/grants-$sender"
+    local args=(--arg "$encoded_members" --arg "$(cat "$lab/ids-$sender")")
+    if [[ $operation == cancel ]]; then
+        goal app method --app-id "$app" --from "$sender" --method 'cancel(byte[],byte[])void' "${args[@]}" "${refs[@]}" --fee 20000 --out "$unsigned"
+        submit "$lab/validator.key"
+        return
+    fi
+    goal app method --app-id "$app" --from "$sender" --method "$native_abi" --arg "$target_arg" --arg "$1" --arg "$2" --arg "$3" \
+        "${args[@]}" --arg 0 "${refs[@]}" --box "b64:$(release_box "${target#b64:}")" --fee 20000 "${@:4}" --out "$lab/booking-call" || return 1
+    goal clerk send -f "$sender" -t "$app_address" -a "$((2500+400*(33+264)))" --fee "$fee" --out "$lab/rent" || return 1
+    cat "$lab/rent" "$lab/booking-call" > "$lab/ungrouped"
+    goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
+    goal clerk split -i "$lab/group" -o "$lab/member.txn" >/dev/null || return 1
+    for i in 0 1; do algokey pq sign -k "$lab/validator.key" -t "$lab/member-$i.txn" -o "$lab/sig-$i" || return 1; done
+    cat "$lab/sig-0" "$lab/sig-1" > "$signed"
+    if [[ $expected == refused ]]; then
+        if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then return 1; fi
+        grep -Eiq 'logic eval error' "$lab/rejected"
+    else
+        goal clerk rawsend -f "$signed" > "$lab/submission" || return 1
+        id=$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/submission")
+        api "/v2/transactions/pending/$id" > "$lab/confirmed.json"
+        jq -e '."confirmed-round">0 and .txn.pqsig.sch=="ZjE="' "$lab/confirmed.json" >/dev/null
+    fi
+}
+gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 900; }
 reject "$lab/validator.key" "$validator" optin --rekey-to "$third"
 reject "$lab/validator.key" "$validator" optin --app-arg str:unused
 reject "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
-app_tx "$lab/validator.key" "$validator" optin
+reject "$lab/validator.key" "$validator" optin
 selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
 reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector 'pause()void')" --app-arg str:surplus
 reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$target_arg" --arg "$(consent_arg)" --arg 900
+signed_booking "$validator" book refused "$target_arg" "$(consent_arg)" 900
 vote creator 'withdrawVote(uint64)void' 1
 vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900 --rekey-to "$third"
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 0
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 80000
+signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
+signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 0
+signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 80000
 gate "$validator"
 poll 'Approved daemon already installed'
 reject "$lab/admin.key" "$admin" method --method 'pause()void' --rekey-to "$third"
@@ -137,12 +186,12 @@ reject "$lab/creator.key" "$creator" update --approval-prog "$root/contract/appr
 pre_pause=$(consent_arg)
 method "$lab/admin.key" "$admin" 'pause()void'
 poll 'No currently authorized release'
-method "$lab/validator.key" "$validator" 'cancel()void'
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg 900
+signed_booking "$validator" cancel accepted
+signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 900
 reject "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
 vote creator 'resume(uint64)void' 3
 vote third 'resume(uint64)void' 3
-reject "$lab/validator.key" "$validator" method --method "$gate_abi" --arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$pre_pause" --arg 900
+signed_booking "$validator" book refused "$(approval_arg "$target")" "$pre_pause" 900
 gate "$validator"
 method "$lab/validator.key" "$validator" 'pause()void'
 vote admin 'resume(uint64)void' 5
@@ -150,12 +199,12 @@ vote third 'resume(uint64)void' 5
 poll 'No currently authorized release'
 gate "$validator"
 poll 'Approved daemon already installed'
-app_tx "$lab/validator.key" "$validator" closeout
+signed_booking "$validator" cancel accepted
 poll 'No currently authorized release'
 
 # A previously rekeyed account authorizes a gate under its original address.
 goal clerk send -f "$parent" -t "$parent" -a 0 --rekey-to "$validator" >/dev/null
-app_tx "$lab/validator.key" "$parent" optin
+reject "$lab/validator.key" "$parent" optin
 gate "$parent"
 jq -e '.txn | has("sgnr")' "$lab/confirmed.json" >/dev/null
 poll 'Approved daemon already installed'
@@ -166,11 +215,11 @@ vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
 vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
 vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
-reject "$lab/validator.key" "$parent" method --method "$gate_abi" --arg "$target_arg" --arg "$old_approval" --arg "$(consent_arg)" --arg 900
+signed_booking "$parent" book refused "$old_approval" "$(consent_arg)" 900
 poll 'No currently authorized release'
 gate "$parent"
 poll 'Approved daemon already installed'
-app_tx "$lab/validator.key" "$parent" clear
+signed_booking "$parent" cancel accepted
 poll 'No currently authorized release'
 # Fill the release table before growing the roster to its maximum size.
 # Governance must remain usable with every approval slot occupied.
