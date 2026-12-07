@@ -249,12 +249,13 @@ public class RangeFixture : HttpMessageHandler {
         $view=$vector
         if ($secondView -and $PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) { $view=$secondView }
         if ($Route -like '/v2/blocks/*/hash') { return @{blockHash=$hash} }
-        if ($Route.StartsWith('/v2/applications/1/box?name=b64:')) {
-            $name=[uri]::UnescapeDataString($Route.Split(':')[-1])
-            $raw=[Convert]::FromBase64String($name)
-            $key=[Convert]::ToBase64String($raw,1,32)
-            $entry=@($view.approved | Where-Object key -ceq $key)[0]
-            if ($entry) { return @{round=$r;name=$name;value=$entry.value.bytes} }
+        if ($Route -cmatch '^/v2/applications/([0-9]+)/box\?name=b64:(.+)$') {
+            $id=[int]$Matches[1]
+            $name=[uri]::UnescapeDataString($Matches[2])
+            $boxes=$view.boxes
+            if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1] -and $secondFault -in 'expiry','revoked') { $boxes=$view.faultBoxes.$secondFault }
+            $entry=@($boxes | Where-Object { $_.app -eq $id -and $_.name -ceq $name })[0]
+            if ($entry) { return @{round=$r;name=$name;value=$entry.value} }
             return $null
         }
         switch -Wildcard ($Route) {
@@ -266,24 +267,17 @@ public class RangeFixture : HttpMessageHandler {
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' {
                 $addr=$Route.Split('/')[3].Split('?')[0]
-                $localInfo=$view.accounts.$addr
-                if ($Route -like "*/applications/1") { Assert-That (!$PublicEndpoint) 'Public subresource requested'; return $localInfo }
-                Assert-That (!$PublicEndpoint -or $Route -eq "/v2/accounts/$addr") 'Unsupported public subresource'
-                $info=@{address=$addr;round=$r;amount=500000;status=$accountStatus;participation=$view.registration;'apps-local-state'=@($localInfo.'app-local-state');'total-apps-opted-in'=1}
+                Assert-That (!$PublicEndpoint -or $Route -ceq "/v2/accounts/${addr}?exclude=all") 'Unsupported public subresource'
+                $info=@{address=$addr;round=$r;amount=500000;status=$accountStatus}
+                if ($view.accounts.$addr) { $info.participation=$view.registration }
                 if ($view.accountStatus) { $info.status=$view.accountStatus }
-                if ($accountStatus -eq 'Offline') {
+                if ($accountStatus -eq 'Offline' -and $view.accounts.$addr) {
                     foreach ($field in $suspended.PSObject.Properties) { $info[$field.Name]=$field.Value }
                 }
-                if (!$localInfo.'app-local-state') { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
                 if ($PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) {
                     switch ($secondFault) {
                         'future' { $info.round++ }
-                        'expiry' {
-                            $info=$info | ConvertTo-Json -Depth 10 | ConvertFrom-Json
-                            ($info.'apps-local-state'[0].'key-value' | Where-Object key -eq 'dW50aWw=').value.uint++
-                        }
-                        'revoked' { $info.'apps-local-state'=@(); $info.'total-apps-opted-in'=0 }
-                        'partial' { $info.'apps-local-state'=@() }
+                        'partial' { $info.Remove('address') }
                     }
                 }
                 return $info
@@ -304,16 +298,19 @@ public class RangeFixture : HttpMessageHandler {
         $Action='scheduler-preflight'
         $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $addr=$vector.keys[0].address
-        $vector.accounts.$addr.'app-local-state'.'key-value'=@()
+        $grant=($vector.boxes | Where-Object role -eq 'grant')
+        $cfg.delegation_grants=@(ConvertTo-Hex ([Convert]::FromBase64String($grant.name)))
+        $vector.boxes=@($grant)
         $gate=Get-Decision
-        Assert-That ($gate.enrolled -ccontains $addr -and !$gate.target) 'Opt-in before booking was missed'
+        Assert-That ($gate.enrolled.Count -eq 1 -and !$gate.target) 'Live scoped grant before booking was missed'
         $cfg.mainnet_recovery=$true
         $script:blockAge=300
         $secondFault='revoked'
         try { Expect-Failure { Get-Decision } 'disagree on contract enrollment' }
         finally { $script:blockAge=0; $cfg.mainnet_recovery=$false }
         $vector.accounts=@{}
-        Assert-That (!(Get-Decision).enrolled.Count) 'Missing app opt-in accepted'
+        Assert-That (!(Get-Decision).enrolled.Count) 'Missing participation registration accepted'
+        $cfg.Remove('delegation_grants')
     }
     foreach ($case in $vectors.cases) {
         $vector=@{}
@@ -356,7 +353,7 @@ public class RangeFixture : HttpMessageHandler {
     foreach ($secondFault in 'offline','round','hash','expiry','revoked','future','partial') {
         $errorPattern=switch ($secondFault) {
             'offline' { 'unavailable' }
-            'partial' { 'Invalid public account state' }
+            'partial' { 'Invalid ledger participation address' }
             { $_ -in 'round','future' } { 'consistent ledger round' }
             default { 'endpoints disagree' }
         }
@@ -374,7 +371,6 @@ public class RangeFixture : HttpMessageHandler {
         $rotated.key.'vote-participation-key'=$rotated.key.'selection-participation-key'
         $vector.keys+=@($rotated)
         $secondView=$vector | ConvertTo-Json -Depth 15 | ConvertFrom-Json
-        $fields=$secondView.accounts.$a.'app-local-state'.'key-value'
         switch ($change) {
             'cycle' { ($secondView.approved | Where-Object key -eq 'Y3ljbGU=').value.uint=2 }
             'registration' { $secondView.registration.'vote-participation-key'=$secondView.registration.'selection-participation-key' }
@@ -382,16 +378,10 @@ public class RangeFixture : HttpMessageHandler {
                 $secondView.accounts | Add-Member -NotePropertyName $b -NotePropertyValue $secondView.accounts.$a
                 $secondView.accounts.PSObject.Properties.Remove($a)
             }
-            'target' {
-                $secondView.approved[0].key=$secondView.approved[0].key -replace '^A','B'
-                ($fields | Where-Object key -eq 'dGFyZ2V0').value.bytes=$secondView.approved[0].key
-            }
-            'binding' {
-                $secondView.approved[0].value.bytes=$secondView.approved[0].value.bytes -replace '^A','B'
-                ($fields | Where-Object key -eq 'YXBwcm92YWw=').value.bytes=$secondView.approved[0].value.bytes
-            }
+            'target' { $secondView.boxes=$secondView.faultBoxes.target }
+            'binding' { $secondView.boxes=$secondView.faultBoxes.binding }
         }
-        $kind=if ($change -eq 'registration') {'registration'} else {'authorization'}
+        $kind=if ($change -in 'registration','account') {'registration'} else {'authorization'}
         if ($change -eq 'cycle') { Expect-Failure { Get-Decision } 'disagree on the governance cycle' }
         else { Expect-Failure { Get-Decision } "disagree on validator $kind" }
     }

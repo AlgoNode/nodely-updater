@@ -22,64 +22,124 @@
     ],
     "approved": [
       {
-        "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "value": {
-          "type": 1,
-          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-        }
-      },
-      {
         "key": "Y3ljbGU=",
         "value": {
           "type": 2,
           "uint": 0
         }
+      },
+      {
+        "key": "ZGVsZWdhdGlvbg==",
+        "value": {
+          "type": 2,
+          "uint": 2
+        }
       }
     ],
     "accounts": {
-      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
-        "round": 10,
-        "app-local-state": {
-          "id": 1,
-          "key-value": [
-            {
-              "key": "dGFyZ2V0",
-              "value": {
-                "type": 1,
-                "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-              }
-            },
-            {
-              "key": "YXBwcm92YWw=",
-              "value": {
-                "type": 1,
-                "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-              }
-            },
-            {
-              "key": "dW50aWw=",
-              "value": {
-                "type": 2,
-                "uint": 15
-              }
-            },
-            {
-              "key": "Y3ljbGU=",
-              "value": {
-                "type": 2,
-                "uint": 0
-              }
-            },
-            {
-              "key": "cGVybWl0",
-              "value": {
-                "type": 1,
-                "bytes": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-              }
-            }
-          ]
-        }
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true
+    },
+    "boxes": [
+      {
+        "app": 1,
+        "role": "permit",
+        "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+        "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+      },
+      {
+        "app": 1,
+        "role": "release",
+        "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      {
+        "app": 2,
+        "role": "grant",
+        "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+        "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
       }
+    ],
+    "faultBoxes": {
+      "expiry": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        }
+      ],
+      "revoked": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQA"
+        }
+      ],
+      "target": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        }
+      ],
+      "binding": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5AAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eQ=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        }
+      ]
     }
   },
   "cases": [
@@ -344,143 +404,63 @@
         }
       ],
       "accounts": {
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "dW50aWw=",
-                "value": {
-                  "type": 2,
-                  "uint": 10
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        },
-        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "dW50aWw=",
-                "value": {
-                  "type": 2,
-                  "uint": 10
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "G79YG0GWU+FRV4+c+ENWkggzn4in7sf+NjkDMV3lzfsAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        }
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true,
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": true
       },
-      "expect": "target"
+      "expect": "target",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "blTDuLzjrIKt6VWz8WJxq8g44pGI6nnxqQSwSSuiU7i5",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAAAFTDuLzjrIKt6VWz8WJxq8g44pGI6nnxqQSwSSuiU7i5AAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SJrPZB7ZaeH7lfaKSx0ebEVrdu2wrWxesVWWcn2lKI8c"
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBk3zCaGK+X8c38US9ewXgtZ8ieJ8UUxRR1fgmj5Yz6FyAAAAAAAAAAoB"
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "ms9kHtlp4fuV9opLHR5sRWt27bCtbF6xVZZyfaUojxw=",
+          "value": "CEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCELAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBk3zCaGK+X8c38US9ewXgtZ8ieJ8UUxRR1fgmj5Yz6FyAAAAAAAAAAoB"
+        }
+      ]
     },
     {
       "name": "expired",
       "accounts": {
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "dW50aWw=",
-                "value": {
-                  "type": 2,
-                  "uint": 9
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        }
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true
       },
-      "expect": "closed"
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkAAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        }
+      ]
     },
     {
       "name": "revoked",
@@ -491,12 +471,39 @@
             "type": 2,
             "uint": 0
           }
+        },
+        {
+          "key": "ZGVsZWdhdGlvbg==",
+          "value": {
+            "type": 2,
+            "uint": 2
+          }
         }
       ],
-      "expect": "closed"
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQA"
+        }
+      ]
     },
     {
-      "name": "conflicting",
+      "name": "conflicting_delegates_on_shared_node",
       "keys": [
         {
           "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -523,160 +530,79 @@
       ],
       "approved": [
         {
-          "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          "value": {
-            "type": 1,
-            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-          }
-        },
-        {
-          "key": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE=",
-          "value": {
-            "type": 1,
-            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-          }
-        },
-        {
           "key": "Y3ljbGU=",
           "value": {
             "type": 2,
             "uint": 0
           }
+        },
+        {
+          "key": "ZGVsZWdhdGlvbg==",
+          "value": {
+            "type": 2,
+            "uint": 2
+          }
         }
       ],
       "accounts": {
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "dW50aWw=",
-                "value": {
-                  "type": 2,
-                  "uint": 15
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        },
-        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "dW50aWw=",
-                "value": {
-                  "type": 2,
-                  "uint": 15
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "G79YG0GWU+FRV4+c+ENWkggzn4in7sf+NjkDMV3lzfsAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        }
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true,
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB": true
       },
-      "expect": "error",
-      "error": "conflicting validator gates"
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "blTDuLzjrIKt6VWz8WJxq8g44pGI6nnxqQSwSSuiU7i5",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAFTDuLzjrIKt6VWz8WJxq8g44pGI6nnxqQSwSSuiU7i5AAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SJrPZB7ZaeH7lfaKSx0ebEVrdu2wrWxesVWWcn2lKI8c"
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBk3zCaGK+X8c38US9ewXgtZ8ieJ8UUxRR1fgmj5Yz6FyAAAAAAAAABQB"
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "ms9kHtlp4fuV9opLHR5sRWt27bCtbF6xVZZyfaUojxw=",
+          "value": "CEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE3zCaGK+X8c38US9ewXgtZ8ieJ8UUxRR1fgmj5Yz6FyAAAAAAAAABQB"
+        }
+      ]
     },
     {
       "name": "malformed",
       "accounts": {
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": {
-          "round": 10,
-          "app-local-state": {
-            "id": 1,
-            "key-value": [
-              {
-                "key": "dGFyZ2V0",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }
-              },
-              {
-                "key": "YXBwcm92YWw=",
-                "value": {
-                  "type": 1,
-                  "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-                }
-              },
-              {
-                "key": "Y3ljbGU=",
-                "value": {
-                  "type": 2,
-                  "uint": 0
-                }
-              },
-              {
-                "key": "cGVybWl0",
-                "value": {
-                  "type": 1,
-                  "bytes": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAE4g="
-                }
-              }
-            ]
-          }
-        }
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true
       },
       "expect": "error",
-      "error": "malformed gate"
+      "error": "malformed delegated permit",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/"
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        }
+      ]
     },
     {
       "name": "unregistered",
@@ -698,17 +624,17 @@
       "name": "paused",
       "approved": [
         {
-          "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          "value": {
-            "type": 1,
-            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
-          }
-        },
-        {
           "key": "Y3ljbGU=",
           "value": {
             "type": 2,
             "uint": 1
+          }
+        },
+        {
+          "key": "ZGVsZWdhdGlvbg==",
+          "value": {
+            "type": 2,
+            "uint": 2
           }
         }
       ],
@@ -718,14 +644,14 @@
       "name": "consent_predates_pause",
       "approved": [
         {
-          "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "key": "Y3ljbGU=",
           "value": {
-            "type": 1,
-            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+            "type": 2,
+            "uint": 2
           }
         },
         {
-          "key": "Y3ljbGU=",
+          "key": "ZGVsZWdhdGlvbg==",
           "value": {
             "type": 2,
             "uint": 2
@@ -733,6 +659,48 @@
         }
       ],
       "expect": "closed"
+    },
+    {
+      "name": "expired_grant_live_booking",
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAAAkB"
+        }
+      ]
+    },
+    {
+      "name": "missing_scoped_grant",
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ]
     }
   ]
 }

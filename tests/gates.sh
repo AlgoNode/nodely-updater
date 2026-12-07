@@ -51,31 +51,26 @@ fixture_api() {
         /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($fixture_ts-age))" '{block:{rnd:$r,ts:$t}}';;
         /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
         /v2/ledger/supply) jq -n --argjson r "$r" '{current_round:$r,"online-stake":1000000000}';;
-        /v2/applications/1/box*)
-            local key candidate
-            for candidate in $(jq -r '.approved[]|select(.value.type==1)|.key' "$view"); do
-                key=$({ printf t; printf '%s' "$candidate" | openssl base64 -A -d; } | openssl base64 -A)
-                if [[ $route == *"$(printf '%s' "$key" | jq -sRr @uri)" ]]; then
-                    jq --arg k "$candidate" --arg name "$key" '{round:10,name:$name,value:(.approved[]|select(.key==$k)|.value.bytes)}' "$view" > "$out"
-                    return
-                fi
-            done
-            echo '{}';;
+        /v2/applications/*/box*)
+            local boxes=.boxes app_id=${route#/v2/applications/}
+            app_id=${app_id%%/*}
+            if [[ $source == "${recovery_endpoints[1]}" && ( $second_fault == expiry || $second_fault == revoked ) ]]; then
+                boxes=".faultBoxes.$second_fault"
+            fi
+            jq --arg route "$route" --argjson app "$app_id" "$boxes"' |
+                [.[]|select(.app==$app)] |
+                [.[]|select((.name|@uri) as $name|$route|endswith("b64:"+$name))] |
+                if length==0 then {} else first|{round:10,name,value} end' "$view";;
         /v2/participation) jq .keys "$view";;
-        /v2/accounts/*/applications/1)
-            [[ $source == local ]] || die 'unsupported public subresource'
-            local addr=${route#/v2/accounts/}; jq --arg a "${addr%%/*}" '.accounts[$a]' "$view";;
         /v2/accounts/*)
             local addr=${route#/v2/accounts/} fault=''
             addr=${addr%%\?*}
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
             jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
-              [.accounts[$a]."app-local-state"|select(.!=null)] as $states |
-              {address:$a,round:10,amount:500000,status:(.accountStatus // $status),participation:.registration,"apps-local-state":$states,"total-apps-opted-in":($states|length)} +
-              (if $status=="Offline" then $suspended[0] else {} end) |
-              if $f=="future" then .round+=1 elif $f=="expiry" then (."apps-local-state"[]."key-value"[]|select(.key=="dW50aWw=").value.uint)+=1
-              elif $f=="revoked" then ."apps-local-state"=[] | ."total-apps-opted-in"=0
-              elif $f=="partial" then ."apps-local-state"=[] else . end' "$view";;
+              {address:$a,round:10,amount:500000,status:(.accountStatus // $status),participation:
+                (if .accounts[$a] then .registration else null end)} as $info |
+              (if $status=="Offline" and .accounts[$a] then $info+$suspended[0] else $info end) |
+              if $f=="future" then .round+=1 elif $f=="partial" then del(.address) else . end' "$view";;
         /v2/status) jq -n --argjson r "$r" --argjson stopped "$stalled" --argjson catchup "$catchup" '{"last-round":$r,"catchup-time":$catchup,"time-since-last-round":0,"stopped-at-unsupported-round":$stopped}';;
         *) die "unexpected route $route";;
     esac > "$out"
@@ -151,7 +146,7 @@ for second_fault in offline round hash expiry revoked future partial; do
     if (decision) > "$tmp/result" 2>&1; then die "accepted second endpoint fault: $second_fault"; fi
     case $second_fault in
         offline) grep -Fq 'unavailable' "$tmp/result";;
-        partial) grep -Fq 'invalid public account state' "$tmp/result";;
+        partial) grep -Fq 'invalid ledger participation' "$tmp/result";;
         round|future) grep -Fq 'consistent ledger round' "$tmp/result";;
         *) grep -Fq 'endpoints disagree' "$tmp/result";;
     esac
@@ -164,16 +159,10 @@ for change in account target binding registration cycle; do
       if $change=="account" then .accounts[$b]=.accounts[$a] | del(.accounts[$a])
       elif $change=="cycle" then (.approved[]|select(.key=="Y3ljbGU=").value.uint)=2
       elif $change=="registration" then .registration."vote-participation-key"=.registration."selection-participation-key"
-      elif $change=="target" then
-        .approved[0].key |= sub("^A";"B") |
-        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="dGFyZ2V0").value.bytes)=.approved[0].key
-      else
-        .approved[0].value.bytes |= sub("^A";"B") |
-        (.accounts[$a]."app-local-state"."key-value"[] | select(.key=="YXBwcm92YWw=").value.bytes)=.approved[0].value.bytes
-      end' "$tmp/case" > "$tmp/second-view"
+      else .boxes=.faultBoxes[$change] end' "$tmp/case" > "$tmp/second-view"
     if (decision) > "$tmp/result" 2>&1; then die "accepted disagreement on $change"; fi
     reason=authorization
-    if [[ $change == registration ]]; then reason=registration; fi
+    if [[ $change == registration || $change == account ]]; then reason=registration; fi
     if [[ $change == cycle ]]; then grep -Fq 'disagree on the governance cycle' "$tmp/result"
     else grep -Fq "disagree on validator $reason" "$tmp/result"; fi
 done
