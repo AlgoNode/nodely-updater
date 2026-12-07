@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview','select-node')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
@@ -183,6 +183,11 @@ try {
     if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
+    if ($Action -eq 'select-node') {
+        . (Join-Path $PSScriptRoot 'lib/discovery.ps1')
+        Select-NodeConfig
+        return
+    }
     if ($LogFile) {
         if ([IO.File]::Exists($LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -Force -LiteralPath $LogFile -Destination "$LogFile.1" }
         $null=Start-Transcript -Append -Path $LogFile

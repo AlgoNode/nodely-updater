@@ -381,6 +381,19 @@ function Get-StateMap($Entries) {
     }
     return ,$map
 }
+function Get-InRangeParticipation($keys,[uint64]$Round) {
+    $accounts = @{}
+    Assert-That ($keys -is [Array]) 'Invalid participation list'
+    foreach ($k in $keys) {
+        $addr = $k.address
+        Assert-That ($addr -cmatch '^[A-Z2-7]{58}$') 'Invalid participation address'
+        $eligible = (Get-UInt $k.key.'vote-first-valid') -le $Round -and (Get-UInt $k.key.'vote-last-valid') -ge $Round
+        if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $Round }
+        if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $Round }
+        if ($eligible) { $accounts[$addr] += @($k.key) }
+    }
+    return $accounts
+}
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
@@ -390,16 +403,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
     $cycle = Get-UInt $generation.uint
     Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
-    $accounts = @{}
-    Assert-That ($keys -is [Array]) 'Invalid participation list'
-    foreach ($k in $keys) {
-        $addr = $k.address
-        Assert-That ($addr -cmatch '^[A-Z2-7]{58}$') 'Invalid participation address'
-        $eligible = (Get-UInt $k.key.'vote-first-valid') -le $tip.round -and (Get-UInt $k.key.'vote-last-valid') -ge $tip.round
-        if ($null -ne $k.'effective-first-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-first-valid') -le $tip.round }
-        if ($null -ne $k.'effective-last-valid') { $eligible = $eligible -and (Get-UInt $k.'effective-last-valid') -ge $tip.round }
-        if ($eligible) { $accounts[$addr] += @($k.key) }
-    }
+    $accounts=Get-InRangeParticipation $keys $tip.round
     $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $registrations = [Collections.Generic.List[string]]::new()
     $pending = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {

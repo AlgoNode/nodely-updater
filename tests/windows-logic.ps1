@@ -2,12 +2,13 @@
 param([string]$Archive,[switch]$LiveSources)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','examples/windows/register.ps1') {
+foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','lib/discovery.ps1','examples/windows/register.ps1','examples/windows/register-wsl.ps1') {
     $errors=$null; $tokens=$null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $root $p),[ref]$tokens,[ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
 }
 . (Join-Path $root 'lib/windows.ps1')
+if ($env:OS -eq 'Windows_NT') { & (Join-Path $PSScriptRoot 'windows-discovery.ps1') }
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($tmp)
 function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
@@ -238,6 +239,15 @@ public class RangeFixture : HttpMessageHandler {
             default {throw $Route}
         }
     }
+    . (Join-Path $root 'lib/discovery.ps1')
+    $vector=$vectors.base
+    Assert-That ((Get-DiscoveryAccounts).active) 'Registered online key must be active in discovery'
+    $accountStatus='Offline'
+    Assert-That (!(Get-DiscoveryAccounts).active) 'Offline account must be inactive in discovery'
+    $accountStatus='Online'
+    $script:blockAge=300
+    Assert-That ((Get-DiscoveryAccounts).unknown) 'Stale participation must be unknown in discovery'
+    $script:blockAge=0
     foreach ($case in $vectors.cases) {
         $vector=@{}
         foreach ($obj in @($vectors.base,$case)) {

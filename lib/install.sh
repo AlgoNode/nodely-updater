@@ -405,3 +405,19 @@ install_prepared() {
       brew) check_brew_formula; brew upgrade --build-from-source --formula algorandfoundation/node/algorand;;
     esac
 }
+
+verify_api_listener() {
+    local pid=$1 port=$2 inodes listeners fd
+    if [[ $os == Linux ]]; then
+        local tables=(/proc/net/tcp); [[ ! -e /proc/net/tcp6 ]] || tables+=(/proc/net/tcp6)
+        inodes=$(awk -v port="$(printf '%04X' "$port")" '$4=="0A" && substr($2,length($2)-3)==port {print $10}' "${tables[@]}")
+        [[ -n $inodes ]] || die "no listening socket"
+        # Read all descriptor links in one process. A disappearing non-listening FD is harmless.
+        listeners=$(readlink /proc/"$pid"/fd/* || :)
+        for fd in $inodes; do grep -Fxq "socket:[$fd]" <<< "$listeners" || die "API port ownership mismatch"; done
+    else
+        # Apple's lsof emits descriptor records even when only PID fields are requested.
+        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fp | awk '/^p[0-9]+$/' | sort -u)
+        [[ $listeners == "p$pid" ]] || die "API port ownership mismatch"
+    fi
+}

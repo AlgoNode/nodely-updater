@@ -26,6 +26,11 @@ class Algod(BaseHTTPRequestHandler):
                 "global-state": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}]}},
             "/v2/participation": None,
         }
+        if (data / "keys.json").exists():
+            routes["/v2/participation"] = json.loads((data / "keys.json").read_text())
+        if (data / "account.json").exists():
+            account = json.loads((data / "account.json").read_text())
+            routes[f"/v2/accounts/{account['address']}?exclude=all"] = account
         if self.path not in routes:
             self.send_error(404)
             return
