@@ -1,0 +1,99 @@
+#pragma version 13
+// One fixed-width literal: owner, delegate, registry ID, expiry, scoped nonce.
+pushbytes 0xTMPL_GRANT
+store 0
+txn RekeyTo
+global ZeroAddress
+==
+assert
+global GroupSize
+pushint 1
+==
+bnz refund
+global GroupSize
+pushint 3
+==
+assert
+gtxn 1 TypeEnum
+pushint 6
+==
+assert
+gtxn 1 ApplicationID
+load 0
+extract 64 8
+btoi
+==
+assert
+gtxna 1 ApplicationArgs 0
+pushbytes "settle"
+==
+assert
+gtxn 1 OnCompletion
+pushint 0
+==
+assert
+gtxn 1 Sender
+txn Sender
+==
+assert
+gtxn 0 Sender
+txn Sender
+==
+assert
+gtxn 2 Sender
+txn Sender
+==
+assert
+gtxn 0 TypeEnum
+pushint 1
+==
+assert
+gtxn 2 TypeEnum
+pushint 1
+==
+assert
+gtxn 0 CloseRemainderTo
+global ZeroAddress
+==
+assert
+pushbytes "appID"
+load 0
+extract 64 8
+concat
+sha512_256
+gtxn 0 Receiver
+==
+assert
+gtxn 2 Amount
+pushint 0
+==
+assert
+gtxn 2 CloseRemainderTo
+load 0
+extract 32 32
+==
+return
+refund:
+txn FirstValid
+load 0
+extract 72 8
+btoi
+>
+assert
+txn TypeEnum
+pushint 1
+==
+assert
+txn Amount
+pushint 0
+==
+assert
+txn Fee
+global MinTxnFee
+<=
+assert
+txn CloseRemainderTo
+load 0
+extract 0 32
+==
+return
