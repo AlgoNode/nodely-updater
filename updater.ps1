@@ -167,6 +167,7 @@ function Invoke-Update {
     }
     $null=[IO.Directory]::CreateDirectory($state)
     Test-PrivateDirectory $state
+    $reportBuild=$null
     $reportTarget=''
     $reportFailure='preparation'
     $lock=[IO.File]::Open((Join-Path $state 'lock'),'OpenOrCreate','ReadWrite','None')
@@ -180,6 +181,11 @@ function Invoke-Update {
             Write-AtomicJson $marker @{format=1}
         }
         Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
+        if ($Action -eq 'apply' -and $cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and
+            [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+            $reportBuild=Get-UpdaterBuild $PSScriptRoot
+            if (!$reportBuild) { Write-Result 0x2139 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available' }
+        }
         $work=Join-Path $state work; $journal=Join-Path $state transaction.json; $binary=Join-Path $cfg.binary_dir algod.exe
         if ($Action -eq 'rollback') { Write-Step 0x23EA 'Checking the recorded installation for rollback'; Start-OperatorRollback; return }
         if (Test-Path -LiteralPath $journal) {
@@ -196,8 +202,7 @@ function Invoke-Update {
         if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }
-        if ($Action -eq 'apply' -and $cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and
-            [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+        if ($reportBuild) {
             $reportTarget=$gate.target
             try {
                 $markerPath=Join-Path $state 'last-reported-intent'
