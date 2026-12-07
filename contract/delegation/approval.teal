@@ -1,0 +1,1099 @@
+#pragma version 13
+#pragma typetrack false
+#pragma autosalt false
+
+// delegation/registry.algo.ts::DelegationRegistry.approvalProgram() -> uint64:
+main:
+    intcblock 1 0 32 16
+    bytecblock 0x068101
+    intc_1 // 0
+    dupn 4
+    pushbytes ""
+    dupn 6
+    // delegation/registry.algo.ts:11
+    // assert(Txn.rekeyTo === Global.zeroAddress && Txn.onCompletion === 0)
+    txn RekeyTo
+    global ZeroAddress
+    ==
+    bz main_bool_false@3
+    txn OnCompletion
+    bnz main_bool_false@3
+    intc_0 // 1
+
+main_bool_merge@4:
+    // delegation/registry.algo.ts:11
+    // assert(Txn.rekeyTo === Global.zeroAddress && Txn.onCompletion === 0)
+    assert
+    // delegation/registry.algo.ts:12
+    // if (Txn.applicationId.id === 0) return Txn.numAppArgs === 0
+    txn ApplicationID
+    bnz main_after_if_else@6
+    txn NumAppArgs
+    !
+    return
+
+main_after_if_else@6:
+    // delegation/registry.algo.ts:13
+    // if (Txn.applicationArgs(0).equals(Bytes('grant'))) {
+    txna ApplicationArgs 0
+    pushbytes "grant"
+    ==
+    bz main_after_if_else@18
+    // delegation/registry.algo.ts:14
+    // assert(Txn.numAppArgs === 2 && Txn.applicationArgs(1).length === 32)
+    txn NumAppArgs
+    pushint 2
+    ==
+    bz main_bool_false@10
+    txna ApplicationArgs 1
+    len
+    intc_2 // 32
+    ==
+    bz main_bool_false@10
+    intc_0 // 1
+
+main_bool_merge@11:
+    // delegation/registry.algo.ts:14
+    // assert(Txn.numAppArgs === 2 && Txn.applicationArgs(1).length === 32)
+    assert
+    // delegation/registry.algo.ts:15
+    // const [record, exists] = op.Box.get(Txn.applicationArgs(1))
+    txna ApplicationArgs 1
+    box_get
+    // delegation/registry.algo.ts:16
+    // assert(exists && record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
+    bz main_bool_false@16
+    dup
+    len
+    pushint 105
+    ==
+    bz main_bool_false@16
+    dup
+    pushint 104
+    getbyte
+    intc_0 // 1
+    ==
+    bz main_bool_false@16
+    dup
+    pushint 96
+    extract_uint64
+    global Round
+    >=
+    bz main_bool_false@16
+    intc_0 // 1
+
+main_bool_merge@17:
+    // delegation/registry.algo.ts:16
+    // assert(exists && record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
+    assert
+    // delegation/registry.algo.ts:17
+    // log(Bytes.fromHex('151f7c75').concat(record))
+    pushbytes 0x151f7c75
+    swap
+    concat
+    log
+    // delegation/registry.algo.ts:18
+    // return true
+    intc_0 // 1
+    return
+
+main_bool_false@16:
+    intc_1 // 0
+    b main_bool_merge@17
+
+main_bool_false@10:
+    intc_1 // 0
+    b main_bool_merge@11
+
+main_after_if_else@18:
+    // delegation/registry.algo.ts:20
+    // assert(Txn.applicationArgs(0).equals(Bytes('settle')) && Txn.numAppArgs === 6)
+    txna ApplicationArgs 0
+    pushbytes "settle"
+    ==
+    bz main_bool_false@21
+    txn NumAppArgs
+    pushint 6
+    ==
+    bz main_bool_false@21
+    intc_0 // 1
+
+main_bool_merge@22:
+    // delegation/registry.algo.ts:20
+    // assert(Txn.applicationArgs(0).equals(Bytes('settle')) && Txn.numAppArgs === 6)
+    assert
+    // delegation/registry.algo.ts:21
+    // const params = Txn.applicationArgs(1)
+    txna ApplicationArgs 1
+    dup
+    bury 9
+    // delegation/registry.algo.ts:22
+    // assert(params.length === 112)
+    dup
+    len
+    dup
+    bury 3
+    dup
+    pushint 112
+    ==
+    assert
+    // delegation/registry.algo.ts:23
+    // const program = Bytes.fromHex('0d8070').concat(params).concat(escrowBody)
+    pushbytes 0x0d8070
+    dig 2
+    concat
+    pushbytes 0x3500312032031244320481011240f60132048103124433011081061244330118340057400817124437011a008006736574746c6512443301198100124433010031001244330000310012443302003100124433001081011244330210810112443300093203124480056170704944340057400850033300071244330208810012443302093400572020124331023400574808170d44311081011244310881001244310132000e44310934005700201243
+    concat
+    // delegation/registry.algo.ts:24
+    // const d = op.sha512_256(Bytes('Program').concat(program))
+    pushbytes "Program"
+    swap
+    concat
+    sha512_256
+    dup
+    cover 3
+    cover 3
+    // delegation/registry.algo.ts:25
+    // const a = params.slice(0,32)
+    intc_1 // 0
+    dig 1
+    >=
+    intc_1 // 0
+    dig 2
+    uncover 2
+    select
+    intc_2 // 32
+    dig 2
+    >=
+    intc_2 // 32
+    dig 3
+    uncover 2
+    select
+    dig 3
+    uncover 2
+    dig 2
+    substring3
+    bury 17
+    // delegation/registry.algo.ts:26
+    // const b = params.slice(32,64)
+    pushint 64
+    dig 2
+    >=
+    pushint 64
+    uncover 3
+    uncover 2
+    select
+    dig 2
+    cover 2
+    substring3
+    cover 2
+    // delegation/registry.algo.ts:27
+    // const expiry = op.extractUint64(params,72)
+    pushint 72
+    extract_uint64
+    cover 2
+    // delegation/registry.algo.ts:28
+    // assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= expiry)
+    txn Sender
+    ==
+    bz main_bool_false@26
+    dig 10
+    pushint 64
+    extract_uint64
+    global CurrentApplicationID
+    ==
+    bz main_bool_false@26
+    global Round
+    dig 2
+    <=
+    bz main_bool_false@26
+    intc_0 // 1
+
+main_bool_merge@27:
+    // delegation/registry.algo.ts:28
+    // assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= expiry)
+    assert
+    // delegation/registry.algo.ts:29
+    // const request = Txn.applicationArgs(5)
+    txna ApplicationArgs 5
+    dup
+    cover 2
+    // delegation/registry.algo.ts:31
+    // assert(request.length === 65 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
+    len
+    dup
+    pushint 65
+    ==
+    bz main_bool_false@30
+    pushint 80
+    dig 6
+    dup
+    cover 2
+    >=
+    pushint 80
+    dig 2
+    uncover 2
+    select
+    dig 14
+    swap
+    uncover 2
+    substring3
+    global GenesisHash
+    dig 4
+    concat
+    sha256
+    ==
+    bz main_bool_false@30
+    intc_0 // 1
+
+main_bool_merge@31:
+    // delegation/registry.algo.ts:31
+    // assert(request.length === 65 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
+    assert
+    // delegation/registry.algo.ts:32
+    // const revoke = op.getByte(request,0)
+    dig 2
+    intc_1 // 0
+    getbyte
+    dup
+    cover 2
+    // delegation/registry.algo.ts:33
+    // assert(revoke <= 1 && !a.equals(Global.zeroAddress.bytes) && !b.equals(Global.zeroAddress.bytes))
+    intc_0 // 1
+    <=
+    bz main_bool_false@35
+    dig 17
+    global ZeroAddress
+    ==
+    bnz main_bool_false@35
+    dig 2
+    global ZeroAddress
+    ==
+    bnz main_bool_false@35
+    intc_0 // 1
+
+main_bool_merge@36:
+    // delegation/registry.algo.ts:33
+    // assert(revoke <= 1 && !a.equals(Global.zeroAddress.bytes) && !b.equals(Global.zeroAddress.bytes))
+    assert
+    // delegation/registry.algo.ts:34
+    // const scope = request.slice(1,33)
+    intc_0 // 1
+    dig 1
+    >=
+    intc_0 // 1
+    dig 2
+    uncover 2
+    select
+    pushint 33
+    dig 2
+    >=
+    pushint 33
+    uncover 3
+    uncover 2
+    select
+    uncover 4
+    cover 2
+    substring3
+    cover 3
+    // delegation/registry.algo.ts:35
+    // const amount = provePayment(a,d,Txn.applicationArgs(2),Txn.applicationArgs(3),Txn.applicationArgs(4))
+    txna ApplicationArgs 2
+    dup
+    cover 3
+    txna ApplicationArgs 3
+    bury 18
+    txna ApplicationArgs 4
+    cover 5
+    // delegation/proof.algo.ts:17
+    // assert(fields.length === 48 && genesisID.length < 32)
+    len
+    pushint 48
+    ==
+    bz main_bool_false@71
+    dig 17
+    len
+    intc_2 // 32
+    <
+    bz main_bool_false@71
+    intc_0 // 1
+
+main_bool_merge@72:
+    // delegation/proof.algo.ts:17
+    // assert(fields.length === 48 && genesisID.length < 32)
+    assert
+    // delegation/proof.algo.ts:18
+    // const round = op.extractUint64(fields, 0)
+    uncover 2
+    dup
+    intc_1 // 0
+    extract_uint64
+    bury 13
+    // delegation/proof.algo.ts:19
+    // let index = op.extractUint64(fields, 8)
+    dup
+    pushint 8
+    extract_uint64
+    cover 3
+    // delegation/proof.algo.ts:20
+    // const amount = op.extractUint64(fields, 16)
+    dup
+    intc_3 // 16
+    extract_uint64
+    dup
+    cover 2
+    bury 16
+    // delegation/proof.algo.ts:21
+    // const fee = op.extractUint64(fields, 24)
+    dup
+    pushint 24
+    extract_uint64
+    cover 5
+    // delegation/proof.algo.ts:22
+    // const fv = op.extractUint64(fields, 32)
+    dup
+    intc_2 // 32
+    extract_uint64
+    cover 4
+    // delegation/proof.algo.ts:23
+    // const lv = op.extractUint64(fields, 40)
+    pushint 40
+    extract_uint64
+    swap
+    // delegation/proof.algo.ts:24
+    // assert(amount > 0 && fee > 0 && fv > 0 && fv <= round && round <= lv)
+    bz main_bool_false@78
+    dig 5
+    bz main_bool_false@78
+    dig 3
+    bz main_bool_false@78
+    dig 3
+    dig 16
+    <=
+    bz main_bool_false@78
+    dig 15
+    dig 1
+    <=
+    bz main_bool_false@78
+    intc_0 // 1
+
+main_bool_merge@79:
+    // delegation/proof.algo.ts:24
+    // assert(amount > 0 && fee > 0 && fv > 0 && fv <= round && round <= lv)
+    assert
+    // delegation/proof.algo.ts:25
+    // assert(branch.length >= 32 && branch.length % 32 === 0 && branch.length <= 32 * 33)
+    dig 7
+    len
+    dup
+    cover 3
+    intc_2 // 32
+    >=
+    bz main_bool_false@83
+    dig 2
+    intc_2 // 32
+    %
+    bnz main_bool_false@83
+    dig 2
+    pushint 1056
+    <=
+    bz main_bool_false@83
+    intc_0 // 1
+
+main_bool_merge@84:
+    // delegation/proof.algo.ts:25
+    // assert(branch.length >= 32 && branch.length % 32 === 0 && branch.length <= 32 * 33)
+    assert
+    // delegation/proof.algo.ts:26
+    // budget(550)
+    pushint 550
+    callsub budget
+    // delegation/proof.algo.ts:27
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    dig 21
+    len
+    dup
+    bury 14
+    pushbytess 0x88 0x89
+    dig 2
+    select
+    // delegation/proof.algo.ts:28
+    // .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    pushbytes 0xa3616d74
+    // delegation/proof.algo.ts:27-28
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    concat
+    // delegation/proof.algo.ts:28
+    // .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    dig 19
+    callsub integer
+    // delegation/proof.algo.ts:27-28
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    concat
+    // delegation/proof.algo.ts:29
+    // .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    pushbytes 0xa3666565
+    // delegation/proof.algo.ts:27-29
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    //   .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    concat
+    // delegation/proof.algo.ts:29
+    // .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    uncover 8
+    callsub integer
+    // delegation/proof.algo.ts:27-29
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    //   .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    concat
+    // delegation/proof.algo.ts:30
+    // .concat(Bytes.fromHex('a26676')).concat(integer(fv))
+    pushbytes 0xa26676
+    // delegation/proof.algo.ts:27-30
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    //   .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    //   .concat(Bytes.fromHex('a26676')).concat(integer(fv))
+    concat
+    // delegation/proof.algo.ts:30
+    // .concat(Bytes.fromHex('a26676')).concat(integer(fv))
+    uncover 6
+    callsub integer
+    // delegation/proof.algo.ts:27-30
+    // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
+    //   .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
+    //   .concat(Bytes.fromHex('a3666565')).concat(integer(fee))
+    //   .concat(Bytes.fromHex('a26676')).concat(integer(fv))
+    concat
+    swap
+    // delegation/proof.algo.ts:31
+    // if (genesisID.length) encoded = encoded.concat(Bytes.fromHex('a367656e'))
+    bz main_after_if_else@86
+    pushbytes 0xa367656e
+    concat
+    // delegation/proof.algo.ts:32
+    // .concat(op.itob(160 + genesisID.length).slice(7)).concat(genesisID)
+    pushint 160
+    dig 12
+    +
+    itob
+    substring 7 8
+    // delegation/proof.algo.ts:31-32
+    // if (genesisID.length) encoded = encoded.concat(Bytes.fromHex('a367656e'))
+    //   .concat(op.itob(160 + genesisID.length).slice(7)).concat(genesisID)
+    concat
+    dig 20
+    concat
+
+main_after_if_else@86:
+    // delegation/proof.algo.ts:33
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    pushbytes 0xa26768c420
+    concat
+    global GenesisHash
+    concat
+    // delegation/proof.algo.ts:34
+    // .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    pushbytes 0xa26c76
+    // delegation/proof.algo.ts:33-34
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    //   .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    concat
+    // delegation/proof.algo.ts:34
+    // .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    swap
+    callsub integer
+    // delegation/proof.algo.ts:33-34
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    //   .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    concat
+    // delegation/proof.algo.ts:35
+    // .concat(Bytes.fromHex('a3726376c420')).concat(d)
+    pushbytes 0xa3726376c420
+    // delegation/proof.algo.ts:33-35
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    //   .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    //   .concat(Bytes.fromHex('a3726376c420')).concat(d)
+    concat
+    dig 8
+    concat
+    // delegation/proof.algo.ts:36
+    // .concat(Bytes.fromHex('a3736e64c420')).concat(a)
+    pushbytes 0xa3736e64c420
+    // delegation/proof.algo.ts:33-36
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    //   .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    //   .concat(Bytes.fromHex('a3726376c420')).concat(d)
+    //   .concat(Bytes.fromHex('a3736e64c420')).concat(a)
+    concat
+    dig 20
+    concat
+    // delegation/proof.algo.ts:37
+    // .concat(Bytes.fromHex('a474797065a3706179'))
+    pushbytes 0xa474797065a3706179
+    // delegation/proof.algo.ts:33-37
+    // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
+    //   .concat(Bytes.fromHex('a26c76')).concat(integer(lv))
+    //   .concat(Bytes.fromHex('a3726376c420')).concat(d)
+    //   .concat(Bytes.fromHex('a3736e64c420')).concat(a)
+    //   .concat(Bytes.fromHex('a474797065a3706179'))
+    concat
+    // delegation/proof.algo.ts:38
+    // let hash = op.sha512_256(Bytes('TL').concat(op.sha512_256(Bytes('TX').concat(encoded))).concat(branch.slice(0,32)))
+    pushbytes "TX"
+    swap
+    concat
+    sha512_256
+    pushbytes "TL"
+    swap
+    concat
+    intc_1 // 0
+    uncover 3
+    dup
+    cover 2
+    >=
+    intc_1 // 0
+    dig 2
+    uncover 2
+    select
+    intc_2 // 32
+    dig 2
+    >=
+    intc_2 // 32
+    dig 3
+    uncover 2
+    select
+    dig 8
+    cover 2
+    substring3
+    uncover 2
+    swap
+    concat
+    sha512_256
+    bury 17
+    // delegation/proof.algo.ts:39
+    // for (const i of urange(1, branch.length / 32)) {
+    intc_2 // 32
+    /
+    swap
+    intc_0 // 1
+
+main_for_header@87:
+    // delegation/proof.algo.ts:39
+    // for (const i of urange(1, branch.length / 32)) {
+    dup
+    dig 3
+    <
+    bz main_after_for@93
+    // delegation/proof.algo.ts:40
+    // budget(200)
+    pushint 200
+    callsub budget
+    // delegation/proof.algo.ts:41
+    // const sibling = op.extract(branch, i * 32, 32)
+    dup
+    intc_2 // 32
+    *
+    dig 7
+    swap
+    intc_2 // 32
+    extract3
+    // delegation/proof.algo.ts:42
+    // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
+    dig 5
+    pushint 2
+    %
+    bz main_ternary_false@90
+    dig 18
+    concat
+
+main_ternary_merge@91:
+    // delegation/proof.algo.ts:42
+    // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
+    pushbytes "MA"
+    swap
+    concat
+    sha512_256
+    bury 18
+    // delegation/proof.algo.ts:43
+    // index = index / 2
+    uncover 4
+    pushint 2
+    /
+    cover 4
+    // delegation/proof.algo.ts:39
+    // for (const i of urange(1, branch.length / 32)) {
+    intc_0 // 1
+    +
+    b main_for_header@87
+
+main_ternary_false@90:
+    // delegation/proof.algo.ts:42
+    // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
+    dig 18
+    swap
+    concat
+    b main_ternary_merge@91
+
+main_after_for@93:
+    pop
+    bury 1
+    uncover 4
+    pop
+    // delegation/proof.algo.ts:45
+    // assert(index === 0 && Bytes(hash).equals(Bytes(op.Block.blkSha512_256TxnCommitment(round))), 'invalid historical payment')
+    uncover 2
+    bnz main_bool_false@96
+    dig 10
+    block BlkSha512_256TxnCommitment
+    dig 14
+    ==
+    bz main_bool_false@96
+    intc_0 // 1
+
+main_bool_merge@97:
+    // delegation/proof.algo.ts:45
+    // assert(index === 0 && Bytes(hash).equals(Bytes(op.Block.blkSha512_256TxnCommitment(round))), 'invalid historical payment')
+    assert // invalid historical payment
+    // delegation/registry.algo.ts:36
+    // assert(Global.groupSize === 3 && Txn.groupIndex === 1)
+    global GroupSize
+    pushint 3
+    ==
+    bz main_bool_false@39
+    txn GroupIndex
+    intc_0 // 1
+    ==
+    bz main_bool_false@39
+    intc_0 // 1
+
+main_bool_merge@40:
+    // delegation/registry.algo.ts:36
+    // assert(Global.groupSize === 3 && Txn.groupIndex === 1)
+    assert
+    // delegation/registry.algo.ts:37
+    // const deposit = gtxn.PaymentTxn(0)
+    gtxn 0 TypeEnum
+    intc_0 // pay
+    ==
+    assert // transaction type is pay
+    // delegation/registry.algo.ts:38
+    // const close = gtxn.PaymentTxn(2)
+    gtxn 2 TypeEnum
+    intc_0 // pay
+    ==
+    assert // transaction type is pay
+    // delegation/registry.algo.ts:39
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    gtxn 0 Sender
+    txn Sender
+    ==
+    bz main_bool_false@49
+    gtxn 2 Sender
+    txn Sender
+    ==
+    bz main_bool_false@49
+    gtxn 0 Receiver
+    global CurrentApplicationAddress
+    ==
+    bz main_bool_false@49
+    // delegation/registry.algo.ts:40
+    // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    gtxn 2 CloseRemainderTo
+    dig 2
+    ==
+    // delegation/registry.algo.ts:39-40
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    bz main_bool_false@49
+    // delegation/registry.algo.ts:40
+    // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    gtxn 2 Amount
+    // delegation/registry.algo.ts:39-40
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    bnz main_bool_false@49
+    // delegation/registry.algo.ts:40
+    // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    gtxn 0 CloseRemainderTo
+    global ZeroAddress
+    ==
+    // delegation/registry.algo.ts:39-40
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    bz main_bool_false@49
+    // delegation/registry.algo.ts:41
+    // deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
+    gtxn 0 RekeyTo
+    global ZeroAddress
+    ==
+    // delegation/registry.algo.ts:39-41
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
+    bz main_bool_false@49
+    // delegation/registry.algo.ts:41
+    // deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
+    gtxn 2 RekeyTo
+    global ZeroAddress
+    ==
+    // delegation/registry.algo.ts:39-41
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
+    bz main_bool_false@49
+    intc_0 // 1
+
+main_bool_merge@50:
+    // delegation/registry.algo.ts:39-41
+    // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
+    //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
+    //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
+    assert
+    // delegation/registry.algo.ts:42
+    // const fees: uint64 = deposit.fee + Txn.fee + close.fee
+    gtxn 0 Fee
+    txn Fee
+    +
+    gtxn 2 Fee
+    +
+    // delegation/registry.algo.ts:43
+    // assert(fees <= 16 * Global.minTxnFee)
+    intc_3 // 16
+    global MinTxnFee
+    *
+    <=
+    assert
+    // delegation/registry.algo.ts:44
+    // const size: uint64 = revoke ? 1 : 105
+    pushint 105
+    intc_0 // 1
+    dig 2
+    select
+    dup
+    bury 11
+    // delegation/registry.algo.ts:45
+    // const storage: uint64 = 2500 + 400 * (32 + size)
+    intc_2 // 32
+    +
+    pushint 400
+    *
+    pushint 2500
+    +
+    dup
+    bury 10
+    // delegation/registry.algo.ts:46
+    // assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
+    gtxn 0 Amount
+    ==
+    bz main_bool_false@53
+    dig 4
+    dig 10
+    box_create
+    bz main_bool_false@53
+    intc_0 // 1
+
+main_bool_merge@54:
+    // delegation/registry.algo.ts:46
+    // assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
+    assert // escrow already consumed or wrong storage deposit
+    // delegation/registry.algo.ts:47
+    // if (revoke) {
+    bz main_else_body@66
+    bury 1
+    uncover 2
+    pop
+    // delegation/registry.algo.ts:48
+    // assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
+    dig 13
+    ==
+    bz main_bool_false@58
+    global MinBalance
+    dig 5
+    +
+    intc_3 // 16
+    global MinTxnFee
+    *
+    +
+    dig 8
+    ==
+    bz main_bool_false@58
+    intc_0 // 1
+
+main_bool_merge@59:
+    // delegation/registry.algo.ts:48
+    // assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
+    assert
+    // delegation/registry.algo.ts:49
+    // const [grant, exists] = op.Box.get(scope)
+    dup
+    box_get
+    swap
+    bury 12
+    // delegation/registry.algo.ts:50
+    // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
+    bz main_bool_false@64
+    dig 10
+    len
+    dup
+    bury 5
+    pushint 105
+    ==
+    bz main_bool_false@64
+    intc_1 // 0
+    dig 4
+    dup
+    cover 2
+    >=
+    intc_1 // 0
+    dig 2
+    uncover 2
+    select
+    intc_2 // 32
+    dig 2
+    >=
+    intc_2 // 32
+    uncover 3
+    uncover 2
+    select
+    dig 12
+    cover 2
+    substring3
+    dig 13
+    ==
+    bz main_bool_false@64
+    dig 10
+    pushint 104
+    getbyte
+    intc_0 // 1
+    ==
+    bz main_bool_false@64
+    intc_0 // 1
+
+main_bool_merge@65:
+    // delegation/registry.algo.ts:50
+    // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
+    assert
+    // delegation/registry.algo.ts:51
+    // op.Box.replace(scope,104,Bytes.fromHex('00'))
+    pushint 104
+    pushbytes 0x00
+    box_replace
+
+main_after_if_else@67:
+    // delegation/registry.algo.ts:58
+    // return true
+    intc_0 // 1
+    return
+
+main_bool_false@64:
+    intc_1 // 0
+    b main_bool_merge@65
+
+main_bool_false@58:
+    intc_1 // 0
+    b main_bool_merge@59
+
+main_else_body@66:
+    // delegation/registry.algo.ts:54
+    // const reserve: uint64 = 12 * (3 + 256) * Global.minTxnFee
+    pushint 3108
+    global MinTxnFee
+    *
+    // delegation/registry.algo.ts:55
+    // assert(amount === Global.minBalance + storage + 16 * Global.minTxnFee + reserve)
+    global MinBalance
+    dig 9
+    +
+    intc_3 // 16
+    global MinTxnFee
+    *
+    +
+    +
+    dig 11
+    ==
+    assert
+    // delegation/registry.algo.ts:56
+    // op.Box.put(d,a.concat(b).concat(scope).concat(op.itob(expiry)).concat(Bytes.fromHex('01')))
+    dig 15
+    swap
+    concat
+    uncover 2
+    concat
+    swap
+    itob
+    concat
+    pushbytes 0x01
+    concat
+    box_put
+    b main_after_if_else@67
+
+main_bool_false@53:
+    intc_1 // 0
+    b main_bool_merge@54
+
+main_bool_false@49:
+    intc_1 // 0
+    b main_bool_merge@50
+
+main_bool_false@39:
+    intc_1 // 0
+    b main_bool_merge@40
+
+main_bool_false@96:
+    intc_1 // 0
+    b main_bool_merge@97
+
+main_bool_false@83:
+    intc_1 // 0
+    b main_bool_merge@84
+
+main_bool_false@78:
+    intc_1 // 0
+    b main_bool_merge@79
+
+main_bool_false@71:
+    intc_1 // 0
+    b main_bool_merge@72
+
+main_bool_false@35:
+    intc_1 // 0
+    b main_bool_merge@36
+
+main_bool_false@30:
+    intc_1 // 0
+    b main_bool_merge@31
+
+main_bool_false@26:
+    intc_1 // 0
+    b main_bool_merge@27
+
+main_bool_false@21:
+    intc_1 // 0
+    b main_bool_merge@22
+
+main_bool_false@3:
+    intc_1 // 0
+    b main_bool_merge@4
+
+
+// calendar.algo.ts::budget(minimum: uint64) -> void:
+budget:
+    // calendar.algo.ts:4
+    // export function budget(minimum: uint64): void {
+    proto 1 0
+
+budget_while_top@1:
+    // calendar.algo.ts:5
+    // while (Global.opcodeBudget < minimum + 10) {
+    global OpcodeBudget
+    frame_dig -1
+    pushint 10
+    +
+    <
+    // calendar.algo.ts:5-8
+    // while (Global.opcodeBudget < minimum + 10) {
+    //   itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
+    //     clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    // }
+    bz budget_after_while@4
+    // calendar.algo.ts:6-7
+    // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
+    //   clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    itxn_begin
+    // calendar.algo.ts:7
+    // clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    bytec_0 // 0x068101
+    itxn_field ClearStateProgramPages
+    // calendar.algo.ts:6
+    // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
+    bytec_0 // 0x068101
+    itxn_field ApprovalProgramPages
+    pushint 5
+    itxn_field OnCompletion
+    // calendar.algo.ts:6-7
+    // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
+    //   clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    pushint 6
+    itxn_field TypeEnum
+    // calendar.algo.ts:7
+    // clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    intc_1 // 0
+    itxn_field Fee
+    // calendar.algo.ts:6-7
+    // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
+    //   clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
+    itxn_submit
+    b budget_while_top@1
+
+budget_after_while@4:
+    retsub
+
+
+// delegation/proof.algo.ts::integer(v: uint64) -> bytes:
+integer:
+    // delegation/proof.algo.ts:5
+    // function integer(v: uint64): bytes {
+    proto 1 1
+    // delegation/proof.algo.ts:6
+    // const b = op.itob(v)
+    frame_dig -1
+    itob
+    // delegation/proof.algo.ts:7
+    // if (v < 128) return b.slice(7)
+    frame_dig -1
+    pushint 128
+    <
+    bz integer_after_if_else@2
+    substring 7 8
+    retsub
+
+integer_after_if_else@2:
+    // delegation/proof.algo.ts:8
+    // if (v < 256) return Bytes.fromHex('cc').concat(b.slice(7))
+    frame_dig -1
+    pushint 256
+    <
+    bz integer_after_if_else@4
+    substring 7 8
+    pushbytes 0xcc
+    swap
+    concat
+    retsub
+
+integer_after_if_else@4:
+    // delegation/proof.algo.ts:9
+    // if (v < 65536) return Bytes.fromHex('cd').concat(b.slice(6))
+    frame_dig -1
+    pushint 65536
+    <
+    bz integer_after_if_else@6
+    substring 6 8
+    pushbytes 0xcd
+    swap
+    concat
+    retsub
+
+integer_after_if_else@6:
+    // delegation/proof.algo.ts:10
+    // if (v <= 4294967295) return Bytes.fromHex('ce').concat(b.slice(4))
+    frame_dig -1
+    pushint 4294967295
+    <=
+    bz integer_after_if_else@8
+    substring 4 8
+    pushbytes 0xce
+    swap
+    concat
+    retsub
+
+integer_after_if_else@8:
+    // delegation/proof.algo.ts:11
+    // return Bytes.fromHex('cf').concat(b)
+    pushbytes 0xcf
+    swap
+    concat
+    retsub
