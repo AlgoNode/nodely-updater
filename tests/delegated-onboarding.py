@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import subprocess
 import sys
 import time
@@ -14,7 +15,7 @@ config = Path(config)
 assert Path(os.environ["ALGORAND_DATA"]).resolve() == Path(json.loads(config.read_text())["data_dir"]).resolve()
 assert json.loads((Path(os.environ["ALGORAND_DATA"])/"genesis.json").read_text())["network"] == "f1qa"
 
-def wizard(resume):
+def wizard(config, resume, funded=False):
     master, slave = pty.openpty()
     process = subprocess.Popen([root+"/updater.sh", "scheduler-preflight", "--onboard", str(config)],
                                stdin=slave, stdout=slave, stderr=slave)
@@ -47,6 +48,12 @@ def wizard(resume):
             os.write(master, (expiry+"\n").encode())
         until(b"Type yes to continue: ")
         os.write(master,b"yes\n")
+        if funded:
+            until(b"Escrow already funded")
+            until(b"no matching payment in the proof window")
+            assert process.wait(timeout=10) != 0
+            assert b"Destination (D)" not in output
+            return
         until(b"leave the note empty")
         files=list(config.parent.glob(config.name+".delegation-*.json"))
         assert len(files)==1
@@ -55,8 +62,7 @@ def wizard(resume):
         assert owner.encode() in output and req["escrow"].encode() in output
         if not resume:
             return req
-        result=subprocess.run(["goal", "clerk","send","-f",owner,"-t",req["escrow"],"-a",str(req["amount"]),"--noteb64",""],
-                              check=True, capture_output=True)
+        send(owner, req["escrow"], req["amount"])
         until(b"Apply choices")
         os.write(master,b"\t\t\n")
         until(b"Scheduler preflight passed")
@@ -71,7 +77,22 @@ def wizard(resume):
                 process.kill()
                 process.wait()
         os.close(master)
-first = wizard(False)
-second = wizard(True)
+wrong_profile = config.with_name("wrong-wallet.json")
+shutil.copyfile(config, wrong_profile)
+request = wizard(wrong_profile, False)
+wrong_sender = subprocess.check_output(["goal", "account", "new"], text=True).split()[-1]
+def send(sender, receiver, amount):
+    subprocess.run(["goal", "clerk", "send", "-f", sender, "-t", receiver, "-a", str(amount),
+                    "--noteb64", ""], check=True, capture_output=True)
+send(owner, wrong_sender, request["amount"] + 200000)
+send(wrong_sender, request["escrow"], request["amount"])
+before = wrong_profile.read_bytes()
+wizard(wrong_profile, True, funded=True)
+assert wrong_profile.read_bytes() == before
+assert json.loads(next(config.parent.glob("wrong-wallet.json.delegation-*.json")).read_text()) == request
+print("PASS wrong-wallet funding refused without a second QR or a profile change")
+
+first = wizard(config, False)
+second = wizard(config, True)
 assert first == second and len(json.loads(config.read_text())["delegation_grants"])==1
 print("PASS interrupted private enrollment resumed with identical QR and settled from the selected local algod")

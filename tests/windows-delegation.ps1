@@ -53,6 +53,22 @@ try {
         throw "Unexpected question: $Prompt"
     }
     $render=(Get-Command Show-DelegationPayment).ScriptBlock
+    Copy-Item "$work/profile.json" "$work/wrong-wallet.json"
+    function Show-DelegationPayment($Request) {
+        $script:wrongRequest=$Request
+        throw 'test interrupt before payment'
+    }
+    try { Start-DelegationEnrollment $tip "$work/wrong-wallet.json"; throw 'Expected interruption' }
+    catch { if ($_.Exception.Message -cne 'test interrupt before payment') { throw } }
+    $wrongSender=$accounts[0]
+    $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$wrongSender,'-a',"$($wrongRequest.amount + 200000)")
+    $null=Invoke-EnrollmentGoal @('clerk','send','-f',$wrongSender,'-t',$wrongRequest.escrow,'-a',"$($wrongRequest.amount)",'--noteb64=')
+    function Show-DelegationPayment($Request) { throw 'Displayed a second payment QR' }
+    $before=Get-FileHash "$work/wrong-wallet.json"
+    try { Start-DelegationEnrollment $tip "$work/wrong-wallet.json"; throw 'Accepted a different sender' }
+    catch { if ($_.Exception.Message -notlike '*no matching payment in the proof window*') { throw } }
+    Assert-That ((Get-FileHash "$work/wrong-wallet.json").Hash -ceq $before.Hash) 'Wrong-wallet payment changed the profile'
+    'PASS Windows wrong-wallet funding refused without a second QR or a profile change'
     $script:interrupted=$false
     function Show-DelegationPayment($Request) {
         Assert-That ($Request.owner -ceq $owner -and $Request.delegate -ceq $delegateAddress) 'Wrong funding identities'
