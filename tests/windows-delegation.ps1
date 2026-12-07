@@ -70,6 +70,24 @@ try {
     $tip=Get-Decision
     Assert-That ($tip.enrolled.Count -eq 1 -and $cfg.delegation_grants.Count -eq 1) 'No live grant after settlement'
     'PASS Windows private-ledger interrupted enrollment, wallet PAY, D-funded settlement and preflight'
+    $grantFile=@(Get-ChildItem -LiteralPath $work -Filter 'profile.json.delegation-*.json')[0].FullName
+    $grant=Read-JsonFile $grantFile
+    $round=Get-SyncedRound
+    $refundFile="$work/refund.json"
+    $refund=New-EnrollmentRequest @{version=1;kind=0;owner=$owner;delegate=$delegateAddress;scope=$grant.scope;genesis=$grant.genesis;
+            registry=$registry;expiry=($round+2);min_fee=1000;amount=3281300;start=$round} $refundFile $work
+    $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$refund.escrow,'-a','3281300','--noteb64=')
+    $Action='refund-delegation'
+    try { Invoke-DelegationManagement $refundFile; throw 'Early refund accepted' }
+    catch { if ($_.Exception.Message -notlike 'Escrow refundable after round *') { throw } }
+    $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$owner,'-a','1')
+    $before=Get-UInt (Get-AlgodJson "/v2/accounts/${owner}?exclude=all").amount
+    Invoke-DelegationManagement $refundFile
+    $after=Get-UInt (Get-AlgodJson "/v2/accounts/${owner}?exclude=all").amount
+    Assert-That ($after-$before -eq 3280300) 'Refund did not close balance to original sender minus one fee'
+    Invoke-DelegationManagement $refundFile
+    'PASS Windows early refund refusal, permissionless refund and repeat calls'
+
 } finally {
     $localClient.Dispose()
     if ([IO.Directory]::Exists($net)) { & $goal network stop -r $net }

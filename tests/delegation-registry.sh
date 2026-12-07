@@ -417,6 +417,31 @@ goal clerk rawsend -f signed >/dev/null
 [[ $(balance "$owner") == "$((before+quote-1000))" ]]
 echo 'PASS permissionless expiry refund with one minimum fee'
 
+if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
+    (
+        tmp="$lab/operator-refund"; mkdir "$tmp"
+        terminal=false; action=refund-delegation; endpoint="http://$endpoint"; tokenfile=$ALGORAND_DATA/algod.admin.token
+        source "$root/lib/ledger.sh"
+        die() { echo "$*" >&2; exit 1; }
+        read_synced_round
+        expiry=$((round+2))
+        d=$(prepare_delegation product product/refundable.json "$owner" "$grant_delegate" "$app" "$expiry" "$scope" 0 "$genesis" "$round" 1000)
+        goal clerk send -f "$owner" -t "$d" -a 3281300 --noteb64 '' >/dev/null
+        read_synced_round
+        if (manage_delegation "$lab/product/refundable.json") > "$tmp/early" 2>&1; then exit 1; fi
+        grep -Fq 'refundable after round' "$tmp/early"
+        goal clerk send -f "$owner" -t "$owner" -a 1 >/dev/null
+        read_synced_round
+        manage_delegation "$lab/product/refundable.json"
+        api "/v2/accounts/$d?exclude=all" "$tmp/empty"
+        jq -e '.amount==0' "$tmp/empty" >/dev/null
+        tmp="$lab/operator-repeat"; mkdir "$tmp"
+        manage_delegation "$lab/product/refundable.json" | grep -F 'zero balance'
+        echo 'PASS operator expiry refund from the saved public request'
+    )
+fi
+
+
 # Run the owner/manager and assignment checks against a private Réti registry
 # with the upstream getter signatures and validator box layout.
 assign_pool() {

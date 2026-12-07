@@ -316,3 +316,31 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         Write-AtomicJson $configPath $cfg
     } finally { [IO.Directory]::Delete($work,$true) }
 }
+
+function Invoke-DelegationManagement([string]$Path) {
+    $path=[IO.Path]::GetFullPath($Path)
+    $req=Read-JsonFile $path
+    $work=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($work)
+    try {
+        $round=Get-SyncedRound
+        $terms=Get-AlgodJson '/v2/transactions/params'
+        $fee=Get-UInt $terms.'min-fee'
+        Assert-That ($req.version -eq 1 -and $req.genesis -ceq $cfg.genesis_hash -and $req.genesis -ceq $terms.'genesis-hash' -and
+            $fee -gt 0 -and $fee -le 1000000) 'Unexpected request version, network or fee'
+        Test-EnrollmentAddress $req.owner $work
+        Test-EnrollmentAddress $req.delegate $work
+        $program=Get-EscrowProgram $req $work
+        Assert-That ($program -and $req.escrow -ceq $program.escrow) 'Cannot reconstruct saved escrow'
+        $expiry=Get-UInt $req.expiry
+        Assert-That ($round -ge $expiry) "Escrow refundable after round $expiry"
+        $account=Get-AlgodJson "/v2/accounts/$($req.escrow)?exclude=all"
+        Assert-That ($account.address -ceq $req.escrow) 'Unexpected escrow account'
+        if ((Get-UInt $account.amount) -eq 0) { Write-Host "Escrow $($req.escrow) has zero balance."; return }
+        Write-Host "Closing $($req.escrow) to original sender $($req.owner) at a fee of $fee microAlgos."
+        $null=Invoke-EnrollmentGoal @('clerk','send','-f',$req.escrow,'-t',$req.owner,'-a','0','--close-to',$req.owner,'--fee',"$fee",
+            '--firstvalid',"$($round+1)",'--lastvalid',"$($round+13)",'--out',"$work/refund")
+        $null=Invoke-EnrollmentGoal @('clerk','sign','-i',"$work/refund",'-o',"$work/signed",'--program',$program.source)
+        Invoke-EnrollmentGoal @('clerk','rawsend','-f',"$work/signed") | Out-Host
+    } finally { [IO.Directory]::Delete($work,$true) }
+}
