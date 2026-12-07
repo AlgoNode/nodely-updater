@@ -21,5 +21,8 @@
 | Linux, two owners on one node and a five-minute systemd timer | Revoked the second owner's grant while the updater was staging the release | The pre-stop check refused the upgrade. The original process, installed binary digest and absence of an upgrade journal were verified. |
 | Ubuntu 24.04.5 (testbox), five-minute systemd timer | Held the staged release until both the booking and its grant expired at round 286 | The updater refused before stopping the daemon. The original process and installed digest survived, with no upgrade journal. |
 | Ubuntu 24.04.5 (testbox), native Falcon F1 delegate | Started B at zero balance and settled one owner payment. B then submitted twelve upgrade approvals. | All twelve confirmed without a top-up. The first approval paid the permit deposit. Each of the remaining eleven reused that permit and debited the 12,000 microAlgo transaction fee specified in the test. |
+| Linux, Réti pool and five-minute systemd timer | Waited for the pool’s registered voting stake, then booked 2.1075% of the private network’s stake using its owner’s grant | The 20:50–20:55 UTC slot started the 5.0.5 to 5.1.1 upgrade at 20:50:35, decision round 400. The new daemon advanced the ledger, retained the expected pool participation account and kept the same PID on the next poll. |
 
 The tests used private wallet funds. Delegated enrollment on macOS and WSL and a physical Pera scan remain unverified.
+
+For the physical wallet check, scan the payment QR, compare the recipient and microAlgo amount against the terminal, check that the note is empty, then cancel from the preview. [Pera mobile transfer URL format](https://docs.perawallet.app/references/mobile-app-url-schemes/)
