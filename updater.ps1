@@ -41,6 +41,23 @@ function Show-Decision($Gate) {
         foreach ($receipt in ($Gate.receipts.TrimEnd() -split "`n")) { Write-Result 0x2705 "Consent     $(($receipt -split ' ')[0])" }
     }
 }
+function Show-OptInWizard($Gate) {
+    if (!$terminal -or !$Gate.matchingAccounts.Count) { return }
+    foreach ($addr in $Gate.matchingAccounts) { Write-Step 0x1F511 "Eligible sender: $addr" }
+    Write-Step 0x1F4DD "Choose Application Call (appl), app $($cfg.app_id), On Completion = Opt In. Leave application arguments empty."
+    $wizard=(Read-JsonFile (Join-Path $PSScriptRoot 'lib/lora-qr.json')).($cfg.genesis_hash)
+    if (!$wizard) { return }
+    Write-Step 0x1F517 "Open the wizard, choose the sender above, review and sign: $($wizard.url)"
+    $glyphs=@(' ',[char]0x2584,[char]0x2580,[char]0x2588)
+    for ($y=0; $y -lt $wizard.modules.Count; $y+=2) {
+        $top=$wizard.modules[$y]
+        $bottom=if ($y+1 -lt $wizard.modules.Count) { $wizard.modules[$y+1] } else { '0'*$top.Length }
+        $line=for ($x=0; $x -lt $top.Length; $x++) {
+            $glyphs[(2*[int]($top[$x] -eq '1')+[int]($bottom[$x] -eq '1'))]
+        }
+        Write-Host (-join $line) -ForegroundColor Black -BackgroundColor White
+    }
+}
 function Invoke-Update {
     if ($Action -eq 'configure') {
         Assert-That ($DataDir -and $StateDir -and $AppId -and $Creator -and $GenesisHash -and $Mirror) 'Supply DataDir, StateDir, AppId, Creator, GenesisHash and Mirror'
@@ -99,6 +116,7 @@ function Invoke-Update {
         if ($terminal) { Show-Layout }
         if (!$cfg.reti_validator) {
             $gate=Get-Decision
+            if (!$gate.enrolled.Count) { Show-OptInWizard $gate }
             Assert-That ($gate.enrolled.Count -gt 0) "No matching participation account is opted in to app $($cfg.app_id)"
             foreach ($account in $gate.enrolled) { Write-Result 0x1F511 "Opted in to app $($cfg.app_id) at round $($gate.round): $account" }
         }

@@ -361,6 +361,7 @@ case $action in
         if [[ -z $reti_validator ]]; then
             decision
             if [[ ! -s $tmp/enrolled ]]; then
+                if [[ -z $sync_problem ]]; then show_opt_in_wizard "$tmp/members"; else show_opt_in_wizard "$tmp/second/members"; fi
                 die "no matching participation account is opted in to app $app"
             fi
             while IFS= read -r account; do report_line '🔑' "Opted in to app $app at round $round: $account"; done < "$tmp/enrolled"

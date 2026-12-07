@@ -10,6 +10,8 @@ Registration checks the tools the scheduled updater will use for the selected in
 
 Native validator registration checks the pinned updater app and lists the opted-in parent accounts whose current on-chain registration matches a local participation key. At least one match is required, including with `--force`. An empty opt-in is sufficient for installation. Each upgrade still requires its own live release consent. A stalled node can use the configured two-provider recovery mode, which requires agreement on enrollment. Réti uses the registry owner's node-specific consent box for upgrades.
 
+If matching parents exist and none is enrolled, an interactive preflight prints the eligible sender addresses, application ID and opt-in instructions. On mainnet and testnet it also displays a scannable link to that network’s Lora Transaction Wizard. Choose **Application Call (appl)**, select **Opt In**, enter the displayed app ID and sender, and leave the application arguments empty. Review and sign in the owner’s wallet, wait for confirmation, then rerun the installer. Lora’s URL importer skips application calls, so the owner fills in those fields in the wizard. Private networks use the printed fields with their own configured composer. [Lora URL importer](https://github.com/algorandfoundation/algokit-lora/blob/682f57e25226d5858da5c639227921c7fe33cdb0/src/features/transaction-wizard/utils/transform-search-params-transactions.ts)
+
 ## Linux and WSL with systemd
 
 For a packaged or FUNC service, provision the files as root. The following commands assume /opt and /etc already contain the scripts and validated configuration from the quick start.

@@ -61,6 +61,15 @@ assert json.loads(profile) == json.loads(config.read_text())
 status, selected = terminal([updater, "select-node"], capture_stdout=True)
 assert Path(selected.strip()).samefile(config.parent / "conf/nodely-updater/node.json")
 sequence(status, "🔎", "Local Algorand nodes", "Selected PID")
+enrollment = config.parent / "data/optin.json"
+saved = enrollment.read_bytes()
+enrollment.unlink()
+try:
+    status, _ = terminal([updater, "scheduler-preflight", config, "--force"], success=False)
+    sequence(status, "Eligible sender:", "Application Call (appl), app 1", "On Completion = Opt In",
+             "https://lora.algokit.io/mainnet/transaction-wizard", "\x1b[30;107m", "no matching participation account is opted in")
+finally:
+    enrollment.write_bytes(saved)
 for args in (["apply", "--dry", config], ["--dry", config], ["scheduler-preflight", config]):
     status, _ = terminal([updater, *args])
     sequence(status, *common)
