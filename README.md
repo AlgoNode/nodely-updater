@@ -21,7 +21,7 @@ These checks establish who published the bytes and who authorized their installa
 
 ## Operator quick start
 
-NodeUp ships no binaries on any platform. Runtime tools such as `jq` come from the host. During an authorized upgrade, NodeUp obtains the selected node release from the configured upstream sources.
+NodeUp ships no binaries on any platform. Every new project dependency requires explicit operator signoff before it is added. Runtime tools such as `jq` come from the host. During an authorized upgrade, NodeUp obtains the selected node release from the configured upstream sources.
 
 During interactive setup and scheduler preflight, NodeUp offers to install missing curl, jq and required GnuPG tools through APT, DNF or an existing Homebrew installation. Review the displayed command and enter `y` to run it. Signed native Windows profiles offer GnuPG through WinGet when available. Unattended jobs and dry runs report missing tools without installing packages.
 
