@@ -50,51 +50,6 @@ targ="\"$target\""
 call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goal app method --from "$sender" --app-id "$app" --method "$sig" --fee 100000 "${refs[@]}" "$@" > "$lab/result"; }
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ"; done
 approval=$(approval_arg "$target"); consent=$(consent_arg)
-# Every ID comes from a proved PAY on this ledger. A missing grant is represented
-# by an absent box, and the registry itself decides if a booking can proceed.
-prepare_native() {
-    members_hex=$(printf '%s\n' "$@" | address_hex | LC_ALL=C sort | tr -d '\n')
-    node_key="6e$(unhex "$members_hex" | delegation_digest)"
-    local scope owner key grant
-    scope=$(private_scope "$node_key")
-    grants_hex=''; refs=(--access --foreign-app "$delegation" --box str:calendar)
-    while IFS= read -r key; do
-        owner=$(delegation_address "$key")
-        if [[ $owner == "${skip_owner:-}" ]]; then grant=$owner
-        else grant=$(private_grant "$owner" "$delegate" "$scope") || return 1; fi
-        grants_hex+=$(delegation_key "$grant")
-        refs+=(--box "$delegation,addr:$grant" --app-account "$owner")
-    done < <(printf '%s\n' "$@" | address_hex | LC_ALL=C sort)
-    refs+=(--box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
-}
-json_bytes() { unhex "$1" | openssl base64 -A | jq -Rs .; }
-send_booking() {
-    local signer=$1 size=$2
-    goal clerk send -f "$signer" -t "$escrow" -a "$size" --out "$lab/rent" || return 1
-    cat "$lab/rent" "$lab/book" > "$lab/ungrouped"
-    goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
-    goal clerk sign -i "$lab/group" -o "$lab/signed" || return 1
-    goal clerk rawsend -f "$lab/signed" > "$lab/result" || return 1
-    local id inners
-    id=$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/result")
-    inners=$(api "/v2/transactions/pending/$id" | jq -er '[..|objects|."inner-txns"? // empty|length]|add // 0') || return 1
-    printf '%s\n' "$inners" >> "$lab/inner-counts"
-}
-book_members() {
-    local requested=$1; shift
-    prepare_native "$@" || return 1
-    goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
-        --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg "$(json_bytes "$members_hex")" \
-        --arg "$(json_bytes "$grants_hex")" --arg "$requested" "${refs[@]}" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" \
-        --fee 100000 --out "$lab/book" || return 1
-    send_booking "$delegate" "$((2500+400*(33+200+32*$#)))"
-}
-book() { book_members "$2" "$1"; }
-cancel() {
-    prepare_native "$1" || return 1
-    goal app method --from "$delegate" --app-id "$app" --method 'cancel(byte[],byte[])void' \
-        --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" "${refs[@]}" --fee 100000 > "$lab/result"
-}
 deny() {
     if "$@" > "$lab/deny" 2>&1; then echo "Unexpected acceptance: $*" >&2; exit 1; fi
     grep -Eq 'logic eval error' "$lab/deny" || { cat "$lab/deny" >&2; exit 1; }
