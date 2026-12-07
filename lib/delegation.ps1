@@ -142,7 +142,13 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
             Assert-That ($record.Length -eq 210 -and $record.EndsWith('01') -and $tip -le $Request.expiry) 'Delegation is consumed, revoked or expired'
             return
         }
-        Assert-That ($tip -lt $Request.expiry -and $cursor+1000 -ge $tip) "Escrow proof window or grant expired. Refund destination is $($Request.owner)"
+        Assert-That ($tip -lt $Request.expiry) "Grant expired. Refund destination is $($Request.owner)"
+        if ($cursor+1000 -lt $tip) { $cursor=$tip-1000 }
+        $account=Get-AlgodJson "/v2/accounts/$($Request.escrow)?exclude=all"
+        Assert-That ($account.address -ceq $Request.escrow) 'Unexpected escrow account'
+        $balance=Get-UInt $account.amount
+        $balanceRound=Get-UInt $account.round
+        if ($balance -eq 0 -and $cursor -le $balanceRound) { $cursor=$balanceRound+1 }
         while ($cursor -le $tip) {
             $block=(Get-AlgodJson "/v2/blocks/${cursor}?format=json").block
             Assert-That ((Get-UInt $block.rnd) -eq $cursor) 'Unexpected funding block'
@@ -156,6 +162,9 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
             }
             if ($found) { break }
             $cursor++
+        }
+        if ($balance -gt 0 -and $cursor -gt $tip -and $balanceRound -le $tip) {
+            throw "Funded escrow has no matching payment in the proof window. Keep the request for refund to $($Request.owner) after round $($Request.expiry)."
         }
         Start-Sleep -Seconds 2
     }
