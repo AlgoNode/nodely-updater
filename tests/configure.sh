@@ -18,6 +18,13 @@ before=$(cat "$tmp/data/algod.pid")
 if "$root/updater.sh" scheduler-preflight "$tmp/config" --force > "$tmp/result" 2>&1; then exit 1; fi
 grep -Fq "$tmp/bin/goal" "$tmp/result"
 ln -s "$(type -P true)" "$tmp/bin/goal"
+if "$root/updater.sh" scheduler-preflight "$tmp/config" --force > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'no matching participation account is opted in' "$tmp/result"
+jq '.base.keys' "$root/tests/fixtures/gates.json" > "$tmp/data/keys.json"
+jq '.base | {address:.keys[0].address, round:10, participation:.registration, status:"Online", amount:1}' "$root/tests/fixtures/gates.json" > "$tmp/data/account.json"
+if "$root/updater.sh" scheduler-preflight "$tmp/config" > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'no matching participation account is opted in' "$tmp/result"
+echo '{"round":10,"app-local-state":{"id":1,"key-value":[]}}' > "$tmp/data/optin.json"
 "$root/updater.sh" scheduler-preflight "$tmp/config" | grep -F 'Scheduler preflight passed'
 [[ ! -e $tmp/state && $(cat "$tmp/data/algod.pid") == "$before" ]]
 export XDG_CONFIG_HOME=$tmp/conf

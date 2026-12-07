@@ -426,6 +426,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
     $tip.matchingAccounts=@()
+    $tip.enrolled=@()
     $registrations = [Collections.Generic.List[string]]::new()
     $pending = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
         $route="/v2/accounts/$addr"
@@ -465,6 +466,14 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $members+=Get-AddressHex $addr
         Assert-That ($status -cin 'Online','Offline') 'Invalid participating balance'
         if ($status -ceq 'Online') { $balance+=Get-UInt $amount }
+        if ($Action -eq 'scheduler-preflight' -and !$cfg.reti_validator) {
+            if ($null -ne $localState) {
+                Assert-That ((Get-UInt $localState.id) -eq $cfg.app_id) 'Unexpected opt-in application'
+                if ((Get-UInt $info.round) -ne $tip.round) { return }
+                $tip.enrolled+=$addr
+            }
+            continue
+        }
         if (!$localState -or $cfg.reti_validator) { continue }
         if ((Get-UInt $info.round) -ne $tip.round) { return }
         Assert-That ($localState.id -eq $cfg.app_id) 'Invalid local state'
@@ -513,7 +522,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     if ($tip.retry) { return }
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
-    return @{cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
+    return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
 }
 function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
@@ -546,6 +555,9 @@ function Get-Decision {
             Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
             if ($primary) {
                 Assert-That ($hash -ceq $primary.hash -and $tip.time -eq $primary.time) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
+                if ($Action -eq 'scheduler-preflight' -and !$cfg.reti_validator) {
+                    Assert-That ($snapshot.enrolled -ceq $primary.enrolled -and $snapshot.members -ceq $primary.members) 'Mainnet recovery endpoints disagree on contract enrollment'
+                }
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
                 Assert-That ($snapshot.cycle -eq $primary.cycle) "Mainnet recovery endpoints disagree on the governance cycle at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
