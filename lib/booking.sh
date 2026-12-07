@@ -57,6 +57,11 @@ delegated_candidate() {
     grant_scope=$({ printf NodeUp/v1; unhex "$(word_hex "$app")$scope_input"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
     box_read "$reader" "$app" "$key" "$tmp/delegated-permit" || return 2
     state=$(cat "$tmp/delegated-permit")
+    # A previous booking may still name a revoked grant. Installation checks
+    # the operator's configured grants. A scheduled poll checks the booked IDs.
+    if [[ ${action:-} == scheduler-preflight ]] && jq -e '(.delegation_grants // []) != []' "$config" >/dev/null; then
+        state=''
+    fi
     if [[ -n $state ]]; then
         [[ ${#state} == "$expected_size" ]] || die 'malformed delegated permit'
         if [[ -n ${reti_validator:-} ]]; then
