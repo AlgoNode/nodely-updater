@@ -444,23 +444,12 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.matchingAccounts=@()
     $tip.enrolled=@()
     $registrations = [Collections.Generic.List[string]]::new()
-    $pending = @(foreach ($addr in ($accounts.Keys | Sort-Object)) {
-        $route="/v2/accounts/$addr"
-        if (!$PublicEndpoint) { $route+='?exclude=all' }
+    foreach ($addr in ($accounts.Keys | Sort-Object)) {
+        $route="/v2/accounts/${addr}?exclude=all"
         $info=Get-AlgodJson $route -PublicEndpoint $PublicEndpoint
         Assert-That ($info.address -ceq $addr) 'Invalid ledger participation address'
         if ((Get-UInt $info.round) -ne $tip.round) { return }
         $registered=$info.participation; $amount=$info.amount; $status=$info.status
-        if ($PublicEndpoint) {
-            $states=$info.'apps-local-state'
-            Assert-That (($null -eq $states -or $states -is [array]) -and $states.Count -eq (Get-UInt $info.'total-apps-opted-in')) 'Invalid public account state'
-            $matchesForApp=@($states | Where-Object { $_.id -eq $cfg.app_id })
-            Assert-That ($matchesForApp.Count -le 1) 'Duplicate application local state'
-            $localState=$matchesForApp[0]
-        } else {
-            $info=Get-AlgodJson "/v2/accounts/$addr/applications/$($cfg.app_id)" -Optional
-            $localState=$info.'app-local-state'
-        }
         if ($null -eq $registered) {
             $registrations.Add("$addr none")
             continue
@@ -482,34 +471,11 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $members+=Get-AddressHex $addr
         Assert-That ($status -cin 'Online','Offline') 'Invalid participating balance'
         if ($status -ceq 'Online') { $balance+=Get-UInt $amount }
-        if ($Action -eq 'scheduler-preflight' -and !$cfg.reti_validator) {
-            if ($null -ne $localState) {
-                Assert-That ((Get-UInt $localState.id) -eq $cfg.app_id) 'Unexpected opt-in application'
-                if ((Get-UInt $info.round) -ne $tip.round) { return }
-                $tip.enrolled+=$addr
-            }
-            continue
-        }
-        if (!$localState -or $cfg.reti_validator) { continue }
-        if ((Get-UInt $info.round) -ne $tip.round) { return }
-        Assert-That ($localState.id -eq $cfg.app_id) 'Invalid local state'
-        $kv = Get-StateMap $localState.'key-value'
-        $target = $kv['dGFyZ2V0']; if (!$target) { continue }
-        $binding = $kv['YXBwcm92YWw=']; $until = $kv['dW50aWw=']
-        Assert-That ($target.type -eq 1 -and $binding.type -eq 1 -and $until.type -eq 2) 'Malformed gate'
-        $gateCycle = $kv['Y3ljbGU=']
-        Assert-That ($gateCycle.type -eq 2) 'Malformed gate cycle'
-        if (($cycle % 2) -ne 0 -or (Get-UInt $gateCycle.uint) -ne $cycle) { continue }
-        if ((Get-UInt $until.uint) -lt $tip.round) { continue }
-        $permit=$kv['cGVybWl0']
-        Assert-That ($permit.type -eq 1) 'Missing booking'
-        @{owner=$addr;target=(ConvertTo-Hex ([Convert]::FromBase64String($target.bytes)));binding=(ConvertTo-Hex ([Convert]::FromBase64String($binding.bytes)));expiry=$until.uint;permit=(ConvertTo-Hex ([Convert]::FromBase64String($permit.bytes)))}
-    })
-    if ($cfg.reti_validator) {
-        $registry=$approved['cmVnaXN0cnk=']
-        Assert-That ($registry.type -eq 2 -and $registry.uint -gt 0) 'Invalid Reti registry'
-        $pending=@(Get-RetiConsent $tip $registry.uint $cycle $PublicEndpoint)
     }
+    $delegation=$approved['ZGVsZWdhdGlvbg==']
+    Assert-That ($delegation.type -eq 2 -and (Get-UInt $delegation.uint) -gt 0) 'Invalid delegation registry'
+    $pending=@()
+    if ($members.Count) { $pending=@(Get-DelegatedConsent $tip $approved $cycle $members $delegation.uint $PublicEndpoint) }
     $gates=@()
     if ($pending.Count -and $members.Count) {
         $ledger=Get-AlgodJson '/v2/ledger/supply' -PublicEndpoint $PublicEndpoint
@@ -523,9 +489,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $end=[Convert]::ToUInt64($g.permit.Substring(80,16),16)
             $weight=[Convert]::ToUInt64($g.permit.Substring(96,16),16)
             Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
-            if ($scope -cne $g.permit.Substring(0,64)) {
-                if ($cfg.reti_validator -or $weight -gt 10000 -or (Get-ScopeHash @(Get-AddressHex $g.owner)) -cne $g.permit.Substring(0,64)) { continue }
-            }
+            if ($scope -cne $g.permit.Substring(0,64)) { continue }
             if ($balance*1000000 -gt $supply*[decimal][Math]::Max([long]10000,[long]$weight)) { continue }
             if ((Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint) -cne $g.binding) { continue }
             if ($end -and $end -le $tip.time) { continue }
@@ -571,7 +535,7 @@ function Get-Decision {
             Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
             if ($primary) {
                 Assert-That ($hash -ceq $primary.hash -and $tip.time -eq $primary.time) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
-                if ($Action -eq 'scheduler-preflight' -and !$cfg.reti_validator) {
+                if ($Action -eq 'scheduler-preflight') {
                     Assert-That ($snapshot.enrolled -ceq $primary.enrolled -and $snapshot.members -ceq $primary.members) 'Mainnet recovery endpoints disagree on contract enrollment'
                 }
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
@@ -805,8 +769,7 @@ function Show-OnboardingMenu([string]$Status, [int]$Focus, [bool]$Checked, [stri
 NodeUp onboarding
 Node: $Directory
 Upgrade authorization
-$($pointer[0]) $([char]0x25cf) Direct (native account or Reti validator owner)
-  $([char]0x25cb) Delegated account [unavailable: registry pending]
+$($pointer[0]) $([char]0x25cf) Verified delegation for this node
 
 Algod telemetry
 $($pointer[1]) [$mark] Nodely telemetry (anonymous when newly enabled)

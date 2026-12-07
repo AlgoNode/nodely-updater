@@ -1,0 +1,64 @@
+Delegated authorization reader acceptance, 2026-12-07
+Linux: two independent private Algorand 5.1.1-stable ledgers, one per signing scheme.
+Windows: PowerShell on the supplied Windows 11 PC replayed each confirmed ledger snapshot.
+The public reader cases used captured responses. These tests did not install a scheduler or swap node binaries.
+
+ed25519
+PASS refused current-round proof
+PASS refused malformed proof
+PASS refused over-budget settlement fee
+PASS historical PAY and three D signatures; registry MBR increased by 57300 microAlgos
+PASS ed25519 delegate booked scoped native permit through pinned registry with 1 inner transactions
+PASS Bash read-only snapshot for booked at round 11
+PASS refused revoked grant lookup
+PASS refused booking with revoked grant
+PASS Bash read-only snapshot for revoked at round 14
+PASS refused settlement replay after revocation
+PASS revocation by ordinary PAY and permanent consumed escrow
+PASS refused early refund
+PASS permissionless expiry refund with one minimum fee
+
+windows-ed25519
+PASS booked check public=False
+PASS booked check public=True
+PASS booked scheduler-preflight public=False
+PASS booked scheduler-preflight public=True
+PASS revoked check public=False
+PASS revoked check public=True
+PASS revoked scheduler-preflight public=False
+PASS revoked scheduler-preflight public=True
+
+f1
+PASS refused current-round proof
+PASS refused malformed proof
+PASS refused over-budget settlement fee
+PASS historical PAY and three D signatures; registry MBR increased by 57300 microAlgos
+PASS f1 delegate booked scoped native permit through pinned registry with 1 inner transactions
+PASS Bash read-only snapshot for booked at round 11
+PASS refused revoked grant lookup
+PASS refused booking with revoked grant
+PASS Bash read-only snapshot for revoked at round 14
+PASS refused settlement replay after revocation
+PASS revocation by ordinary PAY and permanent consumed escrow
+PASS refused early refund
+PASS permissionless expiry refund with one minimum fee
+
+windows-f1
+PASS booked check public=False
+PASS booked check public=True
+PASS booked scheduler-preflight public=False
+PASS booked scheduler-preflight public=True
+PASS revoked check public=False
+PASS revoked check public=True
+PASS revoked scheduler-preflight public=False
+PASS revoked scheduler-preflight public=True
+
+Private Réti fixture with upstream getter signatures, ed25519
+PASS current Réti owner delegated node booking to manager
+PASS refused grant from manager after Réti owner transfer
+PASS refused Réti booking after pool reassignment
+
+Private Réti fixture with upstream getter signatures, f1
+PASS current Réti owner delegated node booking to manager
+PASS refused grant from manager after Réti owner transfer
+PASS refused Réti booking after pool reassignment

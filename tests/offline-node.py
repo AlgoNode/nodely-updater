@@ -1,10 +1,13 @@
 """Loopback algod fixture for the Linux configure/check entry points."""
+import base64
+import hashlib
 import json
 import os
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 data = Path(sys.argv[1])
 programs = json.loads((Path(__file__).parent / "fixtures/programs.json").read_text())
@@ -23,7 +26,8 @@ class Algod(BaseHTTPRequestHandler):
             "/v2/status": {"last-round": 10, "catchup-time": 0, "time-since-last-round": 0},
             "/v2/blocks/10?format=json&header-only=true": {"block": {"rnd": 10, "ts": int(time.time())}},
             "/v2/applications/1": {"id": 1, "params": {"creator": creator, **programs,
-                "global-state": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}}]}},
+                "global-state": [{"key": "Y3ljbGU=", "value": {"type": 2, "uint": 0}},
+                                 {"key":"ZGVsZWdhdGlvbg==","value":{"type":2,"uint":2}}]}},
             "/v2/participation": None,
         }
         if (data / "keys.json").exists():
@@ -31,13 +35,19 @@ class Algod(BaseHTTPRequestHandler):
         if (data / "account.json").exists():
             account = json.loads((data / "account.json").read_text())
             routes[f"/v2/accounts/{account['address']}?exclude=all"] = account
-            route = f"/v2/accounts/{account['address']}/applications/1"
-            if (data / "optin.json").exists():
-                routes[route] = json.loads((data / "optin.json").read_text())
-            elif self.path == route:
+            grant = bytes.fromhex("11"*32)
+            name = base64.b64encode(grant).decode()
+            grant_route = "/v2/applications/2/box?name=b64:" + quote(name, safe="")
+            if (data / "grant.active").exists():
+                member = base64.b32decode(account["address"] + "======")[:32]
+                node_key = b"n" + hashlib.sha256(member).digest()
+                scope = hashlib.sha256(b"NodeUp/v1" + (1).to_bytes(8, "big") + node_key).digest()
+                record = member + bytes.fromhex("22"*32) + scope + (100).to_bytes(8,"big") + b"\x01"
+                routes[grant_route] = {"round":10,"name":name,"value":base64.b64encode(record).decode()}
+            if "/box?name=" in self.path and self.path not in routes:
                 self.send_response(404)
                 self.end_headers()
-                self.wfile.write(b'{"message":"account application info not found"}')
+                self.wfile.write(b'{"message":"box not found"}')
                 return
         if self.path not in routes:
             self.send_error(404)

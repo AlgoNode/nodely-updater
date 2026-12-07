@@ -83,37 +83,28 @@ def serve():
                         next(e for e in a if e["key"] == "Y3ljbGU=")["value"]["uint"] += 2
                 elif path == "/v2/ledger/supply":
                     payload = {"current_round": r, "online-stake": 1000000000}
-                elif path.startswith("/v2/applications/1/box?"):
+                elif "/box?name=b64:" in path:
+                    app = int(path.split("/")[3])
                     name = unquote(path.split("b64:", 1)[1])
-                    key = base64.b64encode(base64.b64decode(name)[1:]).decode()
-                    entry = next((e for e in a if e["key"] == key), None)
-                    if entry and fault != "removed":
-                        payload = {"round": r, "name": name, "value": entry["value"]["bytes"]}
+                    boxes = v["faultBoxes"]["revoked"] if second and fault == "revoked" else v["boxes"]
+                    entry = next((e for e in boxes if e["app"] == app and e["name"] == name), None)
+                    if entry and not (fault == "removed" and entry["role"] == "release"):
+                        payload = {"round": r, "name": name, "value": entry["value"]}
                     else:
                         status, payload = 404, {"message": "box not found"}
                 elif path == "/v2/participation":
                     payload = v["keys"]
                 elif path.startswith("/v2/accounts/"):
                     addr = path.split("/")[3].split("?")[0]
-                    item = v["accounts"].get(addr) or {}
-                    state = item.get("app-local-state")
-                    if path.endswith("/applications/1"):
-                        if state:
-                            payload = item
-                        else:
-                            status, payload = 404, {"message": "account application info not found"}
-                    else:
-                        states = [state] if state and not (second and fault == "revoked") else []
-                        payload = {"address": addr, "round": r + int(second and fault == "unstable"),
-                                   "status": v.get("accountStatus", "Online"), "amount": 20000000 if fault == "stake-growth" else 500000,
-                                   "participation": v["registration"], "apps-local-state": states,
-                                   "total-apps-opted-in": len(states)}
-                        if fault == "suspended":
-                            payload.update(json.loads((root / "tests/fixtures/suspended-account.json").read_text()))
-                        if second and fault == "registration":
-                            payload["participation"] = None
-                        if second and fault == "partial":
-                            payload["total-apps-opted-in"] += 1
+                    payload = {"address": addr, "round": r + int(second and fault == "unstable"),
+                               "status": v.get("accountStatus", "Online"), "amount": 20000000 if fault == "stake-growth" else 500000,
+                               "participation": v["registration"] if v["accounts"].get(addr) else None}
+                    if fault == "suspended":
+                        payload.update(json.loads((root / "tests/fixtures/suspended-account.json").read_text()))
+                    if second and fault == "registration":
+                        payload["participation"] = None
+                    if second and fault == "partial":
+                        del payload["address"]
                 else:
                     status, payload = 404, {}
                 body = json.dumps(payload).encode()
@@ -148,19 +139,26 @@ def suite():
     zero = base64.b64encode(bytes(32)).decode()
 
     def apply(name, vec, fault="", stalled=False, recovery=False, expect="target", message="", overrides=None, manifest=None):
-        changed = json.loads(json.dumps(vec).replace('"' + zero + '"', '"' + key + '"'))
+        changed = json.loads(json.dumps(vec))
+        target = base64.b64decode(key)
+        binding = bytes(64)
         if manifest is not None:
             raw = json.dumps(manifest).encode()
             digest = hashlib.sha256(raw).digest()
             (lab / "state/cache" / digest.hex()).write_bytes(raw)
-            original = base64.b64encode(bytes(64)).decode()
-            binding = base64.b64encode(bytes(32) + digest).decode()
-            data = json.dumps(vec).replace(original, binding)
+            binding = bytes(32) + digest
+            target = bytes(32)
             if fault in ("staging-space", "install-space"):
                 item = next(iter(manifest["artifacts"].values()))
-                target = base64.b64encode(bytes.fromhex(item["algod_sha256"])).decode()
-                data = data.replace('"' + zero + '"', '"' + target + '"')
-            changed = json.loads(data)
+                target = bytes.fromhex(item["algod_sha256"])
+        for boxes in [changed["boxes"], *changed["faultBoxes"].values()]:
+            for box in boxes:
+                if box["role"] == "release":
+                    box["name"] = base64.b64encode(b"t" + target).decode()
+                    box["value"] = base64.b64encode(binding).decode()
+                elif box["role"] == "permit":
+                    record = base64.b64decode(box["value"])
+                    box["value"] = base64.b64encode(target + binding + record[96:]).decode()
         (lab / "case").write_text(json.dumps({"vector": changed, "fault": fault, "stalled": stalled, "time": int(time.time())}))
         (lab / "requests").write_text("")
         config = json.loads((lab / "base.json").read_text())
@@ -189,7 +187,7 @@ def suite():
         "hash": "disagree on the block hash", "round": "consistent ledger round",
         "genesis": "unexpected public network", "remote-stale": "stale or behind", "behind": "stale or behind",
         "first-down": "HTTP 503", "second-down": "HTTP 503", "unstable": "consistent ledger round",
-        "partial": "invalid public account state", "revoked": "disagree on validator authorization",
+        "partial": "invalid ledger participation", "revoked": "disagree on validator authorization",
         "registration": "disagree on validator registration", "cycle-disagree": "disagree on the governance cycle",
     }
     for fault, message in rpc_errors.items():
