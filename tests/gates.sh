@@ -7,6 +7,18 @@ source "$root/lib/sources.sh"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 policy=$root/release-sources.json
 die() { echo "$*" >&2; exit 1; }
+(
+    source "$root/lib/delegation.sh"
+    api() { cp "$root/tests/fixtures/reti-pool-display.json" "$2"; }
+    [[ $(delegation_pool_number 100 2 10 "$tmp/pool") == 3 ]]
+    for input in '101 2 10' '100 1 10' '100 2 11'; do
+        read -r pool validator registry <<< "$input"
+        if delegation_pool_number "$pool" "$validator" "$registry" "$tmp/pool"; then exit 1; fi
+    done
+    api() { return 1; }
+    if delegation_pool_number 100 2 10 "$tmp/pool"; then exit 1; fi
+    exit 0
+)
 source_paths windows-amd64-func 5.1.1
 while IFS= read -r item; do
     echo "$item" > "$tmp/item"
