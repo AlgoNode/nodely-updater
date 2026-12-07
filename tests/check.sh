@@ -12,6 +12,7 @@ bash tests/sources.sh
 bash tests/discovery.sh
 bash tests/configure.sh
 bash tests/gates.sh
+bash tests/enrollment-scope.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for name in approval clear; do

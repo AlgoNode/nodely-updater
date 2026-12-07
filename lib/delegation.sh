@@ -193,6 +193,7 @@ discover_delegation_scope() {
                 [[ -z $discovered_validator && $seen == "$count" && $seen -eq $(wc -l < "$work/member-hex") ]] || die 'local accounts span incomplete or multiple Réti assignments'
                 discovered_validator=$validator; discovered_node=$node; discovered_slots=$slots
                 owner_hex=${record:16:64}
+                [[ $owner_hex != "$(printf '%064d' 0)" ]] || die 'Réti validator has no owner'
             done
         done
     fi
