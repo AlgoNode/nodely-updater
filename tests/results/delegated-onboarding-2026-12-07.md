@@ -19,5 +19,6 @@
 | Ubuntu 24.04.5 (testbox), AVM 13 | Re-funded the original escrow and resubmitted its genuine proof using fresh transaction groups, before and after revocation | The registry refused both attempts. The checks confirmed the escrow balances and the original grant record after each refusal. |
 | Bash and native Windows PowerShell, simulated ledger | Checked an escrow funded one round outside the historical window and an unavailable NFD service | Both readers scanned exactly rounds 1001 through 2001 and refused settlement. A failed NFD lookup produced an empty display label. |
 | Linux, two owners on one node and a five-minute systemd timer | Revoked the second owner's grant while the updater was staging the release | The pre-stop check refused the upgrade. The original process, installed binary digest and absence of an upgrade journal were verified. |
+| Ubuntu 24.04.5 (testbox), five-minute systemd timer | Held the staged release until both the booking and its grant expired at round 286 | The updater refused before stopping the daemon. The original process and installed digest survived, with no upgrade journal. |
 
 The tests used private wallet funds. Delegated enrollment on macOS and WSL and a physical Pera scan remain unverified.
