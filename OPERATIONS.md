@@ -2,15 +2,22 @@
 
 ## Deploy the application
 
-Deploy from a funded account. Creation sets the first roster and guardian. Subsequent authority comes from the current roster. The creator address remains part of the updater’s deployment identity. Changing the immutable programs requires a new application ID, new pins, and fresh validator opt-ins. Clients with the previous pins reject this version and vice versa.
+Deploy from a funded account. Creation sets the first roster and guardian. Subsequent authority comes from the current roster. The creator address remains part of the updater’s deployment identity. Changing the immutable programs requires a new application ID, new pins, and fresh node-scoped grants. Clients with the previous pins reject this version and vice versa.
 
 Set `RETI_REGISTRY=2714516089` on mainnet. For private nets supply the test registry ID or zero to disable Réti. Set `ADMINS` to a JSON array of 3, 5, 7, 9 or 11 distinct, nonzero Algorand addresses, and `GUARDIAN` to a nonzero address. Every occupied seat counts toward the majority. Verify each address and who controls its spending key. Use the same network for building, signing and confirming each transaction.
 
 ```sh
-goal app method --create --from "$CREATOR" --method 'create(address[],address,uint64)void' \
+goal app create --creator "$CREATOR" --approval-prog contract/delegation/approval.teal \
+  --clear-prog contract/delegation/clear.teal --global-ints 0 --global-byteslices 0 \
+  --local-ints 0 --local-byteslices 0
+# Set DELEGATION_REGISTRY to the confirmed ID. Fund its base minimum before settlement.
+REGISTRY_ACCOUNT=$(goal app info --app-id "$DELEGATION_REGISTRY" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$CREATOR" -t "$REGISTRY_ACCOUNT" -a 100000
+goal app method --create --from "$CREATOR" --method 'create(address[],address,uint64,uint64)void' \
   --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
+  --arg "$DELEGATION_REGISTRY" --foreign-app "$DELEGATION_REGISTRY" \
   --approval-prog contract/approval.teal --clear-prog contract/clear.teal \
-  --extra-pages 1 --global-ints 5 --global-byteslices 24 --local-ints 2 --local-byteslices 4 --fee 20000
+  --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
 ```
 
 Record and distribute the confirmed application ID, creator and genesis hash. Fund the application account before the first approval. There are 64 release entries shared across platforms, independent of roster size. At a box minimum balance of 2,500 + 400 microAlgos per key and value byte, each release box needs 41,300 microAlgos. The 2,800-byte calendar costs 1,125,700 microAlgos when first used. Allow additional balance for outstanding per-node receipts and the application account minimum. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
@@ -69,41 +76,17 @@ The box name is the ASCII letter `t` followed by the raw 32-byte daemon digest. 
 
 ## Authorize away from the node
 
-Use the validator **parent account** that appears in the participation key record. Sign with its normal spending authority, including its authorized signer if rekeyed. This can happen on a separate wallet workstation connected to the same network. Participation key files stay on the node. In a wallet transaction composer the operations below are ordinary application transactions. Select the correct network, application ID and sender. For offline or hardware signing, `goal ... --out request.txn` prepares the unsigned transaction for your usual signing and submission flow.
+Run interactive scheduler installation against the selected local node. Review the participating accounts, delegate address B, expiry round, amount and refund address A before confirming. For a native node each participating parent funds its own grant. For a Réti node the current validator owner funds one grant covering its pool assignment. The manager can be B.
 
-Opt in once, then request the release. Set `EXPIRY_ROUND` to an absolute round later than the current round and no more than 60,000 rounds ahead. Choose an expiry that covers the booked start and staging time.
+Select the displayed sender A in Pera. Scan the terminal QR or enter the displayed destination D and exact amount. Send one standalone payment with an empty note. Keep the public request file beside the node profile. Restarting onboarding resumes that request. The tool asks the local algod for the confirmed payment’s SHA-512/256 inclusion proof, then uses D to sign the storage deposit, registry call and closing payment to B. The registry checks the proof against the block commitment and permanently records that D was consumed. Scheduled polls only read the chain.
 
-```sh
-goal app optin --app-id "$APP_ID" --from "$VALIDATOR"
-# Refresh app.json after approval or resume. Confirm the selected manifest before signing.
-BOX_QUERY=$(printf '%s' "$RELEASE_BOX" | jq -sRr @uri)
-BINDING=$(curl -fsS -H "X-Algo-API-Token: $ALGOD_TOKEN" "$ALGOD_URL/v2/applications/$APP_ID/box?name=b64:$BOX_QUERY" | jq -er .value)
-# On the signing workstation, encode b followed by the raw parent public key.
-BOOKING_BOX=$(python3 -c 'import base64,sys; print(base64.b64encode(b"b"+base64.b32decode(sys.argv[1]+"======")[:32]).decode())' "$VALIDATOR")
-RESOURCES=(--box "b64:$RELEASE_BOX" --box "b64:$BOOKING_BOX" --box str:calendar)
-APPROVED_MANIFEST=$(printf '%s' "$BINDING" | openssl base64 -A -d | tail -c 32 | openssl base64 -A)
-test "$APPROVED_MANIFEST" = "${MANIFEST_ARG#b64:}" || exit 1
-APPROVAL=$(printf '%s' "$BINDING" | openssl base64 -A -d | head -c 32 | openssl base64 -A | jq -Rs .)
-CONSENT=$(jq -ce '.params."global-state"[] | select(.key=="Y29uc2VudA==") | .value.bytes' app.json)
-GATE='gate(byte[32],byte[32],byte[32],uint64)void'
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" "${RESOURCES[@]}" \
-  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND" --fee 100000
-```
+At a 1,000 microAlgo base fee, the grant request is 3.281300 ALGO. It includes a 0.057300 ALGO registry storage deposit, up to 0.016 ALGO in settlement fees, B’s base minimum of 0.100 ALGO and a conservative fee reserve for twelve Falcon approvals. The first booking for a scope also requires a permit storage deposit. Each owner controls expiry and can revoke earlier with a separately derived payment to a revocation escrow. After expiry the original escrow permits anyone to close its unsettled balance back to A for at most one base fee. Preserve the request to reconstruct the refund program.
 
-The validator signs the exact release approval transaction ID, the current creation/resume transaction ID, and the expiry round. Withdrawing or reapproving the release, or pausing and resuming, invalidates the corresponding earlier consent. Closing or clearing local state also clears the gate. The host compares the registered vote and selection keys to a single local participation record and checks both validity intervals at the decision round. For a co-hosted native node representing at most 1% in aggregate, any eligible account can authorize its upgrade. Larger nodes require a permit covering all participating parents on the host. Conflicting release requests stop the poll. Anyone with a valid copy of the account's participation key can use the same gate on their own host. [Upgrade scenarios](SCENARIOS.md)
-
-```sh
-# Validator closes their gate.
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method 'cancel()void' --box "b64:$BOOKING_BOX" --box str:calendar
-# Each admin voting to withdraw uses the same current sequence and target.
-goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'removeRelease(uint64,byte[32])void' --box "b64:$RELEASE_BOX" --fee 20000 --arg "$SEQ" --arg "$TARGET"
-```
-
-Cancellation or withdrawal takes effect at the next authorization read. Once a host stops its local node it must finish or recover the recorded operation before it can read another block.
+A booking binds the selected release approval ID, the current creation/resume transaction ID, the complete node membership and the specific grant IDs. Choose a future expiry within 60,000 rounds and within every grant’s validity. Withdrawal or reapproval of a release invalidates the previous booking. A pause and resume requires a fresh booking. The updater rechecks all authorities before stopping the daemon. [Executable settlement and booking examples](tests/delegation-registry.sh)
 
 ## Book an upgrade window
 
-The node polls every five minutes and reads the chain. Submit booking transactions from the owner's signing workstation. Select `requested=0` for the first available UTC hour or supply the Unix timestamp of a chosen UTC hour boundary. A full or out-of-range explicit request fails atomically and preserves any earlier reservation.
+The node polls every five minutes and reads the chain. Submit booking transactions from the delegate's signing workstation. Select `requested=0` for the first available UTC hour or supply the Unix timestamp of a chosen UTC hour boundary. A full or out-of-range explicit request fails atomically and preserves any earlier reservation.
 
 | Node share of online stake at consent | Start assigned by contract | Operator action |
 |---|---|---|
@@ -113,31 +96,29 @@ The node polls every five minutes and reads the chain. Submit booking transactio
 
 The contract sums AVM voter balances for the signed membership at the protocol’s balance lookback, divides by online stake for the agreement round and rounds up to millionths. [AVM stake semantics](https://dev.algorand.co/concepts/smart-contracts/avm/)
 
-Across all releases, an hour can reserve at most 100,000 millionths. For booked nodes the contract also charges up to 0.1% of the measured share as room for rewards and balance growth, limited to the remaining capacity of that hour. A 6% node normally reserves 6.006%. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels. Clear-state removes native consent and retains the durable booking charge until cancellation, replacement or hour rollover.
+Across all releases, an hour can reserve at most 100,000 millionths. For booked nodes the contract also charges up to 0.1% of the measured share as room for rewards and balance growth, limited to the remaining capacity of that hour. A 6% node normally reserves 6.006%. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels.
 
 The cap covers scheduled starts for large nodes. Small validators, upgrades that run past their hour, and unrelated downtime also affect the stake offline at any moment. The contract has no completion signal from the updater.
 
-**Native shared nodes.** Sort the raw 32-byte parent public keys by unsigned byte value and concatenate them into `members`. Each additional parent opts in and signs `delegate(address,byte[32])void` with the booking parent and SHA-256 of those exact bytes. The booking parent must appear in the list. Call `bookNative(byte[32],byte[32],byte[32],uint64,byte[],uint64)void` with target, approval ID, consent generation ID, expiry round, base64 members and requested hour. Supply the same boxes as the singleton call and add the other parent accounts and their local state as transaction resources. Replacing a delegation changes who may issue the next booking.
+**Native nodes.** Sort the raw 32-byte parent keys in unsigned byte order and concatenate them into `members`. Concatenate the corresponding 32-byte escrow keys in the same order into `grants`. B calls `bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void` with target digest, approval ID, consent generation, expiry round, members, grants and requested hour. To cancel, B calls `cancel(byte[],byte[])void` with members and grants.
 
-**Réti nodes.** Configure the host with `--reti-validator ID --reti-node N` (PowerShell `-RetiValidator ID -RetiNode N`). Node numbers are 1 through 8. The validator owner signs `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],uint64)void` with the same four release arguments, validator ID, node number, its three pool application IDs encoded as unsigned big-endian uint64s, and requested hour. Preserve the registry order and empty slots. The contract calls the pinned registry for the current owner and assignments. The updater reads the registry box again before shutdown. An ownership transfer or reassignment invalidates the receipt. The manager alone cannot consent. [Réti registry](https://github.com/algorandfoundation/reti)
+**Réti nodes.** B calls `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void` with the four release arguments, validator ID, node number, its three pool application IDs as big-endian uint64s, the grant ID and requested hour. Keep the registry’s slot order and zero slots. B can cancel using `cancelReti(uint64,uint64,byte[24],byte[32])void`. The current owner and exact pool assignment are rechecked on-chain and by the updater.
 
-For Réti supply the registry application, its box `v || uint64(validator)`, the pool application accounts, the release box, `calendar`, and the updater boxes `r || uint64(validator) || uint64(node)` and `b || r || uint64(validator) || uint64(node)`. All numeric components use big-endian order. The current owner can sign `cancelReti(uint64,uint64)void` with the same registry and booking resources. Simulate the complete call to establish resource references, box I/O and pooled fees before signing. The examples budget 100,000 microAlgos for a booking on a private ledger. The owner pays the transaction fee. [Executable signing examples](tests/bookings.sh)
+Include the pinned delegation registry and each grant box, the release box, the permit box and its booking receipt, all member accounts, and the calendar for a reservation. Réti also needs the Réti registry and its validator box. Group the first booking with a preceding payment from B to the gate covering the permit box’s exact storage increase. Simulate with current state before signing. [Working native and Réti transaction groups](tests/delegation-registry.sh)
 
 ## Sign contract transactions with native F1
 
-Each admin, guardian or validator can sign with a native Falcon-1024 account or an account previously rekeyed to F1. The application authenticates roles by sender. Algod verifies the signature envelope. Application approval calls require zero `RekeyTo`. Clear-state is a protocol-level exit and discards the sender’s consent. The application never issues an inner rekey. [Algorand transaction signing](https://dev.algorand.co/concepts/transactions/signing/)
+Each admin, guardian or delegate can sign with a native Falcon-1024 account or an account previously rekeyed to F1. The application authenticates roles by sender. Algod verifies the signature envelope. Application approval calls require zero `RekeyTo`. The application never issues an inner rekey. [Algorand transaction signing](https://dev.algorand.co/concepts/transactions/signing/)
 
-To sign the validator call above offline, prepare the unsigned transaction, transfer it to the signing machine, inspect it and sign it. Submit the signed file from a connected machine.
+For a single unsigned transaction prepared on the signing workstation, inspect the fields before signing. For a booking group, assign the group ID first, split the grouped file into members, sign each member, then concatenate the signed transactions in original order for submission. [Tested F1 booking group](tests/delegation-registry.sh)
 
 ```sh
-goal app method --app-id "$APP_ID" --from "$VALIDATOR" --method "$GATE" "${RESOURCES[@]}" \
-  --arg "$TARGET" --arg "$APPROVAL" --arg "$CONSENT" --arg "$EXPIRY_ROUND" --fee 100000 --out gate.txn
-algokey pq sign --keyfile "$F1_KEYFILE" --txfile gate.txn --outfile gate.signed
-goal clerk inspect gate.signed
-goal clerk rawsend --filename gate.signed
+goal clerk inspect request.txn
+algokey pq sign --keyfile "$F1_KEYFILE" --txfile request.txn --outfile request.signed
+goal clerk rawsend --filename request.signed
 ```
 
-Set the fee before signing. At the current 1,000 microAlgo base minimum, a standalone native F1 transaction requires at least 3,000 microAlgos. Review the network, sender, application ID, arguments, fee and expiry on the signing machine. Submit the signed file and wait for confirmation. The same unsigned-file workflow applies to creation, approve, remove, opt-in, cancel, close-out and clear-state. Each vote uses the spending authority of its own current seat. Keep private key files on the signer. [Fee and signature rules](https://dev.algorand.co/concepts/transactions/signing/)
+Set the fee before signing. At the current 1,000 microAlgo base minimum, a standalone native F1 transaction requires at least 3,000 microAlgos. Review the network, sender, application ID, arguments, fee and expiry on the signing machine. Submit the signed file and wait for confirmation. The same unsigned-file workflow applies to creation, release votes, bookings and cancellations. Each vote uses the spending authority of its own current seat. Keep private key files on the signer. [Fee and signature rules](https://dev.algorand.co/concepts/transactions/signing/)
 
 ## Key provisioning
 
