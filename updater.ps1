@@ -1,10 +1,10 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview','select-node','scheduler-preflight')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
@@ -184,6 +184,11 @@ function Invoke-Update {
     } finally { $lock.Dispose() }
 }
 try {
+    if ($Action -eq 'upgrade') { $Action='apply' }
+    if ($Dry) {
+        if ($Action -ne 'apply') { throw 'Use -Dry with apply or upgrade' }
+        $Action='preview'
+    }
     if ($Action -eq 'version') { (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib/VERSION') -Raw).Trim(); return }
     if ($Action -in 'preview','telemetry' -and $LogFile) { throw 'LogFile is unavailable for this action' }
     if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }

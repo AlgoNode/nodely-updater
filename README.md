@@ -91,7 +91,7 @@ Nodely Updater is licensed under the GNU Affero General Public License, version 
 
 ### Preview an upgrade
 
-Run `./dry-upgrade.sh` as the account that runs NodeUp. With no path, discovery selects the sole running node or the sole verified active-key holder. Ambiguous results prompt for a numbered configuration. You can also pass a saved profile explicitly. The report shows the verified PID, data and executable paths, controller, participation matches, consent and booking. A refusal exits nonzero. The preview uses temporary scratch space and reads the chain. It leaves the daemon, packages, services, work directory and persistent cache untouched. Release download, signature verification and staging are part of `updater.sh check` or `apply`.
+Run `./updater.sh apply --dry [node.json]` (also `upgrade --dry`) to launch `./dry-upgrade.sh`, or run the wrapper directly. Native PowerShell uses `.\updater.ps1 apply -Dry` with an optional profile. Run the preview as the account that runs NodeUp. With no path, discovery selects the sole running node or the sole verified active-key holder. Ambiguous results prompt for a numbered configuration. You can also pass a saved profile explicitly. The report shows the verified PID, data and executable paths, controller, participation matches, consent and booking. A refusal exits nonzero. The preview uses temporary scratch space and reads the chain. It leaves the daemon, packages, services, work directory and persistent cache untouched. Release download, signature verification and staging are part of `updater.sh check` or `apply`.
 
 ### Nodely telemetry
 
