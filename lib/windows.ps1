@@ -769,8 +769,7 @@ function Show-OnboardingMenu([string]$Status, [int]$Focus, [bool]$Checked, [stri
 NodeUp onboarding
 Node: $Directory
 Upgrade authorization
-$($pointer[0]) $([char]0x25cf) Direct (native account or Reti validator owner)
-  $([char]0x25cb) Delegated account [unavailable: registry pending]
+$($pointer[0]) $([char]0x25cf) Verified delegation for this node
 
 Algod telemetry
 $($pointer[1]) [$mark] Nodely telemetry (anonymous when newly enabled)
