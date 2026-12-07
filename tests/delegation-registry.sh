@@ -211,6 +211,16 @@ snapshot() (
         [[ -s $tmp/gates && -s $tmp/enrolled ]]
     else
         [[ ! -s $tmp/gates && ! -s $tmp/enrolled ]]
+        if [[ -f $lab/profile.json ]]; then
+            config=$lab/profile.json
+            action=scheduler-preflight
+            read_gates capture
+            [[ $stable_snapshot == true && -s $tmp/enrolled && ! -s $tmp/gates ]]
+            action=check
+            read_gates capture
+            [[ $stable_snapshot == true && ! -s $tmp/gates && ! -s $tmp/enrolled ]]
+            echo 'PASS independent live enrollment cannot reopen a booking tied to a revoked grant'
+        fi
     fi
     echo "PASS Bash read-only snapshot for $phase at round $round"
 )

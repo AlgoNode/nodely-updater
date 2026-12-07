@@ -56,6 +56,7 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
     }
     $raw=Get-BookingBox $cfg.app_id $key $Tip $PublicEndpoint
     if ($Tip.retry) { return }
+    if ($Action -eq 'scheduler-preflight' -and $cfg.delegation_grants.Count) { $raw='' }
     $delegate=''
     if ($raw) {
         Assert-That ($raw.Length -eq $expected) 'Malformed delegated permit'
