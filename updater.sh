@@ -54,6 +54,22 @@ if (( EUID == 0 )); then
     trusted_path "$root"; trusted_path "$policy"; trusted_path "$root/lib/contract-pins.json"
     for path in "$root/updater.sh" "$root"/lib/*.sh; do trusted_path "$path"; done
 fi
+# Dispatch before creating scratch/state, sleeping for a booking or opening a log.
+dry_requested=false
+case ${1:-} in
+    --dry) shift; dry_requested=true; dry_args=("$@");;
+    apply|upgrade)
+        dry_args=()
+        for arg in "${@:2}"; do
+            if [[ $arg == --dry ]]; then dry_requested=true
+            else dry_args+=("$arg"); fi
+        done;;
+esac
+if [[ $dry_requested == true ]]; then
+    if (( EUID == 0 )); then trusted_path "$root/dry-upgrade.sh"; fi
+    exec "$root/dry-upgrade.sh" ${dry_args[@]+"${dry_args[@]}"}
+fi
+if [[ ${1:-} == upgrade ]]; then shift; set -- apply "$@"; fi
 # shellcheck source=lib/install.sh
 source "$root/lib/install.sh"
 # shellcheck source=lib/sources.sh
@@ -94,6 +110,7 @@ usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
     echo '       updater.sh scheduler-preflight /absolute/path/to/node.json [--force]'
+    echo '       updater.sh apply|upgrade --dry [node.json]'
     echo '       dry-upgrade.sh [node.json]'
     echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
