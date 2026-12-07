@@ -20,7 +20,14 @@ export PATH=$lab/bin:$PATH
 cat > "$lab/template.json" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"Other","Stake":99.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}
 JSON
-goal network create --devMode -r "$net" -n f1qa -t "$lab/template.json" >/dev/null
+if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
+    # A consensus node with all voting stake produces blocks independently of
+    # transaction submission, allowing several standalone PAYs in one block.
+    jq '.Nodes[0].Wallets += [{"Name":"Other","ParticipationOnly":true}]' "$lab/template.json" > "$lab/consensus.json"
+    goal network create -r "$net" -n f1qa -t "$lab/consensus.json" >/dev/null
+else
+    goal network create --devMode -r "$net" -n f1qa -t "$lab/template.json" >/dev/null
+fi
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
 goal network start -r "$net" >/dev/null
 endpoint=$(cat "$ALGORAND_DATA/algod.net")
@@ -76,8 +83,32 @@ PYTHON
     quote=$((100000+storage+16000+(kind==0 ? 12*259000 : 0)))
 }
 fund() {
-    goal clerk send -f "$owner" -t "$d" -a "$quote" --noteb64 '' > sent
-    txid=$(awk '/committed in round/{print $2}' sent)
+    if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
+        local n r
+        for n in 1 2 3; do
+            goal clerk send -f "$owner" -t "$owner" -a "$n" --out "self.$n"
+            goal clerk sign -i "self.$n" -o "signed.$n"
+        done
+        goal clerk send -f "$owner" -t "$d" -a "$quote" --noteb64 '' --out pay
+        goal clerk sign -i pay -o payment
+        r=$(api /v2/status | jq -er '."last-round"')
+        api "/v2/status/wait-for-block-after/$r" >/dev/null
+        for n in signed.1 payment signed.2 signed.3; do
+            goal clerk rawsend --no-wait -f "$n" > "sent-$n"
+        done
+        txid=$(awk '/^Raw transaction ID /{print $4}' sent-payment)
+        for n in {1..10}; do
+            if api "/v2/transactions/pending/$txid" | jq -e '."confirmed-round">0' >/dev/null; then break; fi
+            r=$(api /v2/status | jq -er '."last-round"')
+            api "/v2/status/wait-for-block-after/$r" >/dev/null
+        done
+    else
+        goal clerk send -f "$owner" -t "$d" -a "$quote" --noteb64 '' > sent
+        txid=$(awk '/committed in round/{print $2}' sent)
+    fi
+    load_funding_proof
+}
+load_funding_proof() {
     [[ $txid =~ ^[A-Z2-7]{52}$ ]]
     api "/v2/transactions/pending/$txid" > pending
     round=$(jq -er '."confirmed-round"' pending)
@@ -87,7 +118,6 @@ import json,base64,struct
 from pathlib import Path
 p=json.loads(Path('pending').read_text())
 tx=p['txn']['txn']
-assert not tx.get('note'),tx
 proof=json.loads(Path('proof').read_text())
 Path('fields').write_bytes(struct.pack('>6Q',p['confirmed-round'],proof['idx'],tx['amt'],tx['fee'],tx['fv'],tx['lv']))
 Path('gen').write_bytes(tx.get('gen','').encode())
@@ -224,7 +254,8 @@ snapshot() (
     fi
     echo "PASS Bash read-only snapshot for $phase at round $round"
 )
-create_gate
+if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then scope=$(printf 'multi-transaction block' | openssl dgst -sha256 -r | cut -d' ' -f1)
+else create_gate; fi
 if [[ ${TEST_DELEGATION_WIZARD:-0} == 1 ]]; then
     genesis=$(jq -er '."genesis-hash"' network.json)
     "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
@@ -254,18 +285,78 @@ cp product/{escrow.teal,params,request} .
 fund
 grant=$d
 granthex=$(od -An -v -tx1 -N32 < <(printf '%s======' "$d" | base32 -d) | tr -d ' \n')
+# Submit real payments with individual disallowed variations to this private
+# escrow. Feed each actual proof to the AVM and verify atomic refusal.
+if [[ ${TEST_DELEGATION_FIELDS:-0} == 1 ]]; then
+    original_txid=$txid
+    other=$(goal account new | awk '{print $NF}')
+    goal clerk send -f "$owner" -t "$other" -a "$((quote+200000))" >/dev/null
+    for variation in sender amount note rekey group; do
+        from=$owner; paid=$quote; options=(--noteb64 '')
+        case $variation in
+            sender) from=$other;;
+            amount) paid=$((quote+1));;
+            note) options=(--note 'private test');;
+            rekey) options+=(--rekey-to "$owner");;
+        esac
+        goal clerk send -f "$from" -t "$d" -a "$paid" "${options[@]}" --out variation-pay
+        if [[ $variation == group ]]; then
+            goal clerk send -f "$owner" -t "$owner" -a 1 --out variation-peer
+            cat variation-pay variation-peer > both
+            goal clerk group -i both -o variation-pay
+        fi
+        goal clerk sign -i variation-pay -o variation-signed
+        goal clerk rawsend -f variation-signed > variation-sent
+        txid=$(awk '/^Raw transaction ID /{print $4; exit}' variation-sent)
+        load_funding_proof
+        before_registry=$(balance "$registry"); before_d=$(balance "$d")
+        group "$((round+1))" "$((round+20))" 10000
+        reject "funding PAY with wrong $variation"
+        [[ $(balance "$registry") == "$before_registry" && $(balance "$d") == "$before_d" ]]
+    done
+    txid=$original_txid
+    load_funding_proof
+fi
+escrow_balance_before=$(balance "$d")
 registry_balance_before=$(balance "$registry")
 registry_before=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 group "$round" "$((round+20))" 10000
 reject 'current-round proof'
+# At the intersection of both inclusive boundaries the AVM can read exactly
+# one block. Increasing both validity bounds by one excludes this same proof.
+group "$((round+1))" "$((round+1001))" 10000
+goal clerk simulate -t signed -o boundary.json
+jq -e '."txn-groups"[0]|(."failure-message"//"")=="" and (."txn-results"|length)==3' boundary.json >/dev/null
+echo 'PASS inclusion at FirstValid-1 and LastValid-MaxTxnLife-1'
+group "$((round+2))" "$((round+1002))" 10000
+reject 'historical proof one round outside lower bound'
 cp branch original-proof
 printf '\xff' >> branch
 group "$((round+1))" "$((round+20))" 10000
 reject 'malformed proof'
 mv original-proof branch
+cp request original-request
+python3 - <<'PYTHON'
+from pathlib import Path
+path = Path("request")
+request = bytearray(path.read_bytes())
+request[1] ^= 1
+path.write_bytes(request)
+PYTHON
+group "$((round+1))" "$((round+20))" 10000
+reject 'different validator scope for the same escrow'
+mv original-request request
+group "$((round+1))" "$((round+20))" 10000
+for shape in incomplete reordered; do
+    if [[ $shape == incomplete ]]; then cat deposit close > ungrouped
+    else cat call deposit close > ungrouped; fi
+    goal clerk group -i ungrouped -o group
+    goal clerk sign -i group -o signed --program escrow.teal
+    reject "$shape settlement group"
+done
 group "$((round+1))" "$((round+20))" 16000
 reject 'over-budget settlement fee'
-[[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$quote" ]]
+[[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$escrow_balance_before" ]]
 group "$((round+1))" "$((round+20))" 10000
 settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$txid" \
     "$(api /v2/status | jq -er '."last-round"')" "$registry" > accepted
@@ -277,6 +368,11 @@ mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
 grant_delegate=$delegate; grant_storage=$storage
 echo "PASS historical PAY and three D signatures; registry MBR increased by $storage microAlgos"
+if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
+    jq -e '.idx>0 and .treedepth>=2 and (.proof|length)>0' proof >/dev/null
+    echo "PASS standalone PAY settled from a multi-transaction consensus block, leaf $(jq -r .idx proof) at depth $(jq -r .treedepth proof)"
+    exit 0
+fi
 book
 goal clerk rawsend -f signed > booked
 bookid=$(awk '/^Raw transaction ID /{id=$4}END{print id}' booked)
