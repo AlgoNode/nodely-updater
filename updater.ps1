@@ -7,7 +7,39 @@ param(
     [switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
+$transcriptStarted=$false
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
+$terminal = !$LogFile -and ![Console]::IsErrorRedirected -and ![Console]::IsInputRedirected -and
+    (![Console]::IsOutputRedirected -or $Action -in 'configure','select-node') -and
+    ([Environment]::GetCommandLineArgs() -notcontains '-NonInteractive')
+function Write-Step([int]$Icon, [string]$Message) {
+    if (!$terminal) { return }
+    # Windows PowerShell 5.1 otherwise encodes emoji as question marks on OEM consoles.
+    $encoding=[Console]::OutputEncoding
+    try {
+        if ($encoding.CodePage -ne 65001) { [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false) }
+        [Console]::Error.WriteLine(('{0}  {1}' -f [char]::ConvertFromUtf32($Icon),$Message))
+    } finally {
+        if ($encoding.CodePage -ne 65001) { [Console]::OutputEncoding=$encoding }
+    }
+}
+function Write-Result([int]$Icon, [string]$Message) {
+    if ($terminal) { Write-Step $Icon $Message } else { Write-Output $Message }
+}
+function Show-Layout {
+    $idValue=[IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim()
+    Write-Result 0x2705 "PID $idValue owns the API listener at $script:endpoint"
+    Write-Result 0x1F527 'Adapter     FUNC / Controller  Windows service (Algorand Node)'
+    Write-Result 0x1F4E1 "Telemetry   $(Get-NodelyTelemetry $cfg.data_dir)"
+}
+function Show-Decision($Gate) {
+    Write-Result 0x1F511 "$($Gate.keyCount) local participation key(s), $($Gate.matchingAccounts.Count) matching registered account(s)"
+    foreach ($account in $Gate.matchingAccounts) { Write-Result 0x2022 $account }
+    Write-Result 0x26D3 "App $($cfg.app_id) / round $($Gate.round) / installed $($Gate.version) ($($Gate.channel))"
+    if ($Gate.target) {
+        foreach ($receipt in ($Gate.receipts.TrimEnd() -split "`n")) { Write-Result 0x2705 "Consent     $(($receipt -split ' ')[0])" }
+    }
+}
 function Invoke-Update {
     if ($Action -eq 'configure') {
         Assert-That ($DataDir -and $StateDir -and $AppId -and $Creator -and $GenesisHash -and $Mirror) 'Supply DataDir, StateDir, AppId, Creator, GenesisHash and Mirror'
@@ -54,14 +86,22 @@ function Invoke-Update {
             Assert-That ($url -is [string] -and $url -cmatch '\Ahttps://[a-zA-Z0-9.-]+[a-zA-Z0-9]\z') 'Invalid recovery endpoint in the local whitelist'
         }
     }
+    if ($terminal -or $Action -eq 'preview') {
+        if ($Config) { Write-Result 0x1F4C4 "Config      $Config" }
+        Write-Result 0x1F4C2 "Data        $($cfg.data_dir)"
+        Write-Result 0x2699 "Executable  $(Join-Path $cfg.binary_dir algod.exe)"
+    }
     if ($Action -eq 'scheduler-preflight') {
+        Write-Step 0x1F9F0 'Checking scheduled tools for FUNC / Windows'
         Test-SchedulerTools $cfg
         Test-Layout
-        Write-Output 'Scheduler preflight passed (FUNC / Windows)'
+        if ($terminal) { Show-Layout }
+        Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return
     }
     if ($Action -eq 'telemetry') {
         Test-Layout
+        if ($terminal) { Show-Layout }
         $name='anon'
         if ($PSBoundParameters.ContainsKey('PublicName') -or $PublicName) {
             $name=$PublicName -replace '^@',''
@@ -69,21 +109,33 @@ function Invoke-Update {
             $name='@'+$name
         }
         Set-NodelyTelemetry $cfg.data_dir $name
-        Write-Output 'Nodely telemetry configured for the selected node. Effective on its next restart.'
+        Write-Result 0x1F4E1 'Nodely telemetry configured for the selected node. Effective on its next restart.'
         return
     }
     if ($Action -eq 'preview') {
         Test-Layout
         Assert-That (!(Test-Path -LiteralPath (Join-Path $cfg.state_dir transaction.json))) 'Interrupted transaction'
+        Show-Layout
         $g=Get-Decision
-        Write-Output ("{0}  FUNC service / PID {1} / {2}" -f [char]0x2713,([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim()),$cfg.binary_dir)
-        Write-Output ("Data: {0} / Telemetry: {1}" -f $cfg.data_dir,(Get-NodelyTelemetry $cfg.data_dir))
-        if (!$g.target) { 'No currently authorized release. Leave the node running.' }
-        elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { 'Approved daemon already installed.' }
-        else { "Round $($g.round). Conditional plan: verify $($g.target), recheck consent and booking, stop the selected FUNC service, replace approved binaries, restart and verify fresh rounds." }
+        Show-Decision $g
+        if (!$g.target) { Write-Result 0x23F8 'No currently authorized release. Leave the node running.' }
+        elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { Write-Result 0x2705 'Approved daemon already installed.' }
+        else {
+            Write-Result 0x1F4E6 "Target SHA-256  $($g.target)"
+            $window=if (Test-BookingWindow $g ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())) { 'open' } else { 'waiting' }
+            Write-Result 0x1F552 "Booking     $window"
+            Write-Result 0x1F4DD 'Planned actions: verify the release, recheck consent and booking, stop the selected FUNC service, replace approved binaries, restart and verify fresh rounds.'
+        }
         return
     }
-    if ($Action -eq 'configure') { Test-Layout; [Console]::Error.WriteLine(('Telemetry: '+(Get-NodelyTelemetry $cfg.data_dir))); $null=Get-Decision; $cfg | ConvertTo-Json -Depth 6; return }
+    if ($Action -eq 'configure') {
+        Test-Layout
+        if ($terminal) { Show-Layout } else { [Console]::Error.WriteLine(('Telemetry: '+(Get-NodelyTelemetry $cfg.data_dir))) }
+        $gate=Get-Decision
+        if ($terminal) { Show-Decision $gate }
+        $cfg | ConvertTo-Json -Depth 6
+        return
+    }
     $state=$cfg.state_dir.TrimEnd('\')
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
         $dir=$p.TrimEnd('\')+'\'
@@ -103,17 +155,22 @@ function Invoke-Update {
         }
         Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
         $work=Join-Path $state work; $journal=Join-Path $state transaction.json; $binary=Join-Path $cfg.binary_dir algod.exe
-        if ($Action -eq 'rollback') { Start-OperatorRollback; return }
+        if ($Action -eq 'rollback') { Write-Step 0x23EA 'Checking the recorded installation for rollback'; Start-OperatorRollback; return }
         if (Test-Path -LiteralPath $journal) {
             Assert-That ($Action -eq 'apply') 'Interrupted transaction; use apply for recovery'
+            Write-Step 0x1F527 'Recovering the interrupted transaction'
             Resume-Transaction (Read-JsonFile $journal) $healthTimeout; return
         }
         $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
         Remove-StaleCache $cache
-        Test-Layout; [Console]::Error.WriteLine(("Telemetry: "+(Get-NodelyTelemetry $cfg.data_dir))); $gate=Get-Decision
-        if (!$gate.target) { 'No currently authorized release'; return }
+        Test-Layout
+        if ($terminal) { Show-Layout } else { [Console]::Error.WriteLine(("Telemetry: "+(Get-NodelyTelemetry $cfg.data_dir))) }
+        $gate=Get-Decision
+        if ($terminal) { Show-Decision $gate }
+        if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
-        if ($old -ceq $gate.target) { 'Approved daemon already installed'; return }
+        if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }
+        Write-Step 0x1F4E6 "Verifying the approved release for windows-$arch-func"
         $digest=$gate.binding.Substring(64)
         $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
         $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
@@ -131,7 +188,7 @@ function Invoke-Update {
         if ($Action -eq 'apply') {
             $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $next=@($gate.windows | Where-Object { !$_.end -or $_.end -gt $now } | ForEach-Object {$_.start} | Sort-Object)[0]
-            if (!$next -or $next -gt $now+300) { 'Release cached; outside booking window'; return }
+            if (!$next -or $next -gt $now+300) { Write-Result 0x1F552 'Release cached; outside booking window'; return }
         }
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         $stage=Join-Path $work files; $backup=Join-Path $work backup
@@ -160,26 +217,29 @@ function Invoke-Update {
                 $f.Name
             }
         })
-        if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; "Verified $($item.version); ready to apply"; return }
+        if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; Write-Result 0x2705 "Verified $($item.version); ready to apply"; return }
         $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         if ($next -gt $now) { Start-Sleep -Seconds ($next-$now+3) }
         Test-Layout; $fresh=Get-Decision
         Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq $gate.channel -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
         Assert-That ($fresh.receipts -ceq $gate.receipts) 'Booking changed during staging'
-        if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) { 'Outside authorized start window'; return }
+        if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) { Write-Result 0x1F552 'Outside authorized start window'; return }
         $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
-        Write-Output "Starting scheduled upgrade at decision round $($fresh.round) (ledger timestamp $($fresh.time))"
+        Write-Result 0x1F527 "Starting scheduled upgrade at decision round $($fresh.round) (ledger timestamp $($fresh.time))"
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
             $oldProcess=Get-Process -Id $oldId
+            Write-Step 0x23F9 "Stopping PID $oldId via the FUNC service"
             Set-NodeService stop
             Assert-That ($oldProcess.WaitForExit(60000)) 'Previous daemon is still running'
             $tx.phase='swapping'; Write-AtomicJson $journal $tx
+            Write-Step 0x1F4E6 "Installing verified $($item.version) via FUNC"
             Install-FileSet $stage $names
             Assert-That ((Get-Sha $binary) -ceq $tx.target) 'Installed daemon mismatch'
             $tx.phase='starting'; Write-AtomicJson $journal $tx
         } catch { $failure=$_; Resume-Transaction (Read-JsonFile $journal) $healthTimeout; throw $failure }
+        Write-Step 0x25B6 'Starting the selected node and checking for advancing rounds'
         Resume-Transaction $tx $healthTimeout
     } finally { $lock.Dispose() }
 }
@@ -192,6 +252,9 @@ try {
     if ($Action -eq 'version') { (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib/VERSION') -Raw).Trim(); return }
     if ($Action -in 'preview','telemetry' -and $LogFile) { throw 'LogFile is unavailable for this action' }
     if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }
+    $title=if ($Action -eq 'preview') { 'dry upgrade' } else { $Action }
+    Write-Step 0x1F50E "NodeUp / $title"
+    Write-Step 0x1F9F0 'Checking the Windows runtime'
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
     if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview')) {
@@ -202,10 +265,15 @@ try {
     if ($LogFile) {
         if ([IO.File]::Exists($LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -Force -LiteralPath $LogFile -Destination "$LogFile.1" }
         $null=Start-Transcript -Append -Path $LogFile
+        $transcriptStarted=$true
     }
     Invoke-Update
-} catch { Write-Error -Message ("Stopped: "+$_.Exception.Message) -ErrorAction Continue; exit 1 }
+} catch {
+    if ($terminal) { Write-Step 0x1F6D1 ("Stopped: "+$_.Exception.Message) }
+    else { Write-Error -Message ("Stopped: "+$_.Exception.Message) -ErrorAction Continue }
+    exit 1
+}
 finally {
     if ($localClient) { $localClient.Dispose() }; if ($downloadClient) { $downloadClient.Dispose() }
-    if ($LogFile) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
+    if ($transcriptStarted) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
 }

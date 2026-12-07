@@ -12,7 +12,12 @@ source "$root/updater.sh"
 # Used by trusted_path in updater.sh.
 # shellcheck disable=SC2034
 os=Linux
-die() { echo "$*" >&2; exit 1; }
+# shellcheck source=lib/terminal.sh
+source "$root/lib/terminal.sh"
+use_terminal
+die() { terminal_error "$@"; }
+terminal_line '🔎' 'NodeUp · install systemd scheduler'
+terminal_line '🧰' 'Checking scheduler installation tools'
 require_tools systemctl install cmp sed cp mktemp jq
 systemd_version=$(systemctl --version | awk 'NR==1 {sub(/[^0-9].*$/, "", $2); print $2}')
 [[ $systemd_version =~ ^[0-9]+$ && $systemd_version -ge 247 ]] || die 'systemd 247 or newer is required for FixedRandomDelay'
@@ -58,3 +63,4 @@ done
 for name in "$service" "$timer"; do install -m 644 "$tmp/$name" "$base/$name"; done
 systemctl daemon-reload
 systemctl enable --now "$timer"
+terminal_line '✅' 'Scheduler installed and active'

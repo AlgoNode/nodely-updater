@@ -2,7 +2,12 @@
 # Run on a release workstation after authenticating the upstream artifact.
 set -euo pipefail
 export LC_ALL=C
-die() { echo "$*" >&2; exit 1; }
+root=$(cd -P -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=lib/terminal.sh
+source "$root/lib/terminal.sh"
+use_terminal
+die() { terminal_error "$@"; }
+terminal_line '🔎' 'NodeUp · prepare release manifest'
 sha() { openssl dgst -sha256 -binary | od -An -v -tx1 | tr -d ' \n'; }
 [[ $# -ge 1 ]] || die 'Usage: release.sh ARTIFACT --platform PLATFORM --version VERSION --url URL --output DIR [--signature FILE --signature-url URL --keyring ABSOLUTE_PATH] [--formula FILE] [--extend MANIFEST]'
 file=$1; shift
@@ -20,10 +25,10 @@ while (($#)); do
 done
 [[ $platform =~ ^(linux|darwin|windows)-(amd64|arm64)-(deb|rpm|archive|brew|func)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $output && $urls != '[]' ]] || die "invalid release arguments"
 tmp=$(mktemp -d); state=$tmp; trap 'rm -rf "$tmp"' EXIT
-root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 policy=$root/release-sources.json
 # shellcheck source=lib/sources.sh
 source "$root/lib/sources.sh"
+terminal_line '📦' "Inspecting $platform artifact for $version"
 source_paths "$platform" "$version"
 kind=${platform##*-}; pkg='' recipe='' commit=''
 case $kind in
@@ -63,9 +68,11 @@ jq -er '.artifacts|keys[]' "$tmp/manifest" > "$tmp/keys"
 while IFS= read -r key; do
     jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
     source_paths "$key" "$(jq -er .version "$tmp/item")"
+    terminal_line '🔎' "Verifying the official release record for $key"
     official_record
 done < "$tmp/keys"
 manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"
+terminal_line '✅' "Manifest saved to $output/$manifest.json"
 for what in algod manifest; do
     val=$manifest; [[ $what != algod ]] || val=$target
     b64=$(printf '%s' "$val" | sed 's/../\\x&/g' | { IFS= read -r bytes || :; printf '%b' "$bytes"; } | openssl base64 -A)
