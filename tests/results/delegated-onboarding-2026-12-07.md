@@ -23,6 +23,8 @@
 | Ubuntu 24.04.5 (testbox), native Falcon F1 delegate | Started B at zero balance and settled one owner payment. B then submitted twelve upgrade approvals. | All twelve confirmed without a top-up. The first approval paid the permit deposit. Each of the remaining eleven reused that permit and debited the 12,000 microAlgo transaction fee specified in the test. |
 | Linux, Réti pool and five-minute systemd timer | Waited for the pool’s registered voting stake, then booked 2.1075% of the private network’s stake using its owner’s grant | The 20:50–20:55 UTC slot started the 5.0.5 to 5.1.1 upgrade at 20:50:35, decision round 400. The new daemon advanced the ledger, retained the expected pool participation account and kept the same PID on the next poll. |
 
-The tests used private wallet funds. Delegated enrollment on macOS and WSL and a physical Pera scan remain unverified.
+The final `tests/check.sh` run passed on Linux, and `tests/windows-logic.ps1` passed under native Windows PowerShell 5.1 on the supplied PC. The Ubuntu testbox also passed the historical-proof, escrow-management, native-Falcon governance and stake-calendar suites. All wallet transactions used private ledgers.
+
+Three acceptance checks remain open. The MacDuty SSH host key differs from the saved key. The Windows 11 PC has both Virtual Machine Platform and Windows Subsystem for Linux disabled. The physical Pera scan awaits operator confirmation.
 
 For the physical wallet check, scan the payment QR, compare the recipient and microAlgo amount against the terminal, check that the note is empty, then cancel from the preview. [Pera mobile transfer URL format](https://docs.perawallet.app/references/mobile-app-url-schemes/)
