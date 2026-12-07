@@ -15,6 +15,13 @@ configure=("$root/updater.sh" configure --controller goal --data-dir "$tmp/data"
     --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$genesis" --mirror https://fixture.invalid)
 "${configure[@]}" > "$tmp/config"
 before=$(cat "$tmp/data/algod.pid")
+export XDG_CONFIG_HOME=$tmp/conf
+mkdir -p "$XDG_CONFIG_HOME/nodely-updater"
+cp "$tmp/config" "$XDG_CONFIG_HOME/nodely-updater/node.json"
+"$root/dry-upgrade.sh" </dev/null > "$tmp/report"
+grep -Fq "PID $before holds the data lock" "$tmp/report"
+"$root/enable-nodely-telemery.sh" --public-name fixture </dev/null
+jq -e '.Name=="@fixture"' "$tmp/data/logging.config" >/dev/null
 "$root/dry-upgrade.sh" "$tmp/config" > "$tmp/preview"
 grep -Fq 'No currently authorized release' "$tmp/preview"
 grep -Fq "PID $before holds the data lock" "$tmp/preview"
