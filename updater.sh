@@ -25,14 +25,76 @@ trusted_path() {
         p=${p%/*}; [[ -n $p ]] || p=/
     done
 }
-# Used by the registration helpers before they write any scheduler files.
+# Only offer packages for known dependency names during interactive setup.
+offer_tool_packages() {
+    [[ ${offer_packages:-false} == true && ${terminal:-false} == true && -t 0 && -t 2 ]] || return 1
+    local manager tool package reply existing duplicate
+    local packages=() command=()
+    if [[ $os == Darwin ]]; then
+        manager=brew
+    elif type -P apt-get >/dev/null; then manager=apt-get
+    elif type -P dnf >/dev/null; then manager=dnf
+    else return 1
+    fi
+    for tool in "$@"; do
+        case "$manager:$tool" in
+            *:jq|*:curl) package=$tool;;
+            brew:gpg|brew:gpgv) package=gnupg;;
+            dnf:gpg) package=gnupg2;;
+            dnf:gpgv) package='/usr/bin/gpgv*';;
+            apt-get:gpg|apt-get:gpgv) package=$tool;;
+            *) return 1;;
+        esac
+        duplicate=false
+        for existing in ${packages[@]+"${packages[@]}"}; do
+            if [[ $existing == "$package" ]]; then duplicate=true; fi
+        done
+        if [[ $duplicate == false ]]; then packages+=("$package"); fi
+    done
+    if [[ $manager == brew ]]; then
+        local brew
+        brew=$(type -P brew) || {
+            printf 'Missing %s. Install with Homebrew as the Homebrew owner: brew install %s\n' "$*" "${packages[*]}" >&2
+            return 1
+        }
+        if ((EUID == 0)); then
+            [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]] || {
+                printf 'Run brew install %s as the Homebrew owner.\n' "${packages[*]}" >&2
+                return 1
+            }
+            command=(sudo -H -u "$SUDO_USER" --)
+        fi
+        command+=("$brew" install)
+    else
+        if ((EUID != 0)); then
+            type -P sudo >/dev/null || return 1
+            command=(sudo --)
+        fi
+        command+=("$manager" install)
+    fi
+    command+=("${packages[@]}")
+    printf '📦  Missing %s. Run' "$*" >&2
+    printf ' %q' "${command[@]}" >&2
+    printf '? [y/N] ' >&2
+    IFS= read -r reply || return 1
+    case $reply in [yY]|[yY][eE][sS]) ;; *) return 1;; esac
+    "${command[@]}" >&2 || die "dependency installation failed"
+    hash -r
+}
+
 require_tools() {
     local tool resolved missing=()
     for tool in "$@"; do
         resolved=$(type -P -- "$tool" || :)
         if [[ ! -f $resolved || ! -x $resolved ]]; then missing+=("$tool"); fi
     done
-    if [[ -n ${missing[0]:-} ]]; then die "missing required executable(s): ${missing[*]}"; fi
+    if [[ -n ${missing[0]:-} ]]; then
+        offer_tool_packages "${missing[@]}" || die "missing required executable(s): ${missing[*]}"
+        for tool in "${missing[@]}"; do
+            if [[ $tool == gpgv ]] && type -P gpgv2 >/dev/null; then continue; fi
+            type -P -- "$tool" >/dev/null || die "installation completed but $tool is missing from the preflight PATH"
+        done
+    fi
 }
 # Offline tests use the same path validation without running an updater action.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
@@ -70,6 +132,8 @@ fi
 # shellcheck source=lib/terminal.sh
 source "$root/lib/terminal.sh"
 use_terminal "${1:-}"
+offer_packages=false
+case ${1:-} in configure|select-node|scheduler-preflight) offer_packages=true;; esac
 for arg in "$@"; do if [[ $arg == --log-file ]]; then terminal=false; fi; done
 # Dispatch before creating scratch/state, sleeping for a booking or opening a log.
 dry_requested=false
@@ -278,6 +342,12 @@ if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false
         [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
     fi
     if [[ $action == scheduler-preflight && -n $ring && ! -r $ring ]]; then die "cannot read release signing keyring: $ring"; fi
+    if [[ $offer_packages == true ]]; then
+        signature_tools=()
+        if [[ $adapter == deb || $adapter == rpm ]]; then signature_tools+=(gpg); fi
+        if ! type -P gpgv >/dev/null && ! type -P gpgv2 >/dev/null; then signature_tools+=(gpgv); fi
+        require_tools ${signature_tools[@]+"${signature_tools[@]}"}
+    fi
     signature_verifier >/dev/null
 fi
 
