@@ -21,6 +21,8 @@ These checks establish who published the bytes and who authorized their installa
 
 ## Operator quick start
 
+NodeUp ships no binaries on any platform. Runtime tools such as `jq` come from the host. During an authorized upgrade, NodeUp obtains the selected node release from the configured upstream sources.
+
 Setup and scheduled polling require no Python installation. The Unix entry point is `updater.sh`. Native Windows uses `updater.ps1`.
 
 1. Deploy or select the immutable application on your network. Obtain its app ID, creator address, network genesis hash and an HTTPS manifest mirror through your own trusted channel. See [application and release operations](OPERATIONS.md).
