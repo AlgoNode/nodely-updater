@@ -25,9 +25,12 @@ algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
 goal network start -r "$net" >/dev/null
 endpoint=$(cat "$ALGORAND_DATA/algod.net")
 [[ $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
-api() {
+private_api() {
     printf 'X-Algo-API-Token: %s\n' "$(cat "$ALGORAND_DATA/algod.token")" |
         curl -q --noproxy '*' -fsS --header @- "http://$endpoint$1"
+}
+api() {
+    if [[ $# == 2 ]]; then private_api "$1" > "$2"; else private_api "$1"; fi
 }
 owner=$(jq -er '.alloc[]|select(.comment=="Validator")|.addr' "$ALGORAND_DATA/genesis.json")
 if [[ ${1:-ed25519} == f1 ]]; then
@@ -122,8 +125,10 @@ create_gate() {
     second=$(goal account new | awk '{print $NF}')
     third=$(goal account new | awk '{print $NF}')
     printf '#pragma version 11\nint 1\n' > reti-clear.teal
-    goal app create --creator "$owner" --approval-prog "$root/tests/fixtures/booking-registry.teal" \
-        --clear-prog reti-clear.teal --global-byteslices 1 --global-ints 0 --local-ints 0 --local-byteslices 0 > created-reti
+    sed 's/^bz ok$/bz create/' "$root/tests/fixtures/booking-registry.teal" > reti-fixture.teal
+    printf '\nreturn\ncreate:\nbyte "numV"\nint 0\napp_global_put\nb ok\n' >> reti-fixture.teal
+    goal app create --creator "$owner" --approval-prog reti-fixture.teal \
+        --clear-prog reti-clear.teal --global-byteslices 1 --global-ints 1 --local-ints 0 --local-byteslices 0 > created-reti
     reti=$(awk '/Created app with app index/{print $NF}' created-reti)
     pool=$(goal app info --app-id "$reti" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$owner" -t "$pool" -a 1000000 >/dev/null
@@ -210,10 +215,36 @@ snapshot() (
     echo "PASS Bash read-only snapshot for $phase at round $round"
 )
 create_gate
+if [[ ${TEST_DELEGATION_WIZARD:-0} == 1 ]]; then
+    genesis=$(jq -er '."genesis-hash"' network.json)
+    "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
+        --genesis-hash "$genesis" --app-id "$gate" --mirror https://fixture.invalid > "$lab/profile.json"
+    python3 "$root/tests/delegated-onboarding.py" "$root" "$lab/profile.json" "$owner" "$delegate" 901
+fi
 make_request 0 "$delegate" 900 "$scope"
+source "$root/lib/delegation.sh"
+bin=$lab/bin
+data=$ALGORAND_DATA
+mkdir product
+# Compare the product's persisted request against the independent test encoder.
+first_round=$(api /v2/status | jq -er '."last-round"')
+genesis=$(jq -er '."genesis-hash"' network.json)
+d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" 900 "$scope" 0 "$genesis" "$first_round" 1000)
+[[ $d == "$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" 900 "$scope" 0 "$genesis" "$first_round" 1000)" ]]
+python3 - <<'PYTHON'
+import base64, json, hashlib, struct
+from pathlib import Path
+p=json.loads(Path("product/grant.json").read_text())
+raw=lambda a:base64.b32decode(a+'======')[:32]
+request=bytes([p['kind']])+bytes.fromhex(p['scope']+p['nonce'])
+params=raw(p['owner'])+raw(p['delegate'])+struct.pack('>QQ',p['registry'],p['expiry'])+hashlib.sha256(base64.b64decode(p['genesis'])+request).digest()
+assert params == Path("product/params").read_bytes() and request == Path("product/request").read_bytes()
+PYTHON
+cp product/{escrow.teal,params,request} .
 fund
 grant=$d
 granthex=$(od -An -v -tx1 -N32 < <(printf '%s======' "$d" | base32 -d) | tr -d ' \n')
+registry_balance_before=$(balance "$registry")
 registry_before=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 group "$round" "$((round+20))" 10000
 reject 'current-round proof'
@@ -224,13 +255,14 @@ reject 'malformed proof'
 mv original-proof branch
 group "$((round+1))" "$((round+20))" 16000
 reject 'over-budget settlement fee'
-[[ $(balance "$registry") == 100000 && $(balance "$d") == "$quote" ]]
+[[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$quote" ]]
 group "$((round+1))" "$((round+20))" 10000
-goal clerk rawsend -f signed > accepted
+settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$txid" \
+    "$(api /v2/status | jq -er '."last-round"')" "$registry" > accepted
 [[ $(grep -c 'committed in round' accepted) == 3 ]]
 api "/v2/accounts/$delegate" | jq -e --argjson min "$((12*259000))" '.amount-."min-balance">=$min' >/dev/null
 registry_after=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
-[[ $((registry_after-registry_before)) == "$storage" && $(balance "$registry") == "$((100000+storage))" ]]
+[[ $((registry_after-registry_before)) == "$storage" && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
 mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
 grant_delegate=$delegate; grant_storage=$storage

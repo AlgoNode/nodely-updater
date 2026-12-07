@@ -431,6 +431,12 @@ case $action in
         check_scheduler_tools; layout
         if [[ $terminal == true ]]; then report_layout; fi
         decision
+        if [[ ! -s $tmp/enrolled && $onboarding == true ]]; then
+            # shellcheck source=lib/delegation.sh
+            source "$root/lib/delegation.sh"
+            enroll_delegation
+            decision
+        fi
         [[ -s $tmp/enrolled ]] || die "no live delegation covers the selected node for gate $app"
         report_line '🔑' "Verified delegated authority for gate $app at round $round"
         if [[ $onboarding == true ]]; then
