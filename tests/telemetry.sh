@@ -30,7 +30,27 @@ curl() {
     cat >> "$t/headers"
     printf %s "${response:-202}"
 }
+# Exercise the release archive substitution as well as running a checkout.
+(
+    src=$t/source
+    mkdir -p "$src/lib" "$t/export/lib"
+    cp "$root/.gitattributes" "$src/"
+    cp "$root/lib/BUILD" "$src/lib/"
+    git init -q "$src"; git -C "$src" add .
+    git -C "$src" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm fixture
+    git -C "$src" -c tag.gpgSign=false tag v2.3.4
+    commit=$(git -C "$src" rev-parse HEAD)
+    git -C "$src" archive v2.3.4 lib/BUILD | tar -xf - -C "$t/export"
+    for root in "$src" "$t/export"; do
+        read_updater_build
+        [[ $report_git_hash == "$commit" && $report_tag == v2.3.4 ]]
+    done
+    cp "$src/lib/BUILD" "$t/export/lib/BUILD"
+    if read_updater_build; then exit 1; fi
+)
 action=apply; report_target=''
+read_updater_build
+[[ $report_git_hash =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ && -n $report_tag ]]
 begin_upgrade_reporting
 [[ ! -e $t/args ]]
 (umask 077; printf '%064d\n' 42 > "$state/updater-events.token")
@@ -41,6 +61,7 @@ action=apply; begin_upgrade_reporting; begin_upgrade_reporting
 for phase in Started Succeeded; do post_upgrade_event "$phase"; done
 post_upgrade_event Failed apply
 [[ $(wc -l < "$t/headers") -eq 4 ]]
+jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'length==4 and all(.[];.git_hash==$h and .tag==$t)' < <(grep '^{' "$t/args") >/dev/null
 grep -Fq '"code":"apply"' "$t/args"
 grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
 if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi
@@ -53,3 +74,28 @@ echo '{"Enable":false,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.conf
 if post_upgrade_event Started; then exit 1; fi
 [[ $(wc -l < "$t/headers") -eq 5 ]]
 echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal and private credential handling'
+
+# A successful receipt survives separate polls and advances once after missed days.
+(
+    clock=1800000000
+    date() { if [[ $1 == +%s ]]; then echo "$clock"; else command date "$@"; fi; }
+    echo '{"Enable":true,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.config"
+    report_target=''
+    marker=$state/last-reported-heartbeat
+    : > "$t/args"
+    poll() { (report_due_heartbeat "$data/logging.config") || :; }
+    count() { [[ $(grep -c '^{' "$t/args" || :) == "$1" ]]; }
+    response=429; poll; count 1; [[ ! -e $marker ]]
+    response=202; poll; count 2; [[ $(cat "$marker") == "$clock" ]]
+    poll; count 2
+    clock=$((clock+86399)); poll; count 2
+    clock=$((clock+1)); poll; count 3; [[ $(cat "$marker") == "$clock" ]]
+    clock=$((clock+4*86400)); response=503; poll; count 4
+    [[ $(cat "$marker") == "$((clock-4*86400))" ]]
+    response=202; poll; poll; count 5; [[ $(cat "$marker") == "$clock" ]]
+    echo corrupted > "$marker"; poll; count 6
+    clock=$((clock-120)); poll; count 7
+    jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'all(.[]; .=={phase:"Heartbeat",git_hash:$h,tag:$t})' \
+        < <(grep '^{' "$t/args") >/dev/null
+)
+echo 'PASS heartbeat first-run retry, 24-hour boundary, catch-up, clock rollback and receipt repair'

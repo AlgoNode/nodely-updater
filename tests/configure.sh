@@ -63,3 +63,31 @@ jq -e --arg b "$tmp/bin" '.adapter=="archive" and .controller=="goal" and .binar
 jq --arg b "$tmp/data" '.binary_dir=$b' "$tmp/config" > "$tmp/wrong"
 if "$root/updater.sh" check "$tmp/wrong" > "$tmp/result" 2>&1; then exit 1; fi
 grep -Fq 'unexpected running executable' "$tmp/result"
+
+# Exercise the real scheduler entry point against the idle fixture with only the telemetry POST intercepted.
+mkdir -p "$tmp/report-path"
+export NODEUP_TEST_REAL_CURL NODEUP_TEST_EVENTS="$tmp/events"
+NODEUP_TEST_REAL_CURL=$(type -P curl)
+cat > "$tmp/report-path/curl" <<'STUB'
+#!/bin/bash
+if [[ ${!#} != https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader ]]; then exec "$NODEUP_TEST_REAL_CURL" "$@"; fi
+while (($#)); do
+    if [[ $1 == --data ]]; then printf '%s\n' "$2" >> "$NODEUP_TEST_EVENTS"; break; fi
+    shift
+done
+cat >/dev/null
+printf 202
+STUB
+chmod +x "$tmp/report-path/curl"
+export PATH="$tmp/report-path:$PATH"
+mkdir -p -m 700 "$tmp/state"
+(umask 077; printf '%064d\n' 0 > "$tmp/state/updater-events.token")
+"$root/updater.sh" check "$tmp/config" > "$tmp/result"
+[[ ! -e $NODEUP_TEST_EVENTS ]]
+for poll in 1 2; do
+    "$root/updater.sh" apply "$tmp/config" > "$tmp/result"
+    grep -Fq 'No currently authorized release' "$tmp/result"
+done
+jq -se 'length==1 and (.[0] | .phase=="Heartbeat" and (.git_hash|test("^([a-f0-9]{40}|[a-f0-9]{64})$")) and (.tag|length>0) and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
+[[ -s $tmp/state/last-reported-heartbeat && $(cat "$tmp/data/algod.pid") == "$before" ]]
+echo 'PASS scheduled idle apply sends one build-identified heartbeat across two polls'

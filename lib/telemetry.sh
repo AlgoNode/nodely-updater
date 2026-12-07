@@ -43,6 +43,21 @@ enable_telemetry() {
     report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
 }
 
+# git archive expands lib/BUILD. A checkout can resolve the same identity locally.
+read_updater_build() {
+    local build
+    report_git_hash=''; report_tag=''
+    build=$(cat "$root/lib/BUILD" 2>/dev/null) || return 1
+    if [[ $build == '$Format:'* && -e $root/.git ]]; then
+        build=$(git -C "$root" log -1 '--format=%H %(describe:tags,match=v[0-9]*)' HEAD 2>/dev/null) || return 1
+    fi
+    if [[ $build =~ ^([0-9a-f]{40}|[0-9a-f]{64})[[:blank:]]*([[:alnum:]][[:alnum:].+_-]{0,95})?$ ]]; then
+        report_git_hash=${BASH_REMATCH[1]}; report_tag=${BASH_REMATCH[2]:-untagged}
+        return 0
+    fi
+    return 1
+}
+
 # A private token in this installation's updater state opts it into reporting.
 # Return a delivery result only to the caller's best-effort bookkeeping.
 post_upgrade_event() (
@@ -55,15 +70,31 @@ post_upgrade_event() (
     if [[ -e $data/logging.config && $report_settings != "$data/logging.config" ]]; then return 1; fi
     jq -se 'length==1 and (.[0]|.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")' "$report_settings" >/dev/null || return 1
     secret=$(cat "$file") || return 1
-    hex64 "$secret" && hex64 "$report_target" || return 1
-    body=$(jq -cn --arg p "$phase" --arg t "$report_target" --arg c "$code" '{phase:$p,target:$t} + if $c=="" then {} else {code:$c} end') || return 1
+    hex64 "$secret" || return 1
+    local digest=''
+    if [[ $phase != Heartbeat ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
+    [[ -n ${report_git_hash:-} && -n ${report_tag:-} ]] || return 1
+    body=$(jq -cn --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '{phase:$p,tag:$tag,git_hash:$hash} + (if $t=="" then {} else {target:$t} end) + if $c=="" then {} else {code:$c} end') || return 1
     printf 'Authorization: Bearer %s\n' "$secret" | curl -q --silent --fail --noproxy '*' --proto '=https' --max-time 2 \
         --header @- --header 'Content-Type: application/json' --data "$body" --output /dev/null \
         --write-out '%{http_code}' 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' | grep -qx 202
 ) 2>/dev/null
 
+# Called under the same per-installation lock as apply. Only a 202 starts a new day.
+report_due_heartbeat() {
+    local report_settings=$1 marker=$state/last-reported-heartbeat now last='' receipt
+    now=$(date +%s) || return 1
+    if [[ -f $marker && ! -L $marker && $(wc -c < "$marker") -le 16 ]]; then last=$(cat "$marker") || return 1; fi
+    if [[ $last =~ ^[1-9][0-9]{0,11}$ ]] && ((last<=now && now-last<86400)); then return 0; fi
+    post_upgrade_event Heartbeat || return 1
+    receipt=$(mktemp "$state/.heartbeat.XXXXXXXX") || return 1
+    if date +%s > "$receipt" && mv -f "$receipt" "$marker"; then return 0; fi
+    rm -f "$receipt"; return 1
+}
+
 begin_upgrade_reporting() {
     [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]] || return 0
+    [[ -n ${report_git_hash:-} ]] || return 0
     telemetry_source
     [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0
     report_settings=$telemetry_file

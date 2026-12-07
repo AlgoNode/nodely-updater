@@ -1,10 +1,18 @@
 # Exercise the production sender at its HTTP boundary without a network call.
 $ErrorActionPreference='Stop'
+. (Join-Path (Split-Path $PSScriptRoot) 'lib/windows.ps1')
 . (Join-Path (Split-Path $PSScriptRoot) 'lib/upgrader-events.ps1')
 Add-Type -AssemblyName System.Net.Http
 $state=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $null=[IO.Directory]::CreateDirectory($state)
 try {
+    $null=[IO.Directory]::CreateDirectory((Join-Path $state 'lib'))
+    $buildFile=Join-Path $state 'lib/BUILD'
+    [IO.File]::WriteAllText($buildFile,'$Format:%H$')
+    if (Get-UpdaterBuild $state) { throw 'Attributed an unversioned file copy to Git' }
+    [IO.File]::WriteAllText($buildFile,('a'*40)+' v1.2.3')
+    $reportBuild=Get-UpdaterBuild $state
+    if ($reportBuild.tag -cne 'v1.2.3' -or $reportBuild.git_hash -cne ('a'*40)) { throw 'Invalid archive identity' }
     $cfg=@{data_dir=$state}
     $reportTarget='f'*64
     $path=Join-Path $state 'updater-events.token'
@@ -24,11 +32,43 @@ try {
     [IO.File]::WriteAllText($path,'e'*64)
     foreach ($phase in 'Intent','Started','Succeeded') { if (!(Send-UpgradeEvent $phase)) { throw "Missing $phase" } }
     if (!(Send-UpgradeEvent Failed apply)) { throw 'Missing failure event' }
+    foreach ($json in $seen) {
+        $body=$json | ConvertFrom-Json
+        if ($body.tag -cne 'v1.2.3' -or $body.git_hash -cne ('a'*40)) { throw 'Missing event identity' }
+    }
     $event=$seen[3] | ConvertFrom-Json
     if ($event.code -cne 'apply' -or $event.target -cne $reportTarget -or $event.phase -cne 'Failed') { throw 'Incorrect payload' }
     $status=429; if (Send-UpgradeEvent Intent) { throw 'Rate limit treated as delivery' }
     $status=202; $deny=$true; if (Send-UpgradeEvent Intent) { throw 'Insecure token accepted' }
     $deny=$false; $mode='disabled'; if (Send-UpgradeEvent Intent) { throw 'Ignored telemetry settings' }
     if ($seen.Count -ne 5) { throw 'Unexpected request count' }
+    $seen.Clear(); $mode='Nodely enabled (anonymous name, instance configuration)'
+    $reportTarget=''
+    $marker=Join-Path $state 'last-reported-heartbeat'
+    $status=429; Send-DueHeartbeat
+    if ($seen.Count -ne 1 -or [IO.File]::Exists($marker)) { throw 'Failed first heartbeat recorded' }
+    $status=202; Send-DueHeartbeat; Send-DueHeartbeat
+    $receipt=[long](Read-JsonFile $marker)
+    if ($seen.Count -ne 2 -or $receipt -le 0) { throw 'First accepted heartbeat not remembered' }
+    Write-AtomicJson $marker ($receipt-86300)
+    Send-DueHeartbeat
+    if ($seen.Count -ne 2) { throw 'Early heartbeat' }
+    Write-AtomicJson $marker ($receipt-86400)
+    Send-DueHeartbeat
+    if ($seen.Count -ne 3) { throw 'Daily heartbeat missing' }
+    $late=$receipt-4*86400
+    Write-AtomicJson $marker $late
+    $status=503; Send-DueHeartbeat
+    if ((Read-JsonFile $marker) -ne $late) { throw 'Failed catch-up advanced receipt' }
+    $status=202; Send-DueHeartbeat; Send-DueHeartbeat
+    if ($seen.Count -ne 5) { throw 'Missed heartbeat retry or duplicate catch-up' }
+    [IO.File]::WriteAllText($marker,'damaged'); Send-DueHeartbeat
+    Write-AtomicJson $marker ($receipt+86400); Send-DueHeartbeat
+    if ($seen.Count -ne 7) { throw 'Invalid or future timestamp suppressed the heartbeat' }
+    foreach ($json in $seen) {
+        $event=$json | ConvertFrom-Json
+        if ($event.phase -cne 'Heartbeat' -or $event.git_hash -cne ('a'*40) -or $event.tag -cne 'v1.2.3' -or
+            (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'git_hash,phase,tag') { throw 'Unexpected heartbeat payload' }
+    }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }
