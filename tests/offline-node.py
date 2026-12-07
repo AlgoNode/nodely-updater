@@ -31,6 +31,14 @@ class Algod(BaseHTTPRequestHandler):
         if (data / "account.json").exists():
             account = json.loads((data / "account.json").read_text())
             routes[f"/v2/accounts/{account['address']}?exclude=all"] = account
+            route = f"/v2/accounts/{account['address']}/applications/1"
+            if (data / "optin.json").exists():
+                routes[route] = json.loads((data / "optin.json").read_text())
+            elif self.path == route:
+                self.send_response(404)
+                self.end_headers()
+                self.wfile.write(b'{"message":"account application info not found"}')
+                return
         if self.path not in routes:
             self.send_error(404)
             return
