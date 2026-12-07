@@ -121,9 +121,15 @@ create_gate() {
     local second third roster
     second=$(goal account new | awk '{print $NF}')
     third=$(goal account new | awk '{print $NF}')
+    printf '#pragma version 11\nint 1\n' > reti-clear.teal
+    goal app create --creator "$owner" --approval-prog "$root/tests/fixtures/booking-registry.teal" \
+        --clear-prog reti-clear.teal --global-byteslices 1 --global-ints 0 --local-ints 0 --local-byteslices 0 > created-reti
+    reti=$(awk '/Created app with app index/{print $NF}' created-reti)
+    pool=$(goal app info --app-id "$reti" | awk '/Application account:/{print $NF}')
+    goal clerk send -f "$owner" -t "$pool" -a 1000000 >/dev/null
     roster=$(jq -cn --args '$ARGS.positional' "$owner" "$second" "$third")
     goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
-        --arg "$roster" --arg "\"$owner\"" --arg 0 --arg "$app" --foreign-app "$app" --fee 10000 \
+        --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --foreign-app "$app" --fee 10000 \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
         --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
@@ -152,6 +158,9 @@ book() {
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
         --arg 0 "${refs[@]}" --fee 12000 --out book
     goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+232)))" --out rent
+    sign_booking
+}
+sign_booking() {
     cat rent book > booking
     goal clerk group -i booking -o grouped
     if [[ -f $lab/delegate.key ]]; then
@@ -269,3 +278,43 @@ before=$(balance "$owner")
 goal clerk rawsend -f signed >/dev/null
 [[ $(balance "$owner") == "$((before+quote-1000))" ]]
 echo 'PASS permissionless expiry refund with one minimum fee'
+
+# Run the owner/manager and assignment checks against a private Réti registry
+# with the upstream getter signatures and validator box layout.
+assign_pool() {
+    goal app call --from "$owner" --app-id "$reti" --app-arg str:set --app-arg "addr:$1" \
+        --app-arg "addr:$2" --app-arg "int:$3" --box b64:dgAAAAAAAAAB >/dev/null
+}
+reti_key="72$(word_hex 1)$(word_hex 1)"
+slots="$(word_hex "$reti")$(word_hex 0)$(word_hex 0)"
+pool_digest=$(printf '%s\n' "$pool" | address_hex | { read -r h; unhex "$h"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
+reti_scope=$({ printf NodeUp/v1; unhex "$(word_hex "$gate")$reti_key$slots$pool_digest"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
+make_request 0 "$grant_delegate" 900 "$reti_scope"
+fund
+group "$((round+1))" "$((round+20))" 10000
+goal clerk rawsend -f signed >/dev/null
+reti_booking() {
+    local binding approval
+    binding=$(api "/v2/applications/$gate/box?name=b64:$(release_box "$target" | jq -sRr @uri)" | jq -er .value)
+    approval=$(printf '%s' "$binding" | openssl base64 -d -A | head -c 32 | openssl base64 -A)
+    goal app method --app-id "$gate" --from "$grant_delegate" \
+        --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void' \
+        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 --arg 1 --arg 1 \
+        --arg "\"$(unhex "$slots" | openssl base64 -A)\"" --arg "\"$(printf '%s\n' "$d" | address_hex | { read -r h; unhex "$h"; } | openssl base64 -A)\"" --arg 0 \
+        --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
+        --box "$reti,b64:dgAAAAAAAAAB" --box "b64:$(release_box "$target")" \
+        --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 14000 --out book
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+288)))" --out rent
+    sign_booking
+}
+assign_pool "$owner" "$grant_delegate" "$reti"
+reti_booking
+goal clerk rawsend -f signed >/dev/null
+echo 'PASS current Réti owner delegated node booking to manager'
+other_owner=$(goal account new | awk '{print $NF}')
+assign_pool "$other_owner" "$owner" "$reti"
+reti_booking
+reject 'grant from manager after Réti owner transfer'
+assign_pool "$owner" "$grant_delegate" 0
+reti_booking
+reject 'Réti booking after pool reassignment'
