@@ -13,10 +13,12 @@ os=Darwin
 # shellcheck source=lib/terminal.sh
 source "$root/lib/terminal.sh"
 use_terminal
+# shellcheck disable=SC2034 # consumed by require_tools
+offer_packages=true
 die() { terminal_error "$@"; }
 terminal_line '🔎' 'NodeUp · install launchd scheduler'
 terminal_line '🧰' 'Checking scheduler installation tools'
-require_tools /usr/libexec/PlistBuddy sudo env install cmp launchctl
+require_tools jq /usr/libexec/PlistBuddy sudo env install cmp launchctl
 dest=/Library/LaunchDaemons/org.nodely.updater.plist
 if (( $# )); then
     plist=$1

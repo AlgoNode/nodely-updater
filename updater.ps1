@@ -111,7 +111,7 @@ function Invoke-Update {
     }
     if ($Action -eq 'scheduler-preflight') {
         Write-Step 0x1F9F0 'Checking scheduled tools for FUNC / Windows'
-        Test-SchedulerTools $cfg
+        Test-SchedulerTools $cfg -OfferInstall:$terminal
         Test-Layout
         if ($terminal) { Show-Layout }
         if (!$cfg.reti_validator) {

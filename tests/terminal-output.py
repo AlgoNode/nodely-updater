@@ -13,7 +13,7 @@ root, config = map(Path, sys.argv[1:3])
 configure = sys.argv[3:]
 
 
-def terminal(args, capture_stdout=False, success=True, env=None):
+def terminal(args, capture_stdout=False, success=True, env=None, answer=None):
     master, slave = pty.openpty()
     try:
         with tempfile.TemporaryFile() as output:
@@ -21,6 +21,8 @@ def terminal(args, capture_stdout=False, success=True, env=None):
                 args, stdin=slave, stdout=output if capture_stdout else slave, stderr=slave, env=env
             )
             os.close(slave)
+            if answer is not None:
+                os.write(master, answer.encode() + b"\n")
             chunks = []
             while True:
                 try:
@@ -55,6 +57,23 @@ with tempfile.TemporaryDirectory() as path:
         Path(path, tool).symlink_to(shutil.which(tool))
     status, _ = terminal([updater, "scheduler-preflight", config], success=False, env=dict(os.environ, PATH=path))
     sequence(status, "🔎", "🧰", "🛑", "missing required executable(s): jq")
+# Exercise confirmation with a fake package manager; never install a host package.
+with tempfile.TemporaryDirectory() as path:
+    tools = Path(path)
+    manager = tools / "apt-get"
+    manager.write_text('#!/bin/bash\n[[ "$*" == "install jq" ]] || exit 1\n/bin/ln -s /bin/true "$FAKE_TOOLS/jq"\n')
+    manager.chmod(0o755)
+    sudo = tools / "sudo"
+    sudo.write_text('#!/bin/bash\n[[ $1 == -- ]] && shift\nexec "$@"\n')
+    sudo.chmod(0o755)
+    probe = ["/bin/bash", "-c", 'source "$1"; os=Linux; terminal=true; offer_packages=true; die(){ exit 1; }; require_tools jq', "_", str(updater)]
+    env = dict(os.environ, PATH=path, FAKE_TOOLS=path)
+    assert subprocess.run(probe, env=env, input=b"yes\n", capture_output=True).returncode == 1
+    assert not (tools / "jq").exists()
+    text, _ = terminal(probe, success=False, env=env, answer="n")
+    assert "install jq" in text and not (tools / "jq").exists()
+    text, _ = terminal(probe, env=env, answer="yes")
+    assert "install jq" in text and (tools / "jq").exists()
 status, profile = terminal(configure, capture_stdout=True)
 sequence(status, *common, *decision)
 assert json.loads(profile) == json.loads(config.read_text())
