@@ -20,6 +20,21 @@ foreach ($file in @($Updater, $Config)) {
 }
 $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $policyArg = if ($RemoteSigned) { '-ExecutionPolicy RemoteSigned ' } else { '' }
+# SYSTEM gets machine tools and modules. A verifier available only to the
+# interactive administrator cannot satisfy the scheduled job's dependency.
+$previousPath=$env:Path
+$previousModules=$env:PSModulePath
+try {
+    $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')
+    $env:PSModulePath=(Join-Path (Split-Path $shell) 'Modules')+';'+(Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
+    $options=@('-NoProfile','-NonInteractive')
+    if ($RemoteSigned) { $options+=@('-ExecutionPolicy','RemoteSigned') }
+    & $shell @options -File $Updater scheduler-preflight $Config
+    if ($LASTEXITCODE -ne 0) { throw 'Windows scheduler preflight failed. See the error above.' }
+} finally {
+    $env:Path=$previousPath
+    $env:PSModulePath=$previousModules
+}
 $action = New-ScheduledTaskAction -Execute $shell -Argument ($policyArg + ('-NoProfile -NonInteractive -File "{0}" apply "{1}" -LogFile "{2}"' -f $Updater,$Config,(Join-Path (Split-Path $Config) 'updater.log')))
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds((Get-Random -Minimum 0 -Maximum 290) + 1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
