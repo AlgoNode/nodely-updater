@@ -114,11 +114,6 @@ function Invoke-Update {
         Test-SchedulerTools $cfg -OfferInstall:$terminal
         Test-Layout
         if ($terminal) { Show-Layout }
-        if ($Onboard -and $terminal) {
-            Write-Step 0x1F511 'Upgrade authorization'
-            [Console]::Error.WriteLine("1. Direct (native account or Reti validator owner)`n2. Delegated account (registry support pending)")
-            if ((Read-MenuChoice 2) -eq 2) { throw 'Delegation registry support is pending; scheduler setup stopped' }
-        }
         if (!$cfg.reti_validator) {
             $gate=Get-Decision
             if (!$gate.enrolled.Count) { Show-OptInWizard $gate }
@@ -126,12 +121,9 @@ function Invoke-Update {
             foreach ($account in $gate.enrolled) { Write-Result 0x1F511 "Opted in to app $($cfg.app_id) at round $($gate.round): $account" }
         }
         if ($Onboard -and $terminal) {
-            Write-Step 0x1F4E1 ("Algod telemetry for this node: "+(Get-NodelyTelemetry $cfg.data_dir))
-            [Console]::Error.WriteLine("1. Keep current settings`n2. Enable anonymous Nodely telemetry`n3. Disable algod telemetry for this node")
-            $choice=Read-MenuChoice 3
-            if ($choice -ne 1) {
+            $name=Read-OnboardingMenu (Get-NodelyTelemetry $cfg.data_dir) $cfg.data_dir
+            if ($name -ne 'keep') {
                 Test-Layout
-                $name=if ($choice -eq 2) { 'anon' } else { 'off' }
                 Set-NodelyTelemetry $cfg.data_dir $name
                 Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
             }
