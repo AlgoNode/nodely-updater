@@ -22,8 +22,8 @@ nodehash=$(openssl dgst -sha256 -binary "$(command -v algod)" | openssl base64 -
 targ="\"$nodehash\""
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 3 --arg "$targ" --arg "$targ"; done
 approval=$(approval_arg "$nodehash")
-res+=(--box "b64:$(release_box "$nodehash")" --box str:calendar)
-reti "$tiny" 1
+reti_grant=$(private_grant "$tiny" "$delegate" "$reti_scope")
+reti "$delegate" 1
 raw=$(api "/v2/applications/$app/box?name=b64:$(printf '%s' "$rkey" | jq -sRr @uri)" | jq -er .value)
 read -r rstart rend rweight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[144:168]))' "$raw")
 ((rweight>20000 && rweight<=20022 && rend==rstart+300))
