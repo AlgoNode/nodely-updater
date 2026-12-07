@@ -18,6 +18,16 @@ function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
 }
 try {
     & {
+        . (Join-Path $root 'lib/delegation.ps1')
+        function Get-AlgodJson($Route) { Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/reti-pool-display.json') }
+        Assert-That ((Get-EnrollmentPoolNumber 100 2 10) -eq 3) 'Incorrect pool number'
+        Assert-That ($null -eq (Get-EnrollmentPoolNumber 101 2 10)) 'Accepted a different pool app'
+        Assert-That ($null -eq (Get-EnrollmentPoolNumber 100 1 10)) 'Accepted a different validator'
+        Assert-That ($null -eq (Get-EnrollmentPoolNumber 100 2 11)) 'Accepted a different registry'
+        function Get-AlgodJson($Route) { throw 'unavailable' }
+        Assert-That ($null -eq (Get-EnrollmentPoolNumber 100 2 10)) 'Unavailable pool metadata produced a number'
+    }
+    & {
         function Show-OnboardingMenu($Status,$Focus,$Checked) { $frames.Add("$Focus/$Checked") }
         function Read-OnboardingKey { return $keys.Dequeue() }
         $frames=[Collections.Generic.List[string]]::new()
