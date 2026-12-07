@@ -97,6 +97,11 @@ function Invoke-Update {
         Test-SchedulerTools $cfg
         Test-Layout
         if ($terminal) { Show-Layout }
+        if (!$cfg.reti_validator) {
+            $gate=Get-Decision
+            Assert-That ($gate.enrolled.Count -gt 0) "No matching participation account is opted in to app $($cfg.app_id)"
+            foreach ($account in $gate.enrolled) { Write-Result 0x1F511 "Opted in to app $($cfg.app_id) at round $($gate.round): $account" }
+        }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return
     }

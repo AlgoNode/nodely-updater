@@ -358,6 +358,13 @@ case $action in
         terminal_line '🧰' "Checking scheduled tools for $adapter / $controller"
         check_scheduler_tools; layout
         if [[ $terminal == true ]]; then report_layout; fi
+        if [[ -z $reti_validator ]]; then
+            decision
+            if [[ ! -s $tmp/enrolled ]]; then
+                die "no matching participation account is opted in to app $app"
+            fi
+            while IFS= read -r account; do report_line '🔑' "Opted in to app $app at round $round: $account"; done < "$tmp/enrolled"
+        fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;
     preview) preview_upgrade; exit 0;;

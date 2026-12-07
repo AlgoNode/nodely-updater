@@ -8,6 +8,8 @@ On Unix, save profiles in `/etc/nodely-updater/` or `~/.config/nodely-updater/` 
 
 Registration checks the tools the scheduled updater will use for the selected installation and controller, including package signature verification and key rotation for DEB/RPM. A missing executable stops registration and names the tool, even with `--force`. The systemd and launchd helpers check the job’s PATH as its configured user. Windows FUNC checks the machine PATH in native Windows PowerShell, including `gpgv.exe` when a signing keyring is configured or a signature is required. WSL also checks its startup wrapper and keep-running command. To repeat the runtime checks manually, use `updater.sh scheduler-preflight /absolute/path/to/node.json` or `updater.ps1 scheduler-preflight C:\path\to\node.json`.
 
+Native validator registration checks the pinned updater app and lists the opted-in parent accounts whose current on-chain registration matches a local participation key. At least one match is required, including with `--force`. An empty opt-in is sufficient for installation. Each upgrade still requires its own live release consent. A stalled node can use the configured two-provider recovery mode, which requires agreement on enrollment. Réti uses the registry owner's node-specific consent box for upgrades.
+
 ## Linux and WSL with systemd
 
 For a packaged or FUNC service, provision the files as root. The following commands assume /opt and /etc already contain the scripts and validated configuration from the quick start.

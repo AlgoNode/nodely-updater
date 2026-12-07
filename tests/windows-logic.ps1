@@ -278,6 +278,21 @@ public class RangeFixture : HttpMessageHandler {
     $script:blockAge=300
     Assert-That ((Get-DiscoveryAccounts).unknown) 'Stale participation must be unknown in discovery'
     $script:blockAge=0
+    & {
+        $Action='scheduler-preflight'
+        $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        $addr=$vector.keys[0].address
+        $vector.accounts.$addr.'app-local-state'.'key-value'=@()
+        $gate=Get-Decision
+        Assert-That ($gate.enrolled -ccontains $addr -and !$gate.target) 'Opt-in before booking was missed'
+        $cfg.mainnet_recovery=$true
+        $script:blockAge=300
+        $secondFault='revoked'
+        try { Expect-Failure { Get-Decision } 'disagree on contract enrollment' }
+        finally { $script:blockAge=0; $cfg.mainnet_recovery=$false }
+        $vector.accounts=@{}
+        Assert-That (!(Get-Decision).enrolled.Count) 'Missing app opt-in accepted'
+    }
     foreach ($case in $vectors.cases) {
         $vector=@{}
         foreach ($obj in @($vectors.base,$case)) {

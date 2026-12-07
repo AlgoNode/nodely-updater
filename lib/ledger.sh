@@ -113,6 +113,8 @@ read_gates() {
       select(length==1) | .[0].value | select(.type==2) | .uint |
       select(type=="number" and .>=0 and .<=9007199254740991 and floor==.)' "$tmp/app") || die "invalid governance cycle"
     printf '%s\n' "$cycle" > "$tmp/cycle"
+    local check_enrollment=false
+    if [[ ${action:-} == scheduler-preflight && -z ${reti_validator:-} ]]; then check_enrollment=true; : > "$tmp/enrolled"; fi
     : > "$tmp/pending"; : > "$tmp/members"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
@@ -134,6 +136,14 @@ read_gates() {
             balance=$(jq -er 'if .status=="Offline" then 0 elif .status=="Online" then .amount else error("invalid participation status") end |
                select(type=="number" and floor==. and .>=0 and .<=9007199254740991)' "$tmp/account-$acct") || die "invalid participating balance"
             printf '%s\t%s\n' "$acct" "$balance" >> "$tmp/members"
+        fi
+        if [[ $check_enrollment == true ]]; then
+            if jq -e '."app-local-state" != null' "$statefile" >/dev/null; then
+                jq -e --argjson a "$app" '."app-local-state".id==$a' "$statefile" >/dev/null || die 'unexpected opt-in application'
+                [[ $(jq -er .round "$statefile") == "$round" ]] || return 0
+                if registration_matches "$tmp/candidates" "$acct" "$registration"; then echo "$acct" >> "$tmp/enrolled"; fi
+            fi
+            continue
         fi
         [[ -z ${reti_validator:-} ]] || continue
         # Both registered keys must belong to one in-range local record.
@@ -208,6 +218,11 @@ decision() {
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
+            if [[ ${action:-} == scheduler-preflight && -z ${reti_validator:-} ]]; then
+                cmp -s "$tmp/first/enrolled" "$tmp/second/enrolled" || die 'mainnet recovery endpoints disagree on contract enrollment'
+                cmp -s "$tmp/first/members" "$tmp/second/members" || die 'mainnet recovery endpoints disagree on node membership'
+                cp "$tmp/second/enrolled" "$tmp/enrolled"
+            fi
             cp "$tmp/second/gates" "$tmp/gates"
         fi
         rows=$(cut -f1,2 "$tmp/gates" | sort -u)
