@@ -41,8 +41,8 @@ A validator can authorize an exact release from another machine. The node acts o
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
 | Governance | Signed gate arrives after its release approval or resume transaction changed | Reject gate transaction | — | Reject gate transaction |
 | Governance | Recovery sources disagree on the pause generation | Use local ledger | — | Refuse |
-| Validator gate | Direct F1 account or parent rekeyed to F1 signs a confirmed gate; the parent has matching registered participation keys | Count its gate | — | Count its gate |
-| Validator gate | No opt-in, opted in without authorizing, canceled, closed out, or cleared | Skip account | — | Skip account |
+| Validator gate | A native F1 delegate signs a booking under live grants for all matched parents | Count its gate | — | Count its gate |
+| Validator gate | Missing, expired or revoked grant, missing booking, or canceled booking | Skip account | — | Skip account |
 | Validator gate | Exact approval selected; gate unexpired or decision round equals its expiry | Count authorization | — | Count authorization |
 | Validator gate | Decision round exceeds gate expiry, even though key is still valid | Skip account | — | Skip account |
 | Gate submission | Validator’s transaction is unconfirmed or rejected (for example, expiry at submission is not 1–60,000 rounds ahead, or target is unapproved) | Use existing confirmed gate, if any | — | Use existing confirmed gate, if any |
@@ -50,16 +50,16 @@ A validator can authorize an exact release from another machine. The node acts o
 | Release authority | Same daemon digest reapproved; validator opens a fresh gate bound to that approval transaction and manifest | Count new authorization | — | Count new authorization |
 | Gate data | Eligible account has malformed gate values or an ambiguous account response | Refuse | — | Refuse |
 | Shared node | Zero eligible accounts with a current gate, including a node whose validators never subscribed | **No change** | — | **No change** |
-| Shared node | One eligible account authorizes; others have no applicable gate, or several authorize the same digest and binding | Continue | — | Continue |
-| Shared node | Eligible validators authorize conflicting releases | Refuse | — | Refuse |
+| Shared node | Only some of the participating accounts grant authority over the complete membership | Keep node running | — | Keep node running |
+| Shared node | All participating parents grant the same delegate authority over this membership and its booking selects an approved release | Evaluate booking | — | Evaluate agreed booking |
 | Command | `configure` passes layout and decision checks, with an open or closed gate | Emit configuration | — | Emit configuration |
 | Installed digest | `check` or `apply` finds the authorized daemon digest already installed | No change | — | No change |
-| Booking | Native node at or below 1% aggregate, signer matches an eligible local parent | Apply after assigned jitter | — | Same after RPC agreement |
+| Booking | Native node at or below 1% aggregate, delegate holds a live grant from each matched parent | Apply after assigned jitter | — | Same after RPC agreement |
 | Booking | Native node above 1%, signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
 | Booking | Missing delegation at consent, requested UTC hour full, more than 24h ahead, or node above 10% | Contract rejects the new request | — | Same contract rule |
 | Booking | Live stake exceeds allowance or large-node membership differs | Skip grant | — | Skip grant |
-| Réti | Current registry owner, signed node assignment and local pool accounts match | Evaluate booking | — | Evaluate agreed booking |
-| Réti | Manager alone, transferred ownership, changed pool assignment, or mismatched local pools | No usable grant | — | No usable grant |
+| Réti | Current registry owner granted authority to the signer, and node assignment and local pools match | Evaluate booking | — | Evaluate agreed booking |
+| Réti | Manager without an owner grant, transferred ownership, changed pool assignment, or mismatched local pools | No usable grant | — | No usable grant |
 | Start window | Future start more than five minutes away | Cache verified release and wait for next poll | — | Same |
 | Start window | Either ledger time or host time is outside the individual start window at final check | Keep daemon running | — | Same |
 | Start window | Booked start missed | Owner must rebook | — | Same |
