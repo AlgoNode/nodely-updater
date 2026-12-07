@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as path:
     assert "install jq" in text and (tools / "jq").exists()
 status, profile = terminal(configure, capture_stdout=True)
 sequence(status, *common, *decision)
-assert json.loads(profile) == json.loads(config.read_text())
+assert json.loads(profile) == {k:v for k,v in json.loads(config.read_text()).items() if k != "delegation_grants"}
 status, selected = terminal([updater, "select-node"], capture_stdout=True)
 assert Path(selected.strip()).samefile(config.parent / "conf/nodely-updater/node.json")
 sequence(status, "🔎", "Local Algorand nodes", "Selected PID")
@@ -88,7 +88,7 @@ for answer in ("q", down + " " + down + down, down + " q"):
     terminal(menu, success=False, answer=answer)
     assert settings.read_bytes() == original
 text, _ = terminal(menu, answer=up + up)
-sequence(text, "Upgrade authorization", "Delegated account [unavailable", "Algod telemetry", "[x]", "Apply choices", "Cancel", "Scheduler preflight passed")
+sequence(text, "Upgrade authorization", "Verified delegation for this node", "Algod telemetry", "[x]", "Apply choices", "Cancel", "Scheduler preflight passed")
 assert settings.read_bytes() == original
 terminal(menu, answer="\t  \t")  # Toggle twice, preserve the existing public name.
 assert settings.read_bytes() == original
@@ -102,13 +102,12 @@ for enabled in (False, True):
 settings.write_bytes(original)
 r = subprocess.run(menu, stdin=subprocess.DEVNULL, capture_output=True)
 assert r.returncode == 0 and b"NodeUp onboarding" not in r.stderr and settings.read_bytes() == original
-enrollment = config.parent / "data/optin.json"
+enrollment = config.parent / "data/grant.active"
 saved = enrollment.read_bytes()
 enrollment.unlink()
 try:
     status, _ = terminal([updater, "scheduler-preflight", config, "--force"], success=False)
-    sequence(status, "Eligible sender:", "Application Call (appl), app 1", "On Completion = Opt In",
-             "https://lora.algokit.io/mainnet/transaction-wizard", "\x1b[30;107m", "no matching participation account is opted in")
+    sequence(status, "no live delegation covers the selected node")
 finally:
     enrollment.write_bytes(saved)
 for args in (["apply", "--dry", config], ["--dry", config], ["scheduler-preflight", config]):

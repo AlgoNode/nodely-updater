@@ -430,14 +430,9 @@ case $action in
         terminal_line '🧰' "Checking scheduled tools for $adapter / $controller"
         check_scheduler_tools; layout
         if [[ $terminal == true ]]; then report_layout; fi
-        if [[ -z $reti_validator ]]; then
-            decision
-            if [[ ! -s $tmp/enrolled ]]; then
-                if [[ -z $sync_problem ]]; then show_opt_in_wizard "$tmp/members"; else show_opt_in_wizard "$tmp/second/members"; fi
-                die "no matching participation account is opted in to app $app"
-            fi
-            while IFS= read -r account; do report_line '🔑' "Opted in to app $app at round $round: $account"; done < "$tmp/enrolled"
-        fi
+        decision
+        [[ -s $tmp/enrolled ]] || die "no live delegation covers the selected node for gate $app"
+        report_line '🔑' "Verified delegated authority for gate $app at round $round"
         if [[ $onboarding == true ]]; then
             telemetry_name=$(onboarding_menu "$(telemetry_status)" "$data") || die 'onboarding cancelled'
             if [[ $telemetry_name != keep ]]; then enable_telemetry; fi
