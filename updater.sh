@@ -392,8 +392,16 @@ if [[ ! -e $state/nodely-state-v1 ]]; then
 fi
 jq -e '.format==1' "$state/nodely-state-v1" >/dev/null || die "unknown state format"
 mkdir -p "$cache"
+heartbeat_after_layout=false
 if [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]]; then
-    read_updater_build || log 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available'
+    if ! read_updater_build; then
+        log 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available'
+    elif [[ -e $data/logging.config || -L $data/logging.config ]]; then
+        report_due_heartbeat "$data/logging.config" || :
+    else
+        # The account-wide telemetry file belongs to the verified running daemon's user.
+        heartbeat_after_layout=true
+    fi
 fi
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
@@ -402,6 +410,9 @@ if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transactio
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
 layout
+if [[ $heartbeat_after_layout == true ]]; then
+    (telemetry_source; report_due_heartbeat "$telemetry_file") || :
+fi
 if [[ $terminal == true ]]; then report_layout; else log "Telemetry: $(telemetry_status)"; fi
 oldpid=$pid; selected_install=$(installation_id); decision
 if [[ $terminal == true ]]; then report_decision; fi

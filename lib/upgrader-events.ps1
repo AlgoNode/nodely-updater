@@ -23,9 +23,13 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         Test-PrivateDirectory $path
         if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*') { return $false }
         $token=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
-        if ($token -cnotmatch '\A[a-f0-9]{64}\z' -or $reportTarget -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
+        if ($token -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
         if (!$reportBuild) { return $false }
-        $payload=@{phase=$Phase;target=$reportTarget;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
+        $payload=@{phase=$Phase;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
+        if ($Phase -ne 'Heartbeat') {
+            if ($reportTarget -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
+            $payload.target=$reportTarget
+        }
         if ($Code) { $payload.code=$Code }
         $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader')
         try {
@@ -39,4 +43,23 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
             } finally { $timeout.Dispose() }
         } finally { $request.Dispose() }
     } catch { return $false }
+}
+
+# Only the locked apply path calls this. Keep a failed heartbeat due for the next poll.
+function Send-DueHeartbeat {
+    try {
+        $path=Join-Path $state 'last-reported-heartbeat'
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        if ([IO.File]::Exists($path)) {
+            $entry=Get-Item -LiteralPath $path
+            if ($entry.Length -le 16 -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $saved=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
+                if ($saved -cmatch '\A[1-9][0-9]{0,11}\z') {
+                    $age=$now-[long]$saved
+                    if ($age -ge 0 -and $age -lt 86400) { return }
+                }
+            }
+        }
+        if (Send-UpgradeEvent Heartbeat) { Write-AtomicJson $path ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) }
+    } catch { } # Optional delivery must never block an update or recovery.
 }
