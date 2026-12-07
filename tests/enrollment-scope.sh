@@ -40,3 +40,13 @@ refuses 'incomplete'
 roles=''
 refuses 'invalid Réti validator record'
 echo 'PASS Réti enrollment selects the owner of the exact pool set and refuses unresolved or ambiguous assignments'
+addr=$(jq -r .pool100 "$fixture")
+curl() { cat "$tmp/names"; }
+jq -n --arg a "$addr" '{($a):{name:"validator.algo"}}' > "$tmp/names"
+[[ $(delegation_nfd "$addr" mainnet mainnet) == validator.algo ]]
+jq -n --arg a "$addr" '{($a):{name:"invalid.algo\n"}}' > "$tmp/names"
+if delegation_nfd "$addr" mainnet mainnet; then exit 1; fi
+curl() { touch "$tmp/lookup"; return 1; }
+if delegation_nfd "$addr" private mainnet || [[ -e $tmp/lookup ]]; then exit 1; fi
+if delegation_nfd "$addr" mainnet mainnet || [[ ! -e $tmp/lookup ]]; then exit 1; fi
+echo 'PASS NFD display validates the label, skips private networks and tolerates an unavailable service'
