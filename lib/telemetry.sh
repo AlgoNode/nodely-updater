@@ -42,3 +42,36 @@ enable_telemetry() {
     ${writer[@]+"${writer[@]}"} /bin/bash "$root/lib/write-telemetry.sh" "$data" "$telemetry_name" "$id_at_start"
     report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
 }
+
+# A private token in this installation's updater state opts it into reporting.
+# Return a delivery result only to the caller's best-effort bookkeeping.
+post_upgrade_event() (
+    set +x
+    local file=$state/updater-events.token phase=$1 code=${2:-} secret body
+    [[ -f $file && ! -L $file && -r $file && $(owner_of "$file") == "$EUID" &&
+       $(mode_of "$file") =~ ^(400|600)$ && $(wc -c < "$file") -le 66 ]] || return 1
+    [[ -f $report_settings && ! -L $report_settings ]] || return 1
+    # A new per-instance override takes precedence over an account-wide setting.
+    if [[ -e $data/logging.config && $report_settings != "$data/logging.config" ]]; then return 1; fi
+    jq -se 'length==1 and (.[0]|.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")' "$report_settings" >/dev/null || return 1
+    secret=$(cat "$file") || return 1
+    hex64 "$secret" && hex64 "$report_target" || return 1
+    body=$(jq -cn --arg p "$phase" --arg t "$report_target" --arg c "$code" '{phase:$p,target:$t} + if $c=="" then {} else {code:$c} end') || return 1
+    printf 'Authorization: Bearer %s\n' "$secret" | curl -q --silent --fail --noproxy '*' --proto '=https' --max-time 2 \
+        --header @- --header 'Content-Type: application/json' --data "$body" --output /dev/null \
+        --write-out '%{http_code}' 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' | grep -qx 202
+) 2>/dev/null
+
+begin_upgrade_reporting() {
+    [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]] || return 0
+    telemetry_source
+    [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0
+    report_settings=$telemetry_file
+    report_target=$target
+    report_failure=preparation
+    if [[ ! -f $state/last-reported-intent || $(cat "$state/last-reported-intent") != "$binding" ]]; then
+        if post_upgrade_event Intent; then
+            (umask 077; printf '%s\n' "$binding" > "$tmp/reported" && mv -f "$tmp/reported" "$state/last-reported-intent") || :
+        fi
+    fi
+}
