@@ -37,6 +37,9 @@ grep -Fq "PID $before holds the data lock" "$tmp/preview"
 [[ ! -e $tmp/state && $(cat "$tmp/data/algod.pid") == "$before" ]]
 if "$root/updater.sh" preview "$tmp/config" --log-file "$tmp/unwanted-log"; then exit 1; fi
 [[ ! -e $tmp/unwanted-log ]]
+if grep -Eq '🔎|🔑|📡|✅|⛓' "$tmp/preview"; then exit 1; fi
+if grep -Evq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+ ' "$tmp/preview"; then exit 1; fi
+python3 "$root/tests/terminal-output.py" "$root" "$tmp/config" "${configure[@]}"
 jq -e 'has("mainnet_recovery")|not' "$tmp/config" >/dev/null
 "${configure[@]}" --mainnet-recovery > "$tmp/recovery"
 jq -e '.mainnet_recovery==true' "$tmp/recovery" >/dev/null

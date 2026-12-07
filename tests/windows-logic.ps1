@@ -44,6 +44,12 @@ try {
                 genesis_hash=('A'*43+'=');data_dir=$data;binary_dir=$tmp;state_dir=(Join-Path $tmp 'state')
                 token_file=(Join-Path $data 'algod.admin.token');manifest_mirrors=@('https://fixture.invalid')
                 require_signature=$true;release_keyring=(Join-Path $tmp 'absent')}
+            # A missing PID must go through preview without making an updater lock.
+            $updater=Join-Path $root 'updater.ps1'
+            $stdout=Join-Path $tmp 'dry.stdout'; $stderr=Join-Path $tmp 'dry.stderr'
+            $dry=Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$updater`" apply `"$profile`" -Dry" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            Assert-That ($dry.ExitCode -eq 1 -and ([IO.File]::ReadAllText($stdout) -match 'Executable  ')) 'Dry option missed the preview path'
+            Assert-That (([IO.File]::ReadAllText($stderr) -match 'algod.pid') -and !(Test-Path -LiteralPath (Join-Path $tmp 'state'))) 'Dry refusal changed state or missed PID check'
             Expect-Failure { & (Join-Path $root 'examples/windows/register.ps1') -Updater (Join-Path $root 'updater.ps1') -Config $profile -RemoteSigned } 'preflight failed|gpgv.exe|keyring'
             Assert-That (!(Test-Path -LiteralPath (Join-Path $tmp 'state'))) 'Preflight created runtime state'
         }

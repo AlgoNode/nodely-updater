@@ -1,0 +1,77 @@
+"""Exercise operator output through a real PTY and keep machine stdout separate."""
+import errno
+import json
+import os
+import pty
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root, config = map(Path, sys.argv[1:3])
+configure = sys.argv[3:]
+
+
+def terminal(args, capture_stdout=False, success=True, env=None):
+    master, slave = pty.openpty()
+    try:
+        with tempfile.TemporaryFile() as output:
+            process = subprocess.Popen(
+                args, stdin=slave, stdout=output if capture_stdout else slave, stderr=slave, env=env
+            )
+            os.close(slave)
+            chunks = []
+            while True:
+                try:
+                    chunk = os.read(master, 8192)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            text = b"".join(chunks).decode()
+            assert (process.wait() == 0) == success, text
+            output.seek(0)
+            return text, output.read().decode()
+    finally:
+        os.close(master)
+
+
+def sequence(text, *tokens):
+    for token in tokens:
+        before, found, text = text.partition(token)
+        assert found, (token, before)
+
+
+updater = root / "updater.sh"
+common = ("🔎", "🧰", "📂", "✅", "🔧", "📡")
+decision = ("🔑", "⛓")
+# Restrict only this child's PATH. jq must be named before the profile is read.
+with tempfile.TemporaryDirectory() as path:
+    for tool in ("dirname", "uname", "curl", "openssl", "tar", "gzip"):
+        Path(path, tool).symlink_to(shutil.which(tool))
+    status, _ = terminal([updater, "scheduler-preflight", config], success=False, env=dict(os.environ, PATH=path))
+    sequence(status, "🔎", "🧰", "🛑", "missing required executable(s): jq")
+status, profile = terminal(configure, capture_stdout=True)
+sequence(status, *common, *decision)
+assert json.loads(profile) == json.loads(config.read_text())
+status, selected = terminal([updater, "select-node"], capture_stdout=True)
+assert Path(selected.strip()).samefile(config.parent / "conf/nodely-updater/node.json")
+sequence(status, "🔎", "Local Algorand nodes", "Selected PID")
+for args in (["apply", "--dry", config], ["--dry", config], ["scheduler-preflight", config]):
+    status, _ = terminal([updater, *args])
+    sequence(status, *common)
+    if args[0] != "scheduler-preflight":
+        sequence(status, *decision, "No currently authorized release")
+assert not (config.parent / "state").exists()
+sequence(terminal([updater, "check", config])[0], *common, *decision)
+log = config.parent / "apply.log"
+text, _ = terminal([updater, "apply", config, "--log-file", log])
+assert not text.strip(), text
+records = log.read_text().splitlines()
+assert len(records) == 2 and "Telemetry:" in records[0] and "No currently authorized release" in records[1], records
+assert all(line[:4].isdigit() and "🔎" not in line for line in records)
+print("PASS terminal preflight, read-only dry routes, machine stdout and unattended apply log")

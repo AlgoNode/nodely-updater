@@ -27,7 +27,8 @@ $previousModules=$env:PSModulePath
 try {
     $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')
     $env:PSModulePath=(Join-Path (Split-Path $shell) 'Modules')+';'+(Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
-    $options=@('-NoProfile','-NonInteractive')
+    $options=@('-NoProfile')
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected -or ([Environment]::GetCommandLineArgs() -contains '-NonInteractive')) { $options+='-NonInteractive' }
     if ($RemoteSigned) { $options+=@('-ExecutionPolicy','RemoteSigned') }
     & $shell @options -File $Updater scheduler-preflight $Config
     if ($LASTEXITCODE -ne 0) { throw 'Windows scheduler preflight failed. See the error above.' }

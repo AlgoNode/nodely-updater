@@ -18,6 +18,8 @@ The network fixtures preseed the exact manifest, archive and package signatures 
 
 Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerShell, TEAL compilation and the loopback configure fixture).
 
+The configure fixture also runs the CLI in a pseudo-terminal. It checks the missing-`jq` refusal, the sequence of preflight messages, JSON and selected-path output, and plain scheduler logs. A dry apply must preserve the fixture PID and leave its state directory absent. On Windows, `tests/windows-logic.ps1` runs native PowerShell with `apply -Dry` against a profile with no daemon PID and verifies that the refusal creates no updater state.
+
 ```sh
 bash tests/failures.sh
 bash tests/sources.sh
