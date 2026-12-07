@@ -106,6 +106,9 @@ fund() {
         goal clerk send -f "$owner" -t "$d" -a "$quote" --noteb64 '' > sent
         txid=$(awk '/committed in round/{print $2}' sent)
     fi
+    load_funding_proof
+}
+load_funding_proof() {
     [[ $txid =~ ^[A-Z2-7]{52}$ ]]
     api "/v2/transactions/pending/$txid" > pending
     round=$(jq -er '."confirmed-round"' pending)
@@ -115,7 +118,6 @@ import json,base64,struct
 from pathlib import Path
 p=json.loads(Path('pending').read_text())
 tx=p['txn']['txn']
-assert not tx.get('note'),tx
 proof=json.loads(Path('proof').read_text())
 Path('fields').write_bytes(struct.pack('>6Q',p['confirmed-round'],proof['idx'],tx['amt'],tx['fee'],tx['fv'],tx['lv']))
 Path('gen').write_bytes(tx.get('gen','').encode())
@@ -283,6 +285,39 @@ cp product/{escrow.teal,params,request} .
 fund
 grant=$d
 granthex=$(od -An -v -tx1 -N32 < <(printf '%s======' "$d" | base32 -d) | tr -d ' \n')
+# Submit real payments with individual disallowed variations to this private
+# escrow. Feed each actual proof to the AVM and verify atomic refusal.
+if [[ ${TEST_DELEGATION_FIELDS:-0} == 1 ]]; then
+    original_txid=$txid
+    other=$(goal account new | awk '{print $NF}')
+    goal clerk send -f "$owner" -t "$other" -a "$((quote+200000))" >/dev/null
+    for variation in sender amount note rekey group; do
+        from=$owner; paid=$quote; options=(--noteb64 '')
+        case $variation in
+            sender) from=$other;;
+            amount) paid=$((quote+1));;
+            note) options=(--note 'private test');;
+            rekey) options+=(--rekey-to "$owner");;
+        esac
+        goal clerk send -f "$from" -t "$d" -a "$paid" "${options[@]}" --out variation-pay
+        if [[ $variation == group ]]; then
+            goal clerk send -f "$owner" -t "$owner" -a 1 --out variation-peer
+            cat variation-pay variation-peer > both
+            goal clerk group -i both -o variation-pay
+        fi
+        goal clerk sign -i variation-pay -o variation-signed
+        goal clerk rawsend -f variation-signed > variation-sent
+        txid=$(awk '/^Raw transaction ID /{print $4; exit}' variation-sent)
+        load_funding_proof
+        before_registry=$(balance "$registry"); before_d=$(balance "$d")
+        group "$((round+1))" "$((round+20))" 10000
+        reject "funding PAY with wrong $variation"
+        [[ $(balance "$registry") == "$before_registry" && $(balance "$d") == "$before_d" ]]
+    done
+    txid=$original_txid
+    load_funding_proof
+fi
+escrow_balance_before=$(balance "$d")
 registry_balance_before=$(balance "$registry")
 registry_before=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 group "$round" "$((round+20))" 10000
@@ -300,9 +335,28 @@ printf '\xff' >> branch
 group "$((round+1))" "$((round+20))" 10000
 reject 'malformed proof'
 mv original-proof branch
+cp request original-request
+python3 - <<'PYTHON'
+from pathlib import Path
+path = Path("request")
+request = bytearray(path.read_bytes())
+request[1] ^= 1
+path.write_bytes(request)
+PYTHON
+group "$((round+1))" "$((round+20))" 10000
+reject 'different validator scope for the same escrow'
+mv original-request request
+group "$((round+1))" "$((round+20))" 10000
+for shape in incomplete reordered; do
+    if [[ $shape == incomplete ]]; then cat deposit close > ungrouped
+    else cat call deposit close > ungrouped; fi
+    goal clerk group -i ungrouped -o group
+    goal clerk sign -i group -o signed --program escrow.teal
+    reject "$shape settlement group"
+done
 group "$((round+1))" "$((round+20))" 16000
 reject 'over-budget settlement fee'
-[[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$quote" ]]
+[[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$escrow_balance_before" ]]
 group "$((round+1))" "$((round+20))" 10000
 settle_delegation product product/grant.json "$round" "$(jq -er .idx proof)" "$txid" \
     "$(api /v2/status | jq -er '."last-round"')" "$registry" > accepted
