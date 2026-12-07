@@ -139,7 +139,8 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
         $tip=Get-UInt (Get-AlgodJson '/v2/status').'last-round'
         $record=Get-EnrollmentBox $Request.registry (Get-AddressHex $Request.escrow)
         if ($record) {
-            Assert-That ($record.Length -eq 210 -and $record.EndsWith('01') -and $tip -le $Request.expiry) 'Delegation is consumed, revoked or expired'
+            if ($Request.kind -eq 1 -and $record -ceq '00') { return }
+            Assert-That ($Request.kind -eq 0 -and $record.Length -eq 210 -and $record.EndsWith('01') -and $tip -le $Request.expiry) 'Delegation is consumed, revoked or expired'
             return
         }
         Assert-That ($tip -lt $Request.expiry) "Grant expired. Refund destination is $($Request.owner)"
@@ -316,7 +317,6 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         Write-AtomicJson $configPath $cfg
     } finally { [IO.Directory]::Delete($work,$true) }
 }
-
 function Invoke-DelegationManagement([string]$Path) {
     $path=[IO.Path]::GetFullPath($Path)
     $req=Read-JsonFile $path
@@ -333,14 +333,40 @@ function Invoke-DelegationManagement([string]$Path) {
         $program=Get-EscrowProgram $req $work
         Assert-That ($program -and $req.escrow -ceq $program.escrow) 'Cannot reconstruct saved escrow'
         $expiry=Get-UInt $req.expiry
-        Assert-That ($round -ge $expiry) "Escrow refundable after round $expiry"
-        $account=Get-AlgodJson "/v2/accounts/$($req.escrow)?exclude=all"
-        Assert-That ($account.address -ceq $req.escrow) 'Unexpected escrow account'
-        if ((Get-UInt $account.amount) -eq 0) { Write-Host "Escrow $($req.escrow) has zero balance."; return }
-        Write-Host "Closing $($req.escrow) to original sender $($req.owner) at a fee of $fee microAlgos."
-        $null=Invoke-EnrollmentGoal @('clerk','send','-f',$req.escrow,'-t',$req.owner,'-a','0','--close-to',$req.owner,'--fee',"$fee",
-            '--firstvalid',"$($round+1)",'--lastvalid',"$($round+13)",'--out',"$work/refund")
-        $null=Invoke-EnrollmentGoal @('clerk','sign','-i',"$work/refund",'-o',"$work/signed",'--program',$program.source)
-        Invoke-EnrollmentGoal @('clerk','rawsend','-f',"$work/signed") | Out-Host
+        if ($Action -eq 'refund-delegation') {
+            Assert-That ($round -ge $expiry) "Escrow refundable after round $expiry"
+            $account=Get-AlgodJson "/v2/accounts/$($req.escrow)?exclude=all"
+            Assert-That ($account.address -ceq $req.escrow) 'Unexpected escrow account'
+            if ((Get-UInt $account.amount) -eq 0) { Write-Host "Escrow $($req.escrow) has zero balance."; return }
+            Write-Host "Closing $($req.escrow) to original sender $($req.owner) at a fee of $fee microAlgos."
+            $null=Invoke-EnrollmentGoal @('clerk','send','-f',$req.escrow,'-t',$req.owner,'-a','0','--close-to',$req.owner,'--fee',"$fee",
+                '--firstvalid',"$($round+1)",'--lastvalid',"$($round+13)",'--out',"$work/refund")
+            $null=Invoke-EnrollmentGoal @('clerk','sign','-i',"$work/refund",'-o',"$work/signed",'--program',$program.source)
+            Invoke-EnrollmentGoal @('clerk','rawsend','-f',"$work/signed") | Out-Host
+            return
+        }
+        Assert-That ($terminal -and $req.kind -eq 0) 'Revocation requires an interactive terminal and a grant request'
+        $registry=Get-UInt $req.registry
+        $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
+        $info=Get-AlgodJson "/v2/applications/$registry"
+        Assert-That ($info.id -eq $registry -and (Get-ProgramDigest $info.params.'approval-program') -ceq $pins.'approval-program' -and
+            (Get-ProgramDigest $info.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized registry'
+        $id=Get-AddressHex $req.escrow
+        $record=Get-EnrollmentBox $registry $id
+        $prefix=(Get-AddressHex $req.owner)+(Get-AddressHex $req.delegate)+$req.scope+('{0:x16}' -f $expiry)
+        Assert-That ($record.Length -eq 210 -and $record.StartsWith($prefix,[StringComparison]::Ordinal)) 'Grant does not match request'
+        if ($record.EndsWith('00') -or $round -ge $expiry) { Write-Host 'Delegated authority has ended.'; return }
+        Assert-That ($record.EndsWith('01')) 'Invalid grant status'
+        $amount=115700+16*$fee
+        Assert-That ((Read-Host "Revoke grant $($req.escrow) from $($req.owner) to $($req.delegate) for $amount microAlgos. Type yes to continue") -ceq 'yes') 'Revocation cancelled'
+        $saved=Join-Path ([IO.Path]::GetDirectoryName($path)) "revoke-$id.json"
+        $revoke=New-EnrollmentRequest @{version=1;kind=1;owner=$req.owner;delegate=$req.owner;scope=$id;genesis=$req.genesis;
+            registry=$registry;expiry=$expiry;min_fee=$fee;amount=$amount;start=$round} $saved $work
+        $account=Get-AlgodJson "/v2/accounts/$($revoke.escrow)?exclude=all"
+        Assert-That ($account.address -ceq $revoke.escrow) 'Unexpected revocation escrow account'
+        Write-Host "Saved revocation request $saved"
+        if ((Get-UInt $account.amount) -eq 0) { Show-DelegationPayment $revoke }
+        Wait-Enrollment $revoke $work (Get-EnrollmentAppAddress $registry)
+        Write-Host "Revoked grant $($req.escrow)."
     } finally { [IO.Directory]::Delete($work,$true) }
 }

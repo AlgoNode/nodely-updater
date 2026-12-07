@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
@@ -92,7 +92,7 @@ function Invoke-Update {
         Write-Result 0x1F4C2 "Data        $($cfg.data_dir)"
         Write-Result 0x2699 "Executable  $(Join-Path $cfg.binary_dir algod.exe)"
     }
-    if ($Action -eq 'refund-delegation') {
+    if ($Action -in 'revoke-delegation','refund-delegation') {
         Assert-That ([IO.File]::Exists($Request)) 'Supply -Request with the saved public request file'
         Test-Layout
         . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
