@@ -2,10 +2,17 @@
 [CmdletBinding()]
 param(
     [string]$Updater = 'C:\Program Files\Nodely Updater\updater.ps1',
-    [string]$Config = 'C:\ProgramData\Nodely Updater\node.json',
+    [string]$Config,
     [switch]$RemoteSigned
 )
 $ErrorActionPreference = 'Stop'
+if (!$Config) {
+    $Config=& $Updater select-node
+    if (!$? -or $Config -isnot [string]) { throw 'Node selection failed' }
+    . (Join-Path (Split-Path $Updater) 'lib/windows.ps1')
+    Test-PrivateDirectory (Split-Path $Config)
+    Test-PrivateDirectory $Config
+}
 foreach ($file in @($Updater, $Config)) {
     if (-not [IO.Path]::IsPathRooted($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Expected an existing absolute file path: $file"
