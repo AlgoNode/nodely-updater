@@ -164,6 +164,42 @@ book() {
         goal clerk sign -i grouped -o signed
     fi
 }
+snapshot() (
+    local phase=$1
+    local app=$gate creator=$owner action=check reti_validator='' tmp="$lab/read-$phase"
+    mkdir "$tmp"
+    local captures="${DELEGATION_SNAPSHOTS:-$lab/captures}/$phase"
+    mkdir -p "$captures"
+    source "$root/lib/ledger.sh"
+    endpoint="http://$endpoint"
+    tokenfile="$ALGORAND_DATA/algod.admin.token"
+    die() { echo "$*" >&2; exit 1; }
+    hash_file() { openssl dgst -sha256 -r "$1" | cut -d' ' -f1; }
+    hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
+    hex_b64() { printf '%s' "$1" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \n'; }
+    capture() {
+        local name
+        api "$@"
+        name=$(printf '%s' "$1" | openssl dgst -sha256 -r | cut -d' ' -f1)
+        cp "$2" "$captures/$name.json"
+    }
+    capture /v2/participation "$tmp/keys"
+    capture /v2/status "$tmp/status"
+    round=$(jq -er '."last-round"' "$tmp/status")
+    capture "/v2/blocks/$round?format=json&header-only=true" "$tmp/block"
+    ledger_time=$(jq -er .block.ts "$tmp/block")
+    jq -n --argjson app "$app" --arg owner "$owner" --argjson round "$round" --argjson ts "$ledger_time" \
+        '{app_id:$app,creator:$owner,round:$round,timestamp:$ts}' > "$captures/config.json"
+    config="$captures/config.json"
+    read_gates capture
+    [[ $stable_snapshot == true ]]
+    if [[ $phase == booked ]]; then
+        [[ -s $tmp/gates && -s $tmp/enrolled ]]
+    else
+        [[ ! -s $tmp/gates && ! -s $tmp/enrolled ]]
+    fi
+    echo "PASS Bash read-only snapshot for $phase at round $round"
+)
 create_gate
 make_request 0 "$delegate" 900 "$scope"
 fund
@@ -197,6 +233,7 @@ api "/v2/transactions/pending/$bookid" > booking.json
 inner=$(jq '[..|objects|."inner-txns"? // empty|length]|add // 0' booking.json)
 if [[ -f $lab/delegate.key ]]; then jq -e '.txn.pqsig.sch=="ZjE="' booking.json >/dev/null; fi
 echo "PASS ${1:-ed25519} delegate booked scoped native permit through pinned registry with $inner inner transactions"
+snapshot booked
 make_request 1 "$owner" 900 "$granthex"
 fund
 group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
@@ -206,6 +243,7 @@ goal clerk sign -i check -o signed
 reject 'revoked grant lookup'
 book
 reject 'booking with revoked grant'
+snapshot revoked
 # Refund D into existence and resubmit the original proof with fresh validity.
 cp grant-fixture/* .
 d=$grant; delegate=$grant_delegate; storage=$grant_storage

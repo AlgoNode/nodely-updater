@@ -92,12 +92,7 @@ read_gates() {
     jq -r 'keys[]' "$tmp/candidates" > "$tmp/accounts"
     # Fetch all responses inside the round bracket before processing them.
     while IFS= read -r acct; do
-        if [[ $ledger_reader == public_api ]]; then
-            public_api "/v2/accounts/$acct" "$tmp/account-$acct"
-        else
-            api "/v2/accounts/$acct?exclude=all" "$tmp/account-$acct"
-            api "/v2/accounts/$acct/applications/$app" "$tmp/state-$acct" optional
-        fi
+        "$ledger_reader" "/v2/accounts/$acct?exclude=all" "$tmp/account-$acct"
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
     jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
@@ -113,57 +108,26 @@ read_gates() {
       select(length==1) | .[0].value | select(.type==2) | .uint |
       select(type=="number" and .>=0 and .<=9007199254740991 and floor==.)' "$tmp/app") || die "invalid governance cycle"
     printf '%s\n' "$cycle" > "$tmp/cycle"
-    local check_enrollment=false
-    if [[ ${action:-} == scheduler-preflight && -z ${reti_validator:-} ]]; then check_enrollment=true; : > "$tmp/enrolled"; fi
+    : > "$tmp/enrolled"
+    local delegation
+    delegation=$(jq -er '[.params."global-state"[]|select(.key=="ZGVsZWdhdGlvbg==" and .value.type==2)] |
+        select(length==1)|.[0].value.uint|select(.>0 and floor==. and .<=9007199254740991)' "$tmp/app") || die 'invalid delegation registry'
     : > "$tmp/pending"; : > "$tmp/members"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
         registration=$(account_registration "$tmp/account-$acct" "$acct") || die "invalid ledger participation"
         [[ $(jq -er .round "$tmp/account-$acct") == "$round" ]] || return 0
         printf '%s\t%s\n' "$acct" "$registration" >> "$tmp/registrations"
-        statefile="$tmp/state-$acct"
-        if [[ $ledger_reader == public_api ]]; then
-            jq -e --arg addr "$acct" --argjson app "$app" '
-              (."apps-local-state" // []) as $states |
-              select(.address==$addr and ($states|type)=="array" and ($states|length)==."total-apps-opted-in"
-                and (.round|type=="number" and .>=0 and floor==.)) |
-              [$states[] | select(.id==$app)] as $matches | select(($matches|length)<=1) |
-              {round, "app-local-state":$matches[0]}' "$tmp/account-$acct" > "$tmp/local" || die "invalid public account state"
-            statefile="$tmp/local"
-        fi
         if registration_matches "$tmp/candidates" "$acct" "$registration"; then
             local balance
             balance=$(jq -er 'if .status=="Offline" then 0 elif .status=="Online" then .amount else error("invalid participation status") end |
                select(type=="number" and floor==. and .>=0 and .<=9007199254740991)' "$tmp/account-$acct") || die "invalid participating balance"
             printf '%s\t%s\n' "$acct" "$balance" >> "$tmp/members"
         fi
-        if [[ $check_enrollment == true ]]; then
-            if jq -e '."app-local-state" != null' "$statefile" >/dev/null; then
-                jq -e --argjson a "$app" '."app-local-state".id==$a' "$statefile" >/dev/null || die 'unexpected opt-in application'
-                [[ $(jq -er .round "$statefile") == "$round" ]] || return 0
-                if registration_matches "$tmp/candidates" "$acct" "$registration"; then echo "$acct" >> "$tmp/enrolled"; fi
-            fi
-            continue
-        fi
-        [[ -z ${reti_validator:-} ]] || continue
-        # Both registered keys must belong to one in-range local record.
-        jq -r --arg addr "$acct" --argjson a "$app" --argjson r "$round" --slurpfile app "$tmp/app" \
-          --argjson cycle "$cycle" --argjson reg "$registration" --slurpfile candidates "$tmp/candidates" '
-          def kv: reduce .[] as $e ({}; if has($e.key) then error("duplicate state key") else .[$e.key]=$e.value end);
-          select(($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any($candidates[0][$addr][]; .==$reg[0:2])) |
-          ."app-local-state" as $l | if $l==null then empty
-          elif $l.id!=$a or (.round|type)!="number" or .round!=$r then error("invalid local state")
-          else (($l."key-value"//[])|kv) as $s |
-            $s["dGFyZ2V0"] as $t | $s["YXBwcm92YWw="] as $b | $s["dW50aWw="] as $e |
-            if $t==null then empty elif $t.type!=1 or $b.type!=1 or $e.type!=2 or ($e.uint|type)!="number"
-            then error("malformed gate")
-            elif ($s["Y3ljbGU="].type!=2 or ($s["Y3ljbGU="].uint|type)!="number") then error("malformed gate cycle")
-            elif ($cycle%2)!=0 or $s["Y3ljbGU="].uint!=$cycle then empty
-            elif .round<=$e.uint then
-              $s["cGVybWl0"] as $p | if $p.type!=1 then error("missing booking") else
-              [$t.bytes,$b.bytes,$addr,$e.uint,$p.bytes]|@tsv end else empty end end' "$statefile" >> "$tmp/pending"
     done < "$tmp/accounts"
-    if [[ -n ${reti_validator:-} ]]; then reti_candidate "$ledger_reader" || return 0; fi
+    if [[ -s $tmp/members ]]; then
+        delegated_candidate "$ledger_reader" || return 0
+    fi
     verify_bookings "$ledger_reader" || return 0
     "$ledger_reader" /v2/status "$tmp/end"
     [[ $(jq -er '."last-round"' "$tmp/end") == "$round" ]] || return 0
@@ -218,7 +182,7 @@ decision() {
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
-            if [[ ${action:-} == scheduler-preflight && -z ${reti_validator:-} ]]; then
+            if [[ ${action:-} == scheduler-preflight ]]; then
                 cmp -s "$tmp/first/enrolled" "$tmp/second/enrolled" || die 'mainnet recovery endpoints disagree on contract enrollment'
                 cmp -s "$tmp/first/members" "$tmp/second/members" || die 'mainnet recovery endpoints disagree on node membership'
                 cp "$tmp/second/enrolled" "$tmp/enrolled"

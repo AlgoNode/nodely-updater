@@ -30,25 +30,65 @@ parse_permit() {
     ((permit_start>0 && ((permit_weight<=10000 && permit_end==0) ||
         (permit_weight>10000 && permit_weight<=100000 && permit_end==permit_start+300 && permit_start%300==0)))) || die 'invalid booking window'
 }
-reti_candidate() {
-    local reader=$1 key permit state registry account_hex slots slot_offset cycle_hex expiry_hex
-    registry=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=" and .value.type==2)|.value.uint|select(.>0)' "$tmp/app") || die 'invalid reti registry'
-    key="72$(word_hex "$reti_validator")$(word_hex "$reti_node")"
-    box_read "$reader" "$app" "$key" "$tmp/reti-permit" || return 2
-    state=$(cat "$tmp/reti-permit"); [[ -n $state ]] || return 0
-    [[ ${#state} == 448 && $state != *[!a-f0-9]* ]] || die 'malformed reti consent'
-    box_read "$reader" "$registry" "76$(word_hex "$reti_validator")" "$tmp/reti-registry" || return 2
-    local config; config=$(cat "$tmp/reti-registry")
-    [[ ${#config} -ge 464 && ${config:0:16} == "$(word_hex "$reti_validator")" ]] || die 'invalid reti registry record'
-    slot_offset=$((${#config}-384+(reti_node-1)*48)); slots=${config:slot_offset:48}; account_hex=${config:16:64}
-    [[ $slots == "${state:336:48}" && $account_hex == "${state:384:64}" ]] || return 0
-    expiry_hex=${state:192:16}; cycle_hex=${state:208:16}
-    [[ $cycle_hex == "$(word_hex "$cycle")" && ${expiry_hex:0:4} == 0000 ]] || return 0
-    ((16#$expiry_hex >= round && cycle%2==0)) || return 0
-    permit=${state:224:112}
+# Every grant lookup uses the same source and round as the permit. The ordered
+# IDs and complete records also identify the authorization in recovery snapshots.
+delegated_candidate() {
+    local reader=$1 key slots='' subject member_keys owner delegate_hex grant_scope ids state
+    local offset i name expires grant summary='' record members_hex scope_input expected_size count
+    members_hex=$(cut -f1 "$tmp/members" | address_hex | LC_ALL=C sort | tr -d '\n')
+    member_keys=$members_hex
+    count=$(("${#member_keys}"/64))
+    if [[ -n ${reti_validator:-} ]]; then
+        local registry registry_state
+        registry=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=" and .value.type==2)|.value.uint|select(.>0)' "$tmp/app") || die 'invalid reti registry'
+        key="72$(word_hex "$reti_validator")$(word_hex "$reti_node")"
+        box_read "$reader" "$registry" "76$(word_hex "$reti_validator")" "$tmp/reti-registry" || return 2
+        registry_state=$(cat "$tmp/reti-registry")
+        [[ ${#registry_state} -ge 464 && ${registry_state:0:16} == "$(word_hex "$reti_validator")" ]] || die 'invalid reti registry record'
+        offset=$(("${#registry_state}"-384+(reti_node-1)*48))
+        slots=${registry_state:offset:48}; owner=${registry_state:16:64}
+        member_keys=$owner; count=1; expected_size=576
+    else
+        key="6e$(unhex "$member_keys" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+        expected_size=$((400+64*count))
+    fi
+    scope_input="$key$slots"
+    if [[ -n $slots ]]; then scope_input+=$(unhex "$members_hex" | openssl dgst -sha256 -r | cut -d' ' -f1); fi
+    grant_scope=$({ printf NodeUp/v1; unhex "$(word_hex "$app")$scope_input"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
+    box_read "$reader" "$app" "$key" "$tmp/delegated-permit" || return 2
+    state=$(cat "$tmp/delegated-permit")
+    if [[ -n $state ]]; then
+        [[ ${#state} == "$expected_size" ]] || die 'malformed delegated permit'
+        if [[ -n ${reti_validator:-} ]]; then
+            [[ ${state:336:48} == "$slots" && ${state:384:64} == "$owner" ]] || return 0
+            offset=448
+        else offset=336; fi
+        delegate_hex=${state:offset:64}; ids=${state:offset+64}
+    else
+        [[ ${action:-} == scheduler-preflight ]] || return 0
+        ids=$(jq -er '(.delegation_grants // []) | select(type=="array" and all(.[];type=="string" and test("^[0-9a-f]{64}\\z"))) | join("")' "$config") || die 'invalid configured delegation grants'
+        [[ ${#ids} == $((64*count)) ]] || return 0
+        delegate_hex=''
+    fi
+    for ((i=0;i<count;i++)); do
+        name=${ids:i*64:64}; subject=${member_keys:i*64:64}
+        box_read "$reader" "$delegation" "$name" "$tmp/grant" || return 2
+        record=$(cat "$tmp/grant")
+        [[ ${#record} == 210 && ${record:0:64} == "$subject" && ${record:128:64} == "$grant_scope" &&
+           ${record:208:2} == 01 && ${record:192:4} == 0000 ]] || return 0
+        expires=$((16#${record:192:16}))
+        ((expires >= round)) || return 0
+        [[ -n $delegate_hex ]] || delegate_hex=${record:64:64}
+        [[ ${record:64:64} == "$delegate_hex" ]] || return 0
+        summary+="$name$record"
+    done
+    printf '%s\n' "$key $delegate_hex $summary" > "$tmp/enrolled"
+    [[ -n $state ]] || return 0
+    [[ ${state:208:16} == "$(word_hex "$cycle")" && ${state:192:4} == 0000 ]] || return 0
+    expires=$((16#${state:192:16})); ((expires>=round && cycle%2==0)) || return 0
     printf '%s\t%s\t%s\t%s\t%s\n' "$(unhex "${state:0:64}" | openssl base64 -A)" \
-      "$(unhex "${state:64:128}" | openssl base64 -A)" "reti-$reti_validator-$reti_node-$account_hex-$slots" \
-      "$((16#$expiry_hex))" "$(unhex "$permit" | openssl base64 -A)" >> "$tmp/pending"
+        "$(unhex "${state:64:128}" | openssl base64 -A)" "$key-$delegate_hex-$summary" "$expires" \
+        "$(unhex "${state:224:112}" | openssl base64 -A)" >> "$tmp/pending"
 }
 verify_bookings() {
     local reader=$1 t b owner expiry encoded digest release scope permit_scope permit_start permit_end permit_weight
@@ -64,12 +104,7 @@ verify_bookings() {
         digest=$(hex_b64 "$t"); hex64 "$digest" || die 'malformed target'
         parse_permit "$(hex_b64 "$encoded")"
         ((permit_end==0 || permit_end>ledger_time)) || continue
-        if [[ $scope != "$permit_scope" ]]; then
-            [[ -z ${reti_validator:-} && $permit_weight -le 10000 ]] || continue
-            local single
-            single=$(printf '%s\n' "$owner" | address_hex)
-            [[ $(unhex "$single" | openssl dgst -sha256 -r | cut -d' ' -f1) == "$permit_scope" ]] || continue
-        fi
+        [[ $scope == "$permit_scope" ]] || continue
         # Compare as integers, without multiplying a network-sized balance.
         local limit=$permit_weight
         ((limit>10000)) || limit=10000
