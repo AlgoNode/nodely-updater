@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview','select-node')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','rollback','version','telemetry','preview','select-node','scheduler-preflight')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
@@ -53,6 +53,12 @@ function Invoke-Update {
         foreach ($url in $urls) {
             Assert-That ($url -is [string] -and $url -cmatch '\Ahttps://[a-zA-Z0-9.-]+[a-zA-Z0-9]\z') 'Invalid recovery endpoint in the local whitelist'
         }
+    }
+    if ($Action -eq 'scheduler-preflight') {
+        Test-SchedulerTools $cfg
+        Test-Layout
+        Write-Output 'Scheduler preflight passed (FUNC / Windows)'
+        return
     }
     if ($Action -eq 'telemetry') {
         Test-Layout

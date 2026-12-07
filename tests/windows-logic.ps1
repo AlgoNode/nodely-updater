@@ -26,6 +26,29 @@ try {
     $clockGate.time=299
     Assert-That (!(Test-BookingWindow $clockGate 300)) 'Accepts early ledger'
     $downloadClient=New-HttpClient $true; $localClient=New-HttpClient $false
+    if ($env:OS -eq 'Windows_NT') {
+        Test-SchedulerTools @{}
+        $oldPath=$env:Path
+        try {
+            $env:Path=$tmp
+            Expect-Failure { Test-SchedulerTools @{require_signature=$true} } 'gpgv.exe'
+            Copy-Item (Join-Path $env:SystemRoot 'System32/where.exe') (Join-Path $tmp 'gpgv.exe')
+            Expect-Failure { Test-SchedulerTools @{release_keyring=(Join-Path $tmp 'absent')} } 'keyring'
+        } finally { $env:Path=$oldPath }
+        & {
+            # Guard the real registration boundary. This test must never write a task.
+            function New-ScheduledTaskAction { throw 'Registration reached task creation' }
+            $profile=Join-Path $tmp 'node.json'
+            $data=Join-Path $tmp 'data'
+            Write-AtomicJson $profile @{adapter='func';controller='windows';creator=('A'*58);app_id=1
+                genesis_hash=('A'*43+'=');data_dir=$data;binary_dir=$tmp;state_dir=(Join-Path $tmp 'state')
+                token_file=(Join-Path $data 'algod.admin.token');manifest_mirrors=@('https://fixture.invalid')
+                require_signature=$true;release_keyring=(Join-Path $tmp 'absent')}
+            Expect-Failure { & (Join-Path $root 'examples/windows/register.ps1') -Updater (Join-Path $root 'updater.ps1') -Config $profile -RemoteSigned } 'preflight failed|gpgv.exe|keyring'
+            Assert-That (!(Test-Path -LiteralPath (Join-Path $tmp 'state'))) 'Preflight created runtime state'
+        }
+        Write-Output 'PASS Windows scheduler dependencies and refusal before task creation'
+    }
     $path=Join-Path $tmp plan
     Write-AtomicJson $path @{phase='stopping'}
     Write-AtomicJson $path @{phase='swapping'}
