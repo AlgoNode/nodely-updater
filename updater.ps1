@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
+. (Join-Path $PSScriptRoot 'lib/upgrader-events.ps1')
 $terminal = !$LogFile -and ![Console]::IsErrorRedirected -and ![Console]::IsInputRedirected -and
     (![Console]::IsOutputRedirected -or $Action -in 'configure','select-node') -and
     ([Environment]::GetCommandLineArgs() -notcontains '-NonInteractive')
@@ -143,6 +144,8 @@ function Invoke-Update {
     }
     $null=[IO.Directory]::CreateDirectory($state)
     Test-PrivateDirectory $state
+    $reportTarget=''
+    $reportFailure='preparation'
     $lock=[IO.File]::Open((Join-Path $state 'lock'),'OpenOrCreate','ReadWrite','None')
     try {
         foreach ($f in Get-ChildItem -LiteralPath $cfg.binary_dir -Filter 'nodely-*.part*' -File -Force) {
@@ -150,7 +153,7 @@ function Invoke-Update {
         }
         $marker=Join-Path $state 'nodely-state-v1'
         if (!(Test-Path -LiteralPath $marker)) {
-            foreach ($f in Get-ChildItem -Force -LiteralPath $state) { Assert-That ($f.Name -in 'cache','lock') 'Select an empty dedicated state directory' }
+            foreach ($f in Get-ChildItem -Force -LiteralPath $state) { Assert-That ($f.Name -in 'cache','lock','updater-events.token') 'Select an empty dedicated state directory' }
             Write-AtomicJson $marker @{format=1}
         }
         Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
@@ -170,6 +173,16 @@ function Invoke-Update {
         if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }
+        if ($Action -eq 'apply' -and $cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and
+            [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+            $reportTarget=$gate.target
+            try {
+                $markerPath=Join-Path $state 'last-reported-intent'
+                if (![IO.File]::Exists($markerPath) -or [IO.File]::ReadAllText($markerPath) -cne $gate.binding) {
+                    if (Send-UpgradeEvent Intent) { [IO.File]::WriteAllText($markerPath,$gate.binding) }
+                }
+            } catch { } # Telemetry bookkeeping is optional.
+        }
         Write-Step 0x1F4E6 "Verifying the approved release for windows-$arch-func"
         $digest=$gate.binding.Substring(64)
         $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$digest+'.json'})
@@ -190,6 +203,7 @@ function Invoke-Update {
             $next=@($gate.windows | Where-Object { !$_.end -or $_.end -gt $now } | ForEach-Object {$_.start} | Sort-Object)[0]
             if (!$next -or $next -gt $now+300) { Write-Result 0x1F552 'Release cached; outside booking window'; return }
         }
+        if ($reportTarget) { $null=Send-UpgradeEvent Started }
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         $stage=Join-Path $work files; $backup=Join-Path $work backup
         $null=[IO.Directory]::CreateDirectory($stage); $null=[IO.Directory]::CreateDirectory($backup)
@@ -226,6 +240,7 @@ function Invoke-Update {
         if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) { Write-Result 0x1F552 'Outside authorized start window'; return }
         $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
         Write-Result 0x1F527 "Starting scheduled upgrade at decision round $($fresh.round) (ledger timestamp $($fresh.time))"
+        $reportFailure='apply'
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
@@ -241,6 +256,10 @@ function Invoke-Update {
         } catch { $failure=$_; Resume-Transaction (Read-JsonFile $journal) $healthTimeout; throw $failure }
         Write-Step 0x25B6 'Starting the selected node and checking for advancing rounds'
         Resume-Transaction $tx $healthTimeout
+        if ($reportTarget) { $null=Send-UpgradeEvent Succeeded }
+    } catch {
+        if ($reportTarget) { $null=Send-UpgradeEvent Failed $reportFailure }
+        throw
     } finally { $lock.Dispose() }
 }
 try {

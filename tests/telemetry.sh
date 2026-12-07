@@ -16,3 +16,40 @@ mv "$data/logging.config" "$t/neighbor"; ln -s "$t/neighbor" "$data/logging.conf
 if bash "$root/lib/write-telemetry.sh" "$data" anon "$(directory_id "$data")"; then exit 1; fi
 jq -e '.Name=="@MyNode"' "$t/neighbor" >/dev/null
 echo 'PASS anonymous and public telemetry, GUID and config preservation, unrelated endpoint credentials removed, linked sibling refused'
+
+# Capture the real curl interface without sending fixture credentials off the host.
+source "$root/updater.sh"
+hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
+state=$t/state; tmp=$t/tmp; mkdir "$state" "$tmp"
+policy=$root/release-sources.json
+genesis=$(jq -r .mainnet_recovery.genesis_hash "$policy")
+target=$(printf '%064d' 1); binding=$target$target
+rm "$data/logging.config"; mv "$t/neighbor" "$data/logging.config"
+curl() {
+    printf '%s\n' "$@" >> "$t/args"
+    cat >> "$t/headers"
+    printf %s "${response:-202}"
+}
+action=apply; report_target=''
+begin_upgrade_reporting
+[[ ! -e $t/args ]]
+(umask 077; printf '%064d\n' 42 > "$state/updater-events.token")
+for action in preview check rollback; do begin_upgrade_reporting; done
+[[ ! -e $t/args ]]
+action=apply; begin_upgrade_reporting; begin_upgrade_reporting
+[[ $(wc -l < "$t/headers") -eq 1 && $(cat "$state/last-reported-intent") == "$binding" ]]
+for phase in Started Succeeded; do post_upgrade_event "$phase"; done
+post_upgrade_event Failed apply
+[[ $(wc -l < "$t/headers") -eq 4 ]]
+grep -Fq '"code":"apply"' "$t/args"
+grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
+if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi
+response=429
+if post_upgrade_event Intent; then exit 1; fi
+chmod 644 "$state/updater-events.token"
+if post_upgrade_event Started; then exit 1; fi
+chmod 600 "$state/updater-events.token"
+echo '{"Enable":false,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.config"
+if post_upgrade_event Started; then exit 1; fi
+[[ $(wc -l < "$t/headers") -eq 5 ]]
+echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal and private credential handling'
