@@ -120,10 +120,13 @@ cfg() { jq -er "$1" "$config"; }
 # Called indirectly by the EXIT trap.
 # shellcheck disable=SC2317,SC2329
 cleanup() {
+    local rc=$?
+    if [[ $rc != 0 && ${BASH_SUBSHELL:-0} == 0 && -n ${report_target:-} ]]; then post_upgrade_event Failed "$report_failure" || :; fi
     [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
     return 0
 }
+report_target=''
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -375,7 +378,7 @@ else shlock -p "$$" -f "$state/native.lock" || die "another poll is running"; ma
 cache=$state/cache; work=$state/work; journal=$state/transaction.json
 if [[ ! -e $state/nodely-state-v1 ]]; then
     for path in "$state"/* "$state"/.[!.]*; do
-        [[ ! -e $path || $path == "$state/lock" || $path == "$state/native.lock" || $path == "$cache" ]] || die "select an empty dedicated state directory"
+        [[ ! -e $path || $path == "$state/lock" || $path == "$state/native.lock" || $path == "$state/updater-events.token" || $path == "$cache" ]] || die "select an empty dedicated state directory"
     done
     echo '{"format":1}' > "$state/nodely-state-v1"
 fi
@@ -394,6 +397,7 @@ if [[ $terminal == true ]]; then report_decision; fi
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
+begin_upgrade_reporting || :
 previous=$version; selected=$target; ticket=$binding
 terminal_line '📦' "Verifying the approved release for $platform-$arch-$adapter"
 manifest=${binding:64}
@@ -412,6 +416,7 @@ if [[ $action == apply ]]; then
     next=$(awk -v now="$now" '$6==0 || $6>now {if(!seen++ || $5<first)first=$5} END{if(seen)printf "%.0f",first}' "$tmp/gates")
     if [[ -z $next ]] || ((next>now+300)); then log "Release cached; outside booking window"; exit 0; fi
 fi
+if [[ -n $report_target ]]; then post_upgrade_event Started || :; fi
 rm -rf "$work"; mkdir "$work"
 size=$(wc -c < "$artifact"); avail=$(df -Pk "$work" | awk 'END{print $4}')
 ((avail*1024 > size*6+134217728)) || die "insufficient staging space"
@@ -441,6 +446,7 @@ jq -n --arg installation "$selected_install" --arg c "$(hash_file "$config")" --
   '{native:2,installation:$installation,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
 if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then log "Outside authorized start window"; exit 0; fi
 log "Starting scheduled upgrade at decision round $round (ledger timestamp $ledger_time)"
+report_failure=apply
 phase stopping
 set +e
 (
@@ -468,4 +474,5 @@ set +e
 )
 rc=$?; set -e
 recover
+if [[ $rc == 0 && -n $report_target ]]; then post_upgrade_event Succeeded || :; fi
 exit "$rc"
