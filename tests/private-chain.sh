@@ -24,15 +24,23 @@ fi
 goal() { "$bin/goal" "$@" -d "$data"; }
 accounts=$(goal account list | awk '/^\[online\]/{print $2}')
 creator=$(sed -n '1p' <<< "$accounts"); val=$(sed -n '2p' <<< "$accounts"); val2=$(sed -n '3p' <<< "$accounts")
+root=$src
+export ALGORAND_DATA=$data
+private_goal_dir=$bin
+endpoint=$(cat "$data/algod.net")
+endpoint="127.0.0.1:${endpoint##*:}"
+source "$root/tests/private-grants.sh"
+delegation=$(private_registry "$creator")
+delegate=$(goal account new | awk '{print $NF}')
 source "$src/tests/governance.sh"
 # Use fresh admin accounts so the two validator-only accounts exercise separate roles.
 admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 1000000; done
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
-app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64)void' \
-    --arg "$roster" --arg "\"$third\"" --arg 0 --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
-    --fee 20000 --extra-pages 1 --global-byteslices 24 --global-ints 5 --local-byteslices 4 --local-ints 2 | awk '/Created app with app index/{print $NF}')
+app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
+    --arg "$roster" --arg "\"$third\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
+    --fee 20000 --extra-pages 1 --global-byteslices 24 --global-ints 6 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
 api() {
     local endpoint
     endpoint=$(cat "$data/algod.net")
@@ -47,14 +55,15 @@ release_version=${NODELY_TEST_RELEASE_VERSION:-5.1.1}
 case $(uname -m) in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 2;; esac
 case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) exit 2;; esac
 url=https://github.com/algorand/go-algorand/releases/download/v${release_version}-stable/${artifact##*/}
-release_args=(); config_args=(--controller "$controller")
+release_args=()
+if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit)
+else config_args=(--controller "$controller"); fi
 if [[ -d $peer ]]; then
     jq -n --arg d "$data" --arg b "$bin" --arg p "$peer" --arg pb "$lab/peer-tools" --arg a "${NODEUP_TEST_COHOST:-}" \
         '[{data_dir:$d,binary_dir:$b},{data_dir:$p,binary_dir:$pb}] + (if $a!="" then [{data_dir:($a+"/data"),binary_dir:$a}] else [] end)' > "$lab/installations.json"
     config_args+=(--installation-inventory "$lab/installations.json")
 fi
 if [[ $adapter == brew ]]; then release_args+=(--formula "${NODEUP_TEST_BREW_FORMULA:?supply the approved Homebrew formula}"); fi
-if [[ $controller == nodekit ]]; then config_args=(--nodekit /usr/local/bin/nodekit); fi
 if [[ $adapter == deb || $adapter == rpm ]]; then
     ring=release; [[ $adapter != rpm ]] || ring=rpm
     release_args+=(--signature "$artifact.sig" --signature-url "$url.sig" --keyring "$lab/$ring.gpg")
@@ -133,8 +142,13 @@ release_vote() {
     if [[ $# == 2 ]]; then args+=(--arg "$(jq -Rn --arg m "${2#b64:}" '$m')"); fi
     for acct in "$creator" "$admin"; do method "$acct" "$sig" "${args[@]}"; done
 }
-gate() { method "$1" "$gate_abi" --arg "$(jq -Rn --arg t "${2#b64:}" '$t')" --arg "$(approval_arg "$2")" --arg "$(consent_arg)" --arg "$expiry"; }
-for acct in "$val" "$val2"; do goal app optin --app-id "$app" --from "$acct"; done
+gate() {
+    local digest=$1; shift
+    targ=$(jq -Rn --arg t "${digest#b64:}" '$t')
+    approval=$(approval_arg "$digest"); consent=$(consent_arg)
+    book_members 0 "$@"
+}
+native_members=("$creator" "$val" "$val2")
 poll apply | grep 'No currently'
 if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\""; then exit 1; fi
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
@@ -144,22 +158,22 @@ bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
 release_vote "$approve_abi" "$target" "$badarg"
-gate "$val" "$target"
+gate "$target" "${native_members[@]}"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'outside the local release whitelist' "$lab/refusal"
 [[ $(cat "$data/algod.pid") == "$initial_pid" && ! -f $lab/state/transaction.json ]]
 release_vote "$approve_abi" "$target" "$manifest"
-gate "$val" "$target"
+gate "$target" "${native_members[@]}"
 release_vote "$remove_abi" "$target"
 poll apply | grep 'No currently'
 release_vote "$approve_abi" "$target" "$manifest"
 poll apply | grep 'No currently'
-gate "$val" "$target"
+gate "$target" "${native_members[@]}"
 other=b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
-release_vote "$approve_abi" "$other" "$manifest"; gate "$val2" "$other"
-if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
-grep 'conflicting' "$lab/refusal"
-method "$val2" 'cancel()void'
+# A conflicting booking for a subset cannot replace the booking for this daemon.
+release_vote "$approve_abi" "$other" "$manifest"; gate "$other" "$val2"
+poll check | grep 'ready to apply'
+cancel "$val2"
 before_check=$(round)
 poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
@@ -202,7 +216,7 @@ elif [[ ${NODEUP_TEST_BREW_INTERRUPTION:-0} == 1 ]]; then
     [[ $(cat "$data/algod.pid") == "$recovered_pid" && ! -e $lab/state/transaction.json ]]
 else
     # A fresh block may still precede the booking start when the clock first crosses it.
-    for _ in 1 2 3; do
+    for ((attempt=0;attempt<65;attempt++)); do
         poll apply > "$lab/apply-result" || { cat "$lab/apply-result"; exit 1; }
         cat "$lab/apply-result"
         if grep -Fq 'Verified the installed' "$lab/apply-result"; then break; fi
@@ -225,7 +239,7 @@ fi
 echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
-    method "$val" 'cancel()void'
+    cancel "${native_members[@]}"
     if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
         interrupt_swap rollback 'Previous installation restored' rollback-swapping
     else

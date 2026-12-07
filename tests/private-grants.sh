@@ -1,0 +1,92 @@
+# shellcheck shell=bash
+# Used only by integration suites that create their own private network.
+# In these tests the owner wallet lives in that network's temporary kmd.
+source "$root/lib/booking.sh"
+source "$root/lib/delegation.sh"
+private_registry() {
+    local creator=$1 result id address
+    result=$(goal app create --creator "$creator" --approval-prog "$root/contract/delegation/approval.teal" \
+        --clear-prog "$root/contract/delegation/clear.teal" --global-ints 0 --global-byteslices 0 --local-ints 0 --local-byteslices 0) || return 1
+    id=$(awk '/Created app with app index/{print $NF}' <<< "$result")
+    [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+    address=$(goal app info --app-id "$id" | awk '/Application account:/{print $NF}')
+    goal clerk send -f "$creator" -t "$address" -a 100000 >/dev/null || return 1
+    printf '%s\n' "$id"
+}
+private_scope() { { printf NodeUp/v1; unhex "$(word_hex "$app")$1"; } | delegation_digest; }
+private_grant() (
+    set -euo pipefail
+    local owner=$1 delegate=$2 scope=$3 signer=${4:-} kind=${5:-0}
+    local data=$ALGORAND_DATA bin network work tip fee registry_address d txid round index
+    [[ -d $lab && $data == "$lab/"* && $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
+    bin=${private_goal_dir:-$(dirname "$(type -P goal)")}
+    work="$lab/grants/$kind-$owner-$scope-$delegate"
+    mkdir -p "$work"
+    if [[ -f $work/confirmed ]]; then cat "$work/confirmed"; return; fi
+    api() {
+        printf 'X-Algo-API-Token: %s\n' "$(cat "$data/algod.token")" |
+            curl -q --noproxy '*' -fsS --header @- "http://$endpoint$1" > "$2"
+    }
+    api /v2/transactions/params "$work/terms"
+    network=$(jq -er '."genesis-hash"' "$work/terms"); fee=$(jq -er '."min-fee"' "$work/terms")
+    api /v2/status "$work/tip"; tip=$(jq -er '."last-round"' "$work/tip")
+    registry_address=$(goal app info --app-id "$delegation" | awk '/Application account:/{print $NF}')
+    d=$(prepare_delegation "$work" "$work/intent.json" "$owner" "$delegate" "$delegation" "${private_grant_expiry:-60000}" "$scope" "$kind" "$network" "$tip" "$fee")
+    goal clerk send -f "$owner" -t "$d" -a "$(jq -er .amount "$work/intent.json")" --noteb64 '' --fee "$((3*fee))" --out "$work/pay"
+    if [[ -n $signer ]]; then algokey pq sign -k "$signer" -t "$work/pay" -o "$work/funded"
+    else goal clerk sign -i "$work/pay" -o "$work/funded"; fi
+    goal clerk rawsend -f "$work/funded" > "$work/submitted"
+    txid=$(awk '/^Raw transaction ID /{print $4}' "$work/submitted")
+    api "/v2/transactions/pending/$txid" "$work/pending"
+    round=$(jq -er '."confirmed-round"' "$work/pending")
+    api "/v2/blocks/$round/txids" "$work/ids"
+    index=$(jq -er --arg id "$txid" '.blockTxids|index($id)' "$work/ids")
+    settle_delegation "$work" "$work/intent.json" "$round" "$index" "$txid" "$round" "$registry_address" >&2
+    printf '%s\n' "$d" > "$work/confirmed"; cat "$work/confirmed"
+)
+
+# Every ID comes from a proved PAY on this ledger. A missing grant is represented
+# by an absent box, and the registry itself decides if a booking can proceed.
+prepare_native() {
+    members_hex=$(printf '%s\n' "$@" | address_hex | LC_ALL=C sort | tr -d '\n')
+    node_key="6e$(unhex "$members_hex" | delegation_digest)"
+    local scope owner key grant
+    scope=$(private_scope "$node_key")
+    grants_hex=''; refs=(--access --foreign-app "$delegation" --box str:calendar)
+    while IFS= read -r key; do
+        owner=$(delegation_address "$key")
+        if [[ $owner == "${skip_owner:-}" ]]; then grant=$owner
+        else grant=$(private_grant "$owner" "$delegate" "$scope") || return 1; fi
+        grants_hex+=$(delegation_key "$grant")
+        refs+=(--box "$delegation,addr:$grant" --app-account "$owner")
+    done < <(printf '%s\n' "$@" | address_hex | LC_ALL=C sort)
+    refs+=(--box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
+}
+json_bytes() { unhex "$1" | openssl base64 -A | jq -Rs .; }
+send_booking() {
+    local signer=$1 size=$2
+    goal clerk send -f "$signer" -t "$escrow" -a "$size" --out "$lab/rent" || return 1
+    cat "$lab/rent" "$lab/book" > "$lab/ungrouped"
+    goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
+    goal clerk sign -i "$lab/group" -o "$lab/signed" || return 1
+    goal clerk rawsend -f "$lab/signed" > "$lab/result" || return 1
+    local id inners
+    id=$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/result")
+    inners=$(api "/v2/transactions/pending/$id" | jq -er '[..|objects|."inner-txns"? // empty|length]|add // 0') || return 1
+    printf '%s\n' "$inners" >> "$lab/inner-counts"
+}
+book_members() {
+    local requested=$1; shift
+    prepare_native "$@" || return 1
+    goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
+        --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-10000}" --arg "$(json_bytes "$members_hex")" \
+        --arg "$(json_bytes "$grants_hex")" --arg "$requested" "${refs[@]}" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" \
+        --fee 100000 --out "$lab/book" || return 1
+    send_booking "$delegate" "$((2500+400*(33+200+32*$#)))"
+}
+book() { book_members "$2" "$1"; }
+cancel() {
+    prepare_native "$@" || return 1
+    goal app method --from "$delegate" --app-id "$app" --method 'cancel(byte[],byte[])void' \
+        --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" "${refs[@]}" --fee 100000 > "$lab/result"
+}
