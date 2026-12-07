@@ -311,6 +311,25 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
         } finally { $res.Dispose() }
     } finally { $req.Dispose(); $cancel.Dispose() }
 }
+function Test-SchedulerTools($Config) {
+    Assert-That ([Environment]::Is64BitProcess) 'Use native 64-bit Windows PowerShell for the scheduler'
+    $commands=@('Add-Type','Add-Member','Get-Acl','Get-ChildItem','Get-CimInstance','Get-FileHash',
+        'Get-Item','Get-NetTCPConnection','Get-Process','Get-Service','Invoke-CimMethod',
+        'ConvertFrom-Json','ConvertTo-Json','Get-Content','Join-Path','Move-Item','New-Object',
+        'Remove-Item','Select-Object','Sort-Object','Split-Path','Start-Sleep','Start-Transcript',
+        'Stop-Transcript','Test-Path','Where-Object','ForEach-Object','Out-Null','Write-Output',
+        'Write-Warning','Write-Error')
+    foreach ($name in $commands) {
+        $null=Get-Command -Name $name -CommandType Cmdlet,Function -ErrorAction Stop
+    }
+    # The archive reader and HTTP client use .NET directly.
+    $null=[IO.Compression.GZipStream]
+    $null=[Net.Http.HttpClient]
+    if ($Config.require_signature -or $Config.release_keyring) {
+        $null=Get-Command gpgv.exe -CommandType Application -ErrorAction Stop
+        Assert-That ($Config.release_keyring -match '^[A-Za-z]:[\\/]' -and [IO.File]::Exists($Config.release_keyring)) 'Missing trusted release signing keyring at an absolute local path'
+    }
+}
 function Test-Layout {
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
     $daemon = Get-Process -Id $daemonId

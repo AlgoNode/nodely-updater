@@ -134,9 +134,17 @@ fetch_vendor_key() {
     [[ -s $tmp/vendor.gpg ]] || die "empty vendor signing key"
 }
 
+signature_verifier() {
+    local tool path
+    for tool in gpgv gpgv2; do
+        path=$(type -P "$tool") || continue
+        if [[ -f $path && -x $path ]]; then printf '%s\n' "$path"; return 0; fi
+    done
+    die 'missing executable gpgv or gpgv2'
+}
 verify_detached_signature() {
     local ring=$1 signature=$2 artifact=$3 key_url=${4:-} verifier rc file dir
-    verifier=$(command -v gpgv || command -v gpgv2) || die "missing gpgv"
+    verifier=$(signature_verifier) || return 1
     if [[ -n $ring && -n $key_url && $ring == /* && ! -e $ring && ! -L $ring ]]; then ring=''; fi
     if [[ -n $ring ]]; then
         [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"

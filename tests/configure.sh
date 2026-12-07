@@ -15,6 +15,11 @@ configure=("$root/updater.sh" configure --controller goal --data-dir "$tmp/data"
     --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$genesis" --mirror https://fixture.invalid)
 "${configure[@]}" > "$tmp/config"
 before=$(cat "$tmp/data/algod.pid")
+if "$root/updater.sh" scheduler-preflight "$tmp/config" --force > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq "$tmp/bin/goal" "$tmp/result"
+ln -s "$(type -P true)" "$tmp/bin/goal"
+"$root/updater.sh" scheduler-preflight "$tmp/config" | grep -F 'Scheduler preflight passed'
+[[ ! -e $tmp/state && $(cat "$tmp/data/algod.pid") == "$before" ]]
 export XDG_CONFIG_HOME=$tmp/conf
 mkdir -p "$XDG_CONFIG_HOME/nodely-updater"
 cp "$tmp/config" "$XDG_CONFIG_HOME/nodely-updater/node.json"
