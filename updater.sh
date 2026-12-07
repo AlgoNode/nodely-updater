@@ -430,13 +430,6 @@ case $action in
         terminal_line '🧰' "Checking scheduled tools for $adapter / $controller"
         check_scheduler_tools; layout
         if [[ $terminal == true ]]; then report_layout; fi
-        if [[ $onboarding == true ]]; then
-            terminal_line '🔑' 'Upgrade authorization'
-            terminal_line ' ' '1. Direct (native account or Réti validator owner)'
-            terminal_line ' ' '2. Delegated account (registry support pending)'
-            read_menu_choice 2
-            [[ $menu_choice == 1 ]] || die 'delegation registry support is pending; scheduler setup stopped'
-        fi
         if [[ -z $reti_validator ]]; then
             decision
             if [[ ! -s $tmp/enrolled ]]; then
@@ -446,15 +439,8 @@ case $action in
             while IFS= read -r account; do report_line '🔑' "Opted in to app $app at round $round: $account"; done < "$tmp/enrolled"
         fi
         if [[ $onboarding == true ]]; then
-            terminal_line '📡' "Algod telemetry for this node: $(telemetry_status)"
-            terminal_line ' ' '1. Keep current settings'
-            terminal_line ' ' '2. Enable anonymous Nodely telemetry'
-            terminal_line ' ' '3. Disable algod telemetry for this node'
-            read_menu_choice 3
-            case $menu_choice in
-                2) telemetry_name=anon; enable_telemetry;;
-                3) telemetry_name=off; enable_telemetry;;
-            esac
+            telemetry_name=$(onboarding_menu "$(telemetry_status)" "$data") || die 'onboarding cancelled'
+            if [[ $telemetry_name != keep ]]; then enable_telemetry; fi
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;

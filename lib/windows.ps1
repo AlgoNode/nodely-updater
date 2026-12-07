@@ -796,14 +796,48 @@ function Get-NodelyTelemetry([string]$Directory) {
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
 }
-function Read-MenuChoice([int]$Maximum) {
+function Show-OnboardingMenu([string]$Status, [int]$Focus, [bool]$Checked, [string]$Directory) {
+    $pointer=@(' ',' ',' ',' ')
+    $pointer[$Focus]='>'
+    $mark=if ($Checked) { 'x' } else { ' ' }
+    [Console]::Clear()
+    [Console]::Error.WriteLine(@"
+NodeUp onboarding
+Node: $Directory
+Upgrade authorization
+$($pointer[0]) $([char]0x25cf) Direct (native account or Reti validator owner)
+  $([char]0x25cb) Delegated account [unavailable: registry pending]
+
+Algod telemetry
+$($pointer[1]) [$mark] Nodely telemetry (anonymous when newly enabled)
+    Current: $Status
+
+$($pointer[2]) [ Apply choices ]    $($pointer[3]) [ Cancel ]
+Arrows/Tab: move  Space: select  Enter: confirm  q: cancel
+"@)
+}
+
+function Read-OnboardingKey { return [Console]::ReadKey($true).Key }
+function Read-OnboardingMenu([string]$Status, [string]$Directory) {
+    $initial=$Status -like 'Nodely enabled (*'
+    $checked=$initial
+    $focus=0
     while ($true) {
-        [Console]::Error.Write("Select 1-$Maximum [1], or q to cancel: ")
-        $reply=[Console]::ReadLine()
-        if ($null -eq $reply -or $reply -eq 'q') { throw 'Onboarding cancelled' }
-        if ($reply -eq '') { return 1 }
-        if ($reply -match '^[1-3]$' -and [int]$reply -le $Maximum) { return [int]$reply }
-        [Console]::Error.WriteLine('Choose one of the listed numbers.')
+        Show-OnboardingMenu $Status $focus $checked $Directory
+        switch (Read-OnboardingKey) {
+            { $_ -in 'UpArrow','LeftArrow' } { $focus=($focus+3)%4 }
+            { $_ -in 'DownArrow','RightArrow','Tab' } { $focus=($focus+1)%4 }
+            'Spacebar' { if ($focus -eq 1) { $checked=!$checked } }
+            'Enter' {
+                if ($focus -eq 3) { throw 'Onboarding cancelled' }
+                if ($focus -eq 2) {
+                    if ($checked -eq $initial) { return 'keep' }
+                    if ($checked) { return 'anon' }
+                    return 'off'
+                }
+            }
+            { $_ -in 'Q','Escape' } { throw 'Onboarding cancelled' }
+        }
     }
 }
 function Set-NodelyTelemetry([string]$Directory,[string]$Name) {

@@ -17,14 +17,21 @@ function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
     throw "Expected $Pattern"
 }
 try {
-    $oldInput=[Console]::In
-    try {
-        [Console]::SetIn([IO.StringReader]::new("x`n2`n`nq`n"))
-        Assert-That ((Read-MenuChoice 2) -eq 2) 'Invalid choice selected an authorization mode'
-        Assert-That ((Read-MenuChoice 3) -eq 1) 'Empty choice changed telemetry'
-        Expect-Failure { Read-MenuChoice 2 } 'cancelled'
-        Expect-Failure { Read-MenuChoice 2 } 'cancelled'
-    } finally { [Console]::SetIn($oldInput) }
+    & {
+        function Show-OnboardingMenu($Status,$Focus,$Checked) { $frames.Add("$Focus/$Checked") }
+        function Read-OnboardingKey { return $keys.Dequeue() }
+        $frames=[Collections.Generic.List[string]]::new()
+        $keys=[Collections.Generic.Queue[string]]::new()
+        foreach ($key in 'DownArrow','Spacebar','Tab','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'disabled') -eq 'anon') 'Enable choice failed'
+        Assert-That (($frames -join ',') -eq '0/False,1/False,1/True,2/True') 'Unexpected onboarding navigation'
+        foreach ($key in 'Tab','Spacebar','Tab','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'Nodely enabled (public name)') -eq 'off') 'Disable choice failed'
+        foreach ($key in 'UpArrow','LeftArrow','Enter') { $keys.Enqueue($key) }
+        Assert-That ((Read-OnboardingMenu 'Nodely enabled (public name)') -eq 'keep') 'Unedited configuration changed'
+        foreach ($key in 'Tab','Spacebar','Tab','Tab','Enter') { $keys.Enqueue($key) }
+        Expect-Failure { Read-OnboardingMenu 'disabled' } 'cancelled'
+    }
     Set-NodelyTelemetry $tmp 'anon'
     $loggingFile=Join-Path $tmp 'logging.config'
     $prior=Read-JsonFile $loggingFile
