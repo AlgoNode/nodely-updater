@@ -98,6 +98,11 @@ function Invoke-Update {
         Test-Layout
         if ($terminal) { Show-Layout }
         $gate=Get-Decision
+        if (!$gate.enrolled.Count -and $Onboard -and $terminal) {
+            . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
+            Start-DelegationEnrollment $gate $Config
+            $gate=Get-Decision
+        }
         Assert-That ($gate.enrolled.Count -gt 0) "No live delegation covers the selected node for gate $($cfg.app_id)"
         Write-Result 0x1F511 "Verified delegated authority for gate $($cfg.app_id) at round $($gate.round)"
         if ($Onboard -and $terminal) {
