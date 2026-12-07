@@ -84,18 +84,23 @@ tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
-    echo '       dry-upgrade.sh /absolute/path/to/node.json'
+    echo '       dry-upgrade.sh [node.json]'
+    echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
 case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node) shift;; *) usage >&2; exit 2;; esac
 
-if [[ $action == select-node ]]; then
-    [[ $# == 0 ]] || die 'select-node takes no arguments'
+if [[ $action == select-node || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
     # shellcheck source=lib/discovery.sh
     source "$root/lib/discovery.sh"
-    select_node
-    exit 0
+    if [[ $action == select-node ]]; then
+        [[ $# == 0 ]] || die 'select-node takes no arguments'
+        select_node
+        exit 0
+    fi
+    chosen=$(select_node)
+    set -- "$chosen" "$@"
 fi
 
 configure() {

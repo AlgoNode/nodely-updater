@@ -183,10 +183,10 @@ try {
     if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
-    if ($Action -eq 'select-node') {
+    if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview')) {
         . (Join-Path $PSScriptRoot 'lib/discovery.ps1')
-        Select-NodeConfig
-        return
+        $Config=Select-NodeConfig
+        if ($Action -eq 'select-node') { $Config; return }
     }
     if ($LogFile) {
         if ([IO.File]::Exists($LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -Force -LiteralPath $LogFile -Destination "$LogFile.1" }
