@@ -220,7 +220,9 @@ function Get-EnrollmentScope($Gate,[uint64]$Reti,[string]$Work) {
                 if (!$seen) { continue }
                 Assert-That (!$result.validator -and $seen -eq $count -and $seen -eq $members.Count) 'Local accounts span incomplete or multiple Reti assignments'
                 $result.validator=$v; $result.node=$n; $result.slots=$slots
-                $result.subjects=@(Get-EnrollmentAddress $record.Substring(16,64) $Work)
+                $ownerHex=$record.Substring(16,64)
+                Assert-That ($ownerHex -cne ('0'*64)) 'Reti validator has no owner'
+                $result.subjects=@(Get-EnrollmentAddress $ownerHex $Work)
             }
         }
     }
