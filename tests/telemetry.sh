@@ -30,7 +30,27 @@ curl() {
     cat >> "$t/headers"
     printf %s "${response:-202}"
 }
+# Exercise the release archive substitution as well as running a checkout.
+(
+    src=$t/source
+    mkdir -p "$src/lib" "$t/export/lib"
+    cp "$root/.gitattributes" "$src/"
+    cp "$root/lib/BUILD" "$src/lib/"
+    git init -q "$src"; git -C "$src" add .
+    git -C "$src" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm fixture
+    git -C "$src" -c tag.gpgSign=false tag v2.3.4
+    commit=$(git -C "$src" rev-parse HEAD)
+    git -C "$src" archive v2.3.4 lib/BUILD | tar -xf - -C "$t/export"
+    for root in "$src" "$t/export"; do
+        read_updater_build
+        [[ $report_git_hash == "$commit" && $report_tag == v2.3.4 ]]
+    done
+    cp "$src/lib/BUILD" "$t/export/lib/BUILD"
+    if read_updater_build; then exit 1; fi
+)
 action=apply; report_target=''
+read_updater_build
+[[ $report_git_hash =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ && -n $report_tag ]]
 begin_upgrade_reporting
 [[ ! -e $t/args ]]
 (umask 077; printf '%064d\n' 42 > "$state/updater-events.token")
@@ -41,6 +61,7 @@ action=apply; begin_upgrade_reporting; begin_upgrade_reporting
 for phase in Started Succeeded; do post_upgrade_event "$phase"; done
 post_upgrade_event Failed apply
 [[ $(wc -l < "$t/headers") -eq 4 ]]
+jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'length==4 and all(.[];.git_hash==$h and .tag==$t)' < <(grep '^{' "$t/args") >/dev/null
 grep -Fq '"code":"apply"' "$t/args"
 grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
 if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi

@@ -126,7 +126,7 @@ cleanup() {
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
     return 0
 }
-report_target=''
+report_target=''; report_git_hash=''; report_tag=''
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -392,6 +392,9 @@ if [[ ! -e $state/nodely-state-v1 ]]; then
 fi
 jq -e '.format==1' "$state/nodely-state-v1" >/dev/null || die "unknown state format"
 mkdir -p "$cache"
+if [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]]; then
+    read_updater_build || log 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available'
+fi
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
 if [[ $action == rollback ]]; then terminal_line '⏪' 'Checking the recorded installation for rollback'; begin_rollback; exit 0; fi

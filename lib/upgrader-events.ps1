@@ -1,3 +1,19 @@
+# Resolve the installed updater, even when the scheduler runs in a different directory.
+function Get-UpdaterBuild([string]$Root) {
+    try {
+        $build=[IO.File]::ReadAllText((Join-Path $Root 'lib/BUILD')).Trim()
+        if ($build.StartsWith('$Format:') -and (Test-Path -LiteralPath (Join-Path $Root '.git'))) {
+            $git=Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            $build=& $git.Source -C $Root log -1 '--format=%H %(describe:tags,match=v[0-9]*)' HEAD 2>$null
+            if ($LASTEXITCODE -ne 0) { return }
+        }
+        if ($build -cmatch '\A([0-9a-f]{40}|[0-9a-f]{64})(?: ([A-Za-z0-9][A-Za-z0-9.+_-]{0,95}))? *\z') {
+            $tag=if ($Matches[2]) { $Matches[2] } else { 'untagged' }
+            return @{tag=$tag;git_hash=$Matches[1]}
+        }
+    } catch { return }
+}
+
 # A private per-installation token opts the selected node into best-effort reporting.
 function Send-UpgradeEvent([string]$Phase, [string]$Code) {
     try {
@@ -8,7 +24,8 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*') { return $false }
         $token=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
         if ($token -cnotmatch '\A[a-f0-9]{64}\z' -or $reportTarget -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
-        $payload=@{phase=$Phase;target=$reportTarget}
+        if (!$reportBuild) { return $false }
+        $payload=@{phase=$Phase;target=$reportTarget;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
         if ($Code) { $payload.code=$Code }
         $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader')
         try {
