@@ -31,7 +31,7 @@ private_grant() (
     network=$(jq -er '."genesis-hash"' "$work/terms"); fee=$(jq -er '."min-fee"' "$work/terms")
     api /v2/status "$work/tip"; tip=$(jq -er '."last-round"' "$work/tip")
     registry_address=$(goal app info --app-id "$delegation" | awk '/Application account:/{print $NF}')
-    d=$(prepare_delegation "$work" "$work/intent.json" "$owner" "$delegate" "$delegation" 60000 "$scope" "$kind" "$network" "$tip" "$fee")
+    d=$(prepare_delegation "$work" "$work/intent.json" "$owner" "$delegate" "$delegation" "${private_grant_expiry:-60000}" "$scope" "$kind" "$network" "$tip" "$fee")
     goal clerk send -f "$owner" -t "$d" -a "$(jq -er .amount "$work/intent.json")" --noteb64 '' --fee "$((3*fee))" --out "$work/pay"
     if [[ -n $signer ]]; then algokey pq sign -k "$signer" -t "$work/pay" -o "$work/funded"
     else goal clerk sign -i "$work/pay" -o "$work/funded"; fi

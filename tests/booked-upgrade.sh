@@ -112,7 +112,10 @@ if [[ $transition != missed && $transition != cohost ]]; then systemctl --user s
 original_digest=$(sha256sum "$lab/bin/algod" | cut -d' ' -f1)
 pid=$(cat "$ALGORAND_DATA/algod.pid")
 expiry=5000
-if [[ $transition == expire ]]; then expiry=$(( $(api /v2/status | jq -er '."last-round"') + 270 )); fi
+if [[ $transition == expire ]]; then
+    expiry=$(( $(api /v2/status | jq -er '."last-round"') + 270 ))
+    private_grant_expiry=$expiry
+fi
 targ="\"${t#b64:}\""
 approval=$(approval_arg "$t"); consent=$(consent_arg)
 args=(--arg "$targ" --arg "$approval" --arg "$consent" --arg "$expiry")
