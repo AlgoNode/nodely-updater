@@ -25,6 +25,15 @@ trusted_path() {
         p=${p%/*}; [[ -n $p ]] || p=/
     done
 }
+# Used by the registration helpers before they write any scheduler files.
+require_tools() {
+    local tool resolved missing=()
+    for tool in "$@"; do
+        resolved=$(type -P -- "$tool" || :)
+        if [[ ! -f $resolved || ! -x $resolved ]]; then missing+=("$tool"); fi
+    done
+    if [[ -n ${missing[0]:-} ]]; then die "missing required executable(s): ${missing[*]}"; fi
+}
 # Offline tests use the same path validation without running an updater action.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
 set -Eeuo pipefail
@@ -55,11 +64,11 @@ case "$os" in Linux|Darwin) ;; *) die "use updater.ps1 on Windows";; esac
 case $(uname -m) in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "unsupported architecture";; esac
 case "$os" in Linux) platform=linux;; Darwin) platform=darwin;; esac
 if [[ ${1:-} == version ]]; then cat "$root/lib/VERSION"; exit 0; fi
-for cmd in jq curl openssl tar gzip; do command -v "$cmd" >/dev/null || die "missing $cmd"; done
-if [[ $os == Linux ]]; then command -v flock >/dev/null || die "missing flock"
+if ((BASH_VERSINFO[0] < 3 || (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] < 2))); then die 'Bash 3.2 or newer required'; fi
+require_tools jq curl openssl tar gzip
+if [[ $os == Linux ]]; then require_tools flock
 else
-    command -v shlock >/dev/null || die "missing shlock"
-    [[ -x /usr/sbin/lsof ]] || die "missing lsof"
+    require_tools shlock /usr/sbin/lsof
 fi
 minimum_version() {
     awk -v actual="$1" -v major="$2" -v minor="$3" 'BEGIN {split(actual,v,"."); exit !(v[1]+0>major || (v[1]+0==major && v[2]+0>=minor))}'
@@ -84,6 +93,7 @@ tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
+    echo '       updater.sh scheduler-preflight /absolute/path/to/node.json [--force]'
     echo '       dry-upgrade.sh [node.json]'
     echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
@@ -214,10 +224,10 @@ esac
 if [[ $action == apply || $action == rollback ]]; then check_scheduler; fi
 nodekit=''
 if [[ $controller == nodekit ]]; then
-    nodekit=$(cfg .nodekit); [[ $nodekit == /* && -x $nodekit ]] || die "invalid NodeKit path"
+    nodekit=$(cfg .nodekit); [[ $nodekit == /* && -f $nodekit && -x $nodekit ]] || die "invalid NodeKit executable: $nodekit"
     unit=algorand.service
 fi
-if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true ]]; then
+if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true || ( $action == scheduler-preflight && -n $ring ) ]]; then
     if [[ $adapter =~ ^(deb|rpm)$ ]]; then
         [[ -z $ring || $ring == /* ]] || die "use an absolute release signing keyring path"
         if [[ -n $ring && ! -e $ring && ! -L $ring ]]; then ring=''; fi
@@ -225,7 +235,8 @@ if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false
     else
         [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
     fi
-    command -v gpgv >/dev/null || command -v gpgv2 >/dev/null || die "missing gpgv"
+    if [[ $action == scheduler-preflight && -n $ring && ! -r $ring ]]; then die "cannot read release signing keyring: $ring"; fi
+    signature_verifier >/dev/null
 fi
 
 inventory=$(jq -er 'if has("installation_inventory") then .installation_inventory | select(type=="string" and startswith("/")) else "" end' "$config") || die "invalid installation inventory path"
@@ -285,7 +296,12 @@ jq -e --arg k "$platform-$arch-$adapter" '.schema==1 and (.platforms[$k]|type=="
 source "$root/lib/telemetry.sh"
 if [[ $action == configure ]]; then layout; printf 'Telemetry: %s\n' "$(telemetry_status)" >&2; decision; cat "$config"; exit 0; fi
 if [[ $action == telemetry ]]; then layout; enable_telemetry; exit 0; fi
-if [[ $action == scheduler-preflight ]]; then layout; echo 'Scheduler preflight passed'; exit 0; fi
+if [[ $action == scheduler-preflight ]]; then
+    check_scheduler_tools
+    layout
+    echo "Scheduler preflight passed ($adapter / $controller)"
+    exit 0
+fi
 if [[ $action == preview ]]; then
     # shellcheck source=lib/preview.sh
     source "$root/lib/preview.sh"

@@ -11,6 +11,7 @@ source "$root/updater.sh"
 # shellcheck disable=SC2034
 os=Darwin
 die() { echo "$*" >&2; exit 1; }
+require_tools /usr/libexec/PlistBuddy sudo env install cmp launchctl
 dest=/Library/LaunchDaemons/org.nodely.updater.plist
 if (( $# )); then
     plist=$1

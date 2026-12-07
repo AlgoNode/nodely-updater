@@ -168,6 +168,40 @@ check_goal_owner() {
     if [[ $uid != "$EUID" ]]; then
         [[ $os == Linux && $adapter =~ ^(deb|rpm)$ && $EUID == 0 && $uid == "$(id -u algorand)" ]] || die "standalone goal requires the data owner"
         command -v runuser >/dev/null || die "missing runuser"
+        if [[ $action == scheduler-preflight ]]; then
+            require_tools env
+            runuser -u algorand -- /bin/bash -c '[[ -f $1 && -x $1 ]]' _ "$bin/goal" || die "algorand service account cannot execute $bin/goal"
+        fi
+    fi
+}
+# Check commands used after a release is authorized, including recovery paths.
+check_scheduler_tools() {
+    local tools=(awk cat chmod cmp cp cut date df dirname find grep mkdir mktemp mv od ps
+                 readlink rm sed sleep sort stat sync tail touch tr uname wc "$bin/algod")
+    case $os in
+        Linux) tools+=(getent);;
+        Darwin) tools+=(dscacheutil hostname ioreg cksum);;
+    esac
+    case $adapter in
+        deb) tools+=(apt-config apt-get apt-mark dpkg dpkg-deb dpkg-query gpg ln lslocks);;
+        rpm) tools+=(rpm rpmkeys gpg ln lslocks);;
+        brew) tools+=(brew git xcrun launchctl);;
+    esac
+    case $controller in
+        goal) tools+=("$bin/goal");;
+        systemd) tools+=(systemctl);;
+        launchd)
+            tools+=(launchctl /bin/launchctl)
+            if ((EUID != 0)); then tools+=(/usr/bin/sudo); fi;;
+        nodekit)
+            tools+=("$nodekit")
+            if [[ $os == Linux ]]; then tools+=(systemctl); else tools+=(launchctl sudo); fi;;
+    esac
+    if [[ $os == Linux && -d /run/systemd/system && ( $adapter == deb || $adapter == rpm ) ]]; then tools+=(systemctl); fi
+    require_tools "${tools[@]}"
+    if [[ $adapter == brew ]]; then
+        xcrun --find clang >/dev/null && xcrun --show-sdk-path >/dev/null || die 'Homebrew needs the active macOS developer tools and SDK (xcrun)'
+        git --version >/dev/null || die 'Homebrew requires a working git executable'
     fi
 }
 check_scheduler() {

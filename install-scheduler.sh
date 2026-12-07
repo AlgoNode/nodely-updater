@@ -13,6 +13,9 @@ source "$root/updater.sh"
 # shellcheck disable=SC2034
 os=Linux
 die() { echo "$*" >&2; exit 1; }
+require_tools systemctl install cmp sed cp mktemp jq
+systemd_version=$(systemctl --version | awk 'NR==1 {sub(/[^0-9].*$/, "", $2); print $2}')
+[[ $systemd_version =~ ^[0-9]+$ && $systemd_version -ge 247 ]] || die 'systemd 247 or newer is required for FixedRandomDelay'
 if [[ $# == 0 || $1 == --force ]]; then
     config=$("$root/updater.sh" select-node)
     set -- "$config" "$@"
@@ -25,7 +28,13 @@ uid=0
 if [[ $controller == goal && $adapter == archive ]]; then uid=$(stat -Lc %u "$(jq -er .data_dir "$config")"); fi
 runner=()
 if [[ $uid != 0 ]]; then runner=(runuser -u "$(id -nu "$uid")" --); fi
-"${runner[@]}" "$root/updater.sh" scheduler-preflight "$@"
+# Use the same PATH as the service, including when switching to the archive owner.
+job_path=$(sed -n 's/^Environment=PATH=//p' "$root/examples/systemd/nodely-updater.service")
+[[ -n $job_path ]] || die 'missing PATH in the systemd service template'
+if [[ $controller == goal ]]; then
+    "${runner[@]}" env PATH="$job_path" busctl --version >/dev/null || die 'systemd goal controller requires busctl on the service PATH'
+fi
+"${runner[@]}" env PATH="$job_path" /bin/bash "$root/updater.sh" scheduler-preflight "$@"
 # Quote the two explicit systemd arguments. Reject control characters.
 quote_unit() {
     local v=$1
