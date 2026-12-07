@@ -351,3 +351,24 @@ enroll_delegation() {
     mv -f "$staged" "$config"
     reti_validator=$rv; reti_node=$rn
 }
+
+manage_delegation() {
+    local file=$1 work owner delegate expiry registry scope escrow fee amount
+    work=$(mktemp -d "$tmp/manage.XXXXXXXX")
+    if ((EUID==0)); then trusted_path "$bin/goal"; trusted_path "$root/contract/delegation/escrow.teal"; fi
+    jq -e --arg g "$genesis" '.version==1 and .genesis==$g' "$file" >/dev/null || die 'request is for a different network or version'
+    escrow=$(compile_delegation "$work" "$file") || die 'cannot reconstruct request'
+    [[ $escrow == "$(jq -er .escrow "$file")" ]] || die 'saved escrow address differs from compiled program'
+    IFS=$'\t' read -r owner delegate expiry registry scope < <(jq -er '[.owner,.delegate,.expiry,.registry,.scope]|@tsv' "$file")
+    api /v2/transactions/params "$work/terms"
+    fee=$(jq -er --arg g "$genesis" 'select(."genesis-hash"==$g)|."min-fee"|select(type=="number" and .>0 and .<=1000000 and floor==.)' "$work/terms") || die 'invalid network fee'
+    ((round>=expiry)) || die "escrow refundable after round $expiry"
+    api "/v2/accounts/$escrow?exclude=all" "$work/account"
+    amount=$(jq -er --arg d "$escrow" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid escrow account'
+    if ((amount==0)); then printf 'Escrow %s has zero balance.\n' "$escrow"; return; fi
+    printf 'Closing %s to original sender %s at a fee of %s microAlgos.\n' "$escrow" "$owner" "$fee"
+    delegation_goal clerk send -f "$escrow" -t "$owner" -a 0 --close-to "$owner" --fee "$fee" \
+        --firstvalid "$((round+1))" --lastvalid "$((round+13))" --out "$work/refund"
+    delegation_goal clerk sign -i "$work/refund" -o "$work/signed" --program "$work/escrow.teal"
+    delegation_goal clerk rawsend -f "$work/signed"
+}
