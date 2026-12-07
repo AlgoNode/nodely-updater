@@ -170,6 +170,20 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
         Start-Sleep -Seconds 2
     }
 }
+function Get-EnrollmentPoolNumber([uint64]$Pool,[uint64]$Validator,[uint64]$Reti) {
+    try {
+        $info=Get-AlgodJson "/v2/applications/$Pool"
+        $metadata=Get-StateMap $info.params.'global-state'
+        $creator=$metadata['Y3JlYXRvckFwcA==']
+        $validatorId=$metadata['dmFsaWRhdG9ySWQ=']
+        $number=$metadata['cG9vbElk']
+        if ($info.id -eq $Pool -and $creator.type -eq 2 -and $creator.uint -eq $Reti -and
+            $validatorId.type -eq 2 -and $validatorId.uint -eq $Validator -and $number.type -eq 2) {
+            $value=Get-UInt $number.uint
+            if ($value -gt 0) { return $value }
+        }
+    } catch { Write-Verbose "Could not read the display number for pool app $Pool" }
+}
 function Get-EnrollmentScope($Gate,[uint64]$Reti,[string]$Work) {
     $members=@($Gate.matchingAccounts | ForEach-Object { Get-AddressHex $_ })
     Assert-That ($members.Count -gt 0) 'No local participation key matches an active registration'
@@ -198,7 +212,9 @@ function Get-EnrollmentScope($Gate,[uint64]$Reti,[string]$Work) {
                     if (!$addresses.ContainsKey($pool)) { $addresses[$pool]=Get-EnrollmentAppAddress $pool }
                     if ($Gate.matchingAccounts -ccontains $addresses[$pool]) {
                         $seen++
-                        Write-Host "Reti validator $v / node $n / pool app $pool / $($addresses[$pool])"
+                        $ordinal=Get-EnrollmentPoolNumber $pool $v $Reti
+                        if ($ordinal) { $ordinal="$ordinal " }
+                        Write-Host "Reti validator $v / node $n / pool ${ordinal}(app $pool) / $($addresses[$pool])"
                     }
                 }
                 if (!$seen) { continue }

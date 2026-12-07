@@ -1,0 +1,28 @@
+{
+  "id": 100,
+  "params": {
+    "global-state": [
+      {
+        "key": "Y3JlYXRvckFwcA==",
+        "value": {
+          "type": 2,
+          "uint": 10
+        }
+      },
+      {
+        "key": "dmFsaWRhdG9ySWQ=",
+        "value": {
+          "type": 2,
+          "uint": 2
+        }
+      },
+      {
+        "key": "cG9vbElk",
+        "value": {
+          "type": 2,
+          "uint": 3
+        }
+      }
+    ]
+  }
+}

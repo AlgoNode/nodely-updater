@@ -148,11 +148,19 @@ delegation_registry() {
         [[ $code == "$pinned" ]] || die 'unrecognized delegation registry program'
     done
 }
+# Optional display information. The scope comes from the registry assignment.
+delegation_pool_number() {
+    api "/v2/applications/$1" "$4" || return 1
+    jq -er --argjson app "$1" --argjson v "$2" --argjson reti "$3" '
+        select(.id==$app)|.params."global-state"|map(select(.value.type==2))|from_entries|
+        select(.["Y3JlYXRvckFwcA=="].uint==$reti and .["dmFsaWRhdG9ySWQ="].uint==$v)|
+        .["cG9vbElk"].uint|select(type=="number" and .>0 and floor==.)' "$4"
+}
 # Resolve assigned pool IDs using the pinned Réti registry on the local ledger.
 # Discovery suggests a node. Read its current assignment again before showing a QR.
 discover_delegation_scope() {
     local work=$1 reti=$2 validator record node slots pool member offset seen count i
-    local low high owner_hex account members_hash mapping native_key
+    local low high owner_hex members_hash mapping native_key pool_app pool_id
     local discovered_validator='' discovered_node='' discovered_slots=''
     : > "$work/subjects"; : > "$work/pools"
     cut -f1 "$tmp/members" | address_hex | LC_ALL=C sort -u > "$work/member-hex"
@@ -176,7 +184,9 @@ discover_delegation_scope() {
                     count=$((count+1))
                     if grep -Fqx "$member" "$work/member-hex"; then
                         seen=$((seen+1))
-                        printf 'Réti validator %s · node %s · pool app %s · %s\n' "$validator" "$node" "$((16#$pool))" "$(delegation_address "$member")" >&2
+                        pool_app=$((16#$pool))
+                        pool_id=$(delegation_pool_number "$pool_app" "$validator" "$reti" "$work/pool-info" 2>/dev/null) || pool_id=''
+                        printf 'Réti validator %s · node %s · pool %s(app %s) · %s\n' "$validator" "$node" "${pool_id:+$pool_id }" "$pool_app" "$(delegation_address "$member")" >&2
                     fi
                 done
                 (( seen )) || continue
