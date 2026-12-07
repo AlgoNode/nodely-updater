@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw 'WSL keep-running task requires /bin/sleep for 
 foreach ($name in 'Register-ScheduledTask','Unregister-ScheduledTask','Start-ScheduledTask') {
     $null=Get-Command $name -ErrorAction Stop
 }
-$preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight',$Config)
+$preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight','--onboard',$Config)
 if ($Force) { $preflight+='--force' }
 & $wsl @preflight
 if ($LASTEXITCODE -ne 0) { throw 'Linux scheduler preflight refused registration' }

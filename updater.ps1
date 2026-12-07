@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
@@ -114,11 +114,27 @@ function Invoke-Update {
         Test-SchedulerTools $cfg -OfferInstall:$terminal
         Test-Layout
         if ($terminal) { Show-Layout }
+        if ($Onboard -and $terminal) {
+            Write-Step 0x1F511 'Upgrade authorization'
+            [Console]::Error.WriteLine("1. Direct (native account or Reti validator owner)`n2. Delegated account (registry support pending)")
+            if ((Read-MenuChoice 2) -eq 2) { throw 'Delegation registry support is pending; scheduler setup stopped' }
+        }
         if (!$cfg.reti_validator) {
             $gate=Get-Decision
             if (!$gate.enrolled.Count) { Show-OptInWizard $gate }
             Assert-That ($gate.enrolled.Count -gt 0) "No matching participation account is opted in to app $($cfg.app_id)"
             foreach ($account in $gate.enrolled) { Write-Result 0x1F511 "Opted in to app $($cfg.app_id) at round $($gate.round): $account" }
+        }
+        if ($Onboard -and $terminal) {
+            Write-Step 0x1F4E1 ("Algod telemetry for this node: "+(Get-NodelyTelemetry $cfg.data_dir))
+            [Console]::Error.WriteLine("1. Keep current settings`n2. Enable anonymous Nodely telemetry`n3. Disable algod telemetry for this node")
+            $choice=Read-MenuChoice 3
+            if ($choice -ne 1) {
+                Test-Layout
+                $name=if ($choice -eq 2) { 'anon' } else { 'off' }
+                Set-NodelyTelemetry $cfg.data_dir $name
+                Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
+            }
         }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return

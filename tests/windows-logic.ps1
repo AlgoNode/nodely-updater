@@ -17,6 +17,21 @@ function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
     throw "Expected $Pattern"
 }
 try {
+    $oldInput=[Console]::In
+    try {
+        [Console]::SetIn([IO.StringReader]::new("x`n2`n`nq`n"))
+        Assert-That ((Read-MenuChoice 2) -eq 2) 'Invalid choice selected an authorization mode'
+        Assert-That ((Read-MenuChoice 3) -eq 1) 'Empty choice changed telemetry'
+        Expect-Failure { Read-MenuChoice 2 } 'cancelled'
+        Expect-Failure { Read-MenuChoice 2 } 'cancelled'
+    } finally { [Console]::SetIn($oldInput) }
+    Set-NodelyTelemetry $tmp 'anon'
+    $loggingFile=Join-Path $tmp 'logging.config'
+    $prior=Read-JsonFile $loggingFile
+    Set-NodelyTelemetry $tmp 'off'
+    $disabled=Read-JsonFile $loggingFile
+    Assert-That (!$disabled.Enable -and $disabled.GUID -eq $prior.GUID -and $disabled.URI -eq $prior.URI) 'Disable changed telemetry identity'
+    Write-Output 'PASS Windows onboarding choices and telemetry settings'
     $clockGate=@{windows=@(@{start=300;end=600},@{start=900;end=1200});time=300}
     Assert-That (Test-BookingWindow $clockGate 300) 'Rejects exact booking start'
     Assert-That (!(Test-BookingWindow $clockGate 299)) 'Accepts early host clock'

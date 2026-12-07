@@ -14,9 +14,10 @@ if [[ -f $file ]]; then cp "$file" "$lock/input"; else printf '{}\n' > "$lock/in
 if [[ $(uname -s) == Linux ]]; then uuid=$(cat /proc/sys/kernel/random/uuid); else uuid=$(uuidgen); fi
 jq -se --arg uuid "$uuid" --arg name "$2" '
     select(length==1) | .[0] | select(type=="object") |
+    if $name=="off" then .Enable=false else
     if (.URI//""|rtrimstr("/"))!="https://tel.4160.nodely.io" then del(.UserName,.Password) else . end |
     .Enable=true | .URI="https://tel.4160.nodely.io" | .Name=$name |
-    if (.GUID//"")=="" then .GUID=$uuid else . end' "$lock/input" > "$lock/output"
+    if (.GUID//"")=="" then .GUID=$uuid else . end end' "$lock/input" > "$lock/output"
 if [[ -f $file ]]; then
     cmp -s "$file" "$lock/input" || { echo 'Telemetry configuration changed' >&2; exit 1; }
     if jq -e --slurpfile replacement "$lock/output" '.==$replacement[0]' "$file" >/dev/null; then exit 0; fi
