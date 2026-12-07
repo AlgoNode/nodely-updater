@@ -82,13 +82,14 @@ Select the displayed sender A in Pera. Scan the terminal QR or enter the display
 
 At a 1,000 microAlgo base fee, the grant request is 3.281300 ALGO. It includes a 0.057300 ALGO registry storage deposit, up to 0.016 ALGO in settlement fees, B’s base minimum of 0.100 ALGO and a conservative fee reserve for twelve Falcon approvals. The first booking for a scope also requires a permit storage deposit. Each owner controls expiry and can revoke earlier with a separately derived payment to a revocation escrow. After expiry the original escrow permits anyone to close its unsettled balance back to A for at most one base fee. Preserve the request to reconstruct the refund program.
 
-Refund an unsettled grant using its saved public request and a synchronized node on the same network. After expiry, the constrained program closes the entire escrow to the original sender minus one base fee. A repeat call on an empty escrow reports the zero balance.
+To revoke a confirmed grant, supply the public request saved during enrollment. The terminal shows the owner and the price of the revocation, then displays a second Pera payment request. At a 1,000 microAlgo base fee this second payment is 0.131700 ALGO. D closes back to A during settlement. The registry retains the grant with its revoked flag and a separate consumed marker for the revocation escrow.
 
 ```sh
+./updater.sh revoke-delegation /absolute/path/node.json /absolute/path/grant-request.json
 ./updater.sh refund-delegation /absolute/path/node.json /absolute/path/unsettled-request.json
 ```
 
-On native Windows use `updater.ps1 refund-delegation -Config C:\path\node.json -Request C:\path\unsettled-request.json`.
+On native Windows use `updater.ps1 revoke-delegation -Config C:\path\node.json -Request C:\path\grant-request.json` or the corresponding `refund-delegation` command. Refunds work for either kind of unsettled request after its expiry. The saved program fixes the destination, and the submitting machine only needs access to a synchronized node on the same network.
 
 A booking binds the selected release approval ID, the current creation/resume transaction ID, the complete node membership and the specific grant IDs. Choose a future expiry within 60,000 rounds and within every grant’s validity. Withdrawal or reapproval of a release invalidates the previous booking. A pause and resume requires a fresh booking. The updater rechecks all authorities before stopping the daemon. [Executable settlement and booking examples](tests/delegation-registry.sh)
 

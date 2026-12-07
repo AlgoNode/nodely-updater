@@ -199,14 +199,14 @@ usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
     echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
-    echo '       updater.sh refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
+    echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
     echo '       updater.sh apply|upgrade --dry [node.json]'
     echo '       dry-upgrade.sh [node.json]'
     echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node|refund-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ $action == select-node || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
     # shellcheck source=lib/discovery.sh
@@ -276,7 +276,7 @@ configure() {
 }
 if [[ $action == configure ]]; then configure "$@"; config=$tmp/config
 else
-    if [[ $action == refund-delegation ]]; then
+    if [[ $action == revoke-delegation || $action == refund-delegation ]]; then
         [[ $# == 2 && $2 == /* && -f $2 && ! -L $2 ]] || { usage >&2; exit 2; }
         saved_request=$2
         if ((EUID==0)); then trusted_path "$saved_request"; fi
@@ -423,7 +423,7 @@ if [[ $action == preview || $terminal == true ]]; then
     report_line '⚙️' "Executable  $(printf '%q' "$bin/algod")"
 fi
 case $action in
-    refund-delegation)
+    revoke-delegation|refund-delegation)
         layout; read_build; read_synced_round
         # shellcheck source=lib/delegation.sh
         source "$root/lib/delegation.sh"

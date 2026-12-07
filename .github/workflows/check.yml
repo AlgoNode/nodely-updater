@@ -30,7 +30,7 @@ jobs:
         run: TEST_DELEGATION_PAYSET=1 bash tests/delegation-registry.sh ed25519
       - name: Verify Ed25519 delegation and escrow timeouts
         run: |
-          bash tests/delegation-registry.sh ed25519
+          TEST_DELEGATION_FIELDS=1 TEST_DELEGATION_MANAGEMENT=1 bash tests/delegation-registry.sh ed25519
           bash tests/delegation-proof-window.sh
       - name: Confirm native F1 contract transactions on a private ledger
         run: bash tests/native-f1.sh

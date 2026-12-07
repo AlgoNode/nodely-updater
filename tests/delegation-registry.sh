@@ -381,10 +381,27 @@ inner=$(jq '[..|objects|."inner-txns"? // empty|length]|add // 0' booking.json)
 if [[ -f $lab/delegate.key ]]; then jq -e '.txn.pqsig.sch=="ZjE="' booking.json >/dev/null; fi
 echo "PASS ${1:-ed25519} delegate booked scoped native permit through pinned registry with $inner inner transactions"
 snapshot booked
-make_request 1 "$owner" 900 "$granthex"
-fund
-group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
-goal clerk rawsend -f signed >/dev/null
+if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
+    (
+        tmp="$lab/operator"; mkdir "$tmp"
+        terminal=true; action=revoke-delegation; endpoint="http://$endpoint"; tokenfile=$ALGORAND_DATA/algod.admin.token
+        source "$root/lib/ledger.sh"
+        die() { echo "$*" >&2; exit 1; }
+        round=$(jq -er '."confirmed-round"' booking.json)
+        show_delegation_qr() {
+            local revoke=$1
+            jq -e --arg owner "$owner" --arg grant "$granthex" \
+                '.kind==1 and .owner==$owner and .delegate==$owner and .scope==$grant and .amount==131700' "$revoke" >/dev/null
+            goal clerk send -f "$owner" -t "$(jq -er .escrow "$revoke")" -a 131700 --noteb64 '' >/dev/null
+        }
+        manage_delegation "$lab/product/grant.json" <<< yes
+    )
+else
+    make_request 1 "$owner" 900 "$granthex"
+    fund
+    group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
+    goal clerk rawsend -f signed >/dev/null
+fi
 goal app call --from "$owner" --app-id "$app" --app-arg str:grant --app-arg "addr:$grant" --box "addr:$grant" --out check
 goal clerk sign -i check -o signed
 reject 'revoked grant lookup'
@@ -416,7 +433,6 @@ before=$(balance "$owner")
 goal clerk rawsend -f signed >/dev/null
 [[ $(balance "$owner") == "$((before+quote-1000))" ]]
 echo 'PASS permissionless expiry refund with one minimum fee'
-
 if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
     (
         tmp="$lab/operator-refund"; mkdir "$tmp"
@@ -437,7 +453,7 @@ if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
         jq -e '.amount==0' "$tmp/empty" >/dev/null
         tmp="$lab/operator-repeat"; mkdir "$tmp"
         manage_delegation "$lab/product/refundable.json" | grep -F 'zero balance'
-        echo 'PASS operator expiry refund from the saved public request'
+        echo 'PASS operator revocation and expiry refund from the saved public request'
     )
 fi
 
