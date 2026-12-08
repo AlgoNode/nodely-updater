@@ -48,11 +48,18 @@ if [[ $# == 0 || $1 == --force ]]; then
     set -- "$config" "$@"
 fi
 config=$1
-for path in "$root" "$root/install-scheduler.sh" "$root/examples/systemd/nodely-updater.service" "$root/examples/systemd/nodely-updater.timer" "$config"; do trusted_path "$path"; done
+for path in "$root" "$root/install-scheduler.sh" "$root/examples/systemd/nodely-updater.service" "$root/examples/systemd/nodely-updater.timer"; do trusted_path "$path"; done
 controller=$(jq -er .controller "$config")
 adapter=$(jq -er .adapter "$config")
 uid=0
 if [[ $controller == goal && $adapter == archive ]]; then uid=$(stat -Lc %u "$(jq -er .data_dir "$config")"); fi
+if [[ $uid == 0 ]]; then
+    trusted_path "$config"
+else
+    # A standalone owner runs the job and keeps the profile private to that account.
+    [[ $(owner_of "$config") == "$uid" ]] || die "profile must be owned by the job account: $config"
+    [[ $(mode_of "$config") == 600 ]] || die "profile mode must be 0600: $config"
+fi
 runner=()
 if [[ $uid != 0 ]]; then runner=(runuser -u "$(id -nu "$uid")" --); fi
 # Use the same PATH as the service, including when switching to the archive owner.

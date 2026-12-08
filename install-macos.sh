@@ -14,6 +14,7 @@ export LC_ALL=C
 umask 022
 
 release_repo=AlgoNode/nodely-updater
+release_base=https://github.com/AlgoNode/nodely-updater/releases/latest/download
 release_fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
 install_dir=/opt/nodely-updater
 config_dir=/etc/nodely-updater
@@ -43,6 +44,7 @@ Usage: install-macos.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --delegate ed25519|falcon|ADDRESS   Delegate wallet to enroll (default ed25519)
   --expiry ROUND|90d|1y|2y            Last round of delegated authority (default 1y)
   --version X.Y.Z        Require a specific NodeUp release
+  --release-base URL     Fetch the release from a mirror instead of GitHub
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
   --plan                 Show the plan and the verified node, then exit
@@ -55,13 +57,14 @@ step() { printf '\n%s\n' "$1" >&2; }
 
 while (( $# )); do
     case $1 in
-        --app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version)
+        --app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version|--release-base)
             (( $# >= 2 )) && [[ -n $2 ]] || die "missing value for $1"
             case $1 in
                 --app-id) app_id=$2;; --creator) creator=$2;; --mirror) mirror=$2;;
                 --token) token=$2;; --public-name) public_name=${2#@};;
                 --telemetry) telemetry=$2;; --delegate) delegate=$2;;
                 --expiry) expiry_spec=$2;; --version) pinned_version=${2#v};;
+                --release-base) release_base=${2%/};;
             esac
             shift 2;;
         --yes|-y) setup=auto; no_prompt=true; shift;;
@@ -82,7 +85,7 @@ done
 
 prompt_fd=''
 if [[ -t 0 ]]; then prompt_fd=0
-elif exec 3</dev/tty 2>/dev/null; then prompt_fd=3
+elif { exec 3</dev/tty; } 2>/dev/null; then prompt_fd=3
 fi
 ask() { # $1 variable, $2 prompt, $3 default
     local reply=''
@@ -315,20 +318,23 @@ expiry_round() {
 }
 
 fetch_release() {
+    local signature=false
     step '📦  Downloading and verifying the NodeUp release'
-    curl -q -fsSL --proto '=https' --connect-timeout 12 --max-time 60 \
-        -o "$tmp/SHA256SUMS" "https://github.com/$release_repo/releases/latest/download/SHA256SUMS" ||
+    curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 60 \
+        -o "$tmp/SHA256SUMS" "$release_base/SHA256SUMS" ||
         die 'cannot download SHA256SUMS'
     release_name=$(awk '$2 ~ /^nodely-updater-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$/ {print $2; exit}' "$tmp/SHA256SUMS") || die 'no NodeUp archive in SHA256SUMS'
     [[ -n $release_name ]] || die 'no NodeUp archive in SHA256SUMS'
     version=${release_name#nodely-updater-}; version=${version%.tar.gz}
     [[ -z $pinned_version || $version == "$pinned_version" ]] || die "latest release is $version, not $pinned_version"
-    curl -q -fsSL --proto '=https' --connect-timeout 12 --max-time 300 \
-        -o "$tmp/$release_name" "https://github.com/$release_repo/releases/latest/download/$release_name" || die 'cannot download the release archive'
+    curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 300 \
+        -o "$tmp/$release_name" "$release_base/$release_name" || die 'cannot download the release archive'
     ( cd "$tmp" && shasum -a 256 -c SHA256SUMS --ignore-missing ) >/dev/null 2>&1 || die 'release archive digest mismatch'
-    curl -q -fsSL --proto '=https' --connect-timeout 12 --max-time 60 \
-        -o "$tmp/SHA256SUMS.asc" "https://github.com/$release_repo/releases/latest/download/SHA256SUMS.asc" || die 'cannot download the signature'
-    if command -v gpg >/dev/null 2>&1; then
+    if curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 60 \
+        -o "$tmp/SHA256SUMS.asc" "$release_base/SHA256SUMS.asc"; then
+        signature=true
+    fi
+    if [[ $signature == true ]] && command -v gpg >/dev/null 2>&1; then
         GNUPGHOME=$tmp/gnupg; export GNUPGHOME
         mkdir -m 700 "$GNUPGHOME"
         gpg --batch --quiet --import <<'EOF'
@@ -351,8 +357,10 @@ EOF
             die 'release signature does not verify against the NodeUp release key'
         say '🔏' "Signature verified for $release_fingerprint"
         unset GNUPGHOME
-    else
+    elif [[ $signature == true ]]; then
         say '⚠️ ' 'gpg is unavailable: verified the archive digest only'
+    else
+        say '⚠️ ' 'no SHA256SUMS.asc at this mirror: verified the archive digest only'
     fi
     say '✅' "NodeUp $version downloaded and verified"
 }

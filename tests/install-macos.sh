@@ -26,8 +26,14 @@ fi
 # A node must be running for the plan; the test covers whichever adapter is
 # live, so run it once per installation (Homebrew and FUNC).
 expected=${NODEUP_TEST_ADAPTER:-}
+if (( EUID != 0 )); then
+    sudo -n true >/dev/null 2>&1 || { echo 'SKIP plan scenarios need root'; exit 0; }
+    runner=(sudo -n bash "$installer")
+else
+    runner=(bash "$installer")
+fi
 plan() {
-    bash "$installer" --yes --plan --telemetry "$1" --delegate ed25519 \
+    "${runner[@]}" --yes --plan --telemetry "$1" --delegate ed25519 \
         --app-id 1 --creator "$creator" --mirror https://mirror.invalid 2>&1
 }
 for telemetry in on off; do
