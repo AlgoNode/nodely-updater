@@ -13,7 +13,6 @@ set -Eeuo pipefail
 export LC_ALL=C
 umask 022
 
-release_repo=AlgoNode/nodely-updater
 release_base=https://github.com/AlgoNode/nodely-updater/releases/latest/download
 release_fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
 install_dir=/opt/nodely-updater
@@ -384,6 +383,8 @@ install_files() {
     chown -R root:wheel "$install_dir"
     chmod -R go-w "$install_dir"
     [[ -x $install_dir/updater.sh ]] || die 'installed updater.sh is not executable'
+    "$install_dir/updater.sh" help 2>&1 | grep -q 'updater.sh enroll' ||
+        die "release $version predates the one-line installer; publish a newer release or pass --release-base"
     say '✅' "Scripts installed under $install_dir"
 }
 

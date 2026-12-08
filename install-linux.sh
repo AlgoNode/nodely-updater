@@ -363,6 +363,8 @@ install_files() {
     chown -R root:root "$install_dir"
     chmod -R go-w "$install_dir"
     [[ -x $install_dir/updater.sh ]] || die 'installed updater.sh is not executable'
+    "$install_dir/updater.sh" help 2>&1 | grep -q 'updater.sh enroll' ||
+        die "release $version predates the one-line installer; publish a newer release or pass --release-base"
     say '✅' "Scripts installed under $install_dir"
 }
 
