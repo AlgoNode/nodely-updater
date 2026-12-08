@@ -17,7 +17,7 @@ creator = "A" * 58
 
 class Algod(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.headers.get("X-Algo-API-Token") != "fixture":
+        if self.path != "/versions" and self.headers.get("X-Algo-API-Token") != "fixture":
             self.send_error(403)
             return
         routes = {

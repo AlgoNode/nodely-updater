@@ -86,11 +86,16 @@ mkdir -p -m 700 "$tmp/state"
 (umask 077; printf '%064d\n' 0 > "$tmp/state/updater-events.token")
 "$root/updater.sh" check "$tmp/config" > "$tmp/result"
 [[ ! -e $NODEUP_TEST_EVENTS ]]
+"$root/updater.sh" scheduler-installed "$tmp/config"
+jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (first | .phase=="Installed"
+    and .uuid==$logging[0].GUID and .os=="linux" and (.arch=="amd64" or .arch=="arm64")
+    and .install_type=="archive" and .algod_version=="5.1.1" and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
+: > "$NODEUP_TEST_EVENTS"
 for poll in 1 2; do
     "$root/updater.sh" apply "$tmp/config" > "$tmp/result"
     grep -Fq 'No currently authorized release' "$tmp/result"
 done
-jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (.[0] | .uuid==$logging[0].GUID and .phase=="Heartbeat" and (.git_hash|test("^([a-f0-9]{40}|[a-f0-9]{64})$")) and (.tag|length>0) and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
+jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (.[0] | .uuid==$logging[0].GUID and .phase=="Heartbeat" and .algod_version=="5.1.1" and .install_type=="archive" and (.git_hash|test("^([a-f0-9]{40}|[a-f0-9]{64})$")) and (.tag|length>0) and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
 [[ -s $tmp/state/last-reported-heartbeat && $(cat "$tmp/data/algod.pid") == "$before" ]]
 echo 'PASS scheduled idle apply sends one build-identified heartbeat across two polls'
 jq -e '.outcome=="succeeded" and .phase=="authorization" and (.time>0) and (has("target")|not)' "$tmp/state/last-poll.json" >/dev/null
