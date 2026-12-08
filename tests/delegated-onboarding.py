@@ -91,6 +91,59 @@ def send(sender, receiver, amount):
     subprocess.run(["goal", "clerk", "send", "-f", sender, "-t", receiver, "-a", str(amount),
                     "--noteb64", ""], check=True, capture_output=True)
 
+def auto_enroll(config, expiry):
+    mnemonic = config.with_name(config.name + ".mnemonic")
+    master, slave = pty.openpty()
+    process = subprocess.Popen([root+"/updater.sh", "enroll", str(config), "--delegate", "ed25519",
+                                "--expiry", expiry, "--assume-yes", "--mnemonic-out", str(mnemonic)],
+                               stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    output = bytearray()
+    position = 0
+
+    def until(marker):
+        nonlocal position
+        deadline = time.monotonic() + 120
+        while marker not in output[position:]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(marker)
+            if select.select([master], [], [], 1)[0]:
+                try:
+                    output.extend(os.read(master, 8192))
+                except OSError as err:
+                    if err.errno == errno.EIO:
+                        raise AssertionError(output.decode(errors="replace")) from err
+                    raise
+        position = output.index(marker, position)+len(marker)
+
+    try:
+        until(b"leave the note empty")
+        files = list(config.parent.glob(config.name+".delegation-*.json"))
+        assert len(files) == 1
+        request = json.loads(files[0].read_text())
+        assert request["owner"] == owner and request["escrow"].encode() in output
+        send(owner, request["escrow"], request["amount"])
+        until(b"Verified delegated authority")
+        assert process.wait(timeout=120) == 0
+        words = mnemonic.read_text().split()
+        assert len(words) == 25
+        grants = json.loads(config.read_text())["delegation_grants"]
+        assert len(grants) == 1
+        print("PASS non-interactive enrollment printed the request, settled after funding and stored one grant")
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        os.close(master)
+
+if sys.argv[6:] == ["auto"]:
+    auto_enroll(config, sys.argv[5])
+    sys.exit(0)
+
 if sys.argv[6:] == ["prepay"]:
     fresh=wizard(config,False)
     send(owner,fresh["escrow"],fresh["amount"])

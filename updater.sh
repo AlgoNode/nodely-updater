@@ -147,7 +147,7 @@ fi
 source "$root/lib/terminal.sh"
 use_terminal "${1:-}"
 offer_packages=false
-case ${1:-} in configure|select-node|scheduler-preflight) offer_packages=true;; esac
+case ${1:-} in configure|select-node|scheduler-preflight|enroll) offer_packages=true;; esac
 for arg in "$@"; do if [[ $arg == --log-file ]]; then terminal=false; fi; done
 # Dispatch before creating scratch/state, sleeping for a booking or opening a log.
 dry_requested=false
@@ -214,6 +214,7 @@ usage() {
     echo '       updater.sh select-node'
     echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] --out /absolute/path/group.txn'
     echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
+    echo '       updater.sh enroll /absolute/path/to/node.json --delegate ed25519|falcon|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out /absolute/path]'
     echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
     echo '       updater.sh revoke-delegation|refund-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/request.json'
     echo '       updater.sh apply|upgrade --dry [node.json]'
@@ -222,7 +223,7 @@ usage() {
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|scheduler-installed|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
     [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
@@ -345,6 +346,36 @@ else
             telemetry_name=@$public_name; set -- "$1"
         fi
     fi
+    if [[ $action == enroll ]]; then
+        enroll_mode=''; enroll_address=''; enroll_expiry=''; enroll_assume_yes=0; enroll_mnemonic_out=''; profile_arg=''
+        while (( $# )); do
+            case $1 in
+                --delegate)
+                    [[ $# -ge 2 && -n $2 ]] || die 'missing value for --delegate'
+                    case $2 in
+                        ed25519|falcon) enroll_mode=$2;;
+                        *) enroll_address=$2;;
+                    esac
+                    shift 2;;
+                --expiry)
+                    [[ ${2:-} =~ ^[1-9][0-9]{0,14}$ ]] || die 'invalid expiry round'
+                    enroll_expiry=$2; shift 2;;
+                --assume-yes) enroll_assume_yes=1; shift;;
+                --mnemonic-out)
+                    [[ ${2:-} == /* ]] || die 'mnemonic output must be an absolute path'
+                    enroll_mnemonic_out=$2; shift 2;;
+                --*) die "unknown enroll option: $1";;
+                *)
+                    [[ -z $profile_arg ]] || die 'enroll takes one profile path'
+                    profile_arg=$1; shift;;
+            esac
+        done
+        [[ -n $profile_arg ]] || die 'supply the profile path'
+        [[ -z $enroll_mode || -z $enroll_address ]] || die 'choose --delegate ed25519|falcon or an address, not both'
+        [[ -n $enroll_mode || -n $enroll_address ]] || die 'supply --delegate'
+        set -- "$profile_arg"
+        onboarding=true
+    fi
     if [[ $action == apply && ${2:-} == --splay ]]; then
         [[ ${3:-} =~ ^[1-9][0-9]{0,3}$ && $3 -le 3600 ]] || die "splay must be 1 to 3600 seconds"
         # Include the config path to spread multiple installations on one host.
@@ -357,7 +388,7 @@ else
         sleep "$((slot % $3))"
         config_arg=$1; shift 3; set -- "$config_arg" "$@"
     fi
-    if [[ $action != preview && $action != telemetry && $action != scheduler-preflight && $# == 3 && $2 == --log-file && $3 == /* ]]; then
+    if [[ $action != preview && $action != telemetry && $action != enroll && $action != scheduler-preflight && $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
         if ((EUID==0)); then trusted_log_path "$logfile"; fi
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
@@ -501,6 +532,18 @@ case $action in
         decision
         if [[ $terminal == true ]]; then report_decision; fi
         cat "$config"; exit 0;;
+    enroll)
+        layout
+        decision
+        # shellcheck source=lib/delegation.sh
+        source "$root/lib/delegation.sh"
+        lock_update_state
+        [[ ! -e $state/transaction.json ]] || die 'apply must recover the interrupted transaction before enrollment'
+        enroll_delegation
+        decision
+        [[ -s $tmp/enrolled ]] || die "no live delegation covers the selected node for gate $app"
+        report_line '🔑' "Verified delegated authority for gate $app at round $round"
+        exit 0;;
     telemetry)
         layout
         if [[ $terminal == true ]]; then report_layout; fi

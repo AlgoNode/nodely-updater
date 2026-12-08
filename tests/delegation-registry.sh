@@ -160,7 +160,7 @@ group() {
     goal clerk group -i ungrouped -o group
     goal clerk sign -i group -o signed --program escrow.teal
 }
-reject() {
+refuse() {
     if goal clerk rawsend -f signed > rejection 2>&1; then
         echo "Unexpected acceptance of $1" >&2; exit 1
     fi
@@ -357,7 +357,7 @@ if [[ ${TEST_DELEGATION_FIELDS:-0} == 1 ]]; then
         group "$((round+1))" "$((round+20))" 10000
         reason='invalid historical payment'
         if [[ $variation == amount ]]; then reason='amount === Global.minBalance + storage'; fi
-        reject "funding PAY with wrong $variation" "$reason"
+        refuse "funding PAY with wrong $variation" "$reason"
         [[ $(balance "$registry") == "$before_registry" && $(balance "$d") == "$before_d" ]]
     done
     txid=$original_txid
@@ -367,7 +367,7 @@ escrow_balance_before=$(balance "$d")
 registry_balance_before=$(balance "$registry")
 registry_before=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 group "$round" "$((round+20))" 10000
-reject 'current-round proof' 'block BlkSha512_256TxnCommitment'
+refuse 'current-round proof' 'block BlkSha512_256TxnCommitment'
 # At the intersection of both inclusive boundaries the AVM can read exactly
 # one block. Increasing both validity bounds by one excludes this same proof.
 group "$((round+1))" "$((round+1001))" 10000
@@ -375,11 +375,11 @@ goal clerk simulate -t signed -o boundary.json
 jq -e '."txn-groups"[0]|(."failure-message"//"")=="" and (."txn-results"|length)==3' boundary.json >/dev/null
 echo 'PASS inclusion at FirstValid-1 and LastValid-MaxTxnLife-1'
 group "$((round+2))" "$((round+1002))" 10000
-reject 'historical proof one round outside lower bound' 'block BlkSha512_256TxnCommitment'
+refuse 'historical proof one round outside lower bound' 'block BlkSha512_256TxnCommitment'
 cp branch original-proof
 printf '\xff' >> branch
 group "$((round+1))" "$((round+20))" 10000
-reject 'malformed proof' 'branch.length >= 32'
+refuse 'malformed proof' 'branch.length >= 32'
 mv original-proof branch
 cp request original-request
 python3 - <<'PYTHON'
@@ -390,7 +390,7 @@ request[1] ^= 1
 path.write_bytes(request)
 PYTHON
 group "$((round+1))" "$((round+20))" 10000
-reject 'different validator scope for the same escrow' 'params.slice(80).equals'
+refuse 'different validator scope for the same escrow' 'params.slice(80).equals'
 mv original-request request
 group "$((round+1))" "$((round+20))" 10000
 for shape in incomplete reordered; do
@@ -400,10 +400,10 @@ for shape in incomplete reordered; do
     goal clerk sign -i group -o signed --program escrow.teal
     reason='global GroupSize pushint 3 == assert'
     if [[ $shape == reordered ]]; then reason='gtxn 1 TypeEnum pushint 6 == assert'; fi
-    reject "$shape settlement group" "$reason"
+    refuse "$shape settlement group" "$reason"
 done
 group "$((round+1))" "$((round+20))" 16000
-reject 'over-budget settlement fee' 'fees <= 16 * Global.minTxnFee'
+refuse 'over-budget settlement fee' 'fees <= 16 * Global.minTxnFee'
 [[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$escrow_balance_before" ]]
 group "$((round+1))" "$((round+20))" 10000
 [[ $(balance "$delegate") == 0 ]]
@@ -426,7 +426,7 @@ fi
 goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
 tip=$(api /v2/status | jq -er '."last-round"')
 group "$tip" "$((tip+20))" 10000
-reject 'duplicate settlement while the grant is active' 'escrow already consumed or wrong storage deposit'
+refuse 'duplicate settlement while the grant is active' 'escrow already consumed or wrong storage deposit'
 [[ $(grant_record) == "$active_record" && $(balance "$d") == 200000 && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
 mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
@@ -498,9 +498,9 @@ else
 fi
 goal app call --from "$owner" --app-id "$app" --app-arg str:grant --app-arg "addr:$grant" --box "addr:$grant" --out check
 goal clerk sign -i check -o signed
-reject 'revoked grant lookup' 'record.length === 105'
+refuse 'revoked grant lookup' 'record.length === 105'
 book
-reject 'booking with revoked grant' 'record.length === 105'
+refuse 'booking with revoked grant' 'record.length === 105'
 snapshot revoked
 # Refund D into existence and resubmit the original proof with fresh validity.
 cp grant-fixture/* .
@@ -510,7 +510,7 @@ fv=$(api /v2/status | jq -er '."last-round"')
 revoked_record=$(grant_record)
 [[ $revoked_record != "$active_record" ]]
 group "$fv" "$((fv+20))" 10000
-reject 'settlement replay after revocation' 'escrow already consumed or wrong storage deposit'
+refuse 'settlement replay after revocation' 'escrow already consumed or wrong storage deposit'
 [[ $(grant_record) == "$revoked_record" && $(balance "$d") == 400000 ]]
 echo 'PASS revocation by ordinary PAY and permanent consumed escrow'
 expiry=$((fv+5))
@@ -521,7 +521,7 @@ refund() {
     goal clerk sign -i close -o signed --program escrow.teal
 }
 refund "$round"
-reject 'early refund' 'txn FirstValid load 0 extract 72 8 btoi > assert'
+refuse 'early refund' 'txn FirstValid load 0 extract 72 8 btoi > assert'
 while (( $(api /v2/status | jq -er '."last-round"') <= expiry )); do
     goal clerk send -f "$owner" -t "$owner" -a 1 >/dev/null
 done
@@ -590,7 +590,18 @@ echo 'PASS current Réti owner delegated node booking to manager'
 other_owner=$(goal account new | awk '{print $NF}')
 assign_pool "$other_owner" "$owner" "$reti"
 reti_booking
-reject 'grant from manager after Réti owner transfer' 'invalid delegation'
+refuse 'grant from manager after Réti owner transfer' 'invalid delegation'
 assign_pool "$owner" "$grant_delegate" 0
 reti_booking
-reject 'Réti booking after pool reassignment' 'assignment changed'
+refuse 'Réti booking after pool reassignment' 'assignment changed'
+
+# The macOS installer drives enrollment without prompts: a generated delegate,
+# a fixed expiry, and one payment from the owner. Exercise that entry point.
+if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
+    genesis=$(jq -er '."genesis-hash"' network.json)
+    auto_profile=$lab/auto.json
+    "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state-auto" \
+        --creator "$owner" --genesis-hash "$genesis" --app-id "$gate" --mirror https://fixture.invalid > "$auto_profile"
+    tip=$(api /v2/status | jq -er '."last-round"')
+    python3 "$root/tests/delegated-onboarding.py" "$root" "$auto_profile" "$owner" ed25519 "$((tip+50))" auto
+fi

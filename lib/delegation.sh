@@ -239,10 +239,23 @@ draw_delegation_qr() {
 select_delegation_address() (
     set +x
     local choice response address phrase output screen prefix line
-    printf '%s\n' 'Choose the wallet that will approve upgrades (B)' \
-        '1. New post-quantum Falcon-1024 address' '2. New classic Ed25519 address' '3. Existing account address' >&2
-    printf 'Choose 1, 2 or 3: ' >&2
-    IFS= read -r choice || die 'enrollment cancelled'
+    if [[ -n ${enroll_address:-} ]]; then
+        delegation_key "$enroll_address" >/dev/null || die 'invalid delegate address'
+        printf '%s\n' "$enroll_address"
+        return 0
+    fi
+    if [[ -n ${enroll_mode:-} ]]; then
+        case $enroll_mode in
+            ed25519) choice=2;;
+            falcon) choice=1;;
+            *) die 'unknown delegate mode';;
+        esac
+    else
+        printf '%s\n' 'Choose the wallet that will approve upgrades (B)' \
+            '1. New post-quantum Falcon-1024 address' '2. New classic Ed25519 address' '3. Existing account address' >&2
+        printf 'Choose 1, 2 or 3: ' >&2
+        IFS= read -r choice || die 'enrollment cancelled'
+    fi
     case $choice in
         3) printf 'Enter the address of the wallet that will approve upgrades (B): ' >&2
            IFS= read -r address || die 'enrollment cancelled';;
@@ -265,9 +278,16 @@ select_delegation_address() (
             printf 'Private recovery phrase for B. Anyone with these words or this QR can sign as B.\n%s\n' "$phrase" >&2
             printf 'In Pera choose %s, then Scan QR Code on the passphrase screen.\n' "$screen" >&2
             printf '%s\n' "$phrase" | LC_ALL=C awk -v recovery=1 -f "$root/lib/payment-qr.awk" | draw_delegation_qr >&2 || die 'could not render recovery QR'
+            if [[ -n ${enroll_mnemonic_out:-} ]]; then
+                printf '%s\n' "$phrase" > "$enroll_mnemonic_out" || die 'cannot write the delegate words'
+            fi
             unset phrase
-            printf 'Delegate (B) %s\nSave the words and enter the address shown in Pera to confirm the backup: ' "$address" >&2
-            IFS= read -r response && [[ $response == "$address" ]] || die 'imported address does not match B; enrollment cancelled';;
+            if [[ ${enroll_assume_yes:-0} == 1 ]]; then
+                printf 'Delegate (B) %s\nImport these words into Pera with the QR above.\n' "$address" >&2
+            else
+                printf 'Delegate (B) %s\nSave the words and enter the address shown in Pera to confirm the backup: ' "$address" >&2
+                IFS= read -r response && [[ $response == "$address" ]] || die 'imported address does not match B; enrollment cancelled'
+            fi;;
         *) die 'choose 1, 2 or 3';;
     esac
     delegation_key "$address" >/dev/null || die 'invalid delegate address or checksum'
@@ -414,15 +434,23 @@ enroll_delegation() {
         printf 'Resuming the saved public request %s\n' "$metadata" >&2
     else
         delegate=$(select_delegation_address) || die 'delegate selection cancelled'
-        printf 'Enter the last round of delegated authority (current round %s): ' "$round_start" >&2
-        IFS= read -r expiry || die 'enrollment cancelled'
+        if [[ -n ${enroll_expiry:-} ]]; then
+            expiry=$enroll_expiry
+        else
+            printf 'Enter the last round of delegated authority (current round %s): ' "$round_start" >&2
+            IFS= read -r expiry || die 'enrollment cancelled'
+        fi
     fi
     [[ $expiry =~ ^[1-9][0-9]{0,14}$ && $expiry -gt $round_start ]] || die 'delegation expiry must be in the future'
     printf 'Gate %s · registry %s · scope %s\nDelegate (B) %s · expires at round %s\n' "$app" "$registry" "$scope" "$delegate" "$expiry" >&2
     printf 'Required senders (A), each also the refund destination after the settlement deadline:\n' >&2
     cat "$work/subjects" >&2
-    printf 'Amount per grant: %s microAlgos. Type yes to continue: ' "$((100000+57300+(16+12*259)*minfee))" >&2
-    IFS= read -r response && [[ $response == yes ]] || die 'enrollment cancelled'
+    if [[ ${enroll_assume_yes:-0} == 1 ]]; then
+        printf 'Amount per grant: %s microAlgos.\n' "$((100000+57300+(16+12*259)*minfee))" >&2
+    else
+        printf 'Amount per grant: %s microAlgos. Type yes to continue: ' "$((100000+57300+(16+12*259)*minfee))" >&2
+        IFS= read -r response && [[ $response == yes ]] || die 'enrollment cancelled'
+    fi
     while IFS= read -r owner; do
         owner_key=$(delegation_key "$owner") || die 'invalid owner address'
         workfile=${requests[idx]}; status=${states[idx]}; idx=$((idx+1))
