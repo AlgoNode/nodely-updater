@@ -1,11 +1,11 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','scheduler-installed','revoke-delegation','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','scheduler-installed','enroll','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[switch]$Priority,[string]$OutputFile,
-    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$Delegate,[switch]$AssumeYes,[string]$MnemonicOut,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
@@ -166,6 +166,32 @@ function Invoke-Update {
             [Console]::Error.WriteLine('Warning: Remote upgrade monitoring is unavailable without Nodely telemetry and a scoped updater token. Check the local updater log for progress.')
         }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
+        return
+    }
+    if ($Action -eq 'enroll') {
+        Assert-That ($Config -and [IO.File]::Exists($Config)) 'Supply -Config with the node profile'
+        Assert-That ($Delegate) 'Supply -Delegate ed25519|falcon|<address>'
+        Assert-That ($ExpiryRound -gt 0) 'Supply -ExpiryRound'
+        $enrollMode=''; $enrollAddress=''
+        if ($Delegate -in 'ed25519','falcon') { $enrollMode=$Delegate }
+        elseif ($Delegate -cmatch '\A[A-Z2-7]{58}\z') { $enrollAddress=$Delegate }
+        else { throw 'Supply -Delegate ed25519|falcon|<address>' }
+        $enrollExpiry=$ExpiryRound
+        $enrollAssumeYes=[bool]$AssumeYes
+        $enrollMnemonicOut=$MnemonicOut
+        if ($enrollMnemonicOut) { Assert-That ([IO.Path]::IsPathRooted($enrollMnemonicOut)) 'MnemonicOut must be an absolute path' }
+        Test-Layout
+        if ($terminal) { Show-Layout }
+        $gate=Get-Decision
+        . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
+        $lock=Open-UpdateLock $cfg.state_dir
+        try {
+            Assert-That (![IO.File]::Exists((Join-Path $cfg.state_dir transaction.json))) 'Apply must recover the interrupted transaction before enrollment'
+            Start-DelegationEnrollment $gate $Config
+        } finally { $lock.Dispose() }
+        $gate=Get-Decision
+        Assert-That ($gate.enrolled.Count -gt 0) "No live delegation covers the selected node for gate $($cfg.app_id)"
+        Write-Result 0x1F511 "Verified delegated authority for gate $($cfg.app_id) at round $($gate.round)"
         return
     }
     if ($Action -eq 'telemetry') {

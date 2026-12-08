@@ -268,12 +268,20 @@ function Show-EnrollmentQr([string[]]$Rows) {
     } finally { [Console]::ForegroundColor=$fg; [Console]::BackgroundColor=$bg }
 }
 function Read-DelegateAddress([string]$Work) {
-    Write-Host "Choose the wallet that will approve upgrades (B)`n1. New post-quantum Falcon-1024 address`n2. New classic Ed25519 address`n3. Existing account address"
-    $choice=Read-Host 'Choose 1, 2 or 3'
-    if ($choice -ceq '3') {
-        $address=Read-Host 'Enter the wallet address that will approve upgrades (B)'
-        Test-EnrollmentAddress $address $Work
-        return $address
+    if ($enrollAddress) {
+        Test-EnrollmentAddress $enrollAddress $Work
+        return $enrollAddress
+    }
+    if ($enrollMode) {
+        $choice=if ($enrollMode -ceq 'falcon') { '1' } else { '2' }
+    } else {
+        Write-Host "Choose the wallet that will approve upgrades (B)`n1. New post-quantum Falcon-1024 address`n2. New classic Ed25519 address`n3. Existing account address"
+        $choice=Read-Host 'Choose 1, 2 or 3'
+        if ($choice -ceq '3') {
+            $address=Read-Host 'Enter the wallet address that will approve upgrades (B)'
+            Test-EnrollmentAddress $address $Work
+            return $address
+        }
     }
     Assert-That ($choice -in '1','2') 'Choose 1, 2 or 3'
     Assert-That ($terminal -and !$LogFile -and ![Console]::IsOutputRedirected) 'Key generation requires a private interactive terminal'
@@ -298,8 +306,13 @@ function Read-DelegateAddress([string]$Work) {
     [Console]::WriteLine("Private recovery phrase for B. Anyone with these words or this QR can sign as B.`n$phrase")
     [Console]::WriteLine("In Pera choose $screen, then Scan QR Code on the passphrase screen.")
     Show-EnrollmentQr @(Get-PaymentQr $phrase -Recovery)
-    $response=Read-Host "Delegate (B) $address. Save the words and enter the address shown in Pera to confirm the backup"
-    Assert-That ($response -ceq $address) 'Imported address does not match B. Enrollment cancelled'
+    if ($enrollMnemonicOut) { Set-Content -LiteralPath $enrollMnemonicOut -Value $phrase -Encoding ascii }
+    if (!$enrollAssumeYes) {
+        $response=Read-Host "Delegate (B) $address. Save the words and enter the address shown in Pera to confirm the backup"
+        Assert-That ($response -ceq $address) 'Imported address does not match B. Enrollment cancelled'
+    } else {
+        [Console]::WriteLine("Delegate (B) $address. Import these words into Pera with the QR above.")
+    }
     return $address
 }
 function Show-DelegationPayment($Request) {
@@ -394,14 +407,19 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
             Write-Host "Resuming the saved public request $($resume.path)"
         } else {
             $delegate=Read-DelegateAddress $work
-            $expiry=Read-Host "Last round of delegated authority (current round $($Gate.round))"
-            Assert-That ($expiry -cmatch '\A[1-9][0-9]{0,14}\z') 'Invalid expiry round'
-            $expiry=[uint64]$expiry
+            if ($enrollExpiry) {
+                $expiry=[uint64]$enrollExpiry
+            } else {
+                $expiry=Read-Host "Last round of delegated authority (current round $($Gate.round))"
+                Assert-That ($expiry -cmatch '\A[1-9][0-9]{0,14}\z') 'Invalid expiry round'
+                $expiry=[uint64]$expiry
+            }
         }
         Assert-That ($expiry -gt $Gate.round) 'Delegation expiry must be in the future'
         Write-Host "Gate $($cfg.app_id) / registry $registry / scope $($scope.scope)`nDelegate (B) $delegate / expiry $expiry`nRequired senders and refund destinations (A)"
         $scope.subjects | ForEach-Object { Write-Host $_ }
-        Assert-That ((Read-Host "Amount per grant $amount microAlgos. Type yes to continue") -ceq 'yes') 'Enrollment cancelled'
+        if ($enrollAssumeYes) { Write-Host "Amount per grant $amount microAlgos." }
+        else { Assert-That ((Read-Host "Amount per grant $amount microAlgos. Type yes to continue") -ceq 'yes') 'Enrollment cancelled' }
         $ids=@()
         foreach ($entry in $requests) {
             $owner=$entry.owner; $path=$entry.path

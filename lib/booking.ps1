@@ -60,7 +60,7 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $Tip.bookingTerms=@{key=$key;slots=$slots;members=($Members -join '');registry=$Registry;reti=$Globals['cmVnaXN0cnk='].uint
             exists=[bool]$raw;cycle=$Cycle;consent=$Globals['Y29uc2VudA=='].bytes}
     }
-    if ($Action -in 'scheduler-preflight','booking-request' -and $cfg.delegation_grants.Count) { $raw='' }
+    if ($Action -in 'scheduler-preflight','booking-request','enroll' -and $cfg.delegation_grants.Count) { $raw='' }
     $delegate=''
     if ($raw) {
         Assert-That ($raw.Length -eq $expected) 'Malformed delegated permit'
@@ -68,7 +68,7 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $delegate=$raw.Substring($offset,64)
         $ids=$raw.Substring($offset+64)
     } else {
-        if ($Action -notin 'scheduler-preflight','booking-request') { return }
+        if ($Action -notin 'scheduler-preflight','booking-request','enroll') { return }
         $ids=($cfg.delegation_grants -join '')
         if ($ids.Length -ne 64*$subjects.Count -or $ids -cnotmatch '\A[0-9a-f]+\z') { return }
     }
