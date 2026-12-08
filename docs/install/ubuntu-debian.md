@@ -12,7 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/instal
 
 The gate identity comes from the deployment operator. Without `--token`, remote upgrade monitoring stays unavailable and the journal is the only progress record. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--release-base URL` (mirror), `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). A DEB installation keeps the profile in `/etc/nodely-updater`; a standalone node owned by an account runs the job as that account with the profile and state private to it.
 
-The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet. The owner wallet approves the first payment and every upgrade window.
+The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet.
+The installer needs a NodeUp release that includes the `enroll` action. Releases before it, including v0.5.1, are refused with a message; point `--release-base` at a newer mirror until the next release is published. The owner wallet approves the first payment and every upgrade window.
 
 ## Prepare the host
 
