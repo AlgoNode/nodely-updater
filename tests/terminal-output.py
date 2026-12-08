@@ -35,7 +35,13 @@ def terminal(args, capture_stdout=False, success=True, env=None, answer=None):
                     break
                 chunks.append(chunk)
             text = b"".join(chunks).decode()
-            assert (process.wait() == 0) == success, text
+            code = process.wait()
+            if (code == 0) != success:
+                if "--log-file" in args:
+                    log = Path(args[args.index("--log-file") + 1])
+                    if log.is_file():
+                        text += log.read_text()
+                raise AssertionError(f"Updater exited with {code}\n{text}")
             output.seek(0)
             return text, output.read().decode()
     finally:
