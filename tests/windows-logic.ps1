@@ -1,5 +1,5 @@
 # Runs without Windows services; exercises the production ledger, download and file primitives.
-param([string]$Archive,[switch]$LiveSources)
+param([string]$Archive,[switch]$LiveSources,[string]$DockerCli)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','lib/discovery.ps1','examples/windows/register.ps1','examples/windows/register-wsl.ps1') {
@@ -12,7 +12,9 @@ foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','lib/discovery.
 & (Join-Path $PSScriptRoot 'enrollment-scope.ps1')
 & (Join-Path $PSScriptRoot 'delegation-proof-window.ps1')
 if ($env:OS -eq 'Windows_NT') { & (Join-Path $PSScriptRoot 'windows-discovery.ps1') }
-$tmp=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+$testParent=[IO.Path]::GetTempPath()
+if ($env:OS -eq 'Windows_NT' -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $testParent=$env:ProgramFiles }
+$tmp=Join-Path $testParent ([Guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($tmp)
 function Expect-Failure([scriptblock]$Block,[string]$Pattern) {
     try { & $Block } catch { Assert-That ($_.Exception.Message -match $Pattern) $_.Exception.Message; return }
@@ -62,6 +64,16 @@ try {
     Assert-That (!(Test-BookingWindow $clockGate 300)) 'Accepts early ledger'
     $downloadClient=New-HttpClient $true; $localClient=New-HttpClient $false
     if ($env:OS -eq 'Windows_NT') {
+        if ($testParent -eq $env:ProgramFiles) {
+            & (Join-Path $PSScriptRoot 'windows-trust.ps1') -Directory $tmp
+            & (Join-Path $PSScriptRoot 'windows-managed-task.ps1') -Directory $tmp
+        }
+        & (Join-Path $PSScriptRoot 'windows-identity.ps1') -Directory $tmp
+        if ($DockerCli) {
+            Test-DockerDataDirectory $tmp $DockerCli ('npipe:////./pipe/nodeup-absent-'+[guid]::NewGuid())
+            Assert-That ($ErrorActionPreference -eq 'Stop') 'Native command probe leaked its error preference'
+            'PASS Docker CLI with unavailable local engine on Windows PowerShell'
+        }
         Test-SchedulerTools @{}
         $oldPath=$env:Path
         try {
@@ -414,6 +426,7 @@ public class RangeFixture : HttpMessageHandler {
     $null=[IO.Directory]::CreateDirectory($work)
     $tx=@{native=2;config=$sum;target=$sum;old=$sum;version='5.1.1';previous='5.1.1';round=9;phase='starting'}
     Write-AtomicJson $journal $tx
+    function Assert-StoppedBinaryDirectory {}
     function Set-NodeService($Action) {}
     function Test-Layout {}
     $script:advance=$false
@@ -441,6 +454,10 @@ public class RangeFixture : HttpMessageHandler {
     $saved=Join-Path (Join-Path $work backup) 'algod.exe'
     [IO.File]::WriteAllText($binary,'new'); [IO.File]::WriteAllText($saved,'old')
     $tx.old=Get-Sha $saved; $tx.target=Get-Sha $binary; $tx.previous='5.0.5'; $tx.names=@('algod.exe')
+    $Config=Join-Path $tmp 'rollback-profile.json'
+    Write-AtomicJson $Config @{data_dir=$tmp;delegation_grants=@('old')}
+    $tx.config=Get-Sha $Config; $tx.profile_identity=Get-ProfileIdentity $Config
+    $gate=@{receipts='authorized booking'}; $tx.booking=Get-BookingDigest $gate
     $tx.backup_hashes=@{'algod.exe'=$tx.old}; $tx.phase='starting'
     function Get-Service($Name) { @{Status='Stopped'} }
     $previousHash=$tx.old
@@ -451,8 +468,12 @@ public class RangeFixture : HttpMessageHandler {
     Write-AtomicJson $journal $tx
     $null=Resume-Transaction $tx
     Assert-That ([IO.File]::Exists((Join-Path $state 'previous/installed.json'))) 'Missing retained snapshot'
+    Write-AtomicJson $Config @{data_dir=$tmp;delegation_grants=@('renewed')}
     $message=Start-OperatorRollback
     Assert-That ($message -eq 'Previous installation restored' -and (Get-Sha $binary) -ceq $tx.old -and ![IO.File]::Exists($journal)) 'Explicit rollback failed'
+    foreach ($poll in 1..2) { Assert-That (Test-DeclinedBooking $state $tx.target (Get-BookingDigest $gate)) 'Restored booking eligible again' }
+    $gate.receipts='fresh booking'
+    Assert-That (!(Test-DeclinedBooking $state $tx.target (Get-BookingDigest $gate))) 'Fresh booking suppressed'
     if ($Archive) {
         $stage=Join-Path $tmp stage; $null=[IO.Directory]::CreateDirectory($stage)
         Expand-NodeTools $Archive $stage

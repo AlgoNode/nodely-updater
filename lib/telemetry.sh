@@ -58,6 +58,38 @@ read_updater_build() {
     return 1
 }
 
+# Record only bounded codes. Never copy shell errors, URLs or response bodies
+# to a durable record. The caller has already locked this private state.
+write_poll_status() (
+    local outcome=$1 phase=$poll_phase target=${poll_target:-} reason='' file journal_phase
+    if [[ -f $state/transaction.json ]]; then
+        journal_phase=$(jq -r '.phase' "$state/transaction.json" 2>/dev/null) || journal_phase=''
+        case $journal_phase in
+            starting|rollback-starting) phase=restart;;
+            stopping|rollback-stopping|swapping|rollback-swapping|package) phase=apply;;
+        esac
+        if [[ -z $target ]]; then target=$(jq -r '.target // ""' "$state/transaction.json" 2>/dev/null) || target=''; fi
+    fi
+    hex64 "$target" || target=''
+    [[ $outcome != failed ]] || reason=$phase
+    file=$(mktemp "$state/.poll.XXXXXXXX") || return 1
+    trap 'rm -f -- "$file"' EXIT
+    jq -cn --argjson time "$poll_time" --arg phase "$phase" --arg outcome "$outcome" \
+        --arg reason "$reason" --arg target "$target" '{time:$time,outcome:$outcome,phase:$phase}
+        + (if $reason!="" then {reason:$reason} else {} end)
+        + (if $target!="" then {target:$target} else {} end)' > "$file" && mv -f "$file" "$state/last-poll.json" || return 1
+)
+finish_poll() {
+    local rc=$1 reason
+    if ((rc==0)); then write_poll_status succeeded; return; fi
+    write_poll_status failed || return 1
+    if [[ -n ${report_git_hash:-} && -n ${report_settings:-} ]]; then
+        reason=$(jq -er .reason "$state/last-poll.json") || return 1
+        report_target=$(jq -r '.target // ""' "$state/last-poll.json") || return 1
+        post_upgrade_event Failed "$reason"
+    fi
+}
+
 # A private token in this installation's updater state opts it into reporting.
 # Return a delivery result only to the caller's best-effort bookkeeping.
 post_upgrade_event() (
@@ -68,13 +100,20 @@ post_upgrade_event() (
     [[ -f $report_settings && ! -L $report_settings ]] || return 1
     # A new per-instance override takes precedence over an account-wide setting.
     if [[ -e $data/logging.config && $report_settings != "$data/logging.config" ]]; then return 1; fi
-    jq -se 'length==1 and (.[0]|.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")' "$report_settings" >/dev/null || return 1
     secret=$(cat "$file") || return 1
     hex64 "$secret" || return 1
     local digest=''
-    if [[ $phase != Heartbeat ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
+    if [[ $phase == Failed && -z ${report_target:-} ]]; then
+        case $code in layout|authorization|recovery|preparation|restart|apply) ;; *) return 1;; esac
+    elif [[ $phase != Heartbeat ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
     [[ -n ${report_git_hash:-} && -n ${report_tag:-} ]] || return 1
-    body=$(jq -cn --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '{phase:$p,tag:$tag,git_hash:$hash} + (if $t=="" then {} else {target:$t} end) + if $c=="" then {} else {code:$c} end') || return 1
+    body=$(jq -cse --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '
+        select(length==1) | .[0] | select(.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")
+        | .GUID | select(type=="string" and length==36 and test("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+                         and .!="00000000-0000-0000-0000-000000000000")
+        | {uuid:.,phase:$p,tag:$tag,git_hash:$hash}
+          + (if $t=="" then {} else {target:$t} end)
+          + (if $c=="" then {} else {code:$c} end)' "$report_settings") || return 1
     printf 'Authorization: Bearer %s\n' "$secret" | curl -q --silent --fail --noproxy '*' --proto '=https' --max-time 2 \
         --header @- --header 'Content-Type: application/json' --data "$body" --output /dev/null \
         --write-out '%{http_code}' 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' | grep -qx 202
@@ -99,7 +138,6 @@ begin_upgrade_reporting() {
     [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0
     report_settings=$telemetry_file
     report_target=$target
-    report_failure=preparation
     if [[ ! -f $state/last-reported-intent || $(cat "$state/last-reported-intent") != "$binding" ]]; then
         if post_upgrade_event Intent; then
             (umask 077; printf '%s\n' "$binding" > "$tmp/reported" && mv -f "$tmp/reported" "$state/last-reported-intent") || :

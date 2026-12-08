@@ -239,7 +239,12 @@ fi
 echo "Upgraded PID=$updated_pid round=$updated_round participation_keys=preserved config=preserved noop_pid=$updated_pid"
 test ! -f "$lab/state/transaction.json"
 if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
-    cancel "${native_members[@]}"
+    # Renew the profile between a real activation and restoration. The active
+    # permit still references the original grant set.
+    endpoint=$(cat "$data/algod.net"); endpoint="127.0.0.1:${endpoint##*:}"
+    private_grant_dir=$lab/renewed-grants prepare_native "${native_members[@]}"
+    jq --arg ids "$grants_hex" '.delegation_grants=[$ids|scan(".{64}")]' "$lab/node.json" > "$lab/renewed.json"
+    mv "$lab/renewed.json" "$lab/node.json"
     if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then
         interrupt_swap rollback 'Previous installation restored' rollback-swapping
     else
@@ -247,6 +252,13 @@ if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
     fi
     [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     goal node status
-    poll apply | grep 'No currently'
+    restored_pid=$(cat "$data/algod.pid")
+    for poll_number in 1 2; do
+        poll apply | grep -F 'Operator rolled back this booking'
+        [[ $(cat "$data/algod.pid") == "$restored_pid" && $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
+    done
+    expiry=$((expiry+1))
+    gate "$target" "${native_members[@]}"
+    poll check | grep -F 'ready to apply'
     test ! -f "$lab/state/transaction.json"
 fi

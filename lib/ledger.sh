@@ -100,7 +100,7 @@ read_gates() {
         encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
         printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
         code=$(hash_file "$tmp/program")
-        [[ $code == "$(jq -er --arg k "$field" '.[$k]' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
+        jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and ."v0.5.0-approval-program"==$digest)' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
     done
     last=$(jq -er '."last-round"' "$tmp/end")
     [[ $last == "$round" ]] || return 0
@@ -199,4 +199,32 @@ decision() {
         return 0
     done
     die "could not read a consistent ledger round"
+}
+
+booking_declined() {
+    local receipt=$state/declined/$target saved
+    [[ -e $receipt ]] || return 1
+    [[ -f $receipt && ! -L $receipt ]] || die 'invalid rollback receipt'
+    saved=$(cat "$receipt") || die 'cannot read rollback receipt'
+    [[ $saved == legacy ]] && return 0
+    hex64 "$saved" || die 'invalid rollback receipt'
+    [[ $saved == "$1" ]]
+}
+
+# Refresh the complete staged authorization while the host is inside a permit
+# whose start the ledger has yet to reach. The caller checks both clocks again
+# after its final installation checks.
+wait_for_staged_booking() {
+    local now deadline=$((SECONDS+60))
+    while :; do
+        decision
+        [[ $target == "$selected" && $binding == "$ticket" && $version == "$previous" && $channel == stable ]] ||
+            die "authorization or installation changed during staging"
+        cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"
+        cmp -s "$tmp/staged-consent" "$tmp/fresh-consent" || die 'booking changed during staging'
+        now=$(date +%s)
+        if booking_open "$now" "$ledger_time" "$tmp/gates"; then return 0; fi
+        if ((ledger_time>=now || SECONDS>=deadline)) || ! booking_open "$now" "$now" "$tmp/gates"; then return 0; fi
+        sleep 2
+    done
 }

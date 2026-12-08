@@ -14,9 +14,7 @@ def bind(name, result, *args):
 scanner = bind("image_scanner_create", ptr)()
 image = bind("image_create", ptr)()
 bind("image_set_format", None, ptr, c.c_ulong)(image, int.from_bytes(b"Y800","little"))
-for amount in (1, 3281300, 9999999999999999999):
-    link = f"perawallet://{'A'*57}Q?amount={amount}"
-    matrix = subprocess.check_output(["awk","-f",str(root/"lib/payment-qr.awk")],input=link.encode()).splitlines()
+def check(matrix, link):
     assert len(matrix)==45 and all(len(row)==45 for row in matrix)
     width = 45*6
     pixels = b"".join(b"".join((b"\x00" if ch==49 else b"\xff")*6 for ch in row)*6 for row in matrix)
@@ -25,4 +23,13 @@ for amount in (1, 3281300, 9999999999999999999):
     assert bind("scan_image",c.c_int,ptr,ptr)(scanner,image)==1
     symbol = bind("image_first_symbol",ptr,ptr)(image)
     assert bind("symbol_get_data",c.c_char_p,ptr)(symbol).decode()==link
-print("PASS Pera payment QR round trip for three amounts")
+
+
+address = "CIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJOAFZZXQ"
+for amount in (1, 131700, 3281300, 9999999999999999999):
+    link = f"perawallet://{address}?amount={amount}"
+    for command in (["awk", "-f", str(root / "lib/payment-qr.awk")],
+                    ["pwsh", "-NoProfile", "-Command", ". ./lib/payment-qr.ps1; Get-PaymentQr ([Console]::ReadLine())"]):
+        matrix = subprocess.check_output(command, input=(link+"\n").encode(), cwd=root).splitlines()
+        check(matrix, link)
+print("PASS ZBar decoded the exact destination and amount for both Pera QR encoders")

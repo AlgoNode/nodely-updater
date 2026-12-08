@@ -145,11 +145,11 @@ signature_verifier() {
 verify_detached_signature() {
     local ring=$1 signature=$2 artifact=$3 key_url=${4:-} verifier rc file dir
     verifier=$(signature_verifier) || return 1
-    if [[ -n $ring && -n $key_url && $ring == /* && ! -e $ring && ! -L $ring ]]; then ring=''; fi
     if [[ -n $ring ]]; then
-        [[ $ring == /* && -f $ring ]] || die "trusted release keyring required"
-        if check_detached_key "$verifier" "$ring" "$signature" "$artifact"; then verified_ring=$ring; return 0; else rc=$?; fi
-        ((rc == 2)) || die "invalid release signature"
+        [[ $ring == /* && -f $ring && -r $ring ]] || die "trusted release keyring required"
+        check_detached_key "$verifier" "$ring" "$signature" "$artifact" || die "release signature not verified by configured keyring"
+        verified_ring=$ring
+        return 0
     fi
     [[ -n $key_url ]] || die "missing trusted release signing key"
     dir=$state/vendor-keys

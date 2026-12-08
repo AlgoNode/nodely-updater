@@ -56,7 +56,11 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
     }
     $raw=Get-BookingBox $cfg.app_id $key $Tip $PublicEndpoint
     if ($Tip.retry) { return }
-    if ($Action -eq 'scheduler-preflight' -and $cfg.delegation_grants.Count) { $raw='' }
+    if ($Action -eq 'booking-request') {
+        $Tip.bookingTerms=@{key=$key;slots=$slots;members=($Members -join '');registry=$Registry;reti=$Globals['cmVnaXN0cnk='].uint
+            exists=[bool]$raw;cycle=$Cycle;consent=$Globals['Y29uc2VudA=='].bytes}
+    }
+    if ($Action -in 'scheduler-preflight','booking-request' -and $cfg.delegation_grants.Count) { $raw='' }
     $delegate=''
     if ($raw) {
         Assert-That ($raw.Length -eq $expected) 'Malformed delegated permit'
@@ -64,7 +68,7 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $delegate=$raw.Substring($offset,64)
         $ids=$raw.Substring($offset+64)
     } else {
-        if ($Action -ne 'scheduler-preflight') { return }
+        if ($Action -notin 'scheduler-preflight','booking-request') { return }
         $ids=($cfg.delegation_grants -join '')
         if ($ids.Length -ne 64*$subjects.Count -or $ids -cnotmatch '\A[0-9a-f]+\z') { return }
     }
@@ -86,10 +90,23 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
     if ($expiry -lt $Tip.round -or $Cycle%2 -or $Cycle -ne [Convert]::ToUInt64($raw.Substring(208,16),16)) { return }
     return @{owner="$key-$delegate-$summary";target=$raw.Substring(0,64);binding=$raw.Substring(64,128);expiry=$expiry;permit=$raw.Substring(224,112)}
 }
-function Test-BookingWindow($Gate,[long]$Now) {
+function Test-BookingWindow($Gate,[long]$Now,[long]$LedgerTime=$Gate.time) {
     foreach ($w in $Gate.windows) {
-        if ($Now -ge $w.start -and $Gate.time -ge $w.start -and
-            (!$w.end -or ($Now -lt $w.end -and $Gate.time -lt $w.end))) { return $true }
+        if ($Now -ge $w.start -and $LedgerTime -ge $w.start -and
+            (!$w.end -or ($Now -lt $w.end -and $LedgerTime -lt $w.end))) { return $true }
     }
     return $false
+}
+function Wait-StagedBooking($Staged) {
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $fresh=Get-Decision
+        Assert-That ($fresh.binding -ceq $Staged.binding -and $fresh.target -ceq $Staged.target -and
+            $fresh.version -ceq $Staged.version -and $fresh.channel -ceq $Staged.channel) 'Authorization or installation changed during staging'
+        Assert-That ($fresh.receipts -ceq $Staged.receipts) 'Booking changed during staging'
+        $now=([DateTimeOffset](Get-Date)).ToUnixTimeSeconds()
+        if ((Test-BookingWindow $fresh $now) -or $fresh.time -ge $now -or $timer.Elapsed.TotalSeconds -ge 60 -or
+            !(Test-BookingWindow $fresh $now $now)) { return $fresh }
+        Start-Sleep -Seconds 2
+    }
 }

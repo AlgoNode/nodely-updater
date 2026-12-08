@@ -1,3 +1,14 @@
+# Enrollment renewals may replace grant IDs and reserialize the profile.
+# All other fields, including the installation paths and gate, remain bound.
+profile_identity() {
+    jq -ceS 'del(.delegation_grants)' "$1" | openssl dgst -sha256 -r | cut -d' ' -f1
+}
+profile_matches_plan() {
+    local plan=$1 expected
+    jq -e --arg c "$(hash_file "$config")" '.native==2 and .config==$c' "$plan" >/dev/null && return 0
+    expected=$(jq -er 'select(.native==2)|.profile_identity // empty' "$plan") || return 1
+    [[ $expected == "$(profile_identity "$config")" ]]
+}
 # Sourced by updater.sh. Inputs are authenticated artifacts or trusted local configuration.
 refuse_container() {
     local directory=$1 node_pid='' scope
@@ -15,20 +26,27 @@ refuse_container() {
     # A bind mount can expose a container-local PID in a host-side data
     # directory. Check only a local Docker socket and request mount metadata.
     if [[ -d $directory ]] && command -v docker >/dev/null; then
-        local socket=/var/run/docker.sock ids id mount real
+        local socket=/var/run/docker.sock ids id mount real attempt
         if [[ ! -S $socket && -n ${XDG_RUNTIME_DIR:-} ]]; then socket=$XDG_RUNTIME_DIR/docker.sock; fi
         if [[ -S $socket && -w $socket ]]; then
-            ids=$(docker --host "unix://$socket" ps -aq) || die "cannot inspect local Docker installations"
             real=$(cd -P -- "$directory" && pwd)
             local docker_ids=()
-            while IFS= read -r id; do [[ -z $id ]] || docker_ids+=("$id"); done <<< "$ids"
-            if [[ -n ${docker_ids[0]:-} ]]; then
-                docker --host "unix://$socket" inspect --format '{{json .Mounts}}' "${docker_ids[@]}" > "$tmp/docker-mounts" || die "cannot inspect local Docker mounts"
+            for attempt in 1 2; do
+                ids=$(docker --host "unix://$socket" ps -aq) || die "cannot inspect local Docker installations"
+                docker_ids=()
+                while IFS= read -r id; do [[ -z $id ]] || docker_ids+=("$id"); done <<< "$ids"
+                [[ -n ${docker_ids[0]:-} ]] || break
+                # A container can disappear between list and inspect.
+                if ! docker --host "unix://$socket" inspect --format '{{json .Mounts}}' "${docker_ids[@]}" > "$tmp/docker-mounts"; then
+                    if [[ $attempt == 1 ]]; then continue; fi
+                    die "cannot inspect local Docker mounts"
+                fi
                 jq -r '.[] | select(.Destination=="/algod" or .Destination=="/algod/data" or .Destination=="/var/lib/algorand") | .Source' "$tmp/docker-mounts" > "$tmp/docker-paths" || die "cannot identify Docker mount sources"
                 while IFS= read -r mount; do
                     if [[ $directory -ef $mount || $real == "$mount/"* ]]; then die "unsupported install method: Docker/container"; fi
                 done < "$tmp/docker-paths"
-            fi
+                break
+            done
         fi
     fi
 }
@@ -38,6 +56,13 @@ process_path() {
 }
 directory_id() {
     if [[ $os == Linux ]]; then stat -Lc '%d:%i' "$1"; else stat -Lf '%d:%i' "$1"; fi
+}
+boot_identity() {
+    local id
+    if [[ $os == Linux ]]; then id=$(cat /proc/sys/kernel/random/boot_id)
+    else id=$(/usr/sbin/sysctl -n kern.bootsessionuuid); fi
+    [[ $id =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || die 'cannot identify the current boot'
+    printf '%s\n' "$id"
 }
 installation_id() {
     local d b=brew
@@ -378,9 +403,15 @@ stage_rpm_signer() {
 
 check_rpm_transaction() {
     local pkg=$1
-    if rpm_signature_ok "$pkg"; then rpm -U --test "$pkg"; return; fi
+    if [[ -n $ring ]]; then
+        stage_rpm_signer "$pkg" "$ring" || die "RPM signature not verified by configured keyring"
+    fi
+    if rpm_signature_ok "$pkg"; then
+        rm -f "$work/rpm-key.asc"
+        rpm -U --test "$pkg"; return
+    fi
     grep -Eiq 'NOKEY|NOTFOUND|public key.*not (available|found)' "$tmp/rpm-status" || die "RPM signature invalid"
-    if ! stage_rpm_signer "$pkg" "${verified_ring:-}"; then
+    if [[ -z $ring ]] && ! stage_rpm_signer "$pkg" "${verified_ring:-}"; then
         fetch_vendor_key "$(jq -er .signing_keys.rpm "$policy")"
         stage_rpm_signer "$pkg" "$tmp/vendor.gpg" || die "vendor key does not verify RPM signature"
     fi

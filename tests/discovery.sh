@@ -27,6 +27,7 @@ start_node one
 grep -q 'No local participation accounts' "$lab/menu"
 start_node two
 if select_node </dev/null; then exit 1; fi
+grep -Fq 'selection required' "$lab/menu"
 [[ $(select_node <<< 2) == "$configs/two.json" ]]
 set_keys() {
     jq '.base.keys' "$root/tests/fixtures/gates.json" > "$lab/$1/data/keys.json"
@@ -44,6 +45,7 @@ grep -q 'could not be verified' "$lab/menu"
 mv "$lab/saved-token" "$lab/one/data/algod.admin.token"
 set_keys one Online
 if select_node </dev/null; then exit 1; fi
+grep -Fq 'selection required' "$lab/menu"
 jq '.participation."vote-last-valid"=9' "$lab/one/data/account.json" > "$lab/expired"; mv "$lab/expired" "$lab/one/data/account.json"
 [[ $(select_node </dev/null) == "$configs/two.json" ]]
 mv "$configs/two.json" "$lab/unconfigured"
@@ -54,7 +56,9 @@ cp "$configs/two.json" "$configs/another.json"
 [[ $(select_node </dev/null) == "$configs/another.json" ]]
 jq '.app_id=2' "$configs/two.json" > "$configs/another.json"
 if select_node </dev/null; then exit 1; fi
+grep -Fq 'selection required' "$lab/menu"
 if select_node <<< 3; then exit 1; fi
+grep -Fq 'selection cancelled or invalid' "$lab/menu"
 [[ $(select_node <<< 1) == "$configs/another.json" ]]
 kill "${pids[1]}"; wait "${pids[1]}" || :
 [[ $(select_node </dev/null) == "$configs/one.json" ]]

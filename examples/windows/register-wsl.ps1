@@ -2,13 +2,24 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')][string]$Distribution,
-    [Parameter(Mandatory)][ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
-    [Parameter(Mandatory)][string]$Updater,
+    [ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
+    [string]$Updater,
     [string]$Config,
-    [Parameter(Mandatory)][string]$LogFile,
-    [switch]$Force
+    [string]$LogFile,
+    [switch]$Refresh,[switch]$Uninstall,[switch]$Force
 )
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'managed-task.ps1')
+$name="Nodely Algorand Updater - $Distribution"
+$keep="$name - Keep running"
+if ($Uninstall) {
+    if ($Refresh) { throw 'Choose refresh or uninstall' }
+    $backups=Join-Path $env:LOCALAPPDATA 'Nodely Updater/Scheduler Backups'
+    Remove-ManagedTask $name $backups
+    Remove-ManagedTask $keep $backups
+    return
+}
+if (!$LinuxUser -or !$Updater -or !$LogFile) { throw 'Supply LinuxUser, Updater and LogFile' }
 $wsl=Join-Path $env:SystemRoot 'System32\wsl.exe'
 if (!$Config) {
     $Config=& $wsl --distribution $Distribution --user $LinuxUser --exec /bin/bash $Updater select-node
@@ -22,15 +33,13 @@ $wrapper=$Updater.Substring(0,$Updater.LastIndexOf('/')+1)+'examples/windows/wsl
 if ($LASTEXITCODE -ne 0) { throw "Cannot run /bin/bash or read $wrapper in WSL distribution $Distribution as $LinuxUser" }
 & $wsl --distribution $Distribution --user nobody --exec /bin/sleep 0
 if ($LASTEXITCODE -ne 0) { throw 'WSL keep-running task requires /bin/sleep for user nobody' }
-foreach ($name in 'Register-ScheduledTask','Unregister-ScheduledTask','Start-ScheduledTask') {
-    $null=Get-Command $name -ErrorAction Stop
+foreach ($command in 'Register-ScheduledTask','Unregister-ScheduledTask','Start-ScheduledTask') {
+    $null=Get-Command $command -ErrorAction Stop
 }
 $preflight=@('--distribution',$Distribution,'--user',$LinuxUser,'--exec','/bin/bash',$Updater,'scheduler-preflight','--onboard',$Config)
 if ($Force) { $preflight+='--force' }
 & $wsl @preflight
 if ($LASTEXITCODE -ne 0) { throw 'Linux scheduler preflight refused registration' }
-$name="Nodely Algorand Updater - $Distribution"
-$keep="$name - Keep running"
 # A foreground WSL client keeps the distro and its validator alive between polls.
 $hold=New-ScheduledTaskAction -Execute $wsl -Argument "--distribution $Distribution --user nobody --exec /bin/sleep infinity"
 $apply=New-ScheduledTaskAction -Execute $wsl -Argument ('--distribution {0} --user {1} --exec /bin/bash "{2}" "{3}" "{4}" "{5}"' -f $Distribution,$LinuxUser,$wrapper,$Updater,$Config,$LogFile)
@@ -38,13 +47,21 @@ $owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U
 $pollTrigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes((Get-Random -Minimum 1 -Maximum 6)) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $holdSettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-$applySettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$health=& $wsl --distribution $Distribution --user $LinuxUser --exec jq -er '.health_timeout//600' $Config
+if ($LASTEXITCODE -ne 0 -or "$health" -notmatch '^[1-9][0-9]{0,4}$' -or [int]$health -gt 86400) { throw 'Invalid configured health timeout' }
+$limit=New-TimeSpan -Seconds ([Math]::Max(2700,2100+[int]$health))
+if ($Refresh) {
+    Update-ManagedTask $keep $hold ([TimeSpan]::Zero)
+    Update-ManagedTask $name $apply $limit
+    return
+}
+$applySettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit $limit -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 if ((Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) -or (Get-ScheduledTask -TaskName $keep -ErrorAction SilentlyContinue)) {
     throw "A scheduled task already exists for $Distribution"
 }
-Register-ScheduledTask -TaskName $keep -Action $hold -Trigger @((New-ScheduledTaskTrigger -AtStartup),$pollTrigger) -Principal $principal -Settings $holdSettings | Out-Null
+Register-ScheduledTask -Description $managedTaskDescription -TaskName $keep -Action $hold -Trigger @((New-ScheduledTaskTrigger -AtStartup),$pollTrigger) -Principal $principal -Settings $holdSettings | Out-Null
 try {
-    Register-ScheduledTask -TaskName $name -Action $apply -Trigger $pollTrigger -Principal $principal -Settings $applySettings | Out-Null
+    Register-ScheduledTask -Description $managedTaskDescription -TaskName $name -Action $apply -Trigger $pollTrigger -Principal $principal -Settings $applySettings | Out-Null
 } catch {
     Unregister-ScheduledTask -TaskName $keep -Confirm:$false
     throw

@@ -64,6 +64,10 @@ preview_upgrade() {
     report_decision
     if [[ -z $target ]]; then report_line '⏸' 'No currently authorized release. Action: leave the node running.'; return; fi
     if [[ $current == "$target" ]]; then report_line '✅' 'Approved daemon already installed. Action: leave the node running.'; return; fi
+    cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
+    if booking_declined "$(hash_file "$tmp/staged-consent")"; then
+        report_line '⏸' 'Operator rolled back this booking; waiting for fresh authorization'; return
+    fi
     manifest=${binding:64}; file=$state/cache/$manifest
     if [[ -f $file && ! -L $file && $(wc -c < "$file") -le 1048576 && $(hash_file "$file") == "$manifest" ]]; then
         next_version=$(jq -er --arg k "$platform-$arch-$adapter" --arg t "$target" '.artifacts[$k] | select(.algod_sha256==$t) | .version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z"))' "$file") || die 'cached manifest does not describe the approved target'

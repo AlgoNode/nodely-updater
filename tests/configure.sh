@@ -90,6 +90,28 @@ for poll in 1 2; do
     "$root/updater.sh" apply "$tmp/config" > "$tmp/result"
     grep -Fq 'No currently authorized release' "$tmp/result"
 done
-jq -se 'length==1 and (.[0] | .phase=="Heartbeat" and (.git_hash|test("^([a-f0-9]{40}|[a-f0-9]{64})$")) and (.tag|length>0) and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
+jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (.[0] | .uuid==$logging[0].GUID and .phase=="Heartbeat" and (.git_hash|test("^([a-f0-9]{40}|[a-f0-9]{64})$")) and (.tag|length>0) and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
 [[ -s $tmp/state/last-reported-heartbeat && $(cat "$tmp/data/algod.pid") == "$before" ]]
 echo 'PASS scheduled idle apply sends one build-identified heartbeat across two polls'
+jq -e '.outcome=="succeeded" and .phase=="authorization" and (.time>0) and (has("target")|not)' "$tmp/state/last-poll.json" >/dev/null
+# A monitoring reader can distinguish a missed timer activation by the recorded
+# time. A subsequent failed activation replaces that stale observation.
+jq '.time=1' "$tmp/state/last-poll.json" > "$tmp/missed"
+mv "$tmp/missed" "$tmp/state/last-poll.json"
+"$root/updater.sh" check "$tmp/config" > /dev/null
+[[ $(jq -er .time "$tmp/state/last-poll.json") == 1 ]]
+if "$root/updater.sh" apply "$tmp/wrong" > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'unexpected running executable' "$tmp/result"
+jq -e '.time>1 and .outcome=="failed" and .phase=="layout" and .reason=="layout" and (has("target")|not)' "$tmp/state/last-poll.json" >/dev/null
+jq -se --slurpfile logging "$tmp/data/logging.config" 'last | .uuid==$logging[0].GUID and .phase=="Failed" and .code=="layout" and (has("target")|not)' "$NODEUP_TEST_EVENTS" >/dev/null
+# Retain a starting journal whose expected version the local fixture cannot run.
+jq '.health_timeout=1' "$tmp/config" > "$tmp/restart.json"
+hash=$(openssl dgst -sha256 -r "$tmp/bin/algod" | cut -d' ' -f1)
+mkdir -p "$tmp/state/work"
+jq -n --arg hash "$hash" --arg config "$(openssl dgst -sha256 -r "$tmp/restart.json" | cut -d' ' -f1)" \
+    '{native:2,config:$config,target:$hash,old:$hash,phase:"starting",round:1,version:"9.9.9",previous:"1.0.0"}' > "$tmp/state/transaction.json"
+if "$root/updater.sh" apply "$tmp/restart.json" > "$tmp/result" 2>&1; then exit 1; fi
+grep -Fq 'node health check failed' "$tmp/result"
+jq -e --arg h "$hash" '.outcome=="failed" and .phase=="restart" and .reason=="restart" and .target==$h' "$tmp/state/last-poll.json" >/dev/null
+jq -se --arg h "$hash" 'last|.phase=="Failed" and .code=="restart" and .target==$h' "$NODEUP_TEST_EVENTS" >/dev/null
+echo 'PASS missed poll, pre-target layout failure and failed restart have distinct monitoring records'

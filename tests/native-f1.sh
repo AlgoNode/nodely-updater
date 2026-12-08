@@ -100,6 +100,7 @@ approve=$approve_abi
 remove=$remove_abi
 method() { local key=$1 addr=$2 sig=$3; shift 3; app_tx "$key" "$addr" method --method "$sig" "$@"; }
 reject() {
+    local reason=$1; shift
     local key=$1 sender=$2 action=$3; shift 3
     refs=(); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
     goal app "$action" "${refs[@]}" --from "$sender" --app-id "$app" --fee "$((fee + 10000))" --out "$unsigned" "$@"
@@ -107,7 +108,7 @@ reject() {
     if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then
         echo 'Unexpectedly accepted a forbidden operation' >&2; exit 1
     fi
-    if ! grep -Eiq 'logic eval error' "$lab/rejected"; then cat "$lab/rejected" >&2; return 1; fi
+    python3 "$root/tests/avm-refusal.py" "$lab/rejected" "$reason" "$app=$root/contract/approval.teal"
 }
 vote() {
     local who=$1 sig=$2 sequence=$3; shift 3
@@ -150,9 +151,9 @@ signed_booking() {
     goal clerk split -i "$lab/group" -o "$lab/member.txn" >/dev/null || return 1
     for i in 0 1; do algokey pq sign -k "$lab/validator.key" -t "$lab/member-$i.txn" -o "$lab/sig-$i" || return 1; done
     cat "$lab/sig-0" "$lab/sig-1" > "$signed"
-    if [[ $expected == refused ]]; then
+    if [[ $expected != accepted ]]; then
         if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then return 1; fi
-        grep -Eiq 'logic eval error' "$lab/rejected"
+        python3 "$root/tests/avm-refusal.py" "$lab/rejected" "$expected" "$app=$root/contract/approval.teal"
     else
         goal clerk rawsend -f "$signed" > "$lab/submission" || return 1
         id=$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/submission")
@@ -161,37 +162,37 @@ signed_booking() {
     fi
 }
 gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 900; }
-reject "$lab/validator.key" "$validator" optin --rekey-to "$third"
-reject "$lab/validator.key" "$validator" optin --app-arg str:unused
-reject "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
-reject "$lab/validator.key" "$validator" optin
+reject 'unexpected rekey' "$lab/validator.key" "$validator" optin --rekey-to "$third"
+reject 'wrong argument count' "$lab/validator.key" "$validator" optin --app-arg str:unused
+reject 'not a current admin' "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
+reject 'txn OnCompletion ! assert' "$lab/validator.key" "$validator" optin
 selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
-reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector 'pause()void')" --app-arg str:surplus
-reject "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
+reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector 'pause()void')" --app-arg str:surplus
+reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
-signed_booking "$validator" book refused "$target_arg" "$(consent_arg)" 900
+signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 900
 vote creator 'withdrawVote(uint64)void' 1
 vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
-signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
-signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 0
-signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 80000
+signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
+signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 0
+signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 80000
 gate "$validator"
 poll 'Approved daemon already installed'
-reject "$lab/admin.key" "$admin" method --method 'pause()void' --rekey-to "$third"
-reject "$lab/creator.key" "$creator" delete
-reject "$lab/creator.key" "$creator" update --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal"
+reject 'unexpected rekey' "$lab/admin.key" "$admin" method --method 'pause()void' --rekey-to "$third"
+reject 'txn OnCompletion ! assert' "$lab/creator.key" "$creator" delete
+reject 'txn OnCompletion ! assert' "$lab/creator.key" "$creator" update --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal"
 pre_pause=$(consent_arg)
 method "$lab/admin.key" "$admin" 'pause()void'
 poll 'No currently authorized release'
 signed_booking "$validator" cancel accepted
-signed_booking "$validator" book refused "$(approval_arg "$target")" "$(consent_arg)" 900
-reject "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
+signed_booking "$validator" book paused "$(approval_arg "$target")" "$(consent_arg)" 900
+reject 'not a current admin' "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
 vote creator 'resume(uint64)void' 3
 vote third 'resume(uint64)void' 3
-signed_booking "$validator" book refused "$(approval_arg "$target")" "$pre_pause" 900
+signed_booking "$validator" book 'consent predates resume' "$(approval_arg "$target")" "$pre_pause" 900
 gate "$validator"
 method "$lab/validator.key" "$validator" 'pause()void'
 vote admin 'resume(uint64)void' 5
@@ -204,18 +205,18 @@ poll 'No currently authorized release'
 
 # A previously rekeyed account authorizes a gate under its original address.
 goal clerk send -f "$parent" -t "$parent" -a 0 --rekey-to "$validator" >/dev/null
-reject "$lab/validator.key" "$parent" optin
+reject 'txn OnCompletion ! assert' "$lab/validator.key" "$parent" optin
 gate "$parent"
 jq -e '.txn | has("sgnr")' "$lab/confirmed.json" >/dev/null
 poll 'Approved daemon already installed'
-reject "$lab/validator.key" "$parent" method --method "$remove" --arg 6 --arg "$target_arg"
+reject 'not a current admin' "$lab/validator.key" "$parent" method --method "$remove" --arg 6 --arg "$target_arg"
 old_approval=$(approval_arg "$target")
 vote creator "$remove" 6 --arg "$target_arg"
 vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
 vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
 vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
-signed_booking "$parent" book refused "$old_approval" "$(consent_arg)" 900
+signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 900
 poll 'No currently authorized release'
 gate "$parent"
 poll 'Approved daemon already installed'
@@ -232,7 +233,7 @@ done
 overflow=$(printf overflow | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)
 seq=$(sequence)
 vote creator "$approve" "$seq" --arg "$overflow" --arg "$manifest_arg"
-reject "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$manifest_arg"
+reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$manifest_arg"
 [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,
 # including the largest quorum, then remove the creator and rotate the guardian.
@@ -264,7 +265,7 @@ for n in 5 7 9 11 3; do
     method "${member_keys[i]}" "${members[i]}" "$gov" --arg "$seq" --arg "$next"
     [[ $(state_field c2VhdHM= uint) == "$n" ]]
 done
-reject "$lab/creator.key" "$creator" method --method 'pause()void'
+reject 'not a current admin' "$lab/creator.key" "$creator" method --method 'pause()void'
 seq=$(sequence)
 for invalid in "$(jq -cn --args '$ARGS.positional' "$creator")" \
                "$(jq -cn --args '$ARGS.positional' "${members[@]:0:4}")" \
@@ -272,13 +273,17 @@ for invalid in "$(jq -cn --args '$ARGS.positional' "$creator")" \
                "$(jq -cn --args '$ARGS.positional' "$creator" "$admin" AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ)" \
                "$(jq -cn --args '$ARGS.positional' "${members[@]}" "$parent" "$validator")"; do
     method "${member_keys[8]}" "${members[8]}" "$gov" --arg "$seq" --arg "$invalid"
-    reject "${member_keys[9]}" "${members[9]}" method --method "$gov" --arg "$seq" --arg "$invalid"
+    case $(jq length <<< "$invalid") in
+        3) if [[ $(jq -r '.[2]' <<< "$invalid") == "$admin" ]]; then invalid_reason='duplicate admin'; else invalid_reason='zero admin'; fi;;
+        *) invalid_reason='expected 3 to 11 odd seats';;
+    esac
+    reject "$invalid_reason" "${member_keys[9]}" "${members[9]}" method --method "$gov" --arg "$seq" --arg "$invalid"
     [[ $(sequence) == "$seq" ]]
 done
 for i in 8 9; do
     method "${member_keys[i]}" "${members[i]}" 'rotateGuardian(uint64,address)void' --arg "$seq" --arg "\"$creator\""
 done
-reject "$lab/validator.key" "$validator" method --method 'pause()void'
+reject 'not a current admin' "$lab/validator.key" "$validator" method --method 'pause()void'
 method "$lab/creator.key" "$creator" 'pause()void'
 final_app_balance=$(app_balance)
 printf 'Application account before/after: %s %s\n' "$initial_app_balance" "$final_app_balance"

@@ -17,8 +17,10 @@ try {
     $reportTarget='f'*64
     $path=Join-Path $state 'updater-events.token'
     function Test-PrivateDirectory($Path) { if ($deny) { throw 'untrusted' } }
-    function Get-NodelyTelemetry($Directory) { return $mode }
-    $mode='Nodely enabled (anonymous name, instance configuration)'
+    $settings=Join-Path $state 'logging.config'
+    $uuid='a5b382aa-f797-42bB-bc8a-000000000123'
+    $logging=@{Enable=$true;URI='https://tel.4160.nodely.io';GUID=$uuid}
+    Write-AtomicJson $settings $logging
     $seen=[Collections.Generic.List[string]]::new()
     $localClient=New-Object PSObject
     $localClient | Add-Member ScriptMethod SendAsync {
@@ -34,15 +36,21 @@ try {
     if (!(Send-UpgradeEvent Failed apply)) { throw 'Missing failure event' }
     foreach ($json in $seen) {
         $body=$json | ConvertFrom-Json
-        if ($body.tag -cne 'v1.2.3' -or $body.git_hash -cne ('a'*40)) { throw 'Missing event identity' }
+        if ($body.uuid -cne $uuid -or $body.tag -cne 'v1.2.3' -or $body.git_hash -cne ('a'*40)) { throw 'Missing event identity' }
     }
     $event=$seen[3] | ConvertFrom-Json
     if ($event.code -cne 'apply' -or $event.target -cne $reportTarget -or $event.phase -cne 'Failed') { throw 'Incorrect payload' }
     $status=429; if (Send-UpgradeEvent Intent) { throw 'Rate limit treated as delivery' }
     $status=202; $deny=$true; if (Send-UpgradeEvent Intent) { throw 'Insecure token accepted' }
-    $deny=$false; $mode='disabled'; if (Send-UpgradeEvent Intent) { throw 'Ignored telemetry settings' }
+    $deny=$false; $logging.Enable=$false; Write-AtomicJson $settings $logging
+    if (Send-UpgradeEvent Intent) { throw 'Ignored telemetry settings' }
     if ($seen.Count -ne 5) { throw 'Unexpected request count' }
-    $seen.Clear(); $mode='Nodely enabled (anonymous name, instance configuration)'
+    $seen.Clear(); $logging.Enable=$true
+    foreach ($invalid in $null,'invalid','00000000-0000-0000-0000-000000000000') {
+        $logging.GUID=$invalid; Write-AtomicJson $settings $logging
+        if (Send-UpgradeEvent Heartbeat) { throw 'Invalid telemetry UUID accepted' }
+    }
+    $logging.GUID=$uuid; Write-AtomicJson $settings $logging
     $reportTarget=''
     $marker=Join-Path $state 'last-reported-heartbeat'
     $status=429; Send-DueHeartbeat
@@ -67,8 +75,18 @@ try {
     if ($seen.Count -ne 7) { throw 'Invalid or future timestamp suppressed the heartbeat' }
     foreach ($json in $seen) {
         $event=$json | ConvertFrom-Json
-        if ($event.phase -cne 'Heartbeat' -or $event.git_hash -cne ('a'*40) -or $event.tag -cne 'v1.2.3' -or
-            (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'git_hash,phase,tag') { throw 'Unexpected heartbeat payload' }
+        if ($event.uuid -cne $uuid -or $event.phase -cne 'Heartbeat' -or $event.git_hash -cne ('a'*40) -or $event.tag -cne 'v1.2.3' -or
+            (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'git_hash,phase,tag,uuid') { throw 'Unexpected heartbeat payload' }
     }
+    $seen.Clear()
+    $pollTime=1800000000; $pollPhase='authorization'; $pollTarget=''
+    $journal=Join-Path $state transaction.json
+    $record=Write-PollStatus failed
+    if ($record.reason -cne 'authorization' -or $record.ContainsKey('target') -or !(Send-UpgradeEvent Failed $record.reason)) { throw 'Pre-target failure missing' }
+    $early=$seen[0] | ConvertFrom-Json
+    if ($early.uuid -cne $uuid -or $early.phase -cne 'Failed' -or $early.code -cne 'authorization' -or $early.target) { throw 'Unexpected early failure payload' }
+    Write-AtomicJson $journal @{phase='starting';target=('f'*64)}
+    $record=Write-PollStatus failed
+    if ($record.reason -cne 'restart' -or $record.target -cne ('f'*64)) { throw 'Failed restart missing target or reason' }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }

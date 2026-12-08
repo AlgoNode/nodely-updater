@@ -187,14 +187,18 @@ decision
 local_stalled=false; local_age=300
 decision
 mainnet_recovery=false; : > "$tmp/requests"
-if (decision); then die 'recovery enabled by default'; fi
+if (decision) > "$tmp/result" 2>&1; then die 'recovery enabled by default'; fi
+grep -Fq 'stale ledger' "$tmp/result"
 if grep -q '^https:' "$tmp/requests"; then die 'public request with recovery disabled'; fi
 mainnet_recovery=true; public_stalled=true
-if (decision); then die 'public stalled ledger accepted'; fi
+if (decision) > "$tmp/result" 2>&1; then die 'public stalled ledger accepted'; fi
+grep -Fq 'public recovery ledger is stale or behind the node' "$tmp/result"
 public_stalled=false; remote_genesis=other
-if (decision); then die 'public genesis mismatch accepted'; fi
+if (decision) > "$tmp/result" 2>&1; then die 'public genesis mismatch accepted'; fi
+grep -Fq 'unexpected public network' "$tmp/result"
 : > "$tmp/requests"
-if (read_synced_round); then die 'post-install health used public ledger'; fi
+if (read_synced_round) > "$tmp/result" 2>&1; then die 'post-install health used public ledger'; fi
+grep -Fq 'stale ledger' "$tmp/result"
 if grep -q '^https:' "$tmp/requests"; then die 'public request during health check'; fi
 
 # Exercise the real transport without making a network request.

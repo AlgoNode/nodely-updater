@@ -14,6 +14,21 @@ function Get-UpdaterBuild([string]$Root) {
     } catch { return }
 }
 
+function Write-PollStatus([string]$Outcome) {
+    $record=@{time=$pollTime;phase=$pollPhase;outcome=$Outcome}
+    $digest=$pollTarget
+    if ($journal -and [IO.File]::Exists($journal)) {
+        $entry=Read-JsonFile $journal
+        if ($entry.phase -cin 'starting','rollback-starting') { $record.phase='restart' }
+        elseif ($entry.phase -cin 'stopping','rollback-stopping','swapping','rollback-swapping','package') { $record.phase='apply' }
+        if (!$digest) { $digest=$entry.target }
+    }
+    if ($digest -cmatch '\A[0-9a-f]{64}\z') { $record.target=$digest }
+    if ($Outcome -eq 'failed') { $record.reason=$record.phase }
+    Write-AtomicJson (Join-Path $state 'last-poll.json') $record
+    return $record
+}
+
 # A private per-installation token opts the selected node into best-effort reporting.
 function Send-UpgradeEvent([string]$Phase, [string]$Code) {
     try {
@@ -21,12 +36,17 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         $file=Get-Item -LiteralPath $path -ErrorAction Stop
         if ($file.Length -gt 66 -or $file.PSIsContainer) { return $false }
         Test-PrivateDirectory $path
-        if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*') { return $false }
+        $nodeGuid=$null
+        if ((Get-NodelyTelemetry $cfg.data_dir ([ref]$nodeGuid)) -notlike 'Nodely enabled (*') { return $false }
+        if ($nodeGuid -isnot [string] -or $nodeGuid -cnotmatch '\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -or
+            $nodeGuid -eq '00000000-0000-0000-0000-000000000000') { return $false }
         $token=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
         if ($token -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
         if (!$reportBuild) { return $false }
-        $payload=@{phase=$Phase;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
-        if ($Phase -ne 'Heartbeat') {
+        $payload=@{uuid=$nodeGuid;phase=$Phase;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
+        if ($Phase -eq 'Failed' -and !$reportTarget) {
+            if ($Code -cnotin 'layout','authorization','recovery','preparation','restart','apply') { return $false }
+        } elseif ($Phase -ne 'Heartbeat') {
             if ($reportTarget -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
             $payload.target=$reportTarget
         }

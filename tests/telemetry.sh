@@ -5,11 +5,11 @@ source "$root/lib/install.sh"
 source "$root/lib/telemetry.sh"
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 data=$t/node; mkdir "$data"; os=$(uname -s); pid=$$
-echo '{"Enable":false,"URI":"https://other.invalid","Password":"old-provider-token","GUID":"existing","MinLogLevel":3}' > "$data/logging.config"
+echo '{"Enable":false,"URI":"https://other.invalid","Password":"old-provider-token","GUID":"a5b382aa-f797-42bB-bc8a-000000000123","MinLogLevel":3}' > "$data/logging.config"
 [[ $(telemetry_status) == disabled* ]]
 bash "$root/lib/write-telemetry.sh" "$data" anon "$(directory_id "$data")"
 grep -q 'Nodely enabled (anonymous name)' <<< "$(telemetry_status)"
-jq -e '.GUID=="existing" and .MinLogLevel==3 and (has("Password")|not)' "$data/logging.config" >/dev/null
+jq -e '.GUID=="a5b382aa-f797-42bB-bc8a-000000000123" and .MinLogLevel==3 and (has("Password")|not)' "$data/logging.config" >/dev/null
 bash "$root/lib/write-telemetry.sh" "$data" @MyNode "$(directory_id "$data")"
 grep -q 'Nodely enabled (public name)' <<< "$(telemetry_status)"
 mv "$data/logging.config" "$t/neighbor"; ln -s "$t/neighbor" "$data/logging.config"
@@ -61,7 +61,7 @@ action=apply; begin_upgrade_reporting; begin_upgrade_reporting
 for phase in Started Succeeded; do post_upgrade_event "$phase"; done
 post_upgrade_event Failed apply
 [[ $(wc -l < "$t/headers") -eq 4 ]]
-jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'length==4 and all(.[];.git_hash==$h and .tag==$t)' < <(grep '^{' "$t/args") >/dev/null
+jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'length==4 and all(.[];.git_hash==$h and .tag==$t and .uuid=="a5b382aa-f797-42bB-bc8a-000000000123")' < <(grep '^{' "$t/args") >/dev/null
 grep -Fq '"code":"apply"' "$t/args"
 grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
 if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi
@@ -79,12 +79,16 @@ echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal 
 (
     clock=1800000000
     date() { if [[ $1 == +%s ]]; then echo "$clock"; else command date "$@"; fi; }
-    echo '{"Enable":true,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.config"
     report_target=''
     marker=$state/last-reported-heartbeat
     : > "$t/args"
     poll() { (report_due_heartbeat "$data/logging.config") || :; }
     count() { [[ $(grep -c '^{' "$t/args" || :) == "$1" ]]; }
+    for invalid in null '"invalid"' '"00000000-0000-0000-0000-000000000000"'; do
+        jq -n --argjson id "$invalid" '{Enable:true,URI:"https://tel.4160.nodely.io",GUID:$id}' > "$data/logging.config"
+        poll; count 0; [[ ! -e $marker ]]
+    done
+    echo '{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"c8af7576-f54a-4177-91e3-dc5b89081751"}' > "$data/logging.config"
     response=429; poll; count 1; [[ ! -e $marker ]]
     response=202; poll; count 2; [[ $(cat "$marker") == "$clock" ]]
     poll; count 2
@@ -95,7 +99,7 @@ echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal 
     response=202; poll; poll; count 5; [[ $(cat "$marker") == "$clock" ]]
     echo corrupted > "$marker"; poll; count 6
     clock=$((clock-120)); poll; count 7
-    jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'all(.[]; .=={phase:"Heartbeat",git_hash:$h,tag:$t})' \
+    jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'all(.[]; .=={uuid:"c8af7576-f54a-4177-91e3-dc5b89081751",phase:"Heartbeat",git_hash:$h,tag:$t})' \
         < <(grep '^{' "$t/args") >/dev/null
 )
 echo 'PASS heartbeat first-run retry, 24-hour boundary, catch-up, clock rollback and receipt repair'

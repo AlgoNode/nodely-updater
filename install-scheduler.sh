@@ -3,8 +3,10 @@
 set -euo pipefail
 export LC_ALL=C
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
+mode=install
+case ${1:-} in --refresh|--uninstall) mode=${1#--}; shift;; esac
 if [[ $# -gt 2 || ( $# == 2 && $2 != --force ) || ( $# -gt 0 && $1 != /* && $1 != --force ) || ( $# == 2 && $1 == --force ) ]]; then
-    echo 'Usage: install-scheduler.sh [absolute-node.json] [--force]' >&2; exit 2
+    echo 'Usage: install-scheduler.sh [--refresh|--uninstall] [absolute-node.json] [--force]' >&2; exit 2
 fi
 [[ $EUID == 0 && -d /run/systemd/system ]] || { echo 'Install as root on a running systemd host' >&2; exit 1; }
 # shellcheck source=/dev/null
@@ -21,6 +23,24 @@ die() { terminal_error "$@"; }
 terminal_line '🔎' 'NodeUp · install systemd scheduler'
 terminal_line '🧰' 'Checking scheduler installation tools'
 require_tools systemctl install cmp sed cp mktemp jq
+trusted_path "$root/lib/scheduler-files.sh"
+source "$root/lib/scheduler-files.sh"
+service=nodely-updater.service; timer=nodely-updater.timer; base=/etc/systemd/system
+managed=/var/lib/nodely-updater-scheduler
+if [[ -e $managed || -L $managed ]]; then trusted_path "$managed"; fi
+if [[ $mode == uninstall ]]; then
+    [[ $# == 0 && -f $managed/$timer && -f $managed/$service ]] || die 'no managed system timer to uninstall'
+    systemctl disable --now "$timer"
+    case $(systemctl show --property=ActiveState --value "$service") in
+        inactive|failed) ;;
+        *) die 'timer disabled; retry after the current apply finishes';;
+    esac
+    for name in "$timer" "$service"; do scheduler_remove "$base/$name" "$managed/$name"; done
+    systemctl daemon-reload
+    rm -f "$managed/$timer" "$managed/$service" "$managed/config"; rmdir "$managed"
+    exit 0
+fi
+if [[ $mode == refresh && -s $managed/config && ( $# == 0 || $1 == --force ) ]]; then set -- "$(cat "$managed/config")" "$@"; fi
 systemd_version=$(systemctl --version | awk 'NR==1 {sub(/[^0-9].*$/, "", $2); print $2}')
 [[ $systemd_version =~ ^[0-9]+$ && $systemd_version -ge 247 ]] || die 'systemd 247 or newer is required for FixedRandomDelay'
 if [[ $# == 0 || $1 == --force ]]; then
@@ -50,8 +70,6 @@ quote_unit() {
     printf '"%s"' "$v"
 }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-service=nodely-updater.service; timer=nodely-updater.timer
-base=/etc/systemd/system
 sed '/^ExecStart=/d' "$root/examples/systemd/$service" > "$tmp/$service"
 {
     printf 'ExecStart=/bin/bash %s apply %s\n' "$(quote_unit "$root/updater.sh")" "$(quote_unit "$config")"
@@ -59,10 +77,37 @@ sed '/^ExecStart=/d' "$root/examples/systemd/$service" > "$tmp/$service"
     if [[ $controller == goal ]]; then echo 'KillMode=process'; fi
 } >> "$tmp/$service"
 cp "$root/examples/systemd/$timer" "$tmp/$timer"
+# Older installers generated this unit with a fixed 45-minute timeout.
+cp "$tmp/$service" "$tmp/legacy"
+health=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config")
+timeout=$((health+2100)); ((timeout>=2700)) || timeout=2700
+sed "s/^TimeoutStartSec=.*/TimeoutStartSec=${timeout}s/" "$tmp/legacy" > "$tmp/$service"
+adopt=false
+if [[ $mode == refresh && ! -e $managed && -f $base/$service ]]; then
+    trusted_path "$base/$service"
+    [[ $(sed -n '/^ExecStart=/p' "$base/$service") == "$(sed -n '/^ExecStart=/p' "$tmp/legacy")" ]] || die 'existing service targets a different updater or profile'
+    if [[ -e $base/$timer ]]; then
+        trusted_path "$base/$timer"
+        timer_target=$(sed -n 's/^Unit=//p' "$base/$timer")
+        [[ -z $timer_target || $timer_target == "$service" ]] || die 'existing timer targets a different service'
+    fi
+    adopt=true
+fi
 for name in "$service" "$timer"; do
-    if [[ -e $base/$name || -L $base/$name ]]; then cmp -s "$tmp/$name" "$base/$name" || die "existing $name differs; inspect it before replacement"; fi
+    baseline=$managed/$name
+    if [[ $adopt == true ]]; then
+        if [[ $name == "$service" ]]; then baseline=$tmp/legacy; else baseline=$tmp/$timer; fi
+    fi
+    if [[ $mode == install && -e $base/$name && ! -e $baseline ]] && ! cmp -s "$base/$name" "$tmp/$name"; then die "existing $name differs; use --refresh for a previous standard installation"; fi
+    scheduler_stage "$base/$name" "$baseline" "$tmp/$name" "$tmp/$name.merged"
 done
-for name in "$service" "$timer"; do install -m 644 "$tmp/$name" "$base/$name"; done
+install -d -m 700 "$managed"
+for name in "$service" "$timer"; do
+    install -m 644 "$tmp/$name.merged" "$base/$name"
+    install -m 600 "$tmp/$name" "$managed/$name"
+done
+printf '%s\n' "$config" > "$managed/config"
 systemctl daemon-reload
 systemctl enable --now "$timer"
+if [[ $mode == refresh ]]; then systemctl restart "$timer"; fi
 terminal_line '✅' 'Scheduler installed and active'

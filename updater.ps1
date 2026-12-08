@@ -1,13 +1,25 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','scheduler-preflight','revoke-delegation','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
+    [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[string]$OutputFile,
     [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
+$privileged=$env:OS -eq 'Windows_NT' -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($privileged) {
+    $trustRoot=$PSScriptRoot
+    # Authenticate the ACL checker before executing code from the selected installation.
+    $trustText=[IO.File]::ReadAllText((Join-Path $trustRoot 'lib/windows-trust.ps1')).Replace("`r`n","`n")
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { $digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($trustText))).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
+    if ($digest -cne '9175e0f02ec44a4204ae5235e42742111df5dedd9d4db2aecb0be11f3c64e543') { throw 'Unexpected privileged path checker' }
+    . ([ScriptBlock]::Create($trustText))
+    Assert-TrustedUpdater $PSCommandPath
+}
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
 . (Join-Path $PSScriptRoot 'lib/upgrader-events.ps1')
 $terminal = !$LogFile -and ![Console]::IsErrorRedirected -and ![Console]::IsInputRedirected -and
@@ -41,6 +53,15 @@ function Show-Decision($Gate) {
         foreach ($receipt in ($Gate.receipts.TrimEnd() -split "`n")) { Write-Result 0x2705 "Consent     $(($receipt -split ' ')[0])" }
     }
 }
+function Open-UpdateLock([string]$State) {
+    foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
+        $dir=$p.TrimEnd('\')+'\'
+        Assert-That (!(($state+'\').StartsWith($dir,[StringComparison]::OrdinalIgnoreCase)) -and !($dir.StartsWith($state+'\',[StringComparison]::OrdinalIgnoreCase))) 'State must be separate from the node installation'
+    }
+    $null=[IO.Directory]::CreateDirectory($state)
+    Test-PrivateDirectory $state
+    return [IO.File]::Open((Join-Path $State 'lock'),'OpenOrCreate','ReadWrite','None')
+}
 function Invoke-Update {
     if ($Action -eq 'configure') {
         Assert-That ($DataDir -and $StateDir -and $AppId -and $Creator -and $GenesisHash -and $Mirror) 'Supply DataDir, StateDir, AppId, Creator, GenesisHash and Mirror'
@@ -61,6 +82,7 @@ function Invoke-Update {
         if ($MainnetRecovery) { $cfg.mainnet_recovery=$true }
         if ($Keyring) { $cfg.release_keyring=[IO.Path]::GetFullPath($Keyring); $cfg.require_signature=$true }
     } else { $cfg=Read-JsonFile $Config; Test-DockerDataDirectory $cfg.data_dir }
+    if ($privileged -and $cfg.release_keyring -and [IO.File]::Exists($cfg.release_keyring)) { Assert-TrustedPath $cfg.release_keyring }
     Assert-That ($cfg.adapter -notin 'docker','container') 'unsupported install method: Docker/container'
     Assert-That ($cfg.adapter -ceq 'func' -and $cfg.controller -ceq 'windows' -and $cfg.creator -cmatch '^[A-Z2-7]{58}$' -and (Get-UInt $cfg.app_id) -gt 0 -and [Convert]::FromBase64String($cfg.genesis_hash).Length -eq 32) 'Invalid deployment configuration'
     if ($null -ne $cfg.reti_validator -or $null -ne $cfg.reti_node) { Assert-That ((Get-UInt $cfg.reti_validator) -gt 0 -and (Get-UInt $cfg.reti_node) -in (1..8)) 'Invalid Reti node' }
@@ -99,6 +121,12 @@ function Invoke-Update {
         Invoke-DelegationManagement $Request
         return
     }
+    if ($Action -eq 'booking-request') {
+        Test-Layout
+        . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
+        New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile
+        return
+    }
     if ($Action -eq 'scheduler-preflight') {
         Write-Step 0x1F9F0 'Checking scheduled tools for FUNC / Windows'
         Test-SchedulerTools $cfg -OfferInstall:$terminal
@@ -107,7 +135,11 @@ function Invoke-Update {
         $gate=Get-Decision
         if (!$gate.enrolled.Count -and $Onboard -and $terminal) {
             . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
-            Start-DelegationEnrollment $gate $Config
+            $lock=Open-UpdateLock $cfg.state_dir
+            try {
+                Assert-That (![IO.File]::Exists((Join-Path $cfg.state_dir transaction.json))) 'Apply must recover the interrupted transaction before enrollment'
+                Start-DelegationEnrollment $gate $Config
+            } finally { $lock.Dispose() }
             $gate=Get-Decision
         }
         Assert-That ($gate.enrolled.Count -gt 0) "No live delegation covers the selected node for gate $($cfg.app_id)"
@@ -144,6 +176,7 @@ function Invoke-Update {
         Show-Decision $g
         if (!$g.target) { Write-Result 0x23F8 'No currently authorized release. Leave the node running.' }
         elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { Write-Result 0x2705 'Approved daemon already installed.' }
+        elseif (Test-DeclinedBooking $cfg.state_dir $g.target (Get-BookingDigest $g)) { Write-Result 0x23F8 'Operator rolled back this booking; waiting for fresh authorization' }
         else {
             Write-Result 0x1F4E6 "Target SHA-256  $($g.target)"
             $window=if (Test-BookingWindow $g ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())) { 'open' } else { 'waiting' }
@@ -161,17 +194,11 @@ function Invoke-Update {
         return
     }
     $state=$cfg.state_dir.TrimEnd('\')
-    foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
-        $dir=$p.TrimEnd('\')+'\'
-        Assert-That (!(($state+'\').StartsWith($dir,[StringComparison]::OrdinalIgnoreCase)) -and !($dir.StartsWith($state+'\',[StringComparison]::OrdinalIgnoreCase))) 'State must be separate from the node installation'
-    }
-    $null=[IO.Directory]::CreateDirectory($state)
-    Test-PrivateDirectory $state
     $heartbeatAfterLayout=$false
     $reportBuild=$null
     $reportTarget=''
-    $reportFailure='preparation'
-    $lock=[IO.File]::Open((Join-Path $state 'lock'),'OpenOrCreate','ReadWrite','None')
+    $pollTime=$null; $pollTarget=''; $pollPhase='layout'; $outcome='succeeded'
+    $lock=Open-UpdateLock $state
     try {
         foreach ($f in Get-ChildItem -LiteralPath $cfg.binary_dir -Filter 'nodely-*.part*' -File -Force) {
             if ($f.Name -cmatch '\Anodely-[0-9a-f]{32}\.part(?:\.bak)?\z') { [IO.File]::Delete($f.FullName) }
@@ -182,6 +209,10 @@ function Invoke-Update {
             Write-AtomicJson $marker @{format=1}
         }
         Assert-That ((Read-JsonFile $marker).format -eq 1) 'Unrecognized state'
+        if ($Action -eq 'apply') {
+            $pollTime=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            try { $null=Write-PollStatus running } catch { }
+        }
         if ($Action -eq 'apply' -and $cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and
             [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
             $reportBuild=Get-UpdaterBuild $PSScriptRoot
@@ -194,6 +225,7 @@ function Invoke-Update {
         if (Test-Path -LiteralPath $journal) {
             Assert-That ($Action -eq 'apply') 'Interrupted transaction; use apply for recovery'
             Write-Step 0x1F527 'Recovering the interrupted transaction'
+            $pollPhase='recovery'
             Resume-Transaction (Read-JsonFile $journal) $healthTimeout; return
         }
         $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
@@ -201,11 +233,19 @@ function Invoke-Update {
         Test-Layout
         if ($heartbeatAfterLayout) { Send-DueHeartbeat }
         if ($terminal) { Show-Layout } else { [Console]::Error.WriteLine(("Telemetry: "+(Get-NodelyTelemetry $cfg.data_dir))) }
+        $pollPhase='authorization'
+        $installation=Get-InstallationIdentity
         $gate=Get-Decision
+        $pollTarget=$gate.target
         if ($terminal) { Show-Decision $gate }
         if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }
+        $pollPhase='preparation'
+        $bookingDigest=Get-BookingDigest $gate
+        if (Test-DeclinedBooking $state $gate.target $bookingDigest) {
+            Write-Result 0x23F8 'Operator rolled back this booking; waiting for fresh authorization'; return
+        }
         if ($reportBuild) {
             $reportTarget=$gate.target
             try {
@@ -265,21 +305,28 @@ function Invoke-Update {
         })
         if ($Action -eq 'check') { Remove-Item -LiteralPath $work -Recurse -Force; Write-Result 0x2705 "Verified $($item.version); ready to apply"; return }
         $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        if ($next -gt $now) { Start-Sleep -Seconds ($next-$now+3) }
-        Test-Layout; $fresh=Get-Decision
-        Assert-That ($fresh.binding -ceq $gate.binding -and $fresh.target -ceq $gate.target -and $fresh.version -ceq $gate.version -and $fresh.channel -ceq $gate.channel -and (Get-Sha $binary) -ceq $old) 'Authorization or installation changed during staging'
-        Assert-That ($fresh.receipts -ceq $gate.receipts) 'Booking changed during staging'
+        if ($next -gt $now) { Start-Sleep -Seconds ($next-$now) }
+        Test-Layout
+        $fresh=Wait-StagedBooking $gate
+        Test-Layout
+        Assert-That ((Get-Sha $binary) -ceq $old -and $installation -ceq (Get-InstallationIdentity)) 'Authorization or installation changed during staging'
         if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) { Write-Result 0x1F552 'Outside authorized start window'; return }
-        $tx=@{native=2;config=(Get-Sha $Config);phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
+        $tx=@{native=2;boot=(Get-BootIdentity);installation=$installation;config=(Get-Sha $Config);profile_identity=(Get-ProfileIdentity $Config);booking=$bookingDigest;phase='stopping';names=$names;backup_hashes=$backupHashes;old=$old;previous=$gate.version;previous_channel=$gate.channel;channel=$channel;target=$gate.target;version=$item.version;round=$fresh.localRound}
         Write-Result 0x1F527 "Starting scheduled upgrade at decision round $($fresh.round) (ledger timestamp $($fresh.time))"
-        $reportFailure='apply'
+        $pollPhase='apply'
         Write-AtomicJson $journal $tx
         try {
             $oldId=[int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
             $oldProcess=Get-Process -Id $oldId
+            if (!(Test-BookingWindow $fresh ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))) {
+                Remove-Item -LiteralPath $journal
+                Write-Result 0x1F552 'Outside authorized start window'; return
+            }
             Write-Step 0x23F9 "Stopping PID $oldId via the FUNC service"
             Set-NodeService stop
             Assert-That ($oldProcess.WaitForExit(60000)) 'Previous daemon is still running'
+            Assert-That ($installation -ceq (Get-InstallationIdentity)) 'Installation changed after stop'
+            Assert-StoppedBinaryDirectory
             $tx.phase='swapping'; Write-AtomicJson $journal $tx
             Write-Step 0x1F4E6 "Installing verified $($item.version) via FUNC"
             Install-FileSet $stage $names
@@ -290,9 +337,20 @@ function Invoke-Update {
         Resume-Transaction $tx $healthTimeout
         if ($reportTarget) { $null=Send-UpgradeEvent Succeeded }
     } catch {
-        if ($reportTarget) { $null=Send-UpgradeEvent Failed $reportFailure }
+        $outcome='failed'
         throw
-    } finally { $lock.Dispose() }
+    } finally {
+        if ($pollTime) {
+            try {
+                $record=Write-PollStatus $outcome
+                if ($outcome -eq 'failed' -and $reportBuild) {
+                    $reportTarget=$record.target
+                    $null=Send-UpgradeEvent Failed $record.reason
+                }
+            } catch { }
+        }
+        $lock.Dispose()
+    }
 }
 try {
     if ($Action -eq 'upgrade') { $Action='apply' }
@@ -308,12 +366,19 @@ try {
     Write-Step 0x1F9F0 'Checking the Windows runtime'
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
-    if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview')) {
+    if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview','booking-request')) {
         . (Join-Path $PSScriptRoot 'lib/discovery.ps1')
         $Config=Select-NodeConfig
         if ($Action -eq 'select-node') { $Config; return }
     }
+    if ($privileged -and $Config) { Assert-TrustedPath $Config }
     if ($LogFile) {
+        if ($privileged) {
+            Assert-TrustedPath ([IO.Path]::GetDirectoryName($LogFile))
+            foreach ($path in $LogFile,"$LogFile.1") {
+                if (Test-Path -LiteralPath $path) { Assert-TrustedPath $path }
+            }
+        }
         if ([IO.File]::Exists($LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -Force -LiteralPath $LogFile -Destination "$LogFile.1" }
         $null=Start-Transcript -Append -Path $LogFile
         $transcriptStarted=$true

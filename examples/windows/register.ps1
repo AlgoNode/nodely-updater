@@ -3,16 +3,35 @@
 param(
     [string]$Updater = 'C:\Program Files\Nodely Updater\updater.ps1',
     [string]$Config,
+    [switch]$Refresh,[switch]$Uninstall,
     [switch]$RemoteSigned
 )
 $ErrorActionPreference = 'Stop'
+$trustRoot=[IO.Path]::GetDirectoryName($Updater)
+# Authenticate the ACL checker before executing code from the selected installation.
+$trustText=[IO.File]::ReadAllText((Join-Path $trustRoot 'lib/windows-trust.ps1')).Replace("`r`n","`n")
+$sha=[Security.Cryptography.SHA256]::Create()
+try { $digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($trustText))).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
+if ($digest -cne '9175e0f02ec44a4204ae5235e42742111df5dedd9d4db2aecb0be11f3c64e543') { throw 'Unexpected privileged path checker' }
+. ([ScriptBlock]::Create($trustText))
+$helper=Join-Path $PSScriptRoot 'managed-task.ps1'
+Assert-TrustedPath $helper
+. $helper
+$name='Nodely Algorand Updater'
+if ($Uninstall) {
+    if ($Refresh) { throw 'Choose refresh or uninstall' }
+    $backups=Join-Path $trustRoot 'scheduler-backups'
+    Assert-TrustedPath $trustRoot
+    if ([IO.Directory]::Exists($backups)) { Assert-TrustedPath $backups }
+    Remove-ManagedTask $name $backups
+    return
+}
+Assert-TrustedUpdater $Updater
 if (!$Config) {
     $Config=& $Updater select-node
     if (!$? -or $Config -isnot [string]) { throw 'Node selection failed' }
-    . (Join-Path (Split-Path $Updater) 'lib/windows.ps1')
-    Test-PrivateDirectory (Split-Path $Config)
-    Test-PrivateDirectory $Config
 }
+Assert-TrustedPath $Config
 foreach ($file in @($Updater, $Config)) {
     if (-not [IO.Path]::IsPathRooted($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Expected an existing absolute file path: $file"
@@ -38,5 +57,8 @@ try {
 }
 $action = New-ScheduledTaskAction -Execute $shell -Argument ($policyArg + ('-NoProfile -NonInteractive -File "{0}" apply "{1}" -LogFile "{2}"' -f $Updater,$Config,(Join-Path (Split-Path $Config) 'updater.log')))
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds((Get-Random -Minimum 0 -Maximum 290) + 1) -RepetitionInterval (New-TimeSpan -Minutes 5)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
-Register-ScheduledTask -TaskName 'Nodely Algorand Updater' -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest
+$health=(Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json).health_timeout
+$limit=New-TimeSpan -Seconds ([Math]::Max(2700,2100+[int]$health))
+if ($Refresh) { Update-ManagedTask $name $action $limit; return }
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit $limit
+Register-ScheduledTask -Description $managedTaskDescription -TaskName $name -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest

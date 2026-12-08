@@ -78,7 +78,7 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
-pins = {}
+pins = {"v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4"}
 fixtures = {}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"Updater.{name}.bin").read_bytes()
@@ -91,7 +91,7 @@ outputs[contract / "Updater.arc56.json"] = (out / "Updater.arc56.json").read_byt
 for path, data in ((root / "lib/contract-pins.json", pins),
                    (root / "tests/fixtures/programs.json", fixtures)):
     outputs[path] = (json.dumps(data, indent=2) + "\n").encode()
-registry_pins = {}
+registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46"}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"DelegationRegistry.{name}.bin").read_bytes()
     registry_pins[field] = hashlib.sha256(binary).hexdigest()

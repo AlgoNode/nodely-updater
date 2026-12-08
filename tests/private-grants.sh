@@ -20,7 +20,7 @@ private_grant() (
     local data=$ALGORAND_DATA bin network work tip fee registry_address d txid round index
     [[ -d $lab && $data == "$lab/"* && $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
     bin=${private_goal_dir:-$(dirname "$(type -P goal)")}
-    work="$lab/grants/$kind-$owner-$scope-$delegate"
+    work="${private_grant_dir:-$lab/grants}/$kind-$owner-$scope-$delegate"
     mkdir -p "$work"
     if [[ -f $work/confirmed ]]; then cat "$work/confirmed"; return; fi
     api() {

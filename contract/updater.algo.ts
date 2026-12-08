@@ -55,7 +55,7 @@ export class Updater extends Contract {
     const [approval, exists] = op.AppParams.appApprovalProgram(delegation)
     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
     assert(delegation !== 0 && exists && hasClear &&
-      Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+      Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
       Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     this.delegationRegistry.value = delegation
     this.registry.value = registry
@@ -322,9 +322,15 @@ export class Updater extends Contract {
   @abimethod()
   cancelReti(validator: uint64, node: uint64, expected: bytes<24>, grant: bytes<32>): void {
     const owner = this.retiOwner(validator)
-    const members = this.retiMembers(validator,node,expected)
     const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
-    this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
+    if (owner.equals(Txn.sender.bytes)) {
+      const [permit, exists] = op.Box.get(key)
+      assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
+        permit.slice(256).equals(grant), 'reservation changed')
+    } else {
+      const members = this.retiMembers(validator,node,expected)
+      this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
+    }
     this.cancelBooking(key)
     op.Box.delete(key)
   }
@@ -340,7 +346,19 @@ export class Updater extends Contract {
 
   @abimethod()
   cancel(members: bytes, grants: bytes): void {
-    const key = this.nativeGrants(members,grants,Global.round)
+    let key: bytes
+    if (grants.length === 0) {
+      // The exact member list is committed in the permit box name. Any one
+      // owner can withdraw their node from a reservation after revocation.
+      assert(members.length > 0 && members.length % 32 === 0, 'invalid membership')
+      let ownsMember = false
+      for (const i of urange(members.length / 32)) {
+        if (op.extract(members,i*32,32).equals(Txn.sender.bytes)) ownsMember = true
+      }
+      key = Bytes('n').concat(op.sha256(members))
+      const [, exists] = op.Box.length(key)
+      assert(ownsMember && exists, 'current booking owner required')
+    } else key = this.nativeGrants(members,grants,Global.round)
     this.cancelBooking(key)
     op.Box.delete(key)
     emit('GateCancelled', Txn.sender)

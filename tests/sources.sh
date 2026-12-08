@@ -15,17 +15,19 @@ jq -n --arg url "$url" --arg s "$sum" --arg sig "$sig" \
     '{urls:[$url],sha256:$s,signature:{sha256:$sig,urls:[$url+".sig"]}}' > "$tmp/item"
 check_source_urls "$tmp/item"
 refuse() {
+    local reason=$1; shift
     if ( "$@" ) > "$tmp/refusal" 2>&1; then die "expected a refusal for $1"; fi
+    grep -Fq "$reason" "$tmp/refusal" || { cat "$tmp/refusal" >&2; die "missing refusal: $reason"; }
 }
 for bad in "https://example.invalid/node" "${url/algorand\/go-algorand/other\/go-algorand}" "$url?next=x" \
            "${url/amd64/arm64}" "${url/5.1.1-stable/5.1.1-beta}" "$url/../payload" "${url/github.com/github.com:444}"; do
     jq --arg u "$bad" '.urls+=[$u]' "$tmp/item" > "$tmp/bad"
-    refuse check_source_urls "$tmp/bad"
+    refuse 'outside the local release whitelist' check_source_urls "$tmp/bad"
 done
 jq '.signature.urls=["https://example.invalid/node.sig"]' "$tmp/item" > "$tmp/bad"
-refuse check_source_urls "$tmp/bad"
-refuse source_paths linux-amd64-deb '../other'
-refuse source_paths windows-arm64-func 5.1.1
+refuse 'outside the local release whitelist' check_source_urls "$tmp/bad"
+refuse 'invalid stable version' source_paths linux-amd64-deb '../other'
+refuse 'unsupported platform or invalid local release whitelist' source_paths windows-arm64-func 5.1.1
 source_paths linux-amd64-deb 5.1.1
 
 # Direct channel sources establish provenance even when the digest was preseeded.
@@ -36,7 +38,7 @@ source_paths linux-amd64-deb 5.1.1
     for bad in "${asset/stable/..}" "${asset/stable/./stable}" "${asset/stable/%2e%2e}" \
                "${asset/channel/channel-other}" "${asset/amd64/arm64}" "$asset?x=1" "${asset/.com\//.com.evil.invalid/}"; do
         jq --arg u "$bad" '.urls=[$u]' "$tmp/item" > "$tmp/bad"
-        refuse check_source_urls "$tmp/bad"
+        refuse 'outside the local release whitelist' check_source_urls "$tmp/bad"
     done
     printf channel-bytes > "$tmp/origin"
     digest=$(openssl dgst -sha256 -r "$tmp/origin" | cut -d' ' -f1)
@@ -51,11 +53,11 @@ source_paths linux-amd64-deb 5.1.1
         if [[ $reply == 200 ]]; then cp "$tmp/origin" "$dest"; fi
         printf '%s %s' "$reply" "${cdn}test?token=example"
     }
-    reply=302; refuse official_record
+    reply=302; refuse 'release channel could not verify' official_record
     reply=200; official_record
     reply=503; official_record
     jq --arg s "$(printf '%064d' 0)" '.sha256=$s' "$tmp/channel-item" > "$tmp/item"
-    refuse official_record
+    refuse 'release channel could not verify' official_record
 )
 # The publisher applies the same path rules to new and inherited entries.
 mkdir -p "$tmp/archive/bin"
@@ -76,11 +78,11 @@ publish=("$root/release.sh" "$tmp/node.tar.gz" --platform linux-amd64-archive --
     }
     export -f curl
     "${publish[@]}" --url "$archive_url" > /dev/null
-    refuse "${publish[@]}" --url 'https://other.invalid/binary'
+    refuse 'outside the local release whitelist' "${publish[@]}" --url 'https://other.invalid/binary'
     jq '.artifacts["linux-arm64-archive"]=.artifacts["linux-amd64-archive"]' "$tmp"/catalog/*.json > "$tmp/extended"
-    refuse "${publish[@]}" --url "$archive_url" --extend "$tmp/extended"
+    refuse 'outside the local release whitelist' "${publish[@]}" --url "$archive_url" --extend "$tmp/extended"
     fixture_digest=$(printf '%064d' 0)
-    refuse "${publish[@]}" --url "$archive_url"
+    refuse 'official repository release record' "${publish[@]}" --url "$archive_url"
     grep -Fq 'official repository release record' "$tmp/refusal"
 )
 
@@ -108,7 +110,7 @@ test_hop "${cdn}../other?sig=ok" asset 200 fail
 jq '.cdn+=["https://alternate.invalid/repo/"]' "$tmp/paths" > "$tmp/multiple"; mv "$tmp/multiple" "$tmp/paths"
 test_hop 'https://alternate.invalid/repo/a-b?sig=ok' asset 200 pass
 for mock_status in 403 429; do
-    ( curl() { printf '%s' "$mock_status"; }; refuse official_record; grep -Fq "rate limit (HTTP $mock_status)" "$tmp/refusal" )
+    ( curl() { printf '%s' "$mock_status"; }; refuse "rate limit (HTTP $mock_status)" official_record; grep -Fq "rate limit (HTTP $mock_status)" "$tmp/refusal" )
 done
 
 if [[ ${1:-} == --live ]]; then
@@ -140,7 +142,7 @@ mkdir -p "$state/cache"; echo forged > "$tmp/forged"
 forged=$(openssl dgst -sha256 -r "$tmp/forged" | cut -d' ' -f1)
 cp "$tmp/forged" "$state/cache/$forged"
 jq --arg s "$forged" '.sha256=$s' "$tmp/item" > "$tmp/new"; mv "$tmp/new" "$tmp/item"
-refuse official_record
+refuse 'official repository release record' official_record
 grep -q 'official repository release record' "$tmp/refusal"
 # Even an already present formula must belong to the official tap branch before Brew evaluates it.
 (
@@ -162,7 +164,7 @@ grep -q 'official repository release record' "$tmp/refusal"
         '{formula_sha256:$hash,tap_commit:$commit}' > "$tmp/item"
     # shellcheck disable=SC2329 # called by prepare_brew
     brew() { [[ $1 == --repository ]] || die 'unexpected formula evaluation'; echo "$tmp/tap"; }
-    refuse prepare_brew
+    refuse 'outside the official branch' prepare_brew
     grep -q 'outside the official branch' "$tmp/refusal"
 )
 echo 'Release source checks passed'

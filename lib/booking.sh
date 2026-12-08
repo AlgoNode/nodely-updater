@@ -59,7 +59,7 @@ delegated_candidate() {
     state=$(cat "$tmp/delegated-permit")
     # A previous booking may still name a revoked grant. Installation checks
     # the operator's configured grants. A scheduled poll checks the booked IDs.
-    if [[ ${action:-} == scheduler-preflight ]] && jq -e '(.delegation_grants // []) != []' "$config" >/dev/null; then
+    if [[ ${action:-} == scheduler-preflight || ${action:-} == booking-request ]] && jq -e '(.delegation_grants // []) != []' "$config" >/dev/null; then
         state=''
     fi
     if [[ -n $state ]]; then
@@ -70,7 +70,7 @@ delegated_candidate() {
         else offset=336; fi
         delegate_hex=${state:offset:64}; ids=${state:offset+64}
     else
-        [[ ${action:-} == scheduler-preflight ]] || return 0
+        [[ ${action:-} == scheduler-preflight || ${action:-} == booking-request ]] || return 0
         ids=$(jq -er '(.delegation_grants // []) | select(type=="array" and all(.[];type=="string" and test("^[0-9a-f]{64}\\z"))) | join("")' "$config") || die 'invalid configured delegation grants'
         [[ ${#ids} == $((64*count)) ]] || return 0
         delegate_hex=''

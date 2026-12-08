@@ -24,11 +24,13 @@ export class DelegationRegistry extends BaseContract {
     const d = op.sha512_256(Bytes('Program').concat(program))
     const a = params.slice(0,32)
     const b = params.slice(32,64)
-    const expiry = op.extractUint64(params,72)
-    assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= expiry)
+    const settleBy = op.extractUint64(params,72)
+    assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= settleBy)
     const request = Txn.applicationArgs(5)
-    // kind byte, gate-specific scope hash (or original D for revocation), random nonce.
-    assert(request.length === 65 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
+    // kind byte, gate-specific scope hash (or original D for revocation), random nonce, grant expiry.
+    assert(request.length === 73 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
+    const expiry = op.extractUint64(request,65)
+    assert(settleBy <= expiry && settleBy <= op.extractUint64(Txn.applicationArgs(2),0) + 1200)
     const revoke = op.getByte(request,0)
     assert(revoke <= 1 && !a.equals(Global.zeroAddress.bytes) && !b.equals(Global.zeroAddress.bytes))
     const scope = request.slice(1,33)

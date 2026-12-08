@@ -91,6 +91,7 @@ function Select-NodeConfig {
         try {
             $item=Get-Item -LiteralPath $file
             if ($item.Length -gt 1MB -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ($privileged) { Assert-TrustedPath $file }
             $cfg=Read-JsonFile $file
             if ($cfg.adapter -cne 'func' -or $cfg.controller -cne 'windows' -or !$cfg.app_id) { continue }
         } catch { continue }

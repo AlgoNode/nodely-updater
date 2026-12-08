@@ -4,7 +4,7 @@
 
 // delegation/registry.algo.ts::DelegationRegistry.clearStateProgram() -> uint64:
 main:
-    // delegation/registry.algo.ts:60
+    // delegation/registry.algo.ts:62
     // clearStateProgram(): boolean { return true }
     pushint 1
     return

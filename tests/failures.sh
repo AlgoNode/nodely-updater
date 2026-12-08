@@ -34,9 +34,14 @@ if [[ $# == 0 ]]; then
     for probe in stalled stale catching-up; do
         if bash "$0" "$probe" "$tmp" > "$tmp/result" 2>&1; then die "$probe unexpectedly passed"; fi
         grep -Fq 'https://g.nodely.io' "$tmp/result"
+        case $probe in
+            stalled) reason='last verified fresh round 51';;
+            stale) reason='stale ledger';;
+            catching-up) reason='node stalled or catching up';;
+        esac
+        grep -Fq "$reason" "$tmp/result"
         [[ -f $tmp/$probe/transaction.json ]]
     done
-    grep -Fq 'stalled or catching up' "$tmp/result"
     for probe in restored-stall wrong-build; do
         if bash "$0" "$probe" "$tmp" > "$tmp/result" 2>&1; then die "$probe unexpectedly passed"; fi
         grep -Fq 'node health check failed' "$tmp/result"

@@ -23,6 +23,13 @@ jobs:
           echo 'd4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  node.tar.gz' | sha256sum -c
           tar xzf node.tar.gz bin/goal bin/algod bin/algocfg bin/kmd bin/algokey
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Decode Pera QR codes from both updater clients
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libzbar0
+          python3 tests/payment-qr.py
+      - run: sudo bash tests/privileged-log.sh
+      - run: sudo bash tests/scheduler-lifecycle.sh
       - run: bash tests/check.sh
       - name: Resume delegated enrollment on a private ledger and verify native Falcon bookings
         run: TEST_DELEGATION_WIZARD=1 bash tests/delegation-registry.sh f1
@@ -32,13 +39,47 @@ jobs:
         run: |
           TEST_DELEGATION_FIELDS=1 TEST_DELEGATION_MANAGEMENT=1 bash tests/delegation-registry.sh ed25519
           bash tests/delegation-proof-window.sh
+      - name: Simulate both unsigned booking generators and sign native and Réti groups
+        run: TEST_UNSIGNED_BOOKING=1 bash tests/delegation-registry.sh
       - name: Confirm native F1 contract transactions on a private ledger
         run: bash tests/native-f1.sh
       - name: Exercise stake bookings and registry consent on a private ledger
         run: bash tests/bookings.sh
+      - name: Recheck a reserved window while the latest block catches up
+        run: TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh
+      - name: Retain an operator rollback through two scheduled polls
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          TEST_ROLLBACK_POLLS=1 bash tests/delegation-registry.sh
+      - name: Refund an unsettled long-lived enrollment and revoke from a second node
+        run: |
+          TEST_LONG_REFUND=1 bash tests/delegation-registry.sh
+          TEST_OFFHOST_REVOKE=1 bash tests/delegation-registry.sh
+      - name: Recover an interrupted swap after a disposable virtual machine reboots
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio linux-image-generic
+          kernel=$(ls -v /boot/vmlinuz-*-generic | tail -1)
+          sudo install -m 644 "$kernel" "$RUNNER_TEMP/nodeup-guest-kernel"
+          bash tests/reboot-recovery.sh "$RUNNER_TEMP/nodeup-guest-kernel"
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh and uninstall a managed launch daemon
+        run: sudo bash tests/scheduler-lifecycle.sh
   windows:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: .\tests\windows-logic.ps1
+        run: |
+          $dest=Join-Path $env:ProgramFiles ('NodeUp QA '+[guid]::NewGuid())
+          New-Item -Type Directory -Path $dest | Out-Null
+          try {
+            Copy-Item updater.ps1,lib,tests,examples,contract,release-sources.json -Destination $dest -Recurse
+            $cli=(Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
+            & "$dest/tests/windows-logic.ps1" -DockerCli $cli
+          } finally { Remove-Item -LiteralPath $dest -Recurse -Force }

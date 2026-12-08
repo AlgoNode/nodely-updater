@@ -24,6 +24,19 @@ running_daemon() {
     fi
     return 1
 }
+stop_rebooted_swap() {
+    local reason=$1 boot digest end
+    running_daemon || return 0
+    boot=$(jq -er 'select(.installation and .boot)|.boot' "$journal") || die "$reason"
+    [[ $boot != "$(boot_identity)" ]] || die "$reason"
+    layout
+    digest=$(hash_file "$bin/algod")
+    jq -e --arg h "$digest" '.target==$h or .old==$h' "$journal" >/dev/null || die 'unexpected daemon after reboot'
+    check_backup
+    service_action stop
+    end=$((SECONDS+60))
+    while running_daemon; do ((SECONDS<end)) || die 'rebooted daemon failed to stop'; sleep 1; done
+}
 start_if_needed() {
     if ! running_daemon; then check_binary_users ''; service_action start; fi
 }
@@ -51,7 +64,7 @@ begin_rollback() {
     fi
     work=$state/$source
     [[ -f $work/plan ]] || die "no retained rollback set"
-    jq -e --arg c "$(hash_file "$config")" '.native==2 and .config==$c' "$work/plan" >/dev/null || die "rollback configuration changed"
+    profile_matches_plan "$work/plan" || die "rollback configuration changed"
     if [[ $source == work ]]; then
         jq -e --slurpfile plan "$work/plan" 'del(.phase)==$plan[0]' "$journal" >/dev/null || die "rollback plan differs from journal"
     fi
@@ -60,7 +73,7 @@ begin_rollback() {
     recorded=$(jq -r '.installation // ""' "$work/plan")
     [[ -z $recorded || $(installation_id) == "$recorded" ]] || die "installation directory changed since upgrade"
     check_backup
-    jq --arg source "$source" '.phase="rollback-stopping" | .rollback_source=$source' "$work/plan" > "$journal.new"
+    jq --arg source "$source" --arg boot "$(boot_identity)" '.boot=$boot | .phase="rollback-stopping" | .rollback_source=$source' "$work/plan" > "$journal.new"
     sync; mv -f "$journal.new" "$journal"; sync
     recover
 }
@@ -82,7 +95,7 @@ resume_rollback() {
         rollback_phase rollback-swapping; p=rollback-swapping
     fi
     if [[ $p == rollback-swapping ]]; then
-        if running_daemon; then die "node restarted during interrupted rollback"; fi
+        stop_rebooted_swap "node restarted during interrupted rollback"
         check_binary_users ''
         if [[ ${terminal:-false} == true ]]; then terminal_line '⏪' 'Restoring the verified backup'; fi
         swap_files backup
@@ -94,6 +107,13 @@ resume_rollback() {
     [[ $(hash_file "$bin/algod") == "$oldsum" ]] || die "restored daemon differs"
     start_if_needed
     health "$oldsum" "$(jq -er .previous "$journal")" "$(jq -er .round "$journal")" stopping
+    local rejected booking
+    rejected=$(jq -er .target "$journal"); hex64 "$rejected" || die "invalid rollback target"
+    booking=$(jq -er '.booking // "legacy"' "$journal")
+    [[ $booking == legacy ]] || hex64 "$booking" || die "invalid rollback booking"
+    mkdir -p "$state/declined"
+    printf '%s\n' "$booking" > "$state/declined/$rejected.new"
+    sync; mv -f "$state/declined/$rejected.new" "$state/declined/$rejected"; sync
     rm -f "$journal"; sync; rm -rf "$work"
     log "Previous installation restored"
 }
@@ -130,16 +150,15 @@ health() {
     die "node health check failed; journal retained"
 }
 recover() {
-    local p wanted build baseline h pv status current cfgsum
-    cfgsum=$(hash_file "$config")
-    jq -e --arg h "$cfgsum" '.native==2 and .config==$h' "$journal" >/dev/null || die "pre-whitelist transaction or configuration changed; inspect journal"
+    local p wanted build baseline h pv status current
+    profile_matches_plan "$journal" || die "pre-whitelist transaction or configuration changed; inspect journal"
     local recorded
     recorded=$(jq -r '.installation // ""' "$journal")
     [[ -z $recorded || $(installation_id) == "$recorded" ]] || die "installation directory changed since transaction"
     p=$(jq -er .phase "$journal"); baseline=$(jq -er .round "$journal")
     if [[ $p == rollback-* ]]; then resume_rollback "$p"; return; fi
     if [[ $p == swapping ]]; then
-        if running_daemon; then die "node restarted during interrupted swap; inspect journal"; fi
+        stop_rebooted_swap "node restarted during interrupted swap; inspect journal"
         check_binary_users ''
         swap_files backup; phase stopping; p=stopping
     fi

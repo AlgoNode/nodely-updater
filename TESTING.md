@@ -16,9 +16,25 @@ The delegated onboarding record identifies the host, signing scheme, wallet inte
 
 The network fixtures preseed the exact manifest, archive and package signatures in the content-addressed cache. The private ledger also approves a manifest containing an unlisted URL while the official package is cached. The poll must refuse it without restarting the node or creating a journal. The fixtures need HTTPS access to the official release API for the initial provenance check. The Linux service fixtures exercise the node lifecycle independently of the FUNC graphical UI.
 
+Run `TEST_LONG_REFUND=1 bash tests/delegation-registry.sh` to fund an enrollment with a 50,000-round grant lifetime, miss the payment proof horizon and refund at the first permitted round. Run `TEST_OFFHOST_REVOKE=1 bash tests/delegation-registry.sh` for revocation from the second node of a private consensus network.
+
+## December 8 recovery and scheduler results
+
+| Test | Observed result |
+|---|---|
+| Payment QR and contract refusals | ZBar decoded the exact destination and amount from both encoders for four amounts. The booking, registry and native Falcon suites identify the rejecting AVM instruction using the compiler's source map. |
+| Operator rollback | On a private AVM 13 ledger, the operator renewed a grant and restored a retained 5.1.1 fixture with a distinct executable digest. Two systemd timer activations kept the same digest and PID. A fresh booking allowed another attempt. Run `TEST_ROLLBACK_POLLS=1 bash tests/delegation-registry.sh` with a systemd user manager. |
+| Reboot during an archive swap | A QEMU guest persisted the swapping journal and rebooted. On the second boot, the target daemon started before the updater. Recovery checked its identity, restored the old digest, observed ledger progress and cleared the journal. Run `bash tests/reboot-recovery.sh /path/to/guest-kernel` on Linux. |
+| Windows 11, PowerShell 5.1 | A replaced NTFS directory and a lingering process in the binary directory each prevented restoration. A real Windows Docker CLI targeting an unavailable local engine reproduced the original terminating error and passed with the fix. |
+| Scheduler refresh and removal | A real systemd timer with an isolated unit name retained an operator edit when adopting a legacy service. The new timeout was 11,100 seconds. Removal exported the edited service. On Windows, Task Scheduler retained the native task's trigger and priority and exported both WSL task definitions on removal. The WSL task test used a disposable distribution name and exercised scheduling only. |
+
+The launchd dictionary merge passed local tests for custom values, deletions and conflicting program arguments. Running the new registrar lifecycle on macOS remains pending. The `macos-15` workflow runs it on a disposable host.
+
 ## Local checks
 
 Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerShell, TEAL compilation and the loopback configure fixture).
+
+Run `TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh` with Algorand 5.1.1 tools and PowerShell on PATH. The fixture reserves a five-minute window for a 6% validator and captures a block one second before its start. With the host clock three seconds inside the window, both clients wait and read the next private-ledger snapshot. They authorize the original booking when the block reaches the start and refuse a booking that expired or whose grant the owner revoked during the wait.
 
 The configure fixture also runs the CLI in a pseudo-terminal. It checks the missing-`jq` refusal, the sequence of preflight messages, JSON and selected-path output, and plain scheduler logs. A dry apply must preserve the fixture PID and leave its state directory absent. On Windows, `tests/windows-logic.ps1` runs native PowerShell with `apply -Dry` against a profile with no daemon PID and verifies that the refusal creates no updater state.
 
@@ -151,7 +167,7 @@ On the same Windows 11 PC, the dedicated FUNC service started GalaxyPay 5.0.4 on
 
 After gate cancellation, a 5.1.1 → 5.0.5 rollback restored the exact 5.0.5 executable. The service stopped because 5.1.1 had migrated the participation registry to schema 2 and 5.0.5 supports only schema 1. The updater retained the rollback journal in `rollback-starting`.
 
-The key-rotation regression used three real OpenPGP keys and a simulated publisher response. It verified a new signer with a missing configured keyring, reused the cached signer offline, and rejected an unrelated signer and altered package bytes. A separate live test on the same PC used Cygwin package tools and fetched Algorand’s published keys over HTTPS. Both official 5.1.1 package signatures verified from a cold key cache. The RPM embedded signature initially reported `NOKEY` and verified after importing its signer into a disposable RPM database. An RPM transaction preflight also passed with fixture dependency records and the Cygwin OS check disabled. The empty-database preflight separately rejected the unmet Linux dependencies. To repeat the live RPM signature checks, run `bash tests/key-rotation.sh --rpm PACKAGE SIGNATURE` with the published files. The test uses a disposable database. [Key rotation test](tests/key-rotation.sh) · [Run evidence](tests/results/windows-x64-2026-12-04.txt)
+The key-rotation regression uses real OpenPGP signatures and a simulated publisher response. It covers operator-authorized key rotation, refusal of a missing keyring or a different signer, vendor-key rotation with no pin, and offline verification. Run `bash tests/key-rotation.sh --embedded` with `rpmbuild` and `rpmsign` to exercise a signed RPM against isolated RPM databases. A separate live test on the same PC used Cygwin package tools and fetched Algorand’s published keys over HTTPS. Both official 5.1.1 package signatures verified from a cold key cache. The RPM embedded signature initially reported `NOKEY` and verified after importing its signer into a disposable RPM database. An RPM transaction preflight also passed with fixture dependency records and the Cygwin OS check disabled. The empty-database preflight separately rejected the unmet Linux dependencies. To repeat the live RPM signature checks, run `bash tests/key-rotation.sh --rpm PACKAGE SIGNATURE` with the published files. The test uses a disposable database. [Key rotation test](tests/key-rotation.sh) · [Run evidence](tests/results/windows-x64-2026-12-04.txt)
 
 ### WSL2 on the Windows 11 x64 host
 

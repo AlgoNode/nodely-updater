@@ -51,8 +51,9 @@ call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goa
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ"; done
 approval=$(approval_arg "$target"); consent=$(consent_arg)
 deny() {
+    local reason=$1; shift
     if "$@" > "$lab/deny" 2>&1; then echo "Unexpected acceptance: $*" >&2; exit 1; fi
-    grep -Eq 'logic eval error' "$lab/deny" || { cat "$lab/deny" >&2; exit 1; }
+    python3 "$root/tests/avm-refusal.py" "$lab/deny" "$reason" "$app=$root/contract/approval.teal" "$delegation=$root/contract/delegation/approval.teal"
 }
 permit() {
     local key members
@@ -65,7 +66,7 @@ permit() {
 book "$tiny" 0
 read -r start end weight <<< "$(permit "$tiny")"
 ((start>0 && end==0 && weight<=10000))
-deny book "$rest" 0
+deny 'node exceeds hourly capacity' book "$rest" 0
 ts=$(api /v2/status | jq -r '."last-round"')
 ts=$(api "/v2/blocks/$ts?header-only=true&format=json" | jq -r .block.ts)
 hour=$(( (ts/3600+2)*3600 ))
@@ -75,10 +76,10 @@ read -r start end weight <<< "$(permit "$one")"
 book "$ten" "$((hour+25200))"
 read -r start end weight <<< "$(permit "$ten")"
 ((end==start+300 && weight==100000))
-deny book "$two" "$((hour+25200))"
+deny 'requested hour full' book "$two" "$((hour+25200))"
 echo "PASS $HOSTNAME: exactly 1% takes small path, exactly 10% fits and consumes a full hour"
-deny book "$large" "$((hour+1))"
-deny book "$large" "$((hour+86400))"
+deny 'hour outside calendar' book "$large" "$((hour+1))"
+deny 'hour outside calendar' book "$large" "$((hour+86400))"
 book "$large" "$hour"
 read -r a end weight <<< "$(permit "$large")"
 ((a/3600==hour/3600 && end==a+300 && weight>=60058 && weight<=60063))
@@ -87,7 +88,7 @@ first_target=$targ; first_approval=$approval
 second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 2 --arg "\"$second\"" --arg "$targ"; done
 targ="\"$second\""; approval=$(approval_arg "$second")
-deny book "$medium" "$hour"
+deny 'requested hour full' book "$medium" "$hour"
 targ=$first_target; approval=$first_approval
 book "$two" "$hour"
 read -r b end weight <<< "$(permit "$two")"
@@ -102,7 +103,7 @@ read -r c end weight <<< "$(permit "$medium")"
 echo "PASS $HOSTNAME: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation"
 # A second native participant must delegate the exact account set to the signer.
 skip_owner=$tiny
-deny book_members 0 "$large" "$tiny"
+deny 'record.length === 105' book_members 0 "$large" "$tiny"
 skip_owner=''
 book_members 0 "$large" "$tiny"
 read -r start end weight <<< "$(permit "$large" "$tiny")"
@@ -124,8 +125,8 @@ reti() {
         --arg "$(json_bytes "$(delegation_key "$reti_grant")")" --arg 0 "${res[@]}" --fee 100000 --out "$lab/book" || return 1
     send_booking "$sender" "$((2500+400*(17+288)))"
 }
-deny reti "$medium" 1
-deny reti "$delegate" 2
+deny 'invalid delegation' reti "$medium" 1
+deny 'assignment changed' reti "$delegate" 2
 reti "$delegate" 1
 # Read the real receipt with the production decoder and a scoped participation inventory.
 source "$root/lib/booking.sh"
@@ -150,15 +151,23 @@ check_view() {
 check_view; [[ -s $tmp/gates ]]
 assign "$two" "$registry"
 check_view; [[ ! -s $tmp/gates ]]
-deny reti "$delegate" 1
+deny 'invalid delegation' reti "$delegate" 1
 reti_grant=$(private_grant "$two" "$delegate" "$reti_scope")
 reti "$delegate" 1
 assign "$two" 0
 check_view; [[ ! -s $tmp/gates ]]
-deny reti "$delegate" 1
+deny 'assignment changed' reti "$delegate" 1
 assign "$two" "$registry"
-goal app method --from "$delegate" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' \
-    --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$reti_grant")")" "${res[@]}" --fee 100000 >/dev/null
+reti_cancel() {
+    goal app method --from "$1" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' \
+        --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$reti_grant")")" "${res[@]}" --fee 100000
+}
+reti_cancel "$delegate" >/dev/null
+reti "$delegate" 1
+private_grant "$two" "$two" "$(delegation_key "$reti_grant")" '' 1 >/dev/null
+deny 'record.length === 105' reti_cancel "$delegate"
+deny 'record.length === 105' reti_cancel "$medium"
+reti_cancel "$two" >/dev/null
 echo "PASS $HOSTNAME: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation"
 # Optional full pool registration takes a protocol balance lookback of private rounds.
 if [[ ${NODEUP_TEST_RETI_POOL:-0} == 1 ]]; then
@@ -177,11 +186,11 @@ advance_to() {
 future=$(( ( $(timestamp)/3600 + 3 )*3600 ))
 book "$large" "$future"
 read -r start end weight <<< "$(permit "$large")"
-deny goal app optin --app-id "$app" --from "$large"
-deny book "$medium" "$future"
+deny 'txn OnCompletion ! assert' goal app optin --app-id "$app" --from "$large"
+deny 'requested hour full' book "$medium" "$future"
 advance_to "$((start+1))"
 cancel "$large"
-deny book "$medium" "$future"
+deny 'requested hour full' book "$medium" "$future"
 book "$medium" 0
 read -r next end weight <<< "$(permit "$medium")"
 ((next/3600==future/3600+1))
@@ -190,4 +199,34 @@ book "$medium" "$((future+25*3600))"
 read -r next end weight <<< "$(permit "$medium")"
 ((next/3600==future/3600+25))
 echo "PASS $HOSTNAME: unrelated application calls preserve charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours"
+# Revoke after booking, before the start. Only an owner can release the
+# capacity. The original grant remains revoked when another scope books it.
+owner_cancel() {
+    local signer=$1 member=$2
+    prepare_native "$member"
+    goal app method --from "$signer" --app-id "$app" --method 'cancel(byte[],byte[])void' \
+        --arg "$(json_bytes "$members_hex")" --arg '""' "${refs[@]}" --fee 100000
+}
+future=$(( ( $(timestamp)/3600 + 2 )*3600 ))
+book "$large" "$future"
+deny 'requested hour full' book "$medium" "$future"
+# prepare_native resets node_key from the given member, independent of the last call.
+prepare_native "$large"
+large_grant=$(delegation_address "$grants_hex")
+private_grant "$large" "$large" "$(delegation_key "$large_grant")" '' 1 >/dev/null
+deny 'record.length === 105' cancel "$large"
+deny 'current booking owner required' owner_cancel "$delegate" "$large"
+owner_cancel "$large" "$large" >/dev/null
+deny 'record.length === 105' book "$large" "$future"
+book "$medium" "$future"
+read -r start end weight <<< "$(permit "$medium")"
+((start/3600==future/3600))
+prepare_native "$medium"
+medium_grant=$(delegation_address "$grants_hex")
+private_grant "$medium" "$medium" "$(delegation_key "$medium_grant")" '' 1 >/dev/null
+advance_to "$((start+1))"
+owner_cancel "$medium" "$medium" >/dev/null
+# Exactly 10% cannot fit once the opened window's 5% remains charged.
+deny 'requested hour full' book "$ten" "$future"
+echo 'PASS owner cancellation reclaimed a future reservation while the delegate stayed revoked, and preserved the charge after opening'
 printf 'Maximum confirmed inner transactions across these booking cases: %s\n' "$(sort -nr "$lab/inner-counts" | head -1)"

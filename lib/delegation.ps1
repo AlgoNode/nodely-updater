@@ -37,6 +37,17 @@ function Get-EnrollmentBox([uint64]$App,[string]$Hex) {
     Assert-That ($box.name -ceq $encoded -and $box.value -is [string]) 'Unexpected registry box'
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
+function Get-SettlementDeadline($Request) {
+    if ($Request.version -eq 2) {
+        $deadline=Get-UInt $Request.settle_by
+        $first=Get-UInt $Request.start
+        Assert-That ($first -gt 0 -and $deadline -gt $first -and
+            $deadline -eq [Math]::Min([long]$Request.expiry,[long]$first+1200)) 'Invalid settlement deadline'
+        return $deadline
+    }
+    Assert-That ($null -eq $Request.settle_by) 'Unexpected legacy settlement deadline'
+    return Get-UInt $Request.expiry
+}
 function Get-EscrowProgram($Request,[string]$Work) {
     $scope=$Request.scope
     $nonce=$Request.nonce
@@ -45,9 +56,12 @@ function Get-EscrowProgram($Request,[string]$Work) {
     $expiry=Get-UInt $Request.expiry
     Assert-That ($registry -gt 0 -and $expiry -gt 0 -and ($Request.kind -eq 0 -or $Request.owner -ceq $Request.delegate)) 'Invalid delegation terms'
     $requestHex=('{0:x2}' -f [int]$Request.kind)+$scope+$nonce
+    Assert-That ($Request.version -in 1,2) 'Unknown request version'
+    $deadline=Get-SettlementDeadline $Request
+    if ($Request.version -eq 2) { $requestHex+=('{0:x16}' -f $expiry) }
     $network=ConvertTo-Hex ([Convert]::FromBase64String($Request.genesis))
     Assert-That ($network.Length -eq 64) 'Invalid genesis hash'
-    $params=(Get-AddressHex $Request.owner)+(Get-AddressHex $Request.delegate)+('{0:x16}{1:x16}' -f $registry,$expiry)+(Get-EnrollmentDigest ($network+$requestHex))
+    $params=(Get-AddressHex $Request.owner)+(Get-AddressHex $Request.delegate)+('{0:x16}{1:x16}' -f $registry,$deadline)+(Get-EnrollmentDigest ($network+$requestHex))
     $template=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../contract/delegation/escrow.teal'))
     $program=$template.Replace('TMPL_GRANT',$params)
     $source=Join-Path $Work 'escrow.teal'
@@ -67,6 +81,7 @@ function New-EnrollmentRequest($Terms,[string]$Path,[string]$Work) {
     Test-EnrollmentAddress $Terms.owner $Work
     Test-EnrollmentAddress $Terms.delegate $Work
     if (![IO.File]::Exists($Path)) {
+        if ($Terms.version -eq 2) { $Terms.settle_by=[Math]::Min([long]$Terms.expiry,[long]$Terms.start+1200) }
         $generator=[Security.Cryptography.RandomNumberGenerator]::Create()
         try {
             for ($n=0;$n -lt 128;$n++) {
@@ -103,7 +118,7 @@ function Test-FundingPayment($Tx,$Request) {
 function Submit-Enrollment($Request,[string]$Work,$Block,[int]$Index,[string]$Txid,[uint64]$Tip,[string]$AppAddress) {
     $round=Get-UInt $Block.rnd
     $first=$Tip+1
-    $last=[Math]::Min([long]($first+12),[Math]::Min([long]($round+1001),[long]$Request.expiry))
+    $last=[Math]::Min([long]($first+12),[Math]::Min([long]($round+1001),[long](Get-SettlementDeadline $Request)))
     Assert-That ($round -lt $first -and $first -le $last) 'Payment proof or grant has expired'
     $entry=$Block.txns[$Index]
     $tx=$entry.txn
@@ -135,6 +150,7 @@ function Submit-Enrollment($Request,[string]$Work,$Block,[int]$Index,[string]$Tx
 }
 function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
     $cursor=Get-UInt $Request.start
+    $deadline=Get-SettlementDeadline $Request
     while ($true) {
         $tip=Get-UInt (Get-AlgodJson '/v2/status').'last-round'
         $record=Get-EnrollmentBox $Request.registry (Get-AddressHex $Request.escrow)
@@ -143,7 +159,7 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
             Assert-That ($Request.kind -eq 0 -and $record.Length -eq 210 -and $record.EndsWith('01') -and $tip -le $Request.expiry) 'Delegation is consumed, revoked or expired'
             return
         }
-        Assert-That ($tip -lt $Request.expiry) "Grant expired. Refund destination is $($Request.owner)"
+        Assert-That ($tip -lt $deadline) "Settlement window ended. Refund to $($Request.owner) after round $deadline using the saved request."
         if ($cursor+1000 -lt $tip) { $cursor=$tip-1000 }
         $account=Get-AlgodJson "/v2/accounts/$($Request.escrow)?exclude=all"
         Assert-That ($account.address -ceq $Request.escrow) 'Unexpected escrow account'
@@ -165,7 +181,7 @@ function Wait-Enrollment($Request,[string]$Work,[string]$AppAddress) {
             $cursor++
         }
         if ($balance -gt 0 -and $cursor -gt $tip -and $balanceRound -le $tip) {
-            throw "Funded escrow has no matching payment in the proof window. Keep the request for refund to $($Request.owner) after round $($Request.expiry)."
+            throw "Funded escrow has no matching payment in the proof window. Keep the request for refund to $($Request.owner) after round $deadline."
         }
         Start-Sleep -Seconds 2
     }
@@ -240,6 +256,8 @@ function Get-EnrollmentScope($Gate,[uint64]$Reti,[string]$Work) {
 }
 function Show-DelegationPayment($Request) {
     Write-Host "Required Pera sender and refund address (A)`n$($Request.owner)"
+    $deadline=Get-SettlementDeadline $Request
+    Write-Host "Last settlement round: $deadline. First refund round: $($deadline+1)."
     $rows=@(Get-PaymentQr "perawallet://$($Request.escrow)?amount=$($Request.amount)")
     $glyphs=@(' ',[char]0x2584,[char]0x2580,[char]0x2588)
     for ($y=0;$y -lt $rows.Count;$y+=2) {
@@ -266,14 +284,14 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
     try {
         $appInfo=Get-AlgodJson "/v2/applications/$($cfg.app_id)"
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
-        Assert-That ($appInfo.params.creator -ceq $cfg.creator -and (Get-ProgramDigest $appInfo.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $appInfo.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized upgrade gate'
+        Assert-That ($appInfo.params.creator -ceq $cfg.creator -and (Get-PinnedProgramVersion $appInfo.params $pins) -gt 0) 'Unrecognized upgrade gate'
         $globals=Get-StateMap $appInfo.params.'global-state'
         $registry=Get-UInt $globals['ZGVsZWdhdGlvbg=='].uint
         $reti=Get-UInt $globals['cmVnaXN0cnk='].uint
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $registryInfo=Get-AlgodJson "/v2/applications/$registry"
-        Assert-That ($registryInfo.id -eq $registry -and (Get-ProgramDigest $registryInfo.params.'approval-program') -ceq $pins.'approval-program' -and
-            (Get-ProgramDigest $registryInfo.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized delegation registry'
+        $format=Get-PinnedProgramVersion $registryInfo.params $pins
+        Assert-That ($registryInfo.id -eq $registry -and $format -gt 0) 'Unrecognized delegation registry'
         $appAddress=Get-EnrollmentAppAddress $registry
         Write-Host "Participation keys on $($cfg.data_dir) at round $($Gate.round)"
         foreach ($k in (Get-AlgodJson '/v2/participation')) {
@@ -309,7 +327,7 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         $ids=@()
         foreach ($owner in $scope.subjects) {
             $path="$configPath.delegation-$(Get-EnrollmentDigest ($scope.scope+(Get-AddressHex $owner))).json"
-            $terms=@{version=1;kind=0;scope=$scope.scope;owner=$owner;delegate=$delegate;genesis=$cfg.genesis_hash;registry=$registry;expiry=$expiry;amount=$amount;min_fee=$fee;start=$Gate.round}
+            $terms=@{version=$format;kind=0;scope=$scope.scope;owner=$owner;delegate=$delegate;genesis=$cfg.genesis_hash;registry=$registry;expiry=$expiry;amount=$amount;min_fee=$fee;start=$Gate.round}
             $req=New-EnrollmentRequest $terms $path $work
             $id=Get-AddressHex $req.escrow
             if (!(Get-EnrollmentBox $registry $id)) {
@@ -321,6 +339,7 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
                 $account=Get-AlgodJson "/v2/accounts/$($req.escrow)?exclude=all"
                 Assert-That ($account.address -ceq $req.escrow) 'Unexpected escrow account'
                 if ((Get-UInt $account.amount) -eq 0) {
+                    Assert-That ((Get-SyncedRound)+1 -lt (Get-SettlementDeadline $req)) 'Insufficient rounds to fund and settle. Preserve the request and start a fresh enrollment.'
                     Write-Host "Saved $path. Fund this request once."
                     Show-DelegationPayment $req
                 } else { Write-Host 'Escrow already funded. Checking the confirmed payment.' }
@@ -332,6 +351,14 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         if ($scope.validator) {
             Add-Member -InputObject $cfg -NotePropertyName reti_validator -NotePropertyValue $scope.validator -Force
             Add-Member -InputObject $cfg -NotePropertyName reti_node -NotePropertyValue $scope.node -Force
+        }
+        $retained=Join-Path (Join-Path $cfg.state_dir previous) installed.json
+        if ([IO.File]::Exists($retained)) {
+            $plan=Read-JsonFile $retained
+            if (!$plan.profile_identity -and (Test-PlanProfile $plan $configPath)) {
+                Add-Member -InputObject $plan -NotePropertyName profile_identity -NotePropertyValue (Get-ProfileIdentity $configPath) -Force
+                Write-AtomicJson $retained $plan
+            }
         }
         Write-AtomicJson $configPath $cfg
     } finally { [IO.Directory]::Delete($work,$true) }
@@ -345,7 +372,7 @@ function Invoke-DelegationManagement([string]$Path) {
         $round=Get-SyncedRound
         $terms=Get-AlgodJson '/v2/transactions/params'
         $fee=Get-UInt $terms.'min-fee'
-        Assert-That ($req.version -eq 1 -and $req.genesis -ceq $cfg.genesis_hash -and $req.genesis -ceq $terms.'genesis-hash' -and
+        Assert-That ($req.version -in 1,2 -and $req.genesis -ceq $cfg.genesis_hash -and $req.genesis -ceq $terms.'genesis-hash' -and
             $fee -gt 0 -and $fee -le 1000000) 'Unexpected request version, network or fee'
         Test-EnrollmentAddress $req.owner $work
         Test-EnrollmentAddress $req.delegate $work
@@ -353,7 +380,8 @@ function Invoke-DelegationManagement([string]$Path) {
         Assert-That ($program -and $req.escrow -ceq $program.escrow) 'Cannot reconstruct saved escrow'
         $expiry=Get-UInt $req.expiry
         if ($Action -eq 'refund-delegation') {
-            Assert-That ($round -ge $expiry) "Escrow refundable after round $expiry"
+            $deadline=Get-SettlementDeadline $req
+            Assert-That ($round -ge $deadline) "Escrow refundable after round $deadline"
             $account=Get-AlgodJson "/v2/accounts/$($req.escrow)?exclude=all"
             Assert-That ($account.address -ceq $req.escrow) 'Unexpected escrow account'
             if ((Get-UInt $account.amount) -eq 0) { Write-Host "Escrow $($req.escrow) has zero balance."; return }
@@ -368,8 +396,8 @@ function Invoke-DelegationManagement([string]$Path) {
         $registry=Get-UInt $req.registry
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $info=Get-AlgodJson "/v2/applications/$registry"
-        Assert-That ($info.id -eq $registry -and (Get-ProgramDigest $info.params.'approval-program') -ceq $pins.'approval-program' -and
-            (Get-ProgramDigest $info.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized registry'
+        $format=Get-PinnedProgramVersion $info.params $pins
+        Assert-That ($info.id -eq $registry -and $format -gt 0) 'Unrecognized registry'
         $id=Get-AddressHex $req.escrow
         $record=Get-EnrollmentBox $registry $id
         $prefix=(Get-AddressHex $req.owner)+(Get-AddressHex $req.delegate)+$req.scope+('{0:x16}' -f $expiry)
@@ -379,13 +407,76 @@ function Invoke-DelegationManagement([string]$Path) {
         $amount=115700+16*$fee
         Assert-That ((Read-Host "Revoke grant $($req.escrow) from $($req.owner) to $($req.delegate) for $amount microAlgos. Type yes to continue") -ceq 'yes') 'Revocation cancelled'
         $saved=Join-Path ([IO.Path]::GetDirectoryName($path)) "revoke-$id.json"
-        $revoke=New-EnrollmentRequest @{version=1;kind=1;owner=$req.owner;delegate=$req.owner;scope=$id;genesis=$req.genesis;
+        $revoke=New-EnrollmentRequest @{version=$format;kind=1;owner=$req.owner;delegate=$req.owner;scope=$id;genesis=$req.genesis;
             registry=$registry;expiry=$expiry;min_fee=$fee;amount=$amount;start=$round} $saved $work
         $account=Get-AlgodJson "/v2/accounts/$($revoke.escrow)?exclude=all"
         Assert-That ($account.address -ceq $revoke.escrow) 'Unexpected revocation escrow account'
         Write-Host "Saved revocation request $saved"
-        if ((Get-UInt $account.amount) -eq 0) { Show-DelegationPayment $revoke }
+        if ((Get-UInt $account.amount) -eq 0) {
+            Assert-That ((Get-SyncedRound)+1 -lt (Get-SettlementDeadline $revoke)) 'Insufficient rounds to fund and settle. Preserve the revocation request.'
+            Show-DelegationPayment $revoke
+        }
         Wait-Enrollment $revoke $work (Get-EnrollmentAppAddress $registry)
         Write-Host "Revoked grant $($req.escrow)."
+    } finally { [IO.Directory]::Delete($work,$true) }
+}
+
+function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,[string]$Output) {
+    Assert-That ($Target -cmatch '\A[0-9a-f]{64}\z' -and $Hour%3600 -eq 0) 'Supply a digest and aligned UTC hour'
+    Assert-That ([IO.Path]::IsPathRooted($Output) -and !(Test-Path -LiteralPath $Output)) 'Supply a new absolute output path'
+    Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
+    $terms=$Gate.bookingTerms
+    Assert-That ($Until -gt $Gate.round -and $Until -le $Gate.round+60000 -and $terms.cycle%2 -eq 0) 'Gate paused or booking expiry outside the next 60000 rounds'
+    $parent=[IO.Path]::GetDirectoryName($Output)
+    if ($privileged) { Assert-TrustedPath $parent }
+    $work=Join-Path $parent ('.nodeup-booking-'+[guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($work)
+    try {
+        function Encode([string]$Hex) { return 'b64:'+ [Convert]::ToBase64String((ConvertFrom-Hex $Hex)) }
+        $parts=$Gate.enrolled[0] -split ' '
+        $delegate=Get-EnrollmentAddress $parts[1] $work
+        $summary=$parts[2]; $grants=''
+        $binding=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
+        Assert-That (!$Gate.retry -and $binding.Length -eq 128) 'Target has no current release approval or the round changed'
+        $refs=@('--access','--foreign-app',"$($terms.registry)")
+        Write-Output "Gate $($cfg.app_id), delegate $delegate, SHA-256 $Target, expiry round $Until, requested UTC hour $Hour (0 = earliest)"
+        foreach ($account in $Gate.matchingAccounts) { "Participation account $account"; $refs+=@('--app-account',$account) }
+        for ($i=0;$i -lt $summary.Length;$i+=274) {
+            $id=$summary.Substring($i,64); $record=$summary.Substring($i+64,210)
+            Assert-That ($Until -le [Convert]::ToUInt64($record.Substring(192,16),16)) 'Booking would outlive a delegation grant'
+            "Owner $(Get-EnrollmentAddress $record.Substring(0,64) $work), grant $(Get-EnrollmentAddress $id $work)"
+            $grants+=$id; $refs+=@('--box',"$($terms.registry),$(Encode $id)")
+        }
+        $values=@((Encode $Target),(Encode $binding.Substring(0,64)),("b64:"+$terms.consent),"int:$Until")
+        if ($cfg.reti_validator) {
+            $selector='b64:JO/XaQ=='; $bytes=288
+            $values+=@("int:$($cfg.reti_validator)","int:$($cfg.reti_node)",(Encode $terms.slots),(Encode $grants))
+            $refs+=@('--foreign-app',"$($terms.reti)",'--box',"$($terms.reti),$(Encode ('76'+('{0:x16}' -f [uint64]$cfg.reti_validator)))")
+            "Reti validator $($cfg.reti_validator), node $($cfg.reti_node), pool slots $($terms.slots)"
+        } else {
+            $selector='b64:Su4REw=='; $bytes=200+$grants.Length/2
+            foreach ($value in $terms.members,$grants) { $values+=Encode (('{0:x4}' -f [int]($value.Length/2))+$value) }
+        }
+        $values+="int:$Hour"
+        foreach ($key in ('74'+$Target),$terms.key,('62'+$terms.key)) { $refs+=@('--box',(Encode $key)) }
+        $refs+=@('--box','str:calendar')
+        $deposit=if ($terms.exists) { 0 } else { 2500+400*($terms.key.Length/2+$bytes) }
+        $network=Get-AlgodJson '/v2/transactions/params'
+        $fee=Get-UInt $network.'min-fee'
+        Assert-That ($network.'genesis-hash' -ceq $cfg.genesis_hash -and $fee -gt 0 -and $fee -le 1000000) 'Invalid network fee'
+        $escrow=Get-EnrollmentAppAddress $cfg.app_id
+        "Permit deposit $deposit microAlgos to $escrow, application call fee $(257*$fee) microAlgos"
+        $call=@('app','call','--from',$delegate,'--app-id',"$($cfg.app_id)",'--app-arg',$selector)
+        foreach ($v in $values) { $call+=@('--app-arg',$v) }
+        $null=Invoke-EnrollmentGoal ($call+$refs+@('--fee',"$(257*$fee)",'--out',"$work/book"))
+        $group="$work/book"
+        if ($deposit) {
+            $null=Invoke-EnrollmentGoal @('clerk','send','-f',$delegate,'-t',$escrow,'-a',"$deposit",'--fee',"$fee",'--out',"$work/rent")
+            [IO.File]::WriteAllBytes("$work/members",([IO.File]::ReadAllBytes("$work/rent")+[IO.File]::ReadAllBytes("$work/book")))
+            $group="$work/group"
+            $null=Invoke-EnrollmentGoal @('clerk','group','-i',"$work/members",'-o',$group)
+        }
+        [IO.File]::Move($group,$Output)
+        "Unsigned transaction file $Output"
     } finally { [IO.Directory]::Delete($work,$true) }
 }

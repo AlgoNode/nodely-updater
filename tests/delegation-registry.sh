@@ -20,7 +20,15 @@ export PATH=$lab/bin:$PATH
 cat > "$lab/template.json" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"Other","Stake":99.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}
 JSON
-if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
+if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then
+    jq '.Genesis.Wallets[0].Stake=6 | .Genesis.Wallets[1].Stake=94' "$lab/template.json" > "$lab/reserved.json"
+    mv "$lab/reserved.json" "$lab/template.json"
+fi
+if [[ ${TEST_OFFHOST_REVOKE:-0} == 1 ]]; then
+    jq '.Nodes[0].IsRelay=false | .Nodes += [{Name:"Peer",IsRelay:true,Wallets:[{Name:"Other"}]}]' "$lab/template.json" > "$lab/peers.json"
+    goal network create -r "$net" -n f1qa -t "$lab/peers.json" >/dev/null
+    algocfg set -d "$net/Peer" -p EndpointAddress -v '127.0.0.1:0'
+elif [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
     # A consensus node with all voting stake produces blocks independently of
     # transaction submission, allowing several standalone PAYs in one block.
     jq '.Nodes[0].Wallets += [{"Name":"Other","ParticipationOnly":true}]' "$lab/template.json" > "$lab/consensus.json"
@@ -66,7 +74,7 @@ def address(s):
     return base64.b32decode(s+'======')[:32]
 network=base64.b64decode(json.loads(Path('network.json').read_text())['genesis-hash'])
 owner, delegate, registry, kind, expiry, scope = sys.argv[1:]
-request=bytes([int(kind)])+bytes.fromhex(scope)+os.urandom(32)
+request=bytes([int(kind)])+bytes.fromhex(scope)+os.urandom(32)+struct.pack('>Q',int(expiry))
 params=address(owner)+address(delegate)+struct.pack('>QQ',int(registry),int(expiry))+hashlib.sha256(network+request).digest()
 Path('params').write_bytes(params)
 Path('request').write_bytes(request)
@@ -143,7 +151,8 @@ reject() {
     if goal clerk rawsend -f signed > rejection 2>&1; then
         echo "Unexpected acceptance of $1" >&2; exit 1
     fi
-    if ! grep -Eiq 'logic eval error|rejected by logic' rejection; then cat rejection >&2; exit 1; fi
+    python3 "$root/tests/avm-refusal.py" rejection "$2" "$app=$program/approval.teal" \
+        "${gate:-undeployed}=$root/contract/approval.teal" "lsig=$lab/escrow.teal"
     echo "PASS refused $1"
 }
 balance() { api "/v2/accounts/$1" | jq -er .amount; }
@@ -169,9 +178,10 @@ create_gate() {
         --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
     gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
-    goal clerk send -f "$owner" -t "$gate_address" -a 200000 >/dev/null
+    goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-200000}" >/dev/null
     goal clerk send -f "$owner" -t "$second" -a 200000 >/dev/null
     target=$(printf 'private binary' | openssl dgst -sha256 -binary | openssl base64 -A)
+    if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then target=$(openssl dgst -sha256 -binary < "$lab/bin/algod" | openssl base64 -A); fi
     for voter in "$owner" "$second"; do
         goal app method --app-id "$gate" --from "$voter" --method "$approve_abi" --arg 1 \
             --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --fee 10000 >/dev/null
@@ -187,11 +197,12 @@ book() {
     local refs=(--app-account "$owner" --foreign-app "$app" --box "$app,addr:$grant"
         --box "b64:$(release_box "$target")" --box "b64:$(unhex "$nodekey" | openssl base64 -A)"
         --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
+    if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then refs+=(--access --box str:calendar); fi
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
-        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 \
+        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
-        --arg 0 "${refs[@]}" --fee 12000 --out book
+        --arg 0 "${refs[@]}" --fee "${booking_fee:-12000}" --out book
     if [[ ${1:-} == reuse ]]; then
         algokey pq sign --keyfile "$lab/delegate.key" --txfile book --outfile signed
         return
@@ -241,7 +252,9 @@ snapshot() (
     config="$captures/config.json"
     read_gates capture
     [[ $stable_snapshot == true ]]
-    if [[ $phase == booked ]]; then
+    if [[ $phase == expired ]]; then
+        [[ ! -s $tmp/gates && -s $tmp/enrolled ]]
+    elif [[ $phase != revoked ]]; then
         [[ -s $tmp/gates && -s $tmp/enrolled ]]
     else
         [[ ! -s $tmp/gates && ! -s $tmp/enrolled ]]
@@ -259,7 +272,14 @@ snapshot() (
     echo "PASS Bash read-only snapshot for $phase at round $round"
 )
 if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then scope=$(printf 'multi-transaction block' | openssl dgst -sha256 -r | cut -d' ' -f1)
-else create_gate; fi
+else
+    if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then gate_funding=2500000; booking_fee=100000; fi
+    create_gate
+fi
+if [[ ${TEST_OFFHOST_REVOKE:-0} == 1 ]]; then
+    source "$root/tests/offhost-revocation.sh"
+    exit 0
+fi
 if [[ ${TEST_DELEGATION_WIZARD:-0} == 1 ]]; then
     genesis=$(jq -er '."genesis-hash"' network.json)
     "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
@@ -275,15 +295,17 @@ mkdir product
 # Compare the product's persisted request against the independent test encoder.
 first_round=$(api /v2/status | jq -er '."last-round"')
 genesis=$(jq -er '."genesis-hash"' network.json)
-d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" 900 "$scope" 0 "$genesis" "$first_round" 1000)
-[[ $d == "$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" 900 "$scope" 0 "$genesis" "$first_round" 1000)" ]]
+grant_expiry=900
+if [[ ${TEST_LONG_REFUND:-0} == 1 ]]; then grant_expiry=50000; fi
+d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)
+[[ $d == "$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)" ]]
 python3 - <<'PYTHON'
 import base64, json, hashlib, struct
 from pathlib import Path
 p=json.loads(Path("product/grant.json").read_text())
 raw=lambda a:base64.b32decode(a+'======')[:32]
-request=bytes([p['kind']])+bytes.fromhex(p['scope']+p['nonce'])
-params=raw(p['owner'])+raw(p['delegate'])+struct.pack('>QQ',p['registry'],p['expiry'])+hashlib.sha256(base64.b64decode(p['genesis'])+request).digest()
+request=bytes([p['kind']])+bytes.fromhex(p['scope']+p['nonce'])+struct.pack('>Q',p['expiry'])
+params=raw(p['owner'])+raw(p['delegate'])+struct.pack('>QQ',p['registry'],p['settle_by'])+hashlib.sha256(base64.b64decode(p['genesis'])+request).digest()
 assert params == Path("product/params").read_bytes() and request == Path("product/request").read_bytes()
 PYTHON
 cp product/{escrow.teal,params,request} .
@@ -316,7 +338,9 @@ if [[ ${TEST_DELEGATION_FIELDS:-0} == 1 ]]; then
         load_funding_proof
         before_registry=$(balance "$registry"); before_d=$(balance "$d")
         group "$((round+1))" "$((round+20))" 10000
-        reject "funding PAY with wrong $variation"
+        reason='invalid historical payment'
+        if [[ $variation == amount ]]; then reason='amount === Global.minBalance + storage'; fi
+        reject "funding PAY with wrong $variation" "$reason"
         [[ $(balance "$registry") == "$before_registry" && $(balance "$d") == "$before_d" ]]
     done
     txid=$original_txid
@@ -326,7 +350,7 @@ escrow_balance_before=$(balance "$d")
 registry_balance_before=$(balance "$registry")
 registry_before=$(api "/v2/accounts/$registry" | jq -er '."min-balance"')
 group "$round" "$((round+20))" 10000
-reject 'current-round proof'
+reject 'current-round proof' 'block BlkSha512_256TxnCommitment'
 # At the intersection of both inclusive boundaries the AVM can read exactly
 # one block. Increasing both validity bounds by one excludes this same proof.
 group "$((round+1))" "$((round+1001))" 10000
@@ -334,11 +358,11 @@ goal clerk simulate -t signed -o boundary.json
 jq -e '."txn-groups"[0]|(."failure-message"//"")=="" and (."txn-results"|length)==3' boundary.json >/dev/null
 echo 'PASS inclusion at FirstValid-1 and LastValid-MaxTxnLife-1'
 group "$((round+2))" "$((round+1002))" 10000
-reject 'historical proof one round outside lower bound'
+reject 'historical proof one round outside lower bound' 'block BlkSha512_256TxnCommitment'
 cp branch original-proof
 printf '\xff' >> branch
 group "$((round+1))" "$((round+20))" 10000
-reject 'malformed proof'
+reject 'malformed proof' 'branch.length >= 32'
 mv original-proof branch
 cp request original-request
 python3 - <<'PYTHON'
@@ -349,7 +373,7 @@ request[1] ^= 1
 path.write_bytes(request)
 PYTHON
 group "$((round+1))" "$((round+20))" 10000
-reject 'different validator scope for the same escrow'
+reject 'different validator scope for the same escrow' 'params.slice(80).equals'
 mv original-request request
 group "$((round+1))" "$((round+20))" 10000
 for shape in incomplete reordered; do
@@ -357,10 +381,12 @@ for shape in incomplete reordered; do
     else cat call deposit close > ungrouped; fi
     goal clerk group -i ungrouped -o group
     goal clerk sign -i group -o signed --program escrow.teal
-    reject "$shape settlement group"
+    reason='global GroupSize pushint 3 == assert'
+    if [[ $shape == reordered ]]; then reason='gtxn 1 TypeEnum pushint 6 == assert'; fi
+    reject "$shape settlement group" "$reason"
 done
 group "$((round+1))" "$((round+20))" 16000
-reject 'over-budget settlement fee'
+reject 'over-budget settlement fee' 'fees <= 16 * Global.minTxnFee'
 [[ $(balance "$registry") == "$registry_balance_before" && $(balance "$d") == "$escrow_balance_before" ]]
 group "$((round+1))" "$((round+20))" 10000
 [[ $(balance "$delegate") == 0 ]]
@@ -376,10 +402,14 @@ grant_record() {
     api "/v2/applications/$app/box?name=b64:$(unhex "$granthex" | openssl base64 -A | jq -sRr @uri)" | jq -er .value
 }
 active_record=$(grant_record)
+if [[ ${TEST_LONG_REFUND:-0} == 1 ]]; then
+    source "$root/tests/enrollment-refund.sh"
+    exit 0
+fi
 goal clerk send -f "$owner" -t "$d" -a 200000 >/dev/null
 tip=$(api /v2/status | jq -er '."last-round"')
 group "$tip" "$((tip+20))" 10000
-reject 'duplicate settlement while the grant is active'
+reject 'duplicate settlement while the grant is active' 'escrow already consumed or wrong storage deposit'
 [[ $(grant_record) == "$active_record" && $(balance "$d") == 200000 && $(balance "$registry") == "$((registry_balance_before+storage))" ]]
 mkdir grant-fixture
 cp params fields gen branch request escrow.teal grant-fixture/
@@ -390,6 +420,16 @@ if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
     echo "PASS standalone PAY settled from a multi-transaction consensus block, leaf $(jq -r .idx proof) at depth $(jq -r .treedepth proof)"
     exit 0
 fi
+if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then
+    source "$root/tests/booking-lag.sh"
+    exit 0
+fi
+
+if [[ ${TEST_UNSIGNED_BOOKING:-0} == 1 ]]; then
+    source "$root/tests/unsigned-booking.sh"
+    exit 0
+fi
+
 book
 goal clerk rawsend -f signed > booked
 bookid=$(awk '/^Raw transaction ID /{id=$4}END{print id}' booked)
@@ -410,6 +450,10 @@ if [[ -f $lab/delegate.key ]]; then
     echo 'PASS twelve confirmed native Falcon approvals funded by one owner payment with no delegate top-up'
 fi
 snapshot booked
+if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then
+    source "$root/tests/rollback-polls.sh"
+    exit 0
+fi
 if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
     (
         tmp="$lab/operator"; mkdir "$tmp"
@@ -433,9 +477,9 @@ else
 fi
 goal app call --from "$owner" --app-id "$app" --app-arg str:grant --app-arg "addr:$grant" --box "addr:$grant" --out check
 goal clerk sign -i check -o signed
-reject 'revoked grant lookup'
+reject 'revoked grant lookup' 'record.length === 105'
 book
-reject 'booking with revoked grant'
+reject 'booking with revoked grant' 'record.length === 105'
 snapshot revoked
 # Refund D into existence and resubmit the original proof with fresh validity.
 cp grant-fixture/* .
@@ -445,7 +489,7 @@ fv=$(api /v2/status | jq -er '."last-round"')
 revoked_record=$(grant_record)
 [[ $revoked_record != "$active_record" ]]
 group "$fv" "$((fv+20))" 10000
-reject 'settlement replay after revocation'
+reject 'settlement replay after revocation' 'escrow already consumed or wrong storage deposit'
 [[ $(grant_record) == "$revoked_record" && $(balance "$d") == 400000 ]]
 echo 'PASS revocation by ordinary PAY and permanent consumed escrow'
 expiry=$((fv+5))
@@ -456,7 +500,7 @@ refund() {
     goal clerk sign -i close -o signed --program escrow.teal
 }
 refund "$round"
-reject 'early refund'
+reject 'early refund' 'txn FirstValid load 0 extract 72 8 btoi > assert'
 while (( $(api /v2/status | jq -er '."last-round"') <= expiry )); do
     goal clerk send -f "$owner" -t "$owner" -a 1 >/dev/null
 done
@@ -525,7 +569,7 @@ echo 'PASS current Réti owner delegated node booking to manager'
 other_owner=$(goal account new | awk '{print $NF}')
 assign_pool "$other_owner" "$owner" "$reti"
 reti_booking
-reject 'grant from manager after Réti owner transfer'
+reject 'grant from manager after Réti owner transfer' 'invalid delegation'
 assign_pool "$owner" "$grant_delegate" 0
 reti_booking
-reject 'Réti booking after pool reassignment'
+reject 'Réti booking after pool reassignment' 'assignment changed'

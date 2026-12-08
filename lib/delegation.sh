@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Enrollment uses the selected installation's goal. No signing key is loaded.
-delegation_goal() { "$bin/goal" -d "$data" "$@"; }
+delegation_goal() { "$bin/goal" -d "$data" "$@" 9>&-; }
 delegation_digest() { openssl dgst -sha256 -r | cut -d' ' -f1; }
 delegation_address() {
     local key=$1 digest
@@ -23,7 +23,7 @@ delegation_key() {
 # including its refund path. All scratch files live in the caller's private dir.
 compile_delegation() {
     local work=$1 request=$2 a b chain registry expiry nonce scope kind
-    local ak bk h digest program first
+    local ak bk h digest program first format settle_by payload
     IFS=$'\t' read -r a b chain registry expiry nonce scope kind < <(
         jq -er '[.owner,.delegate,.genesis,.registry,.expiry,.nonce,.scope,.kind]|@tsv' "$request"
     ) || return 1
@@ -32,9 +32,18 @@ compile_delegation() {
        $expiry =~ ^[1-9][0-9]{0,14}$ && $kind =~ ^[01]$ &&
        $scope =~ ^[0-9a-f]{64}$ && $nonce =~ ^[0-9a-f]{64}$ ]] || return 1
     [[ $kind == 0 || $a == "$b" ]] || return 1
-    unhex "0$kind$scope$nonce" > "$work/request"
+    format=$(jq -er .version "$request") || return 1
+    payload="0$kind$scope$nonce"
+    case $format in
+        1) jq -e 'has("settle_by")|not' "$request" >/dev/null || return 1; settle_by=$expiry;;
+        2) settle_by=$(jq -er 'select((.start|type=="number" and floor==. and .>0 and .<1e15) and
+              .settle_by==([.expiry,.start+1200]|min) and .start<.settle_by)|.settle_by' "$request") || return 1
+           payload+=$(word_hex "$expiry");;
+        *) return 1;;
+    esac
+    unhex "$payload" > "$work/request"
     digest=$({ printf '%s' "$chain" | openssl base64 -A -d; cat "$work/request"; } | delegation_digest) || return 1
-    h="$ak$bk$(word_hex "$registry")$(word_hex "$expiry")$digest"
+    h="$ak$bk$(word_hex "$registry")$(word_hex "$settle_by")$digest"
     unhex "$h" > "$work/params"
     sed "s/TMPL_GRANT/$h/" "$root/contract/delegation/escrow.teal" > "$work/escrow.teal"
     delegation_goal clerk compile "$work/escrow.teal" -o "$work/escrow.bin" > "$work/compiled" || return 1
@@ -53,6 +62,7 @@ prepare_delegation() (
     set -euo pipefail
     umask 077
     local work=$1 file=$2 owner=$3 delegate=$4 registry=$5 expiry=$6 scope=$7 kind=$8 request_genesis=$9
+    local format=${delegation_request_version:-2}
     local first_round=${10} minfee=${11} nonce derived rc quote storage stage attempt
     [[ $minfee =~ ^[1-9][0-9]{0,6}$ && $first_round =~ ^[1-9][0-9]{0,14}$ ]] || return 1
     [[ $kind =~ ^[01]$ ]] || return 1
@@ -66,7 +76,8 @@ prepare_delegation() (
             jq -n --arg owner "$owner" --arg b "$delegate" --argjson app "$registry" --argjson e "$expiry" \
                 --arg scope "$scope" --argjson k "$kind" --arg g "$request_genesis" --arg n "$nonce" \
                 --argjson r "$first_round" --argjson m "$minfee" --argjson q "$quote" \
-                '{version:1,owner:$owner,delegate:$b,registry:$app,expiry:$e,scope:$scope,kind:$k,genesis:$g,nonce:$n,start:$r,min_fee:$m,amount:$q}' > "$work/candidate"
+                --argjson version "$format" '{version:$version,owner:$owner,delegate:$b,registry:$app,expiry:$e,scope:$scope,kind:$k,genesis:$g,nonce:$n,start:$r,min_fee:$m,amount:$q}
+                + (if $version==2 then {settle_by:([$e,$r+1200]|min)} else {} end)' > "$work/candidate"
             if derived=$(compile_delegation "$work" "$work/candidate"); then
                 jq --arg d "$derived" '.+{escrow:$d}' "$work/candidate" > "$stage"
                 ln "$stage" "$file" || [[ -f $file ]]
@@ -77,7 +88,7 @@ prepare_delegation() (
     [[ -f $file && ! -L $file ]] || return 1
     jq -e --arg a "$owner" --arg b "$delegate" --argjson id "$registry" --argjson e "$expiry" --arg s "$scope" \
         --argjson k "$kind" --arg g "$request_genesis" --argjson m "$minfee" --argjson q "$quote" \
-        '.version==1 and (.start|type=="number" and .>0 and floor==. and .<1e15) and .owner==$a and .delegate==$b and .registry==$id and .expiry==$e and .scope==$s and .kind==$k and .genesis==$g and .min_fee==$m and .amount==$q' "$file" >/dev/null || return 1
+        --argjson v "$format" '.version==$v and (.start|type=="number" and .>0 and floor==. and .<1e15) and .owner==$a and .delegate==$b and .registry==$id and .expiry==$e and .scope==$s and .kind==$k and .genesis==$g and .min_fee==$m and .amount==$q' "$file" >/dev/null || return 1
     derived=$(compile_delegation "$work" "$file") || return 1
     [[ $derived == "$(jq -er .escrow "$file")" ]] || return 1
     printf '%s\n' "$derived"
@@ -94,11 +105,11 @@ settle_delegation() (
        $txid =~ ^[A-Z2-7]{52}$ ]] || return 1
     escrow=$(compile_delegation "$work" "$file") || return 1
     [[ $escrow == "$(jq -er .escrow "$file")" ]] || return 1
-    IFS=$'\t' read -r account registry_id expiry amount minfee kind scope < <(jq -er '[.delegate,.registry,.expiry,.amount,.min_fee,.kind,.scope]|@tsv' "$file")
+    IFS=$'\t' read -r account registry_id expiry amount minfee kind scope < <(jq -er '[.delegate,.registry,(.settle_by//.expiry),.amount,.min_fee,.kind,.scope]|@tsv' "$file")
     first=$((tip+1)); last=$((first+12))
     (( last<=inclusion+1001 )) || last=$((inclusion+1001))
     (( last<=expiry )) || last=$expiry
-    (( inclusion<first && first<=last )) || { echo 'Payment proof or grant has expired' >&2; return 1; }
+    (( inclusion<first && first<=last )) || { echo 'Payment proof or settlement window has expired' >&2; return 1; }
     api "/v2/blocks/$inclusion?format=json" "$work/block"
     raw_fields=$(jq -er --argjson i "$idx" --argjson q "$amount" --argjson r "$inclusion" \
         --arg a "$(jq -er .owner "$file")" \
@@ -142,10 +153,14 @@ delegation_registry() {
     local field code pinned
     api "/v2/applications/$1" "$2/registry"
     jq -e --argjson app "$1" '.id==$app' "$2/registry" >/dev/null || die 'unexpected delegation registry'
+    delegation_request_version=2
     for field in approval-program clear-state-program; do
         code=$(jq -er --arg f "$field" '.params[$f]' "$2/registry" | openssl base64 -A -d | delegation_digest)
         pinned=$(jq -er --arg f "$field" '.[$f]' "$root/lib/delegation-pins.json")
-        [[ $code == "$pinned" ]] || die 'unrecognized delegation registry program'
+        if [[ $code != "$pinned" ]]; then
+            [[ $field == approval-program && $code == "$(jq -er '."v0.5.0-approval-program"' "$root/lib/delegation-pins.json")" ]] || die 'unrecognized delegation registry program'
+            delegation_request_version=1
+        fi
     done
 }
 # Optional display information. The scope comes from the registry assignment.
@@ -215,9 +230,10 @@ discover_delegation_scope() {
     { printf NodeUp/v1; unhex "$(word_hex "$app")$mapping"; } | delegation_digest
 }
 show_delegation_qr() {
-    local file=$1 d amount owner
-    IFS=$'\t' read -r owner d amount < <(jq -er '[.owner,.escrow,.amount]|@tsv' "$file")
+    local file=$1 d amount owner settle_by
+    IFS=$'\t' read -r owner d amount settle_by < <(jq -er '[.owner,.escrow,.amount,(.settle_by//.expiry)]|@tsv' "$file")
     printf '\nRequired Pera sender and refund address (A)\n%s\n' "$owner" >&2
+    printf 'Last settlement round: %s. First refund round: %s.\n' "$settle_by" "$((settle_by+1))" >&2
     printf 'perawallet://%s?amount=%s\n' "$d" "$amount" | LC_ALL=C awk -f "$root/lib/payment-qr.awk" |
         awk 'NR%2 {top=$0; next} {draw($0);top=""} END {if(top!="")draw("")}
         function draw(bottom, i,line,a,b) {
@@ -229,8 +245,8 @@ show_delegation_qr() {
 # Locate the confirmed PAY in algod's ordered block payset. Pending transaction
 # cache eviction cannot hide a valid payment inside the accessible block window.
 watch_delegation() {
-    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record balance balance_round kind
-    IFS=$'\t' read -r cursor expiry owner escrow amount registry kind < <(jq -er '[.start,.expiry,.owner,.escrow,.amount,.registry,(.kind//0)]|@tsv' "$file")
+    local work=$1 file=$2 registry_address=$3 cursor tip expiry owner escrow amount registry idx txid record balance balance_round kind settle_by
+    IFS=$'\t' read -r cursor expiry owner escrow amount registry kind settle_by < <(jq -er '[.start,.expiry,.owner,.escrow,.amount,.registry,(.kind//0),(.settle_by//.expiry)]|@tsv' "$file")
     while :; do
         api /v2/status "$work/tip"
         tip=$(jq -er '."last-round"|select(.>0 and floor==.)' "$work/tip")
@@ -240,7 +256,7 @@ watch_delegation() {
             [[ $kind == 0 && ${#record} == 210 && ${record:208:2} == 01 && $tip -le $expiry ]] || die 'delegation is consumed, revoked or expired'
             return 0
         fi
-        ((tip<expiry)) || die "grant expired; escrow refund destination is $owner"
+        ((tip<settle_by)) || die "settlement window ended; refund to $owner after round $settle_by using the saved request"
         # A request can be old while its payment is recent. Only an included
         # payment ages out of the proof window.
         if ((cursor+1000<tip)); then cursor=$((tip-1000)); fi
@@ -263,7 +279,7 @@ watch_delegation() {
             cursor=$((cursor+1))
         done
         if ((balance>0 && cursor>tip && balance_round<=tip)); then
-            die "Funded escrow has no matching payment in the proof window. Keep the request for refund to $owner after round $expiry."
+            die "Funded escrow has no matching payment in the proof window. Keep the request for refund to $owner after round $settle_by."
         fi
         sleep 2
     done
@@ -279,6 +295,7 @@ delegation_nfd() {
 enroll_delegation() {
     local work="$tmp/enrollment" gate_state="$tmp/app" registry reti scope registry_address owner delegate expiry
     local minfee workfile first owner_key ids='' d existing response metadata addr last round_start key registration
+    local settle_by tip delegation_request_version
     local rv='' rn='' nfd network data_file scope_now account_state
     [[ $terminal == true && $onboarding == true && -z $sync_problem ]] || die 'delegation enrollment requires a synchronized local node and an interactive terminal'
     [[ -x $bin/goal ]] || die "selected installation is missing $bin/goal"
@@ -327,7 +344,7 @@ enroll_delegation() {
     fi
     [[ $expiry =~ ^[1-9][0-9]{0,14}$ && $expiry -gt $round_start ]] || die 'delegation expiry must be in the future'
     printf 'Gate %s · registry %s · scope %s\nDelegate (B) %s · expires at round %s\n' "$app" "$registry" "$scope" "$delegate" "$expiry" >&2
-    printf 'Required senders (A), each also the refund destination after expiry:\n' >&2
+    printf 'Required senders (A), each also the refund destination after the settlement deadline:\n' >&2
     cat "$work/subjects" >&2
     printf 'Amount per grant: %s microAlgos. Type yes to continue: ' "$((100000+57300+(16+12*259)*minfee))" >&2
     IFS= read -r response && [[ $response == yes ]] || die 'enrollment cancelled'
@@ -348,6 +365,10 @@ enroll_delegation() {
             api "/v2/accounts/$d?exclude=all" "$work/escrow-account"
             account_state=$(jq -er --arg d "$d" 'select(.address==$d)|.amount|select(.>=0 and floor==.)' "$work/escrow-account") || die 'cannot verify escrow balance'
             if [[ $account_state == 0 ]]; then
+                api /v2/status "$work/tip"
+                tip=$(jq -er '."last-round"' "$work/tip")
+                settle_by=$(jq -er '.settle_by//.expiry' "$workfile")
+                ((tip+1<settle_by)) || die "insufficient rounds to fund and settle; preserve the saved request and start a fresh enrollment"
                 printf 'Saved request %s. Fund it once.\n' "$workfile" >&2
                 show_delegation_qr "$workfile"
             else printf 'Escrow already funded. Checking the confirmed payment.\n' >&2; fi
@@ -362,6 +383,13 @@ enroll_delegation() {
         '.delegation_grants=($ids|split(" ")) | if $rv!="" then .reti_validator=($rv|tonumber)|.reti_node=($rn|tonumber) else . end' "$config" > "$staged"; then
         rm -f -- "$staged"; die 'cannot persist enrollment profile'
     fi
+    # Promote a v0.5.0 retained backup while its exact pre-renewal config
+    # still matches. A changed installation keeps its original refusal.
+    local plan="$state/previous/plan"
+    if [[ -f $plan ]] && jq -e --arg c "$(hash_file "$config")" '.native==2 and .config==$c and .profile_identity==null' "$plan" >/dev/null; then
+        jq --arg identity "$(profile_identity "$config")" '.profile_identity=$identity' "$plan" > "$plan.new"
+        mv -f "$plan.new" "$plan"
+    fi
     mv -f "$staged" "$config"
     reti_validator=$rv; reti_node=$rn
 }
@@ -369,17 +397,18 @@ enroll_delegation() {
 # keys have moved. A refund requires only the genesis, escrow and expiry.
 manage_delegation() {
     local file=$1 work owner delegate expiry registry scope escrow key fee amount record reply until
-    local revocation_file revocation_address registry_address
+    local revocation_file revocation_address registry_address settle_by delegation_request_version
     work=$(mktemp -d "$tmp/manage.XXXXXXXX")
     if ((EUID==0)); then trusted_path "$bin/goal"; trusted_path "$root/contract/delegation/escrow.teal"; fi
-    jq -e --arg g "$genesis" '.version==1 and .genesis==$g' "$file" >/dev/null || die 'request is for a different network or version'
+    jq -e --arg g "$genesis" '(.version==1 or .version==2) and .genesis==$g' "$file" >/dev/null || die 'request is for a different network or version'
     escrow=$(compile_delegation "$work" "$file") || die 'cannot reconstruct request'
     [[ $escrow == "$(jq -er .escrow "$file")" ]] || die 'saved escrow address differs from compiled program'
     IFS=$'\t' read -r owner delegate expiry registry scope < <(jq -er '[.owner,.delegate,.expiry,.registry,.scope]|@tsv' "$file")
     api /v2/transactions/params "$work/terms"
     fee=$(jq -er --arg g "$genesis" 'select(."genesis-hash"==$g)|."min-fee"|select(type=="number" and .>0 and .<=1000000 and floor==.)' "$work/terms") || die 'invalid network fee'
     if [[ $action == refund-delegation ]]; then
-        ((round>=expiry)) || die "escrow refundable after round $expiry"
+        settle_by=$(jq -er '.settle_by//.expiry' "$file")
+        ((round>=settle_by)) || die "escrow refundable after round $settle_by"
         api "/v2/accounts/$escrow?exclude=all" "$work/account"
         amount=$(jq -er --arg d "$escrow" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid escrow account'
         if ((amount==0)); then printf 'Escrow %s has zero balance.\n' "$escrow"; return; fi
@@ -406,7 +435,12 @@ manage_delegation() {
     api "/v2/accounts/$revocation_address?exclude=all" "$work/account"
     amount=$(jq -er --arg d "$revocation_address" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/account") || die 'invalid revocation escrow account'
     printf 'Saved revocation request %s\n' "$revocation_file" >&2
-    if ((amount==0)); then show_delegation_qr "$revocation_file"; fi
+    if ((amount==0)); then
+        settle_by=$(jq -er '.settle_by//.expiry' "$revocation_file")
+        read_synced_round
+        ((round+1<settle_by)) || die "insufficient rounds to fund and settle; preserve the saved revocation request"
+        show_delegation_qr "$revocation_file"
+    fi
     registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
     watch_delegation "$work" "$revocation_file" "$registry_address"
     printf 'Revoked grant %s.\n' "$escrow"

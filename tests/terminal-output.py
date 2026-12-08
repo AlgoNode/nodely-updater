@@ -108,6 +108,17 @@ enrollment.unlink()
 try:
     status, _ = terminal([updater, "scheduler-preflight", config, "--force"], success=False)
     sequence(status, "no live delegation covers the selected node")
+    state = config.parent / "state"
+    state.mkdir(mode=0o700)
+    journal = state / "transaction.json"
+    journal.write_bytes(b'{"phase":"starting"}')
+    profile_before = config.read_bytes()
+    try:
+        status, _ = terminal(menu, success=False)
+        sequence(status, "apply must recover the interrupted transaction before enrollment")
+        assert profile_before == config.read_bytes() and journal.read_bytes() == b'{"phase":"starting"}'
+    finally:
+        shutil.rmtree(state)
 finally:
     enrollment.write_bytes(saved)
 for args in (["apply", "--dry", config], ["--dry", config], ["scheduler-preflight", config]):

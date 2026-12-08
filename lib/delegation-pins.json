@@ -1,4 +1,5 @@
 {
-  "approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46",
+  "v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46",
+  "approval-program": "5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d",
   "clear-state-program": "ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33"
 }

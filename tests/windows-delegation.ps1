@@ -9,11 +9,14 @@ $work=Join-Path ([IO.Path]::GetTempPath()) ('nodeup-grant-'+[guid]::NewGuid().To
 $null=[IO.Directory]::CreateDirectory($work)
 $net=Join-Path $work 'network'
 $env:ALGORAND_DATA=Join-Path $net 'Node'
-$cfg=[pscustomobject]@{data_dir=$env:ALGORAND_DATA;binary_dir=(Resolve-Path $BinaryDir).Path;token_file=(Join-Path $env:ALGORAND_DATA 'algod.admin.token')}
+$cfg=[pscustomobject]@{state_dir=(Join-Path $work 'state');data_dir=$env:ALGORAND_DATA;binary_dir=(Resolve-Path $BinaryDir).Path;token_file=(Join-Path $env:ALGORAND_DATA 'algod.admin.token')}
 $goal=Join-Path $cfg.binary_dir 'goal.exe'
 $env:PATH=$cfg.binary_dir+';'+$env:PATH
 $localClient=New-HttpClient $false
 try {
+    $legacy=Read-JsonFile "$root/tests/fixtures/v050-delegation-request.json"
+    $assembly=Get-EscrowProgram $legacy $work
+    Assert-That ($assembly.escrow -ceq $legacy.escrow -and (Get-SettlementDeadline $legacy) -eq 50000) 'Legacy escrow or refund round changed'
     $template='{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"Other","Stake":99.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false}]}]}'
     [IO.File]::WriteAllText("$work/template",$template,[Text.Encoding]::ASCII)
     & $goal network create --devMode -r $net -n delegationqa -t "$work/template"
@@ -100,7 +103,7 @@ try {
     Invoke-DelegationManagement $grantFile
     $round=Get-SyncedRound
     $refundFile="$work/refund.json"
-    $refund=New-EnrollmentRequest @{version=1;kind=0;owner=$owner;delegate=$delegateAddress;scope=$grant.scope;genesis=$grant.genesis;
+    $refund=New-EnrollmentRequest @{version=2;kind=0;owner=$owner;delegate=$delegateAddress;scope=$grant.scope;genesis=$grant.genesis;
             registry=$registry;expiry=($round+2);min_fee=1000;amount=3281300;start=$round} $refundFile $work
     $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$refund.escrow,'-a','3281300','--noteb64=')
     $Action='refund-delegation'

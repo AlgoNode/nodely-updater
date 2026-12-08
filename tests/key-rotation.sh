@@ -39,18 +39,24 @@ curl() {
     [[ $url == "$key_url" && -s $tmp/online ]] || return 1
     cp "$tmp/online" "$out"; echo fetch >> "$tmp/requests"; printf 200
 }
-verify() { verify_detached_signature "$tmp/Old.gpg" "$tmp/package.sig" "$tmp/package" "$key_url"; }
-sign Old; verify
+verify() { verify_detached_signature "${1:-}" "$tmp/package.sig" "$tmp/package" "$key_url"; }
+reject_signature() {
+    local expected=$1; shift
+    if ("$@") > "$tmp/refusal" 2>&1; then die "expected refusal: $expected"; fi
+    grep -Fxq "$expected" "$tmp/refusal" || { cat "$tmp/refusal" >&2; exit 1; }
+}
+sign Old; verify "$tmp/Old.gpg"
 [[ ! -e $tmp/requests ]]
-cp "$tmp/New.gpg" "$tmp/online"
-sign New
+cp "$tmp/Old.gpg" "$tmp/online"; verify
+cp "$tmp/New.gpg" "$tmp/online"; sign New
 verify
-(
-    state="$tmp/cold-state"
-    verify_detached_signature "$tmp/absent.gpg" "$tmp/package.sig" "$tmp/package" "$key_url"
-)
 rm "$tmp/online"; verify
 [[ $(wc -l < "$tmp/requests") -eq 2 ]]
+reject_signature 'release signature not verified by configured keyring' verify "$tmp/Old.gpg"
+reject_signature 'trusted release keyring required' verify "$tmp/absent.gpg"
+[[ $(wc -l < "$tmp/requests") -eq 2 ]]
+cat "$tmp/Old.gpg" "$tmp/New.gpg" > "$tmp/rotated.gpg"
+verify "$tmp/rotated.gpg"
 if (state="$tmp/offline-state"; verify); then die "accepted new signer without a trusted key"; fi
 cp "$tmp/New.gpg" "$tmp/online"
 sign Unrelated
@@ -68,3 +74,40 @@ if (state="$tmp/revoked-state"; verify_detached_signature "$tmp/revoked.gpg" "$t
 fi
 grep -Fxq 'expired or invalid signing key' "$tmp/revoked-result"
 echo 'Passed existing signer, rotation, offline retry, unrelated signer, tampered package and revoked signer'
+
+if [[ ${1:-} == --embedded ]]; then
+    source "$root/lib/install.sh"
+    # An empty package has a real RPM signature and no external dependencies.
+    cat > "$tmp/fixture.spec" <<'SPEC'
+Name: nodeup-key-test
+Version: 1
+Release: 1
+Summary: Disposable signing fixture
+License: MIT
+BuildArch: noarch
+%description
+RPM signing fixture.
+%files
+SPEC
+    rpmbuild -bb --define "_topdir $tmp/build" "$tmp/fixture.spec"
+    pkg="$tmp/build/RPMS/noarch/nodeup-key-test-1-1.noarch.rpm"
+    gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Package <rpm@example.invalid>' rsa2048 sign 0
+    gpg --export rpm@example.invalid > "$tmp/package.gpg"
+    rpmsign --define "__gpg $(command -v gpg)" --define '_gpg_name rpm@example.invalid' --addsign "$pkg"
+    work=$tmp/work; systemdb=$tmp/systemdb
+    mkdir "$work" "$systemdb"
+    rpmkeys() {
+        if [[ $1 == --dbpath ]]; then command rpmkeys "$@"
+        else command rpmkeys --dbpath "$systemdb" "$@"; fi
+    }
+    rpm() { command rpm --dbpath "$systemdb" "$@"; }
+    ring=$tmp/package.gpg; check_rpm_transaction "$pkg"
+    [[ -s $work/rpm-key.asc ]]
+    rpmkeys --import "$work/rpm-key.asc"
+    check_rpm_transaction "$pkg"
+    [[ ! -e $work/rpm-key.asc ]]
+    ring=$tmp/Old.gpg
+    reject_signature 'RPM signature not verified by configured keyring' check_rpm_transaction "$pkg"
+    ring=''; check_rpm_transaction "$pkg"
+    echo 'Passed embedded RPM pin with empty and pretrusted system databases, wrong pin refusal and default system trust'
+fi

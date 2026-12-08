@@ -1,5 +1,5 @@
 #pragma version 13
-// One fixed-width literal: owner, delegate, registry ID, expiry, scoped nonce.
+// One fixed-width literal: owner, delegate, registry ID, last settlement round, request digest.
 pushbytes 0xTMPL_GRANT
 store 0
 txn RekeyTo

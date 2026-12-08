@@ -25,6 +25,20 @@ trusted_path() {
         p=${p%/*}; [[ -n $p ]] || p=/
     done
 }
+trusted_log_path() {
+    local file=$1 parent links
+    [[ $file == /* && $file != */ && $file != *'/../'* && $file != *'/./'* ]] || die 'expected an absolute log file path'
+    parent=$(dirname -- "$file")
+    trusted_path "$parent"
+    for file in "$1" "$1.1"; do
+        if [[ -e $file || -L $file ]]; then
+            trusted_path "$file"
+            [[ -f $file ]] || die "expected a regular log file: $file"
+            if [[ $os == Linux ]]; then links=$(stat -c %h "$file"); else links=$(stat -f %l "$file"); fi
+            [[ $links == 1 ]] || die "hard-linked privileged log file: $file"
+        fi
+    done
+}
 # Only offer packages for known dependency names during interactive setup.
 offer_tool_packages() {
     [[ ${offer_packages:-false} == true && ${terminal:-false} == true && -t 0 && -t 2 ]] || return 1
@@ -185,7 +199,7 @@ cfg() { jq -er "$1" "$config"; }
 # shellcheck disable=SC2317,SC2329
 cleanup() {
     local rc=$?
-    if [[ $rc != 0 && ${BASH_SUBSHELL:-0} == 0 && -n ${report_target:-} ]]; then post_upgrade_event Failed "$report_failure" || :; fi
+    if [[ ${BASH_SUBSHELL:-0} == 0 && -n ${poll_time:-} ]]; then finish_poll "$rc" || :; fi
     [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
     return 0
@@ -198,17 +212,39 @@ tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
+    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR] --out /absolute/path/group.txn'
     echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
     echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
+    echo '       updater.sh revoke-delegation|refund-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/request.json'
     echo '       updater.sh apply|upgrade --dry [node.json]'
     echo '       dry-upgrade.sh [node.json]'
     echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
-if [[ $action == select-node || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
+if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
+    [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
+    data=$2; saved_request=$3
+    goal_path=$(type -P goal) || die 'AVM 13 goal is required on the recovery host'
+    bin=$(cd -P -- "$(dirname "$goal_path")" && pwd)
+    tokenfile=$data/algod.token
+    if ((EUID==0)); then
+        for path in "$data" "$data/algod.net" "$tokenfile" "$saved_request" "$root/lib/delegation-pins.json"; do trusted_path "$path"; done
+    fi
+    net=$(cat "$data/algod.net")
+    [[ $net =~ ^(127\.0\.0\.1|0\.0\.0\.0|\[::1\]):([0-9]{1,5})$ ]] || die 'recovery host needs a local algod endpoint'
+    port=${BASH_REMATCH[2]}; host=${BASH_REMATCH[1]}; [[ $host != 0.0.0.0 ]] || host=127.0.0.1
+    endpoint="http://$host:$port"
+    genesis=$(jq -er '.genesis|select(type=="string" and test("^[A-Za-z0-9+/]{43}=\\z"))' "$saved_request") || die 'invalid request genesis'
+    source "$root/lib/ledger.sh"
+    source "$root/lib/delegation.sh"
+    read_build; read_synced_round
+    manage_delegation "$saved_request"; exit 0
+fi
+
+if [[ $action == select-node || ( $action == booking-request && ${1:-} == --* ) || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
     # shellcheck source=lib/discovery.sh
     source "$root/lib/discovery.sh"
     if [[ $action == select-node ]]; then
@@ -282,6 +318,20 @@ else
         if ((EUID==0)); then trusted_path "$saved_request"; fi
         set -- "$1"
     fi
+    if [[ $action == booking-request ]]; then
+        profile=${1:?supply profile or booking options}; shift
+        booking_target=''; booking_expiry=''; booking_window=0; booking_output=''
+        while (($#)); do
+            [[ $# -ge 2 ]] || die "missing argument for $1"
+            case $1 in --target) booking_target=$2;; --expiry) booking_expiry=$2;; --window) booking_window=$2;; --out) booking_output=$2;; *) die "unknown booking argument: $1";; esac
+            shift 2
+        done
+        if ! hex64 "$booking_target" || ! [[ $booking_expiry =~ ^[1-9][0-9]{0,14}$ && $booking_window =~ ^(0|[1-9][0-9]{0,11})$ &&
+            $booking_output == /* && ! -e $booking_output && ! -L $booking_output ]] || ((booking_window%3600!=0)); then
+            die 'supply a SHA-256, expiry round, aligned UTC hour and new absolute output path'
+        fi
+        set -- "$profile"
+    fi
     onboarding=false
     if [[ $action == scheduler-preflight && ${1:-} == --onboard ]]; then onboarding=$terminal; shift; fi
     if [[ $action == scheduler-preflight && $# == 2 && $2 == --force ]]; then force_scheduler=true; set -- "$1"; else force_scheduler=false; fi
@@ -307,6 +357,7 @@ else
     fi
     if [[ $action != preview && $action != telemetry && $action != scheduler-preflight && $# == 3 && $2 == --log-file && $3 == /* ]]; then
         logfile=$3
+        if ((EUID==0)); then trusted_log_path "$logfile"; fi
         if [[ -f $logfile && $(wc -c < "$logfile") -ge 1048576 ]]; then mv -f "$logfile" "$logfile.1"; fi
         exec >> "$logfile" 2>&1
         set -- "$1"
@@ -345,7 +396,6 @@ fi
 if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true || ( $action == scheduler-preflight && -n $ring ) ]]; then
     if [[ $adapter =~ ^(deb|rpm)$ ]]; then
         [[ -z $ring || $ring == /* ]] || die "use an absolute release signing keyring path"
-        if [[ -n $ring && ! -e $ring && ! -L $ring ]]; then ring=''; fi
         [[ -z $ring || -f $ring ]] || die "invalid release signing keyring"
     else
         [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
@@ -422,6 +472,21 @@ if [[ $action == preview || $terminal == true ]]; then
     report_line '📂' "Data        $(printf '%q' "$data")"
     report_line '⚙️' "Executable  $(printf '%q' "$bin/algod")"
 fi
+lock_update_state() {
+    # Use a dedicated, private work root. Never remove an operator's existing work directory.
+    mkdir -p "$state"
+    state=$(cd -P -- "$state" && pwd)
+    [[ $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || die "state must be owned by updater and mode 0700"
+    for path in "$data" "$bin"; do
+        real=$(cd -P -- "$path" && pwd)
+        [[ "$state/" != "$real/"* && "$real/" != "$state/"* ]] || die "state must be separate from installation"
+    done
+    if ((EUID==0)); then
+        for path in "$state" "$bin" "$nodekit" "$ring"; do [[ -z $path ]] || trusted_path "$path"; done
+    fi
+    if [[ $os == Linux ]]; then exec 9>>"$state/lock"; flock -n 9 || die "another poll is running"
+    else shlock -p "$$" -f "$state/native.lock" || die "another poll is running"; maclock=$state/native.lock; fi
+}
 case $action in
     revoke-delegation|refund-delegation)
         layout; read_build; read_synced_round
@@ -446,6 +511,8 @@ case $action in
         if [[ ! -s $tmp/enrolled && $onboarding == true ]]; then
             # shellcheck source=lib/delegation.sh
             source "$root/lib/delegation.sh"
+            lock_update_state
+            [[ ! -e $state/transaction.json ]] || die 'apply must recover the interrupted transaction before enrollment'
             enroll_delegation
             decision
         fi
@@ -457,21 +524,14 @@ case $action in
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;
+    booking-request)
+        layout; decision
+        source "$root/lib/delegation.sh"
+        source "$root/lib/booking-request.sh"
+        build_booking_request; exit 0;;
     preview) preview_upgrade; exit 0;;
 esac
-# Use a dedicated, private work root. Never remove an operator's existing work directory.
-mkdir -p "$state"
-state=$(cd -P -- "$state" && pwd)
-[[ $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || die "state must be owned by updater and mode 0700"
-for path in "$data" "$bin"; do
-    real=$(cd -P -- "$path" && pwd)
-    [[ "$state/" != "$real/"* && "$real/" != "$state/"* ]] || die "state must be separate from installation"
-done
-if ((EUID==0)); then
-    for path in "$state" "$bin" "$nodekit" "$ring"; do [[ -z $path ]] || trusted_path "$path"; done
-fi
-if [[ $os == Linux ]]; then exec 9>>"$state/lock"; flock -n 9 || die "another poll is running"
-else shlock -p "$$" -f "$state/native.lock" || die "another poll is running"; maclock=$state/native.lock; fi
+lock_update_state
 cache=$state/cache; work=$state/work; journal=$state/transaction.json
 if [[ ! -e $state/nodely-state-v1 ]]; then
     for path in "$state"/* "$state"/.[!.]*; do
@@ -480,13 +540,18 @@ if [[ ! -e $state/nodely-state-v1 ]]; then
     echo '{"format":1}' > "$state/nodely-state-v1"
 fi
 jq -e '.format==1' "$state/nodely-state-v1" >/dev/null || die "unknown state format"
+if [[ $action == apply ]]; then
+    poll_time=$(date +%s); poll_phase=layout; poll_target=''
+    write_poll_status running || :
+fi
 mkdir -p "$cache"
 heartbeat_after_layout=false
 if [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]]; then
     if ! read_updater_build; then
         log 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available'
     elif [[ -e $data/logging.config || -L $data/logging.config ]]; then
-        report_due_heartbeat "$data/logging.config" || :
+        report_settings=$data/logging.config
+        report_due_heartbeat "$report_settings" || :
     else
         # The account-wide telemetry file belongs to the verified running daemon's user.
         heartbeat_after_layout=true
@@ -495,19 +560,28 @@ fi
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
 if [[ $action == rollback ]]; then terminal_line '⏪' 'Checking the recorded installation for rollback'; begin_rollback; exit 0; fi
-if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; terminal_line '🔧' 'Recovering the interrupted transaction'; check_package_writer; recover; exit 0; fi
+if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; terminal_line '🔧' 'Recovering the interrupted transaction'; poll_phase=recovery; check_package_writer; recover; exit 0; fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
 layout
 if [[ $heartbeat_after_layout == true ]]; then
-    (telemetry_source; report_due_heartbeat "$telemetry_file") || :
+    telemetry_source; report_settings=$telemetry_file
+    report_due_heartbeat "$report_settings" || :
 fi
 if [[ $terminal == true ]]; then report_layout; else log "Telemetry: $(telemetry_status)"; fi
+poll_phase=authorization
 oldpid=$pid; selected_install=$(installation_id); decision
+poll_target=$target
 if [[ $terminal == true ]]; then report_decision; fi
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
+cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
+booking_digest=$(hash_file "$tmp/staged-consent")
+if booking_declined "$booking_digest"; then
+    log 'Operator rolled back this booking; waiting for fresh authorization'; exit 0
+fi
+poll_phase=preparation
 begin_upgrade_reporting || :
 previous=$version; selected=$target; ticket=$binding
 terminal_line '📦' "Verifying the approved release for $platform-$arch-$adapter"
@@ -538,9 +612,8 @@ if [[ -e $work/files/algod ]]; then
     "$work/files/algod" -v > "$tmp/banner"
     [[ $(awk 'NR==2{print $1}' "$tmp/banner") == "$newver.stable" ]] || die "daemon build mismatch"
 fi
-cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
 now=$(date +%s)
-if ((next>now)); then sleep "$((next-now+3))"; fi
+if ((next>now)); then sleep "$((next-now))"; fi
 avail=$(df -Pk "$bin" | awk 'END{print $4}'); ((avail*1024 > size*2+134217728)) || die "insufficient installation space"
 if [[ $adapter == brew ]]; then check_brew_formula; fi
 if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
@@ -548,21 +621,23 @@ if [[ $adapter == rpm && -s $work/rpm-key.asc ]]; then
     rpm_signature_ok "$work/algorand.rpm" || die "RPM signature invalid after key import"
     rpm -U --test "$work/algorand.rpm"
 fi
-layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed during staging"; decision
-[[ $target == "$selected" && $binding == "$ticket" && $previous == "$version" && $channel == stable && $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
-cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"
-cmp -s "$tmp/staged-consent" "$tmp/fresh-consent" || die 'booking changed during staging'
-jq -n --arg installation "$selected_install" --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
+layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed during staging"
+wait_for_staged_booking
+[[ $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
+jq -n --arg boot "$(boot_identity)" --arg installation "$selected_install" --arg booking "$booking_digest" --arg identity "$(profile_identity "$config")" --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
   --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
-  '{native:2,installation:$installation,config:$c,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+  '{native:2,boot:$boot,installation:$installation,config:$c,profile_identity:$identity,booking:$booking,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed before stop"
 if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then log "Outside authorized start window"; exit 0; fi
-log "Starting scheduled upgrade at decision round $round (ledger timestamp $ledger_time)"
-report_failure=apply
+poll_phase=apply
 phase stopping
+if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then
+    rm -f "$journal"; log "Outside authorized start window"; exit 0
+fi
+log "Starting scheduled upgrade at decision round $round (ledger timestamp $ledger_time)"
 set +e
 (
   set -e
-  layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed before stop"
   terminal_line '⏹' "Stopping PID $oldpid via $controller"
   service_action stop
   end=$((SECONDS+60))

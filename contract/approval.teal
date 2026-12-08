@@ -4,7 +4,7 @@
 
 // updater.algo.ts::Updater.approvalProgram() -> uint64:
 main:
-    intcblock 0 1 32 8 300 3600 100000
+    intcblock 0 1 32 8 300 3600 192 100000
     bytecblock "cycle" "" "calendar" "seats" "sequence" "releases" "v" "guardian" "consent" "t" "a" 0x36bf935f 0xe574b383 0x0178f94b 0x702ccc04 0x4aee1113 0x24efd769 0xe1298bd7 0x4fd0bfee 0x068101 "delegation" "registry" 0x151f7c75
     bytec_1 // ""
     // updater.algo.ts:28
@@ -72,7 +72,7 @@ main_after_if_else@39:
     err
 
 main_cancel_route@36:
-    // updater.algo.ts:341
+    // updater.algo.ts:347
     // @abimethod()
     callsub cancel
     intc_1 // 1
@@ -574,14 +574,14 @@ create_after_if_else@9:
     frame_dig 3
     bz create_bool_false@15
     // updater.algo.ts:58
-    // Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+    // Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     frame_dig 0
     sha256
-    pushbytes 0x9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46
+    pushbytes 0x5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d
     ==
     // updater.algo.ts:57-58
     // assert(delegation !== 0 && exists && hasClear &&
-    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     bz create_bool_false@15
     // updater.algo.ts:59
     // Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
@@ -591,7 +591,7 @@ create_after_if_else@9:
     ==
     // updater.algo.ts:57-59
     // assert(delegation !== 0 && exists && hasClear &&
-    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     //   Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     bz create_bool_false@15
     intc_1 // 1
@@ -599,7 +599,7 @@ create_after_if_else@9:
 create_bool_merge@16:
     // updater.algo.ts:57-59
     // assert(delegation !== 0 && exists && hasClear &&
-    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46')) &&
+    //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     //   Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     assert // unrecognized delegation registry
     // updater.algo.ts:24
@@ -1454,6 +1454,9 @@ bookReti:
 cancelReti:
     // updater.algo.ts:322
     // @abimethod()
+    proto 0 0
+    intc_0 // 0
+    bytec_1 // ""
     txna ApplicationArgs 1
     dup
     len
@@ -1461,6 +1464,7 @@ cancelReti:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
+    dup
     txna ApplicationArgs 2
     dup
     len
@@ -1468,68 +1472,162 @@ cancelReti:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
+    dup
+    cover 2
     txna ApplicationArgs 3
     dup
+    cover 5
     len
     pushint 24
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 24>
     txna ApplicationArgs 4
     dup
+    cover 5
     len
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
     // updater.algo.ts:324
     // const owner = this.retiOwner(validator)
-    dig 3
+    dig 1
     callsub retiOwner
+    dup
+    cover 2
+    cover 5
     // updater.algo.ts:325
-    // const members = this.retiMembers(validator,node,expected)
-    dig 4
-    dig 4
-    dig 4
-    callsub retiMembers
-    // updater.algo.ts:326
     // const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
-    uncover 5
+    uncover 2
     itob
     pushbytes "r"
     swap
     concat
-    uncover 5
+    swap
     itob
     concat
+    swap
+    // updater.algo.ts:326
+    // if (owner.equals(Txn.sender.bytes)) {
+    txn Sender
+    ==
+    bz cancelReti_else_body@9
+    bury 1
+    bury 1
+    bury 1
     // updater.algo.ts:327
-    // this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
+    // const [permit, exists] = op.Box.get(key)
     dup
-    uncover 5
-    concat
-    uncover 2
-    sha256
-    concat
-    callsub scope
-    global Round
-    uncover 4
-    uncover 4
-    uncover 3
-    uncover 3
-    callsub requireGrant
+    box_get
+    swap
+    frame_bury 0
     // updater.algo.ts:328
+    // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
+    bz cancelReti_bool_false@7
+    frame_dig 0
+    len
+    dup
+    frame_bury 1
+    pushint 288
+    ==
+    bz cancelReti_bool_false@7
+    pushint 168
+    frame_dig 1
+    dup
+    cover 2
+    >=
+    pushint 168
+    dig 2
+    uncover 2
+    select
+    intc 6 // 192
+    dig 2
+    >=
+    intc 6 // 192
+    uncover 3
+    uncover 2
+    select
+    frame_dig 0
+    cover 2
+    substring3
+    frame_dig 2
+    ==
+    bz cancelReti_bool_false@7
+    // updater.algo.ts:329
+    // permit.slice(256).equals(grant), 'reservation changed')
+    pushint 256
+    frame_dig 1
+    dup
+    cover 2
+    >=
+    pushint 256
+    dig 2
+    uncover 2
+    select
+    frame_dig 0
+    swap
+    uncover 2
+    substring3
+    frame_dig 3
+    ==
+    // updater.algo.ts:328-329
+    // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
+    //   permit.slice(256).equals(grant), 'reservation changed')
+    bz cancelReti_bool_false@7
+    intc_1 // 1
+
+cancelReti_bool_merge@8:
+    // updater.algo.ts:328-329
+    // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
+    //   permit.slice(256).equals(grant), 'reservation changed')
+    assert // reservation changed
+
+cancelReti_after_if_else@10:
+    // updater.algo.ts:334
     // this.cancelBooking(key)
     dup
     callsub cancelBooking
-    // updater.algo.ts:329
+    // updater.algo.ts:335
     // op.Box.delete(key)
     box_del
     pop
     retsub
 
+cancelReti_bool_false@7:
+    intc_0 // 0
+    b cancelReti_bool_merge@8
+
+cancelReti_else_body@9:
+    // updater.algo.ts:331
+    // const members = this.retiMembers(validator,node,expected)
+    cover 2
+    frame_dig 2
+    dup
+    cover 3
+    callsub retiMembers
+    // updater.algo.ts:332
+    // this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
+    dig 2
+    uncover 2
+    concat
+    swap
+    sha256
+    concat
+    callsub scope
+    global Round
+    frame_dig 3
+    uncover 4
+    uncover 3
+    uncover 3
+    callsub requireGrant
+    b cancelReti_after_if_else@10
+
 
 // updater.algo.ts::Updater.cancel[routing]() -> void:
 cancel:
-    // updater.algo.ts:341
+    // updater.algo.ts:347
     // @abimethod()
+    proto 0 0
+    bytec_1 // ""
     txna ApplicationArgs 1
     dup
     intc_0 // 0
@@ -1552,25 +1650,115 @@ cancel:
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
     extract 2 0
-    // updater.algo.ts:343
-    // const key = this.nativeGrants(members,grants,Global.round)
-    global Round
-    callsub nativeGrants
-    // updater.algo.ts:344
+    dup
+    // updater.algo.ts:350
+    // if (grants.length === 0) {
+    len
+    bnz cancel_else_body@13
+    pop
+    // updater.algo.ts:353
+    // assert(members.length > 0 && members.length % 32 === 0, 'invalid membership')
+    dup
+    len
+    dup
+    bz cancel_bool_false@5
+    dup
+    intc_2 // 32
+    %
+    bnz cancel_bool_false@5
+    intc_1 // 1
+
+cancel_bool_merge@6:
+    // updater.algo.ts:353
+    // assert(members.length > 0 && members.length % 32 === 0, 'invalid membership')
+    assert // invalid membership
+    // updater.algo.ts:354
+    // let ownsMember = false
+    intc_0 // 0
+    frame_bury 0
+    // updater.algo.ts:355
+    // for (const i of urange(members.length / 32)) {
+    intc_2 // 32
+    /
+    swap
+    intc_0 // 0
+
+cancel_for_header@7:
+    // updater.algo.ts:355
+    // for (const i of urange(members.length / 32)) {
+    dup
+    dig 3
+    <
+    bz cancel_after_for@12
+    // updater.algo.ts:356
+    // if (op.extract(members,i*32,32).equals(Txn.sender.bytes)) ownsMember = true
+    dup
+    intc_2 // 32
+    *
+    dig 2
+    swap
+    intc_2 // 32
+    extract3
+    txn Sender
+    ==
+    bz cancel_after_if_else@10
+    intc_1 // 1
+    frame_bury 0
+
+cancel_after_if_else@10:
+    // updater.algo.ts:355
+    // for (const i of urange(members.length / 32)) {
+    intc_1 // 1
+    +
+    b cancel_for_header@7
+
+cancel_after_for@12:
+    pop
+    bury 1
+    // updater.algo.ts:358
+    // key = Bytes('n').concat(op.sha256(members))
+    sha256
+    pushbytes "n"
+    swap
+    concat
+    dup
+    // updater.algo.ts:359
+    // const [, exists] = op.Box.length(key)
+    box_len
+    bury 1
+    // updater.algo.ts:360
+    // assert(ownsMember && exists, 'current booking owner required')
+    frame_dig 0
+    &&
+    assert // current booking owner required
+
+cancel_after_if_else@14:
+    // updater.algo.ts:362
     // this.cancelBooking(key)
     dup
     callsub cancelBooking
-    // updater.algo.ts:345
+    // updater.algo.ts:363
     // op.Box.delete(key)
     box_del
     pop
-    // updater.algo.ts:346
+    // updater.algo.ts:364
     // emit('GateCancelled', Txn.sender)
     pushbytes 0x5a490da6 // method "GateCancelled(address)"
     txn Sender
     concat
     log
     retsub
+
+cancel_bool_false@5:
+    intc_0 // 0
+    b cancel_bool_merge@6
+
+cancel_else_body@13:
+    // updater.algo.ts:361
+    // } else key = this.nativeGrants(members,grants,Global.round)
+    global Round
+    callsub nativeGrants
+    b cancel_after_if_else@14
 
 
 // updater.algo.ts::Updater.setRoster(admins: bytes) -> bytes:
@@ -2677,7 +2865,7 @@ window_after_if_else@2:
     // assert(weight > 10000 && weight <= 100000, 'node exceeds hourly capacity')
     bz window_bool_false@11
     frame_dig -3
-    intc 6 // 100000
+    intc 7 // 100000
     <=
     bz window_bool_false@11
     intc_1 // 1
@@ -2851,7 +3039,7 @@ window_after_if_else@22:
     frame_dig 9
     frame_dig -3
     +
-    intc 6 // 100000
+    intc 7 // 100000
     <=
     bz window_after_if_else@39
     // calendar.algo.ts:56
@@ -2865,7 +3053,7 @@ window_after_if_else@22:
     +
     // calendar.algo.ts:57
     // const available: uint64 = 100000 - total
-    intc 6 // 100000
+    intc 7 // 100000
     frame_dig 9
     -
     // calendar.algo.ts:58
@@ -3265,7 +3453,7 @@ retiMembers_bool_merge@4:
     // updater.algo.ts:296
     // assert(assignments.length === 192 && op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
     len
-    pushint 192
+    intc 6 // 192
     ==
     bz retiMembers_bool_false@7
     frame_dig -2
@@ -3406,22 +3594,22 @@ retiMembers_bool_false@3:
 
 // updater.algo.ts::Updater.cancelBooking(id: bytes) -> void:
 cancelBooking:
-    // updater.algo.ts:332
+    // updater.algo.ts:338
     // private cancelBooking(id: bytes): void {
     proto 1 0
-    // updater.algo.ts:333
+    // updater.algo.ts:339
     // const key = Bytes('b').concat(id)
     pushbytes "b"
     frame_dig -1
     concat
     dup
-    // updater.algo.ts:334
+    // updater.algo.ts:340
     // const [old, exists] = op.Box.get(key)
     box_get
-    // updater.algo.ts:335
+    // updater.algo.ts:341
     // if (exists) {
     bz cancelBooking_after_if_else@2
-    // updater.algo.ts:336
+    // updater.algo.ts:342
     // refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
     frame_dig 1
     dup
@@ -3431,7 +3619,7 @@ cancelBooking:
     intc_3 // 8
     extract_uint64
     callsub refund
-    // updater.algo.ts:337
+    // updater.algo.ts:343
     // op.Box.delete(key)
     frame_dig 0
     box_del

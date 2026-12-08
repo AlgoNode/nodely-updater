@@ -27,6 +27,92 @@ function Write-AtomicJson($Path, $Value) {
 function Read-JsonFile($Path) {
     return (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path)))
 }
+function Get-ProfileIdentity($Path) {
+    $profile=Read-JsonFile $Path
+    $fields=[ordered]@{}
+    foreach ($name in ($profile.PSObject.Properties.Name | Sort-Object)) {
+        if ($name -cne 'delegation_grants') { $fields[$name]=$profile.$name }
+    }
+    $json=$fields | ConvertTo-Json -Depth 10 -Compress
+    return Get-ProgramDigest ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+}
+# Directory handles follow the selected FUNC junction to its physical NTFS object.
+function Get-DirectoryIdentity([string]$Path) {
+    if (!('NodeUpDirectory' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class NodeUpDirectory {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Info {
+        public uint attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME created, accessed, written;
+        public uint volume, sizeHigh, sizeLow, links, indexHigh, indexLow;
+    }
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle h, out Info info);
+    public static string Identify(string path) {
+        using (var h=CreateFileW(path, 0, FileShare.ReadWrite|FileShare.Delete,
+                IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+            Info i;
+            if (h.IsInvalid || !GetFileInformationByHandle(h,out i))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            if ((i.attributes & 16)==0 || (i.indexHigh==0 && i.indexLow==0))
+                throw new IOException("Missing physical directory identity");
+            return String.Format("{0:x8}:{1:x8}{2:x8}", i.volume, i.indexHigh, i.indexLow);
+        }
+    }
+}
+'@
+    }
+    return [NodeUpDirectory]::Identify($Path)
+}
+function Get-InstallationIdentity {
+    return (Get-DirectoryIdentity $cfg.data_dir)+'/'+(Get-DirectoryIdentity $cfg.binary_dir)
+}
+function Get-BootIdentity {
+    return (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToUniversalTime().Ticks.ToString()
+}
+function Stop-RebootedSwap($Tx,[string]$Reason) {
+    if ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') { return }
+    Assert-That ($Tx.installation -and $Tx.boot -and $Tx.boot -cne (Get-BootIdentity)) $Reason
+    Test-Layout
+    Assert-That ((Get-Sha $binary) -cin $Tx.target,$Tx.old) 'Unexpected daemon after reboot'
+    Test-RollbackFiles $Tx $work
+    $process=Get-Process -Id ([int][IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')))
+    Set-NodeService stop
+    Assert-That ($process.WaitForExit(60000)) 'Previous daemon is still running'
+}
+function Assert-StoppedBinaryDirectory {
+    $selected=Get-DirectoryIdentity $cfg.binary_dir
+    foreach ($process in Get-CimInstance Win32_Process -Filter "Name='algod.exe'" -ErrorAction Stop) {
+        Assert-That $process.ExecutablePath 'Cannot verify a running algod process'
+        $other=Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))
+        Assert-That ($other -cne $selected) 'Previous daemon is still running in the selected binary directory'
+    }
+}
+function Test-PlanProfile($Tx,$Path) {
+    if ($Tx.native -ne 2 -or ($Tx.installation -and $Tx.installation -cne (Get-InstallationIdentity))) { return $false }
+    if ($Tx.config -ceq (Get-Sha $Path)) { return $true }
+    return ($Tx.profile_identity -and $Tx.profile_identity -ceq (Get-ProfileIdentity $Path))
+}
+function Get-BookingDigest($Gate) {
+    return Get-ProgramDigest ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Gate.receipts)))
+}
+function Test-DeclinedBooking($StateDir,$Target,$Digest) {
+    $path=Join-Path (Join-Path $StateDir declined) $Target
+    if (![IO.File]::Exists($path)) { return $false }
+    $saved=(Read-JsonFile $path).booking
+    if ($saved -ceq 'legacy') { return $true }
+    Assert-That ($saved -cmatch '\A[0-9a-f]{64}\z') 'Invalid rollback receipt'
+    return $saved -ceq $Digest
+}
 function Test-PrivateDirectory($Path) {
     $item = Get-Item -LiteralPath $Path
     Assert-That (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'State directory is a reparse point'
@@ -186,7 +272,7 @@ function Confirm-InstalledFuncBuild($Build,$Digest,$Platform,$Directory) {
     if ([IO.File]::Exists($receipt)) {
         $tx=Read-JsonFile $receipt
         if ($tx.native -eq 2 -and $tx.phase -ceq 'starting' -and $tx.target -ceq $Digest -and
-            $tx.version -ceq $Build.version -and $tx.channel -ceq $Build.channel -and $tx.config -ceq (Get-Sha $Config)) { return }
+            $tx.version -ceq $Build.version -and $tx.channel -ceq $Build.channel -and (Test-PlanProfile $tx $Config)) { return }
     }
     $rules=Get-SourceRules $policy $Platform $Build.version
     $item=Confirm-OfficialRelease $state $rules
@@ -429,10 +515,17 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     }
     return $accounts
 }
+function Get-PinnedProgramVersion($Params,$Pins) {
+    if ((Get-ProgramDigest $Params.'clear-state-program') -cne $Pins.'clear-state-program') { return 0 }
+    $digest=Get-ProgramDigest $Params.'approval-program'
+    if ($digest -ceq $Pins.'approval-program') { return 2 }
+    if ($digest -ceq $Pins.'v0.5.0-approval-program') { return 1 }
+    return 0
+}
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
-    Assert-That ((Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program' -and (Get-ProgramDigest $app.params.'clear-state-program') -ceq $pins.'clear-state-program') 'Unrecognized application code'
+    Assert-That ((Get-PinnedProgramVersion $app.params $pins) -gt 0) 'Unrecognized application code'
     $approved = Get-StateMap $app.params.'global-state'
     $generation = $approved['Y3ljbGU=']
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
@@ -654,15 +747,16 @@ function Start-OperatorRollback {
         Assert-That ($tx.phase -ceq 'starting') 'Apply must first recover the interrupted transaction'
         $source='work'
     } else { $tx=Read-JsonFile (Join-Path (Join-Path $state $source) 'installed.json') }
-    Assert-That ($tx.native -eq 2 -and $tx.config -ceq (Get-Sha $Config) -and $tx.target -ceq (Get-Sha $binary)) 'Rollback config or installed daemon differs'
+    Assert-That ((Test-PlanProfile $tx $Config) -and $tx.target -ceq (Get-Sha $binary)) 'Rollback config or installed daemon differs'
     Test-RollbackFiles $tx (Join-Path $state $source)
     $tx | Add-Member -NotePropertyName rollback_source -NotePropertyValue $source -Force
+    if ($tx.installation) { $tx | Add-Member -NotePropertyName boot -NotePropertyValue (Get-BootIdentity) -Force }
     $tx.phase='rollback-stopping'
     Write-AtomicJson $journal $tx
     Resume-Transaction $tx $healthTimeout
 }
 function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
-    Assert-That ($Tx.native -eq 2 -and $Tx.config -ceq (Get-Sha $Config)) 'Pre-whitelist transaction or configuration changed; inspect journal'
+    Assert-That (Test-PlanProfile $Tx $Config) 'Pre-whitelist transaction or configuration changed; inspect journal'
     $rollingBack=$Tx.phase -like 'rollback-*'
     if ($rollingBack) {
         Assert-That ($Tx.rollback_source -cin 'work','previous') 'Invalid rollback source'
@@ -673,19 +767,23 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
             if ((Get-Service -Name 'Algorand Node').Status -ne 'Stopped') {
                 Test-Layout
                 if ($terminal) { Show-Layout; Write-Step 0x23F9 'Stopping the selected FUNC service' }
+                $oldProcess=Get-Process -Id ([int][IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')))
                 Set-NodeService stop
+                Assert-That ($oldProcess.WaitForExit(60000)) 'Previous daemon is still running'
             }
             $Tx.phase='rollback-swapping'; Write-AtomicJson $journal $Tx
         }
         if ($Tx.phase -ceq 'rollback-swapping') {
-            Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during rollback'
+            Stop-RebootedSwap $Tx 'Service restarted during rollback'
             if ($terminal) { Write-Step 0x23EA 'Restoring the verified backup' }
+            Assert-StoppedBinaryDirectory
             Install-FileSet (Join-Path $work backup) $Tx.names
             $Tx.phase='rollback-starting'; Write-AtomicJson $journal $Tx
         }
     }
     if ($Tx.phase -eq 'swapping') {
-        Assert-That ((Get-Service -Name 'Algorand Node').Status -eq 'Stopped') 'Service restarted during file swap; inspect journal'
+        Stop-RebootedSwap $Tx 'Service restarted during file swap; inspect journal'
+        Assert-StoppedBinaryDirectory
         Install-FileSet (Join-Path $work backup) $Tx.names
         $Tx.phase='stopping'; Write-AtomicJson $journal $Tx
     }
@@ -730,13 +828,21 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
         [IO.Directory]::Move($work,$previous)
         Remove-Item -Recurse -Force -LiteralPath (Join-Path $previous files)
     }
+    if ($Tx.phase -ceq 'rollback-starting') {
+        Assert-That ($Tx.target -cmatch '\A[0-9a-f]{64}\z') 'Invalid rollback target'
+        $booking=if ($Tx.booking) { $Tx.booking } else { 'legacy' }
+        Assert-That ($booking -ceq 'legacy' -or $booking -cmatch '\A[0-9a-f]{64}\z') 'Invalid rollback booking'
+        $dir=Join-Path $state declined
+        $null=[IO.Directory]::CreateDirectory($dir)
+        Write-AtomicJson (Join-Path $dir $Tx.target) @{booking=$booking}
+    }
     [IO.File]::Delete($journal)
     if ([IO.Directory]::Exists($work)) { Remove-Item -Recurse -Force -LiteralPath $work }
     if ($Tx.phase -in 'stopping','rollback-starting') { 'Previous installation restored'; return }
     Write-Output "Verified the installed daemon and advancing ledger ($version)"
 }
 
-function Get-NodelyTelemetry([string]$Directory) {
+function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
     $file=Join-Path $Directory 'logging.config'
     $scope='instance'
     if (![IO.File]::Exists($file)) {
@@ -758,6 +864,7 @@ function Get-NodelyTelemetry([string]$Directory) {
         if ($v.Enable -isnot [bool]) { return 'unknown (invalid configuration)' }
         if (!$v.Enable) { return "disabled ($scope configuration)" }
         if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') { return "enabled with another provider ($scope configuration)" }
+        if ($NodeGuid) { $NodeGuid.Value=$v.GUID }
         $name=if ($v.Name -ceq 'anon') { 'anonymous name' } elseif ($v.Name -like '@*') { 'public name' } else { 'custom or default name' }
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
@@ -829,14 +936,21 @@ function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     Write-AtomicJson $file $v
 }
 
-function Test-DockerDataDirectory([string]$Directory) {
-    $docker=Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
+function Test-DockerDataDirectory([string]$Directory,
+    [string]$Docker=(Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'),
+    [string]$Endpoint='npipe:////./pipe/docker_engine') {
     if (!(Test-Path -LiteralPath $docker -PathType Leaf)) { return }
     # Query only the local Docker Desktop engine, irrespective of the selected
     # context. Only inspect mount metadata for the supported algod data mounts.
-    $endpoint='npipe:////./pipe/docker_engine'
-    $ids=@(& $docker --host $endpoint ps -aq 2>$null)
-    if ($LASTEXITCODE -ne 0 -or !$ids.Count) { return }
+    # Windows PowerShell 5.1 turns native stderr into a terminating error
+    # under Stop even with 2>$null. Limit that behavior change to this probe.
+    $previousPreference=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        $ids=@(& $docker --host $endpoint ps -aq 2>$null)
+        $probeExit=$LASTEXITCODE
+    } finally { $ErrorActionPreference=$previousPreference }
+    if ($probeExit -ne 0 -or !$ids.Count) { return }
     $lines=@(& $docker --host $endpoint inspect --format '{{json .Mounts}}' @ids)
     Assert-That ($LASTEXITCODE -eq 0) 'Cannot inspect Docker Desktop mounts'
     $selected=[IO.Path]::GetFullPath($Directory).TrimEnd('\')
