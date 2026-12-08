@@ -203,7 +203,7 @@ Set `health_timeout` in the configuration before starting a transaction. The def
 
 ### Verifying an updater release
 
-A release maintainer sets `lib/VERSION` to the release version, commits it, and signs the corresponding tag with the designated updater release key. From a clean checkout, build the release archive and sign its checksum list using that same key.
+A release maintainer sets `lib/VERSION` to the release version, commits it, and signs the corresponding tag with the designated updater release key (`security@nodely.io`, fingerprint B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63). The key's private half lives in the vault as `fleet://nodely-updater-release-key`; import it with `gpg --import` and unlock it once per session, since the desktop asks for its passphrase. From a clean checkout, build the release archive and sign its checksum list using that same key.
 
 ```sh
 version=$(cat lib/VERSION)
