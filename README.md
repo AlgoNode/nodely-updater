@@ -29,6 +29,7 @@ Choose the installation guide for the host that runs your validator.
 | [Ubuntu or Debian one-line installer](docs/install/ubuntu-debian.md#one-line-installer) | systemd timer, automated |
 | [Ubuntu or Debian](docs/install/ubuntu-debian.md) | systemd timer |
 | [Ubuntu or Debian under WSL](docs/install/wsl.md) | Windows Task Scheduler with a WSL keep-running task |
+| [Native Windows FUNC one-line installer](docs/install/windows-func.md#one-line-installer) | Windows Task Scheduler as SYSTEM, automated |
 | [Native Windows with FUNC](docs/install/windows-func.md) | Windows Task Scheduler as SYSTEM |
 | [macOS with FUNC, Homebrew or NodeKit](docs/install/macos.md) | System LaunchDaemon |
 

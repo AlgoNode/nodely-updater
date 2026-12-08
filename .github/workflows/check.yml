@@ -91,3 +91,5 @@ jobs:
             $cli=(Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
             & "$dest/tests/windows-logic.ps1" -DockerCli $cli
           } finally { Remove-Item -LiteralPath $dest -Recurse -Force }
+      - shell: powershell
+        run: powershell -NoProfile -File tests/install-windows.ps1

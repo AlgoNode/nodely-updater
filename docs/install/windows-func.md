@@ -1,6 +1,19 @@
 # Install NodeUp for native Windows FUNC
 
-Use an elevated, native 64-bit Windows PowerShell 5.1 session. This guide assumes a dedicated FUNC installation with a synchronized **Algorand Node** service and FUNC updates set to manual or notify. A relocated installation needs its physical root in `$env:FUNC_DATA_DIR` during configuration and its actual node directory in `-DataDir`.
+## One-line installer
+
+The installer handles a host that already runs a synchronized FUNC node with an active participation key. Run it from an elevated, native 64-bit Windows PowerShell 5.1 or newer session. It shows every step, offers the automated setup or a custom one, refuses unless the running node is synced with an active key registered for its account, verifies the signed release, replaces an earlier installation, writes the profile under `%ProgramData%\Nodely Updater`, enables Nodely telemetry, creates the upgrade delegate with its words and QR for Pera Wallet, prints the owner's payment QR and waits for the grant, registers the five-minute task as SYSTEM and removes its scratch directory.
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-windows.ps1))) `
+    -AppId "$APP_ID" -Creator "$CREATOR" -Mirror "$MANIFEST_BASE_URL" -Token "$UPDATER_TOKEN"
+```
+
+The gate identity comes from the deployment operator. Without `-Token`, remote upgrade monitoring stays unavailable and `updater.log` is the only progress record. Useful options: `-Telemetry off`, `-Delegate falcon`, `-Expiry 90d|1y|2y`, `-PublicName NAME`, `-Version X.Y.Z`, `-ReleaseBase URL` (mirror), `-Plan` (checks the node and prints the plan without changing anything), and `-Yes` (automated setup without prompting). The installer needs a NodeUp release that includes the `enroll` action; older releases are refused with a message.
+
+The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet. The owner wallet approves the first payment and every upgrade window.
+
+## Install the scripts and prepare the profile This guide assumes a dedicated FUNC installation with a synchronized **Algorand Node** service and FUNC updates set to manual or notify. A relocated installation needs its physical root in `$env:FUNC_DATA_DIR` during configuration and its actual node directory in `-DataDir`.
 
 ## Install the scripts and prepare the profile
 
