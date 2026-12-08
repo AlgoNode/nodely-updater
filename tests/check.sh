@@ -16,6 +16,7 @@ python3 tests/listener-scope.py
 bash tests/process-scope.sh
 bash tests/configure.sh
 bash tests/install-macos.sh
+bash tests/install-linux.sh
 bash tests/gates.sh
 bash tests/enrollment-scope.sh
 pwsh -NoProfile -File tests/windows-logic.ps1

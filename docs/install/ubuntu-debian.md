@@ -1,8 +1,22 @@
 # Install NodeUp on Ubuntu or Debian
 
-Use this guide for a running, synchronized Algorand validator installed from a DEB package. The standard timer runs as root every five minutes. It requires systemd 247 or newer. For a Windows-hosted distro, follow the [WSL guide](wsl.md).
+## One-line installer
+
+The installer handles a host that already runs a synchronized validator with an active participation key. It shows every step, offers the automated setup or a custom one, and then installs the verified release, excludes algod from unattended upgrades, enables Nodely telemetry, creates the upgrade delegate with its words and QR for Pera Wallet, prints the owner's payment QR and waits for the grant, registers the five-minute systemd timer and removes its scratch files. It refuses before downloading when no running node is synced with an active key registered for its account, and on hosts that are neither Ubuntu nor Debian or lack systemd 247 or newer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
+  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL" \
+                    --token "$UPDATER_TOKEN"
+```
+
+The gate identity comes from the deployment operator. Without `--token`, remote upgrade monitoring stays unavailable and the journal is the only progress record. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--release-base URL` (mirror), `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). A DEB installation keeps the profile in `/etc/nodely-updater`; a standalone node owned by an account runs the job as that account with the profile and state private to it.
+
+The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet. The owner wallet approves the first payment and every upgrade window.
 
 ## Prepare the host
+
+Use this guide for a running, synchronized Algorand validator installed from a DEB package. The standard timer runs as root every five minutes. It requires systemd 247 or newer. For a Windows-hosted distro, follow the [WSL guide](wsl.md).
 
 Start in a trusted NodeUp Git checkout at the release you intend to install. Confirm that `algorand.service` owns the expected daemon. The example uses its default data directory. Replace it if the service uses a different one.
 
