@@ -5,8 +5,11 @@ permissions:
 jobs:
   offline:
     runs-on: ubuntu-24.04
+    env:
+      # Direct fixture invocations are manual. Test timer units get their own ID from systemd.
+      INVOCATION_ID: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
@@ -67,13 +70,13 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Refresh and uninstall a managed launch daemon
         run: sudo bash tests/scheduler-lifecycle.sh
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - shell: powershell
         run: |
           $dest=Join-Path $env:ProgramFiles ('NodeUp QA '+[guid]::NewGuid())
