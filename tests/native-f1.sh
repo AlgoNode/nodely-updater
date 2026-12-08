@@ -64,7 +64,7 @@ delegation=$(private_registry "$parent")
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 6 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 9 --local-ints 0 --local-byteslices 0 \
     --fee "$((fee+10000))" --out "$unsigned"
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
@@ -134,7 +134,7 @@ for signer in "$validator" "$parent"; do
 done
 signed_booking() {
     local sender=$1 operation=$2 expected=$3; shift 3
-    local id refs=(--access --foreign-app "$delegation" --app-account "$parent" --app-account "$validator"
+    local id refs=(--access --box str:calendar --foreign-app "$delegation" --app-account "$parent" --app-account "$validator"
         --box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
     while IFS= read -r id; do refs+=(--box "$delegation,addr:$id"); done < "$lab/grants-$sender"
     local args=(--arg "$encoded_members" --arg "$(cat "$lab/ids-$sender")")

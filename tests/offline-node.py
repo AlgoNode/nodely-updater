@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 data = Path(sys.argv[1])
-programs = json.loads((Path(__file__).parent / "fixtures/programs.json").read_text())
+programs = json.loads((Path(__file__).parent / "fixtures/v051-programs.json").read_text())
 genesis = (data / "genesis-hash").read_text().strip()
 creator = "A" * 58
 

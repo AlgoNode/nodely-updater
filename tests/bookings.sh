@@ -16,6 +16,11 @@ export PATH=$lab/bin:$PATH
 cat > "$lab/template" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"One","Stake":1,"Online":true},{"Name":"Ten","Stake":10,"Online":true},{"Name":"Rest","Stake":75.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"One"},{"Name":"Ten"},{"Name":"Rest"}]}]}
 JSON
+# Add independent small validators without changing the existing boundary stakes.
+jq '.Genesis.Wallets[-1].Stake -= 2 | [range(20)|"Small"+tostring] as $names |
+    .Genesis.Wallets += [$names[]|{Name:.,Stake:0.1,Online:true}] |
+    .Nodes[0].Wallets += [$names[]|{Name:.}]' "$lab/template" > "$lab/with-small"
+mv "$lab/with-small" "$lab/template"
 goal network create --devMode -r "$net" -n calendar -t "$lab/template" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
 goal network start -r "$net" >/dev/null
@@ -39,7 +44,7 @@ assign() {
 assign "$tiny" "$registry"
 app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 1 --global-byteslices 24 --global-ints 6 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 9 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -65,19 +70,19 @@ permit() {
 }
 book "$tiny" 0
 read -r start end weight <<< "$(permit "$tiny")"
-((start>0 && end==0 && weight<=10000))
+((start%3600==0 && end==start+300 && weight==1010000))
 deny 'node exceeds hourly capacity' book "$rest" 0
 ts=$(api /v2/status | jq -r '."last-round"')
 ts=$(api "/v2/blocks/$ts?header-only=true&format=json" | jq -r .block.ts)
 hour=$(( (ts/3600+2)*3600 ))
 book "$one" 0
 read -r start end weight <<< "$(permit "$one")"
-((end==0 && weight==10000))
+((end==start+300 && weight>=10000 && weight<=10011))
 book "$ten" "$((hour+25200))"
 read -r start end weight <<< "$(permit "$ten")"
 ((end==start+300 && weight==100000))
 deny 'requested hour full' book "$two" "$((hour+25200))"
-echo "PASS $HOSTNAME: exactly 1% takes small path, exactly 10% fits and consumes a full hour"
+echo "PASS $HOSTNAME: exactly 1% takes stake-weighted path, exactly 10% fits and consumes a full hour"
 deny 'hour outside calendar' book "$large" "$((hour+1))"
 deny 'hour outside calendar' book "$large" "$((hour+86400))"
 book "$large" "$hour"
@@ -100,7 +105,7 @@ cancel "$large"
 book "$medium" "$hour"
 read -r c end weight <<< "$(permit "$medium")"
 ((c/3600==hour/3600))
-echo "PASS $HOSTNAME: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation"
+echo "PASS $HOSTNAME: small next-hour start, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation"
 # A second native participant must delegate the exact account set to the signer.
 skip_owner=$tiny
 deny 'record.length === 105' book_members 0 "$large" "$tiny"
@@ -141,7 +146,7 @@ check_view() {
     app_state > "$tmp/app"; : > "$tmp/pending"
     printf '%s\t0\n' "$pool" > "$tmp/members"
     delegated_candidate reader
-    verify_bookings reader
+    count_calendar=true; verify_bookings reader
     if command -v pwsh >/dev/null; then
         local expected=0
         if [[ -s $tmp/gates ]]; then expected=1; fi
@@ -230,3 +235,5 @@ owner_cancel "$medium" "$medium" >/dev/null
 deny 'requested hour full' book "$ten" "$future"
 echo 'PASS owner cancellation reclaimed a future reservation while the delegate stayed revoked, and preserved the charge after opening'
 printf 'Maximum confirmed inner transactions across these booking cases: %s\n' "$(sort -nr "$lab/inner-counts" | head -1)"
+
+source "$root/tests/small-calendar.sh"

@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','scheduler-installed','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
-    [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[string]$OutputFile,
+    [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[switch]$Priority,[string]$OutputFile,
     [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
 )
 $ErrorActionPreference='Stop'
@@ -124,7 +124,7 @@ function Invoke-Update {
     if ($Action -eq 'booking-request') {
         Test-Layout
         . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
-        New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile
+        New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile -Priority:$Priority
         return
     }
     if ($Action -eq 'scheduler-installed') {
@@ -361,6 +361,7 @@ function Invoke-Update {
     }
 }
 try {
+    if ($Priority -and $Action -ne 'booking-request') { throw 'Use -Priority with booking-request' }
     if ($Action -eq 'upgrade') { $Action='apply' }
     if ($Dry) {
         if ($Action -ne 'apply') { throw 'Use -Dry with apply or upgrade' }

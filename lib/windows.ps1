@@ -545,14 +545,19 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
 function Get-PinnedProgramVersion($Params,$Pins) {
     if ((Get-ProgramDigest $Params.'clear-state-program') -cne $Pins.'clear-state-program') { return 0 }
     $digest=Get-ProgramDigest $Params.'approval-program'
-    if ($digest -ceq $Pins.'approval-program') { return 2 }
+    if ($digest -ceq $Pins.'approval-program') {
+        if ($Pins.'v0.5.1-approval-program') { return 3 }
+        return 2
+    }
+    if ($digest -ceq $Pins.'v0.5.1-approval-program') { return 2 }
     if ($digest -ceq $Pins.'v0.5.0-approval-program') { return 1 }
     return 0
 }
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
-    Assert-That ((Get-PinnedProgramVersion $app.params $pins) -gt 0) 'Unrecognized application code'
+    $tip.gateFormat=Get-PinnedProgramVersion $app.params $pins
+    Assert-That ($tip.gateFormat -gt 0) 'Unrecognized application code'
     $approved = Get-StateMap $app.params.'global-state'
     $generation = $approved['Y3ljbGU=']
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
@@ -610,10 +615,25 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $start=[Convert]::ToUInt64($g.permit.Substring(64,16),16)
             $end=[Convert]::ToUInt64($g.permit.Substring(80,16),16)
             $weight=[Convert]::ToUInt64($g.permit.Substring(96,16),16)
-            Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
+            $small=$tip.gateFormat -ge 3 -and $weight -gt 1000000 -and $weight -le 1100000
+            if ($small) {
+                Assert-That ($start -gt 0 -and $end -gt $start -and $end -le $start+300 -and
+                    $end -le $start-($start%3600)+3600) 'Invalid small booking window'
+                $limit=$weight-1000000
+            } elseif ($tip.gateFormat -ge 3) {
+                Assert-That ($weight -gt 0 -and $weight -le 100000 -and $start -gt 0 -and $start%300 -eq 0 -and $end -eq $start+300) 'Invalid booking window'
+                $limit=$weight
+            } else {
+                Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
+                $limit=[Math]::Max([long]10000,[long]$weight)
+            }
             if ($scope -cne $g.permit.Substring(0,64)) { continue }
-            $limit=[Math]::Max([long]10000,[long]$weight)
-            if ($balance*1000000 -gt $supply*[decimal]$limit) {
+            $allowed=$supply*[decimal]$limit
+            if ($balance*1000000 -gt $allowed -or ($small -and $balance*1000000 -eq $allowed)) {
+                if ($small) {
+                    [Console]::Error.WriteLine("Booking skipped: current stake reaches or exceeds the small-validator threshold of $limit millionths of online stake.")
+                    continue
+                }
                 [Console]::Error.WriteLine("Booking skipped: current stake exceeds the authorized share of $limit millionths of online stake.")
                 continue
             }

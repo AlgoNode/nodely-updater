@@ -9,18 +9,22 @@ generate_booking() {
     "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
         --app-id "$gate" --genesis-hash "$genesis" --mirror https://fixture.invalid "$@" |
         jq --arg id "$grant_id" '.delegation_grants=[$id]' > "$config"
-    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 800 --out "$unsigned" > "$lab/$kind-display"
+    local requested=0 encoded priority=() ps_priority=()
+    if [[ $kind == renewal ]]; then requested=1; priority=(--priority); ps_priority=(-Priority); fi
+    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 800 ${priority[@]+"${priority[@]}"} --out "$unsigned" > "$lab/$kind-display"
     grep -F "Permit deposit $expected microAlgos" "$lab/$kind-display"
     grep -F "delegate $grant_delegate" "$lab/$kind-display"
-    pwsh -NoProfile -File "$root/tests/unsigned-booking.ps1" "$config" "$target_hex" "$unsigned.ps" > "$lab/$kind-ps-display"
+    pwsh -NoProfile -File "$root/tests/unsigned-booking.ps1" "$config" "$target_hex" "$unsigned.ps" ${ps_priority[@]+"${ps_priority[@]}"} > "$lab/$kind-ps-display"
     grep -F "Permit deposit $expected microAlgos" "$lab/$kind-ps-display"
+    encoded=$(unhex "$(word_hex "$requested")" | openssl base64 -A)
     for tx in "$unsigned" "$unsigned.ps"; do
+        goal clerk inspect "$tx" | sed '/^.*\[[0-9][0-9]*\]$/d' |
+            jq -se --arg window "$encoded" 'all(.[]; has("sig") or has("lsig") or has("msig") or has("pqsig") | not)
+                and last.txn.apaa[-1]==$window' >/dev/null
         goal clerk simulate --allow-empty-signatures -t "$tx" -o "$lab/simulation"
         jq -e '."txn-groups"|length==1 and all(.[];has("failure-message")|not)' "$lab/simulation" >/dev/null
     done
     if [[ $kind != renewal ]]; then unsigned=$unsigned.ps; fi
-    goal clerk inspect "$unsigned" > "$lab/$kind-inspection"
-    if grep -Eq '"(sig|lsig|msig|pqsig)"[[:space:]]*:' "$lab/$kind-inspection"; then exit 1; fi
     goal clerk sign -i "$unsigned" -o signed
     goal clerk rawsend -f signed > booked
     grep -F 'committed in round' booked

@@ -4,275 +4,301 @@
 
 // updater.algo.ts::Updater.approvalProgram() -> uint64:
 main:
-    intcblock 0 1 32 8 300 3600 192 100000
-    bytecblock "cycle" "" "calendar" "seats" "sequence" "releases" "v" "guardian" "consent" "t" "a" 0x36bf935f 0xe574b383 0x0178f94b 0x702ccc04 0x4aee1113 0x24efd769 0xe1298bd7 0x4fd0bfee 0x068101 "delegation" "registry" 0x151f7c75
-    bytec_1 // ""
-    // updater.algo.ts:28
+    intcblock 0 1 32 8 3600 300 128 1000000 100000 192 450 86400
+    bytecblock "calendar" "cycle" "" "seats" "sequence" "releases" "v" "guardian" "consent" "ordinary" "hourLimit" "threshold" "t" "a" 0x36bf935f 0x5ca419fe 0xe574b383 0x0178f94b 0x702ccc04 0x4aee1113 0x24efd769 0xe1298bd7 0x4fd0bfee 0x068101 "delegation" "registry" 0x151f7c75
+    bytec_2 // ""
+    // updater.algo.ts:31
     // assert(Txn.rekeyTo === Global.zeroAddress, 'unexpected rekey')
     txn RekeyTo
     global ZeroAddress
     ==
     assert // unexpected rekey
-    // updater.algo.ts:30
+    // updater.algo.ts:33
     // const n = Txn.numAppArgs
     txn NumAppArgs
     dup
-    // updater.algo.ts:31
+    // updater.algo.ts:34
     // if (n > 0) {
-    bz main_after_if_else@23
-    // updater.algo.ts:32
+    bz main_after_if_else@24
+    // updater.algo.ts:35
     // const selector = Txn.applicationArgs(0)
     txna ApplicationArgs 0
     dup
-    // updater.algo.ts:33
+    // updater.algo.ts:36
     // let expected: uint64 = 3 // create, removeRelease, replaceAdmins, rotateGuardian
     pushint 3
     bury 4
-    // updater.algo.ts:34
+    // updater.algo.ts:37
     // if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
-    bytec 11 // method "approveRelease(uint64,byte[32],byte[32])void"
+    bytec 14 // method "approveRelease(uint64,byte[32],byte[32])void"
     ==
     bz main_else_body@3
     pop
     pushint 4
     bury 2
 
-main_after_if_else@22:
-    // updater.algo.ts:42
+main_after_if_else@23:
+    // updater.algo.ts:46
     // assert(n === expected, 'wrong argument count')
     dup
     dig 2
     ==
     assert // wrong argument count
 
-main_after_if_else@23:
+main_after_if_else@24:
     // updater.algo.ts:14-15
-    // @contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 6, localBytes: 0, localUints: 0 } })
+    // @contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 9, localBytes: 0, localUints: 0 } })
     // export class Updater extends Contract {
     txn OnCompletion
     !
     assert
     txn ApplicationID
-    bz main_create_NoOp@37
-    bytec 12 // method "withdrawVote(uint64)void"
-    bytec 11 // method "approveRelease(uint64,byte[32],byte[32])void"
+    bz main_create_NoOp@39
+    bytec 15 // method "setSmallPolicy(uint64,uint64,uint64,uint64)void"
+    bytec 16 // method "withdrawVote(uint64)void"
+    bytec 14 // method "approveRelease(uint64,byte[32],byte[32])void"
     pushbytess 0x1f5446b9 0x1ab69ec1 0x2160167a // method "removeRelease(uint64,byte[32])void", method "replaceAdmins(uint64,address[])void", method "rotateGuardian(uint64,address)void"
-    bytec 13 // method "pause()void"
-    bytec 14 // method "resume(uint64)void"
-    bytec 15 // method "bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void"
-    bytec 16 // method "bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void"
-    bytec 17 // method "cancelReti(uint64,uint64,byte[24],byte[32])void"
+    bytec 17 // method "pause()void"
+    bytec 18 // method "resume(uint64)void"
+    bytec 19 // method "bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void"
+    bytec 20 // method "bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void"
+    bytec 21 // method "cancelReti(uint64,uint64,byte[24],byte[32])void"
     pushbytes 0xbfb0e93a // method "cancel(byte[],byte[])void"
     txna ApplicationArgs 0
-    match main_withdrawVote_route@26 main_approveRelease_route@27 main_removeRelease_route@28 main_replaceAdmins_route@29 main_rotateGuardian_route@30 main_pause_route@31 main_resume_route@32 main_bookNative_route@33 main_bookReti_route@34 main_cancelReti_route@35 main_cancel_route@36
+    match main_setSmallPolicy_route@27 main_withdrawVote_route@28 main_approveRelease_route@29 main_removeRelease_route@30 main_replaceAdmins_route@31 main_rotateGuardian_route@32 main_pause_route@33 main_resume_route@34 main_bookNative_route@35 main_bookReti_route@36 main_cancelReti_route@37 main_cancel_route@38
 
-main_after_if_else@39:
-    // updater.algo.ts:44
+main_after_if_else@41:
+    // updater.algo.ts:48
     // return super.approvalProgram()
     err
 
-main_cancel_route@36:
-    // updater.algo.ts:347
+main_cancel_route@38:
+    // updater.algo.ts:374
     // @abimethod()
     callsub cancel
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_cancelReti_route@35:
-    // updater.algo.ts:322
+main_cancelReti_route@37:
+    // updater.algo.ts:349
     // @abimethod()
     callsub cancelReti
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_bookReti_route@34:
-    // updater.algo.ts:310
+main_bookReti_route@36:
+    // updater.algo.ts:337
     // @abimethod()
     callsub bookReti
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_bookNative_route@33:
-    // updater.algo.ts:271
+main_bookNative_route@35:
+    // updater.algo.ts:298
     // @abimethod()
     callsub bookNative
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_resume_route@32:
-    // updater.algo.ts:178
+main_resume_route@34:
+    // updater.algo.ts:198
     // @abimethod()
     callsub resume
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_pause_route@31:
-    // updater.algo.ts:169
+main_pause_route@33:
+    // updater.algo.ts:189
     // @abimethod()
     callsub pause
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_rotateGuardian_route@30:
-    // updater.algo.ts:160
+main_rotateGuardian_route@32:
+    // updater.algo.ts:180
     // @abimethod()
     callsub rotateGuardian
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_replaceAdmins_route@29:
-    // updater.algo.ts:152
+main_replaceAdmins_route@31:
+    // updater.algo.ts:172
     // @abimethod()
     callsub replaceAdmins
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_removeRelease_route@28:
-    // updater.algo.ts:141
+main_removeRelease_route@30:
+    // updater.algo.ts:161
     // @abimethod()
     callsub removeRelease
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_approveRelease_route@27:
-    // updater.algo.ts:128
+main_approveRelease_route@29:
+    // updater.algo.ts:148
     // @abimethod()
     callsub approveRelease
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_withdrawVote_route@26:
-    // updater.algo.ts:120
+main_withdrawVote_route@28:
+    // updater.algo.ts:140
     // @abimethod()
     callsub withdrawVote
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
-main_create_NoOp@37:
-    // updater.algo.ts:14-15
-    // @contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 6, localBytes: 0, localUints: 0 } })
-    // export class Updater extends Contract {
-    bytec 18 // method "create(address[],address,uint64,uint64)void"
-    txna ApplicationArgs 0
-    match main_create_route@38
-    b main_after_if_else@39
+main_setSmallPolicy_route@27:
+    // updater.algo.ts:127
+    // @abimethod()
+    callsub setSmallPolicy
+    intc_1 // 1
+    // updater.algo.ts:48
+    // return super.approvalProgram()
+    return
 
-main_create_route@38:
-    // updater.algo.ts:47
+main_create_NoOp@39:
+    // updater.algo.ts:14-15
+    // @contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 9, localBytes: 0, localUints: 0 } })
+    // export class Updater extends Contract {
+    bytec 22 // method "create(address[],address,uint64,uint64)void"
+    txna ApplicationArgs 0
+    match main_create_route@40
+    b main_after_if_else@41
+
+main_create_route@40:
+    // updater.algo.ts:51
     // @abimethod({ onCreate: 'require' })
     callsub create
     intc_1 // 1
-    // updater.algo.ts:44
+    // updater.algo.ts:48
     // return super.approvalProgram()
     return
 
 main_else_body@3:
-    // updater.algo.ts:35
+    // updater.algo.ts:38
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
     dup
-    bytec 14 // method "resume(uint64)void"
+    bytec 18 // method "resume(uint64)void"
     ==
-    // updater.algo.ts:35-36
+    // updater.algo.ts:38-39
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
     //          selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
     bnz main_if_body@5
-    // updater.algo.ts:36
+    // updater.algo.ts:39
     // selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
     dup
-    bytec 12 // method "withdrawVote(uint64)void"
+    bytec 16 // method "withdrawVote(uint64)void"
     ==
-    // updater.algo.ts:35-36
+    // updater.algo.ts:38-39
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
     //          selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
     bz main_else_body@6
 
 main_if_body@5:
     pop
-    // updater.algo.ts:36
+    // updater.algo.ts:39
     // selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
     pushint 2
     bury 2
-    b main_after_if_else@22
+    b main_after_if_else@23
 
 main_else_body@6:
-    // updater.algo.ts:37
+    // updater.algo.ts:40
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.pause))) expected = 1
     dup
-    bytec 13 // method "pause()void"
+    bytec 17 // method "pause()void"
     ==
     bz main_else_body@8
     pop
     intc_1 // 1
     bury 2
-    b main_after_if_else@22
+    b main_after_if_else@23
 
 main_else_body@8:
-    // updater.algo.ts:38
+    // updater.algo.ts:41
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 8
     dup
-    bytec 15 // method "bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void"
+    bytec 19 // method "bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void"
     ==
     bz main_else_body@10
     pop
     intc_3 // 8
     bury 2
-    b main_after_if_else@22
+    b main_after_if_else@23
 
 main_else_body@10:
-    // updater.algo.ts:39
+    // updater.algo.ts:42
     // else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 10
     dup
-    bytec 16 // method "bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void"
+    bytec 20 // method "bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void"
     ==
     bz main_else_body@12
     pop
     pushint 10
     bury 2
-    b main_after_if_else@22
+    b main_after_if_else@23
 
 main_else_body@12:
-    // updater.algo.ts:40
-    // else if (selector.equals(arc4.methodSelector(Updater.prototype.create))) expected = 5
+    // updater.algo.ts:43
+    // else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
     dup
-    bytec 18 // method "create(address[],address,uint64,uint64)void"
+    bytec 22 // method "create(address[],address,uint64,uint64)void"
     ==
-    bz main_else_body@14
-    pop
-    pushint 5
-    bury 2
-    b main_after_if_else@22
+    // updater.algo.ts:43-44
+    // else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
+    //          selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
+    bnz main_if_body@14
+    // updater.algo.ts:44
+    // selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
+    dup
+    bytec 15 // method "setSmallPolicy(uint64,uint64,uint64,uint64)void"
+    ==
+    // updater.algo.ts:43-44
+    // else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
+    //          selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
+    bz main_else_body@15
 
-main_else_body@14:
-    // updater.algo.ts:41
-    // else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
-    bytec 17 // method "cancelReti(uint64,uint64,byte[24],byte[32])void"
-    ==
-    bz main_after_if_else@22
+main_if_body@14:
+    pop
+    // updater.algo.ts:44
+    // selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
     pushint 5
     bury 2
-    b main_after_if_else@22
+    b main_after_if_else@23
+
+main_else_body@15:
+    // updater.algo.ts:45
+    // else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
+    bytec 21 // method "cancelReti(uint64,uint64,byte[24],byte[32])void"
+    ==
+    bz main_after_if_else@23
+    pushint 5
+    bury 2
+    b main_after_if_else@23
 
 
 // calendar.algo.ts::budget(minimum: uint64) -> void:
@@ -301,11 +327,11 @@ budget_while_top@1:
     itxn_begin
     // calendar.algo.ts:7
     // clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
-    bytec 19 // 0x068101
+    bytec 23 // 0x068101
     itxn_field ClearStateProgramPages
     // calendar.algo.ts:6
     // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
-    bytec 19 // 0x068101
+    bytec 23 // 0x068101
     itxn_field ApprovalProgramPages
     pushint 5
     itxn_field OnCompletion
@@ -330,24 +356,24 @@ budget_after_while@4:
 
 // calendar.algo.ts::used(table: bytes, bucket: uint64) -> uint64:
 used:
-    // calendar.algo.ts:18
+    // calendar.algo.ts:20
     // function used(table: bytes, bucket: uint64): uint64 {
     proto 2 1
-    // calendar.algo.ts:19
+    // calendar.algo.ts:21
     // const hour: uint64 = bucket / 12
     frame_dig -1
     pushint 12
     /
-    // calendar.algo.ts:17
+    // calendar.algo.ts:19
     // function row(hour: uint64): uint64 { return (hour % rows) * rowSize }
     dup
     pushint 25
     %
-    pushint 112
+    intc 6 // 128
     *
     dup
     cover 2
-    // calendar.algo.ts:21
+    // calendar.algo.ts:23
     // if (op.extractUint64(table, offset) !== hour) return 0
     frame_dig -2
     swap
@@ -359,7 +385,7 @@ used:
     retsub
 
 used_after_if_else@2:
-    // calendar.algo.ts:22
+    // calendar.algo.ts:24
     // return op.extractUint64(table, offset + 16 + (bucket % 12) * 8)
     pushint 16
     +
@@ -377,71 +403,118 @@ used_after_if_else@2:
 
 // calendar.algo.ts::refund(start: uint64, weight: uint64) -> void:
 refund:
-    // calendar.algo.ts:87
+    // calendar.algo.ts:142
     // export function refund(start: uint64, weight: uint64): void {
     proto 2 0
-    // calendar.algo.ts:88
-    // if (weight <= 10000 || start <= Global.latestTimestamp) return
-    frame_dig -1
-    pushint 10000
-    <=
-    bnz refund_if_body@2
+    // calendar.algo.ts:143
+    // if (start <= Global.latestTimestamp) return
     frame_dig -2
     global LatestTimestamp
     <=
-    bz refund_after_if_else@3
-
-refund_if_body@2:
-    // calendar.algo.ts:88
-    // if (weight <= 10000 || start <= Global.latestTimestamp) return
+    bz refund_after_if_else@2
     retsub
 
-refund_after_if_else@3:
-    // calendar.algo.ts:89
+refund_after_if_else@2:
+    // calendar.algo.ts:144
     // const hour: uint64 = start / 3600
     frame_dig -2
-    intc 5 // 3600
+    intc 4 // 3600
     /
-    // calendar.algo.ts:17
+    // calendar.algo.ts:19
     // function row(hour: uint64): uint64 { return (hour % rows) * rowSize }
     dup
     pushint 25
     %
-    pushint 112
+    intc 6 // 128
     *
-    // calendar.algo.ts:91
+    dup
+    cover 2
+    // calendar.algo.ts:146
     // const [table] = op.Box.get(key)
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     box_get
     pop
-    // calendar.algo.ts:92
-    // assert(op.extractUint64(table, offset) === hour)
     dup
-    dig 2
+    cover 3
+    // calendar.algo.ts:147
+    // assert(op.extractUint64(table, offset) === hour)
+    swap
     extract_uint64
-    uncover 3
     ==
     assert
-    // calendar.algo.ts:93
-    // op.Box.replace(key, offset + 8, op.itob(op.extractUint64(table, offset + 8) - weight))
+    // calendar.algo.ts:148
+    // if (weight > smallMarker) {
+    frame_dig -1
+    intc 7 // 1000000
+    >
+    bz refund_after_if_else@4
+    // calendar.algo.ts:149
+    // const mask = op.extractUint64(table, offset + 120)
+    swap
+    dup
+    pushint 120
+    +
+    dig 2
+    swap
+    extract_uint64
+    // calendar.algo.ts:150
+    // const minute: uint64 = start / 60 % 60
+    frame_dig -2
+    pushint 60
+    /
+    pushint 60
+    %
+    // calendar.algo.ts:151
+    // assert(op.getBit(mask, minute), 'missing small reservation')
+    dup2
+    getbit
+    assert // missing small reservation
+    // calendar.algo.ts:152
+    // op.Box.replace(key, offset + 112, op.itob(op.extractUint64(table, offset + 112) - 1).concat(op.itob(op.setBit(mask, minute, 0))))
+    uncover 2
+    pushint 112
+    +
+    uncover 3
     dig 1
+    extract_uint64
+    intc_1 // 1
+    -
+    itob
+    uncover 3
+    uncover 3
+    intc_0 // 0
+    setbit
+    itob
+    concat
+    bytec_0 // "calendar"
+    cover 2
+    box_replace
+    // calendar.algo.ts:153
+    // return
+    retsub
+
+refund_after_if_else@4:
+    // calendar.algo.ts:155
+    // op.Box.replace(key, offset + 8, op.itob(op.extractUint64(table, offset + 8) - weight))
+    swap
+    dup
     intc_3 // 8
     +
-    dup2
+    dig 2
+    dig 1
     extract_uint64
     frame_dig -1
     -
     itob
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     cover 2
     box_replace
-    // calendar.algo.ts:94
+    // calendar.algo.ts:156
     // op.Box.replace(key, offset + 16 + (start / 300 % 12) * 8, op.itob(used(table, start / 300) - weight))
-    swap
     pushint 16
     +
     frame_dig -2
-    intc 4 // 300
+    intc 5 // 300
     /
     dup
     pushint 12
@@ -455,7 +528,7 @@ refund_after_if_else@3:
     frame_dig -1
     -
     itob
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     cover 2
     box_replace
     retsub
@@ -463,12 +536,12 @@ refund_after_if_else@3:
 
 // updater.algo.ts::Updater.create[routing]() -> void:
 create:
-    // updater.algo.ts:47
+    // updater.algo.ts:51
     // @abimethod({ onCreate: 'require' })
     proto 0 0
     intc_0 // 0
     dup
-    bytec_1 // ""
+    bytec_2 // ""
     dup
     txna ApplicationArgs 1
     dupn 2
@@ -504,49 +577,49 @@ create:
     assert // invalid number of bytes for arc4.uint64
     btoi
     swap
-    // updater.algo.ts:49
+    // updater.algo.ts:53
     // assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     global ZeroAddress
     !=
     assert // zero guardian
-    // updater.algo.ts:50
-    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+    // updater.algo.ts:54
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
     txn GlobalNumByteSlice
     pushint 24
     ==
     bz create_bool_false@6
     txn GlobalNumUint
-    pushint 6
+    pushint 9
     ==
     bz create_bool_false@6
-    // updater.algo.ts:51
+    // updater.algo.ts:55
     // Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     txn LocalNumByteSlice
-    // updater.algo.ts:50-51
-    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+    // updater.algo.ts:54-55
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
     //   Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     bnz create_bool_false@6
-    // updater.algo.ts:51
+    // updater.algo.ts:55
     // Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     txn LocalNumUint
-    // updater.algo.ts:50-51
-    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+    // updater.algo.ts:54-55
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
     //   Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     bnz create_bool_false@6
     intc_1 // 1
 
 create_bool_merge@7:
-    // updater.algo.ts:50-51
-    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+    // updater.algo.ts:54-55
+    // assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
     //   Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     assert // invalid schema
-    // updater.algo.ts:52
+    // updater.algo.ts:56
     // if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
     pushbytes base64(wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
     global GenesisHash
     ==
     bz create_after_if_else@9
-    // updater.algo.ts:53
+    // updater.algo.ts:57
     // assert(registry === 2714516089, 'wrong mainnet registry')
     dig 1
     pushint 2714516089
@@ -554,42 +627,42 @@ create_bool_merge@7:
     assert // wrong mainnet registry
 
 create_after_if_else@9:
-    // updater.algo.ts:55
+    // updater.algo.ts:59
     // const [approval, exists] = op.AppParams.appApprovalProgram(delegation)
     dupn 2
     app_params_get AppApprovalProgram
     frame_bury 2
     frame_bury 0
-    // updater.algo.ts:56
+    // updater.algo.ts:60
     // const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
     dup
     app_params_get AppClearStateProgram
     frame_bury 3
     frame_bury 1
-    // updater.algo.ts:57
+    // updater.algo.ts:61
     // assert(delegation !== 0 && exists && hasClear &&
     bz create_bool_false@15
     frame_dig 2
     bz create_bool_false@15
     frame_dig 3
     bz create_bool_false@15
-    // updater.algo.ts:58
+    // updater.algo.ts:62
     // Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     frame_dig 0
     sha256
     pushbytes 0x5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d
     ==
-    // updater.algo.ts:57-58
+    // updater.algo.ts:61-62
     // assert(delegation !== 0 && exists && hasClear &&
     //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     bz create_bool_false@15
-    // updater.algo.ts:59
+    // updater.algo.ts:63
     // Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     frame_dig 1
     sha256
     pushbytes 0xebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33
     ==
-    // updater.algo.ts:57-59
+    // updater.algo.ts:61-63
     // assert(delegation !== 0 && exists && hasClear &&
     //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     //   Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
@@ -597,68 +670,89 @@ create_after_if_else@9:
     intc_1 // 1
 
 create_bool_merge@16:
-    // updater.algo.ts:57-59
+    // updater.algo.ts:61-63
     // assert(delegation !== 0 && exists && hasClear &&
     //   Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
     //   Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     assert // unrecognized delegation registry
-    // updater.algo.ts:24
+    // updater.algo.ts:27
     // delegationRegistry = GlobalState<uint64>({ key: 'delegation' })
-    bytec 20 // "delegation"
-    // updater.algo.ts:60
+    bytec 24 // "delegation"
+    // updater.algo.ts:64
     // this.delegationRegistry.value = delegation
     swap
     app_global_put
-    // updater.algo.ts:25
+    // updater.algo.ts:28
     // registry = GlobalState<uint64>({ key: 'registry' })
-    bytec 21 // "registry"
-    // updater.algo.ts:61
+    bytec 25 // "registry"
+    // updater.algo.ts:65
     // this.registry.value = registry
     swap
     app_global_put
-    // updater.algo.ts:17
+    // updater.algo.ts:20
     // guardian = GlobalState<bytes>({ key: 'guardian' })
     bytec 7 // "guardian"
-    // updater.algo.ts:62
+    // updater.algo.ts:66
     // this.guardian.value = guardian.bytes
     swap
     app_global_put
-    // updater.algo.ts:21
+    // updater.algo.ts:24
     // consent = GlobalState<bytes>({ key: 'consent' })
     bytec 8 // "consent"
-    // updater.algo.ts:63
+    // updater.algo.ts:67
     // this.consent.value = Txn.txId
     txn TxID
     app_global_put
     // updater.algo.ts:16
+    // ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
+    bytec 9 // "ordinary"
+    // updater.algo.ts:68
+    // this.ordinaryLimit.value = 15
+    pushint 15
+    app_global_put
+    // updater.algo.ts:17
+    // priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
+    bytec 10 // "hourLimit"
+    // updater.algo.ts:69
+    // this.priorityLimit.value = 20
+    pushint 20
+    app_global_put
+    // updater.algo.ts:18
+    // smallThreshold = GlobalState<uint64>({ key: 'threshold' })
+    bytec 11 // "threshold"
+    // updater.algo.ts:70
+    // this.smallThreshold.value = 10000
+    pushint 10000
+    app_global_put
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:64
+    // updater.algo.ts:71
     // this.seats.value = 0
     intc_0 // 0
     app_global_put
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:65
+    // updater.algo.ts:72
     // this.sequence.value = 1
     intc_1 // 1
     app_global_put
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:66
+    bytec_1 // "cycle"
+    // updater.algo.ts:73
     // this.cycle.value = 0
     intc_0 // 0
     app_global_put
-    // updater.algo.ts:22
+    // updater.algo.ts:25
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec 5 // "releases"
-    // updater.algo.ts:67
+    // updater.algo.ts:74
     // this.releases.value = 0
     intc_0 // 0
     app_global_put
-    // updater.algo.ts:68
+    // updater.algo.ts:75
     // this.setRoster(admins)
     callsub setRoster
     pop
@@ -673,9 +767,144 @@ create_bool_false@6:
     b create_bool_merge@7
 
 
+// updater.algo.ts::Updater.setSmallPolicy[routing]() -> void:
+setSmallPolicy:
+    // updater.algo.ts:127
+    // @abimethod()
+    proto 0 0
+    txna ApplicationArgs 1
+    dupn 2
+    len
+    intc_3 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 2
+    dup
+    cover 2
+    dup
+    len
+    intc_3 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    dup
+    cover 2
+    txna ApplicationArgs 3
+    dup
+    cover 3
+    dup
+    len
+    intc_3 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    cover 2
+    txna ApplicationArgs 4
+    dup
+    cover 3
+    dup
+    len
+    intc_3 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    cover 2
+    // updater.algo.ts:129
+    // assert(ordinary > 0 && ordinary <= 60 && maximum >= ordinary, 'invalid hourly limits')
+    bz setSmallPolicy_bool_false@5
+    frame_dig 2
+    pushint 60
+    <=
+    bz setSmallPolicy_bool_false@5
+    frame_dig 4
+    frame_dig 2
+    >=
+    bz setSmallPolicy_bool_false@5
+    intc_1 // 1
+
+setSmallPolicy_bool_merge@6:
+    // updater.algo.ts:129
+    // assert(ordinary > 0 && ordinary <= 60 && maximum >= ordinary, 'invalid hourly limits')
+    assert // invalid hourly limits
+    // updater.algo.ts:130
+    // assert(threshold > 0 && threshold <= 100000, 'invalid small stake threshold')
+    frame_dig 6
+    bz setSmallPolicy_bool_false@9
+    frame_dig 6
+    intc 8 // 100000
+    <=
+    bz setSmallPolicy_bool_false@9
+    intc_1 // 1
+
+setSmallPolicy_bool_merge@10:
+    // updater.algo.ts:130
+    // assert(threshold > 0 && threshold <= 100000, 'invalid small stake threshold')
+    assert // invalid small stake threshold
+    // updater.algo.ts:131
+    // const policy = op.itob(ordinary).concat(op.itob(maximum)).concat(op.itob(threshold))
+    frame_dig 2
+    itob
+    frame_dig 4
+    itob
+    concat
+    frame_dig 6
+    itob
+    concat
+    // updater.algo.ts:132
+    // if (this.majority(sequence, policy)) {
+    callsub majority
+    bz setSmallPolicy_after_if_else@12
+    // updater.algo.ts:16
+    // ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
+    bytec 9 // "ordinary"
+    // updater.algo.ts:133
+    // this.ordinaryLimit.value = ordinary
+    frame_dig 2
+    app_global_put
+    // updater.algo.ts:17
+    // priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
+    bytec 10 // "hourLimit"
+    // updater.algo.ts:134
+    // this.priorityLimit.value = maximum
+    frame_dig 4
+    app_global_put
+    // updater.algo.ts:18
+    // smallThreshold = GlobalState<uint64>({ key: 'threshold' })
+    bytec 11 // "threshold"
+    // updater.algo.ts:135
+    // this.smallThreshold.value = threshold
+    frame_dig 6
+    app_global_put
+    // updater.algo.ts:136
+    // emit('SmallPolicyChanged', sequence, ordinary, maximum, threshold)
+    frame_dig 0
+    frame_dig 1
+    concat
+    frame_dig 3
+    concat
+    frame_dig 5
+    concat
+    pushbytes 0xc89782aa // method "SmallPolicyChanged(uint64,uint64,uint64,uint64)"
+    swap
+    concat
+    log
+
+setSmallPolicy_after_if_else@12:
+    retsub
+
+setSmallPolicy_bool_false@9:
+    intc_0 // 0
+    b setSmallPolicy_bool_merge@10
+
+setSmallPolicy_bool_false@5:
+    intc_0 // 0
+    b setSmallPolicy_bool_merge@6
+
+
 // updater.algo.ts::Updater.withdrawVote[routing]() -> void:
 withdrawVote:
-    // updater.algo.ts:120
+    // updater.algo.ts:140
     // @abimethod()
     txna ApplicationArgs 1
     dup
@@ -685,35 +914,35 @@ withdrawVote:
     assert // invalid number of bytes for arc4.uint64
     dup
     btoi
-    // updater.algo.ts:122
+    // updater.algo.ts:142
     // assert(sequence === this.sequence.value, 'stale governance sequence')
     intc_0 // 0
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:122
+    // updater.algo.ts:142
     // assert(sequence === this.sequence.value, 'stale governance sequence')
     app_global_get_ex
     assert // check GlobalState exists
     ==
     assert // stale governance sequence
-    // updater.algo.ts:123
+    // updater.algo.ts:143
     // const seat = this.adminSeat()
     callsub adminSeat
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     itob
-    // updater.algo.ts:124
+    // updater.algo.ts:144
     // op.AppGlobal.delete(seatKey('v', seat))
     bytec 6 // "v"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     dig 1
     concat
-    // updater.algo.ts:124
+    // updater.algo.ts:144
     // op.AppGlobal.delete(seatKey('v', seat))
     app_global_del
-    // updater.algo.ts:125
+    // updater.algo.ts:145
     // emit('VoteWithdrawn', sequence, seat)
     concat
     pushbytes 0xb473b101 // method "VoteWithdrawn(uint64,uint64)"
@@ -725,7 +954,7 @@ withdrawVote:
 
 // updater.algo.ts::Updater.approveRelease[routing]() -> void:
 approveRelease:
-    // updater.algo.ts:128
+    // updater.algo.ts:148
     // @abimethod()
     proto 0 0
     txna ApplicationArgs 1
@@ -751,29 +980,29 @@ approveRelease:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // updater.algo.ts:130
+    // updater.algo.ts:150
     // if (this.majority(sequence, target.concat(manifest))) {
     concat
     callsub majority
     bz approveRelease_after_if_else@5
-    // updater.algo.ts:131
+    // updater.algo.ts:151
     // const [, exists] = op.Box.get(Bytes('t').concat(target))
-    bytec 9 // "t"
+    bytec 12 // "t"
     frame_dig 1
     concat
     dup
     box_len
     bury 1
-    // updater.algo.ts:132
+    // updater.algo.ts:152
     // if (!exists) {
     bnz approveRelease_after_if_else@4
-    // updater.algo.ts:133
+    // updater.algo.ts:153
     // assert(this.releases.value < 64, 'release table full')
     intc_0 // 0
-    // updater.algo.ts:22
+    // updater.algo.ts:25
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec 5 // "releases"
-    // updater.algo.ts:133
+    // updater.algo.ts:153
     // assert(this.releases.value < 64, 'release table full')
     app_global_get_ex
     assert // check GlobalState exists
@@ -781,20 +1010,20 @@ approveRelease:
     pushint 64
     <
     assert // release table full
-    // updater.algo.ts:134
+    // updater.algo.ts:154
     // this.releases.value++
     intc_1 // 1
     +
-    // updater.algo.ts:22
+    // updater.algo.ts:25
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec 5 // "releases"
-    // updater.algo.ts:134
+    // updater.algo.ts:154
     // this.releases.value++
     swap
     app_global_put
 
 approveRelease_after_if_else@4:
-    // updater.algo.ts:136
+    // updater.algo.ts:156
     // op.Box.put(Bytes('t').concat(target), Txn.txId.concat(manifest))
     txn TxID
     frame_dig 2
@@ -804,7 +1033,7 @@ approveRelease_after_if_else@4:
     uncover 2
     swap
     box_put
-    // updater.algo.ts:137
+    // updater.algo.ts:157
     // emit('ReleaseApproved', sequence, target, manifest)
     frame_dig 0
     frame_dig 1
@@ -822,7 +1051,7 @@ approveRelease_after_if_else@5:
 
 // updater.algo.ts::Updater.removeRelease[routing]() -> void:
 removeRelease:
-    // updater.algo.ts:141
+    // updater.algo.ts:161
     // @abimethod()
     proto 0 0
     txna ApplicationArgs 1
@@ -840,47 +1069,47 @@ removeRelease:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // updater.algo.ts:143
+    // updater.algo.ts:163
     // const [, exists] = op.Box.get(Bytes('t').concat(target))
-    bytec 9 // "t"
+    bytec 12 // "t"
     dig 1
     concat
     dup
     cover 3
     box_len
     bury 1
-    // updater.algo.ts:144
+    // updater.algo.ts:164
     // assert(exists, 'unknown release')
     assert // unknown release
-    // updater.algo.ts:145
+    // updater.algo.ts:165
     // if (this.majority(sequence, target)) {
     callsub majority
     bz removeRelease_after_if_else@3
-    // updater.algo.ts:146
+    // updater.algo.ts:166
     // op.Box.delete(Bytes('t').concat(target))
     frame_dig 2
     box_del
     pop
-    // updater.algo.ts:147
+    // updater.algo.ts:167
     // this.releases.value--
     intc_0 // 0
-    // updater.algo.ts:22
+    // updater.algo.ts:25
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec 5 // "releases"
-    // updater.algo.ts:147
+    // updater.algo.ts:167
     // this.releases.value--
     app_global_get_ex
     assert // check GlobalState exists
     intc_1 // 1
     -
-    // updater.algo.ts:22
+    // updater.algo.ts:25
     // releases = GlobalState<uint64>({ key: 'releases' })
     bytec 5 // "releases"
-    // updater.algo.ts:147
+    // updater.algo.ts:167
     // this.releases.value--
     swap
     app_global_put
-    // updater.algo.ts:148
+    // updater.algo.ts:168
     // emit('ReleaseRemoved', sequence, target)
     frame_dig 0
     frame_dig 1
@@ -896,7 +1125,7 @@ removeRelease_after_if_else@3:
 
 // updater.algo.ts::Updater.replaceAdmins[routing]() -> void:
 replaceAdmins:
-    // updater.algo.ts:152
+    // updater.algo.ts:172
     // @abimethod()
     proto 0 0
     txna ApplicationArgs 1
@@ -920,15 +1149,15 @@ replaceAdmins:
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>
-    // updater.algo.ts:154
+    // updater.algo.ts:174
     // if (this.majority(sequence, admins.bytes)) {
     callsub majority
     bz replaceAdmins_after_if_else@3
-    // updater.algo.ts:155
+    // updater.algo.ts:175
     // this.setRoster(admins)
     frame_dig 1
     callsub setRoster
-    // updater.algo.ts:156
+    // updater.algo.ts:176
     // emit('RosterChanged', sequence, op.sha256(admins.bytes))
     sha256
     frame_dig 0
@@ -945,7 +1174,7 @@ replaceAdmins_after_if_else@3:
 
 // updater.algo.ts::Updater.rotateGuardian[routing]() -> void:
 rotateGuardian:
-    // updater.algo.ts:160
+    // updater.algo.ts:180
     // @abimethod()
     proto 0 0
     txna ApplicationArgs 1
@@ -963,26 +1192,26 @@ rotateGuardian:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // updater.algo.ts:162
+    // updater.algo.ts:182
     // assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     dup
     global ZeroAddress
     !=
     assert // zero guardian
-    // updater.algo.ts:163
+    // updater.algo.ts:183
     // if (this.majority(sequence, guardian.bytes)) {
     callsub majority
     bz rotateGuardian_after_if_else@3
-    // updater.algo.ts:17
+    // updater.algo.ts:20
     // guardian = GlobalState<bytes>({ key: 'guardian' })
     bytec 7 // "guardian"
-    // updater.algo.ts:164
+    // updater.algo.ts:184
     // this.guardian.value = guardian.bytes
     frame_dig 1
     dup
     cover 2
     app_global_put
-    // updater.algo.ts:165
+    // updater.algo.ts:185
     // emit('GuardianChanged', sequence, guardian)
     frame_dig 0
     swap
@@ -998,13 +1227,13 @@ rotateGuardian_after_if_else@3:
 
 // updater.algo.ts::Updater.pause[routing]() -> void:
 pause:
-    // updater.algo.ts:171
+    // updater.algo.ts:191
     // if (!this.guardian.value.equals(Txn.sender.bytes)) this.adminSeat()
     intc_0 // 0
-    // updater.algo.ts:17
+    // updater.algo.ts:20
     // guardian = GlobalState<bytes>({ key: 'guardian' })
     bytec 7 // "guardian"
-    // updater.algo.ts:171
+    // updater.algo.ts:191
     // if (!this.guardian.value.equals(Txn.sender.bytes)) this.adminSeat()
     app_global_get_ex
     assert // check GlobalState exists
@@ -1015,13 +1244,13 @@ pause:
     pop
 
 pause_after_if_else@3:
-    // updater.algo.ts:172
+    // updater.algo.ts:192
     // assert(this.cycle.value % 2 === 0, 'already paused')
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:172
+    bytec_1 // "cycle"
+    // updater.algo.ts:192
     // assert(this.cycle.value % 2 === 0, 'already paused')
     app_global_get_ex
     assert // check GlobalState exists
@@ -1030,43 +1259,43 @@ pause_after_if_else@3:
     %
     !
     assert // already paused
-    // updater.algo.ts:173
+    // updater.algo.ts:193
     // this.cycle.value++
     intc_1 // 1
     +
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:173
+    bytec_1 // "cycle"
+    // updater.algo.ts:193
     // this.cycle.value++
     swap
     app_global_put
-    // updater.algo.ts:174
+    // updater.algo.ts:194
     // this.sequence.value++
     intc_0 // 0
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:174
+    // updater.algo.ts:194
     // this.sequence.value++
     app_global_get_ex
     assert // check GlobalState exists
     intc_1 // 1
     +
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:174
+    // updater.algo.ts:194
     // this.sequence.value++
     swap
     app_global_put
-    // updater.algo.ts:175
+    // updater.algo.ts:195
     // emit('Paused', this.cycle.value, Txn.sender)
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:175
+    bytec_1 // "cycle"
+    // updater.algo.ts:195
     // emit('Paused', this.cycle.value, Txn.sender)
     app_global_get_ex
     assert // check GlobalState exists
@@ -1082,7 +1311,7 @@ pause_after_if_else@3:
 
 // updater.algo.ts::Updater.resume[routing]() -> void:
 resume:
-    // updater.algo.ts:178
+    // updater.algo.ts:198
     // @abimethod()
     txna ApplicationArgs 1
     dup
@@ -1091,13 +1320,13 @@ resume:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
-    // updater.algo.ts:180
+    // updater.algo.ts:200
     // assert(this.cycle.value % 2 === 1, 'not paused')
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:180
+    bytec_1 // "cycle"
+    // updater.algo.ts:200
     // assert(this.cycle.value % 2 === 1, 'not paused')
     app_global_get_ex
     assert // check GlobalState exists
@@ -1107,44 +1336,44 @@ resume:
     intc_1 // 1
     ==
     assert // not paused
-    // updater.algo.ts:181
+    // updater.algo.ts:201
     // if (this.majority(sequence, op.itob(this.cycle.value))) {
     itob
     callsub majority
     bz resume_after_if_else@3
-    // updater.algo.ts:182
+    // updater.algo.ts:202
     // this.cycle.value++
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:182
+    bytec_1 // "cycle"
+    // updater.algo.ts:202
     // this.cycle.value++
     app_global_get_ex
     assert // check GlobalState exists
     intc_1 // 1
     +
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:182
+    bytec_1 // "cycle"
+    // updater.algo.ts:202
     // this.cycle.value++
     swap
     app_global_put
-    // updater.algo.ts:21
+    // updater.algo.ts:24
     // consent = GlobalState<bytes>({ key: 'consent' })
     bytec 8 // "consent"
-    // updater.algo.ts:183
+    // updater.algo.ts:203
     // this.consent.value = Txn.txId
     txn TxID
     app_global_put
-    // updater.algo.ts:184
+    // updater.algo.ts:204
     // emit('Resumed', this.cycle.value)
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:184
+    bytec_1 // "cycle"
+    // updater.algo.ts:204
     // emit('Resumed', this.cycle.value)
     app_global_get_ex
     assert // check GlobalState exists
@@ -1160,7 +1389,7 @@ resume_after_if_else@3:
 
 // updater.algo.ts::Updater.bookNative[routing]() -> void:
 bookNative:
-    // updater.algo.ts:271
+    // updater.algo.ts:298
     // @abimethod()
     txna ApplicationArgs 1
     dup
@@ -1217,30 +1446,29 @@ bookNative:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
-    // updater.algo.ts:273
+    // updater.algo.ts:300
     // const approval = this.approval(target,approvalId,consent,until)
     dig 7
     uncover 7
     uncover 7
     dig 6
     callsub approval
-    // updater.algo.ts:274
+    // updater.algo.ts:301
     // const key = this.nativeGrants(members,grants,until)
     dig 3
     dig 3
     dig 6
     callsub nativeGrants
-    // updater.algo.ts:275
-    // const permit = this.window(key,members,this.weight(members),requested,target)
+    // updater.algo.ts:302
+    // const permit = this.window(key,members,this.weight(members),requested)
     dig 4
     callsub weight
     dig 1
     uncover 6
     uncover 2
     uncover 5
-    dig 9
     callsub window
-    // updater.algo.ts:276
+    // updater.algo.ts:303
     // this.writePermit(key,target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(Txn.sender.bytes).concat(grants))
     dig 6
     uncover 3
@@ -1249,10 +1477,10 @@ bookNative:
     itob
     concat
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:276
+    bytec_1 // "cycle"
+    // updater.algo.ts:303
     // this.writePermit(key,target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(Txn.sender.bytes).concat(grants))
     app_global_get_ex
     assert // check GlobalState exists
@@ -1265,14 +1493,14 @@ bookNative:
     uncover 2
     concat
     callsub writePermit
-    // updater.algo.ts:277
+    // updater.algo.ts:304
     // emit('GateOpened', Txn.sender, target, until, this.cycle.value)
     txn Sender
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:277
+    bytec_1 // "cycle"
+    // updater.algo.ts:304
     // emit('GateOpened', Txn.sender, target, until, this.cycle.value)
     app_global_get_ex
     assert // check GlobalState exists
@@ -1293,7 +1521,7 @@ bookNative:
 
 // updater.algo.ts::Updater.bookReti[routing]() -> void:
 bookReti:
-    // updater.algo.ts:310
+    // updater.algo.ts:337
     // @abimethod()
     txna ApplicationArgs 1
     dup
@@ -1356,24 +1584,24 @@ bookReti:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
-    // updater.algo.ts:312
+    // updater.algo.ts:339
     // const approval = this.approval(target, approvalId, consent, until)
     dig 11
     uncover 11
     uncover 11
     dig 10
     callsub approval
-    // updater.algo.ts:313
+    // updater.algo.ts:340
     // const owner = this.retiOwner(validator)
     dig 6
     callsub retiOwner
-    // updater.algo.ts:314
+    // updater.algo.ts:341
     // const members = this.retiMembers(validator,node,expected)
     dig 7
     dig 6
     dig 6
     callsub retiMembers
-    // updater.algo.ts:315
+    // updater.algo.ts:342
     // const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
     uncover 8
     itob
@@ -1383,7 +1611,7 @@ bookReti:
     uncover 7
     itob
     concat
-    // updater.algo.ts:316
+    // updater.algo.ts:343
     // this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),until)
     dup
     dig 7
@@ -1397,17 +1625,16 @@ bookReti:
     uncover 2
     dig 12
     callsub requireGrant
-    // updater.algo.ts:317
-    // const permit = this.window(key, members, this.weight(members), requested, target)
+    // updater.algo.ts:344
+    // const permit = this.window(key, members, this.weight(members), requested)
     dig 1
     callsub weight
     dig 1
     uncover 3
     uncover 2
     uncover 6
-    dig 13
     callsub window
-    // updater.algo.ts:318
+    // updater.algo.ts:345
     // this.writePermit(key, target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(expected).concat(owner).concat(Txn.sender.bytes).concat(grant))
     dig 10
     uncover 4
@@ -1416,10 +1643,10 @@ bookReti:
     itob
     concat
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:318
+    bytec_1 // "cycle"
+    // updater.algo.ts:345
     // this.writePermit(key, target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(expected).concat(owner).concat(Txn.sender.bytes).concat(grant))
     app_global_get_ex
     assert // check GlobalState exists
@@ -1436,7 +1663,7 @@ bookReti:
     uncover 2
     concat
     callsub writePermit
-    // updater.algo.ts:319
+    // updater.algo.ts:346
     // emit('RetiGateOpened', validator, node, target, until)
     concat
     uncover 2
@@ -1452,11 +1679,11 @@ bookReti:
 
 // updater.algo.ts::Updater.cancelReti[routing]() -> void:
 cancelReti:
-    // updater.algo.ts:322
+    // updater.algo.ts:349
     // @abimethod()
     proto 0 0
     intc_0 // 0
-    bytec_1 // ""
+    bytec_2 // ""
     txna ApplicationArgs 1
     dup
     len
@@ -1488,14 +1715,14 @@ cancelReti:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // updater.algo.ts:324
+    // updater.algo.ts:351
     // const owner = this.retiOwner(validator)
     dig 1
     callsub retiOwner
     dup
     cover 2
     cover 5
-    // updater.algo.ts:325
+    // updater.algo.ts:352
     // const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
     uncover 2
     itob
@@ -1506,7 +1733,7 @@ cancelReti:
     itob
     concat
     swap
-    // updater.algo.ts:326
+    // updater.algo.ts:353
     // if (owner.equals(Txn.sender.bytes)) {
     txn Sender
     ==
@@ -1514,13 +1741,13 @@ cancelReti:
     bury 1
     bury 1
     bury 1
-    // updater.algo.ts:327
+    // updater.algo.ts:354
     // const [permit, exists] = op.Box.get(key)
     dup
     box_get
     swap
     frame_bury 0
-    // updater.algo.ts:328
+    // updater.algo.ts:355
     // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
     bz cancelReti_bool_false@7
     frame_dig 0
@@ -1539,10 +1766,10 @@ cancelReti:
     dig 2
     uncover 2
     select
-    intc 6 // 192
+    intc 9 // 192
     dig 2
     >=
-    intc 6 // 192
+    intc 9 // 192
     uncover 3
     uncover 2
     select
@@ -1552,7 +1779,7 @@ cancelReti:
     frame_dig 2
     ==
     bz cancelReti_bool_false@7
-    // updater.algo.ts:329
+    // updater.algo.ts:356
     // permit.slice(256).equals(grant), 'reservation changed')
     pushint 256
     frame_dig 1
@@ -1569,24 +1796,24 @@ cancelReti:
     substring3
     frame_dig 3
     ==
-    // updater.algo.ts:328-329
+    // updater.algo.ts:355-356
     // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
     //   permit.slice(256).equals(grant), 'reservation changed')
     bz cancelReti_bool_false@7
     intc_1 // 1
 
 cancelReti_bool_merge@8:
-    // updater.algo.ts:328-329
+    // updater.algo.ts:355-356
     // assert(exists && permit.length === 288 && permit.slice(168,192).equals(expected) &&
     //   permit.slice(256).equals(grant), 'reservation changed')
     assert // reservation changed
 
 cancelReti_after_if_else@10:
-    // updater.algo.ts:334
+    // updater.algo.ts:361
     // this.cancelBooking(key)
     dup
     callsub cancelBooking
-    // updater.algo.ts:335
+    // updater.algo.ts:362
     // op.Box.delete(key)
     box_del
     pop
@@ -1597,14 +1824,14 @@ cancelReti_bool_false@7:
     b cancelReti_bool_merge@8
 
 cancelReti_else_body@9:
-    // updater.algo.ts:331
+    // updater.algo.ts:358
     // const members = this.retiMembers(validator,node,expected)
     cover 2
     frame_dig 2
     dup
     cover 3
     callsub retiMembers
-    // updater.algo.ts:332
+    // updater.algo.ts:359
     // this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),Global.round)
     dig 2
     uncover 2
@@ -1624,10 +1851,10 @@ cancelReti_else_body@9:
 
 // updater.algo.ts::Updater.cancel[routing]() -> void:
 cancel:
-    // updater.algo.ts:347
+    // updater.algo.ts:374
     // @abimethod()
     proto 0 0
-    bytec_1 // ""
+    bytec_2 // ""
     txna ApplicationArgs 1
     dup
     intc_0 // 0
@@ -1651,12 +1878,12 @@ cancel:
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
     extract 2 0
     dup
-    // updater.algo.ts:350
+    // updater.algo.ts:377
     // if (grants.length === 0) {
     len
     bnz cancel_else_body@13
     pop
-    // updater.algo.ts:353
+    // updater.algo.ts:380
     // assert(members.length > 0 && members.length % 32 === 0, 'invalid membership')
     dup
     len
@@ -1669,14 +1896,14 @@ cancel:
     intc_1 // 1
 
 cancel_bool_merge@6:
-    // updater.algo.ts:353
+    // updater.algo.ts:380
     // assert(members.length > 0 && members.length % 32 === 0, 'invalid membership')
     assert // invalid membership
-    // updater.algo.ts:354
+    // updater.algo.ts:381
     // let ownsMember = false
     intc_0 // 0
     frame_bury 0
-    // updater.algo.ts:355
+    // updater.algo.ts:382
     // for (const i of urange(members.length / 32)) {
     intc_2 // 32
     /
@@ -1684,13 +1911,13 @@ cancel_bool_merge@6:
     intc_0 // 0
 
 cancel_for_header@7:
-    // updater.algo.ts:355
+    // updater.algo.ts:382
     // for (const i of urange(members.length / 32)) {
     dup
     dig 3
     <
     bz cancel_after_for@12
-    // updater.algo.ts:356
+    // updater.algo.ts:383
     // if (op.extract(members,i*32,32).equals(Txn.sender.bytes)) ownsMember = true
     dup
     intc_2 // 32
@@ -1706,7 +1933,7 @@ cancel_for_header@7:
     frame_bury 0
 
 cancel_after_if_else@10:
-    // updater.algo.ts:355
+    // updater.algo.ts:382
     // for (const i of urange(members.length / 32)) {
     intc_1 // 1
     +
@@ -1715,33 +1942,33 @@ cancel_after_if_else@10:
 cancel_after_for@12:
     pop
     bury 1
-    // updater.algo.ts:358
+    // updater.algo.ts:385
     // key = Bytes('n').concat(op.sha256(members))
     sha256
     pushbytes "n"
     swap
     concat
     dup
-    // updater.algo.ts:359
+    // updater.algo.ts:386
     // const [, exists] = op.Box.length(key)
     box_len
     bury 1
-    // updater.algo.ts:360
+    // updater.algo.ts:387
     // assert(ownsMember && exists, 'current booking owner required')
     frame_dig 0
     &&
     assert // current booking owner required
 
 cancel_after_if_else@14:
-    // updater.algo.ts:362
+    // updater.algo.ts:389
     // this.cancelBooking(key)
     dup
     callsub cancelBooking
-    // updater.algo.ts:363
+    // updater.algo.ts:390
     // op.Box.delete(key)
     box_del
     pop
-    // updater.algo.ts:364
+    // updater.algo.ts:391
     // emit('GateCancelled', Txn.sender)
     pushbytes 0x5a490da6 // method "GateCancelled(address)"
     txn Sender
@@ -1754,7 +1981,7 @@ cancel_bool_false@5:
     b cancel_bool_merge@6
 
 cancel_else_body@13:
-    // updater.algo.ts:361
+    // updater.algo.ts:388
     // } else key = this.nativeGrants(members,grants,Global.round)
     global Round
     callsub nativeGrants
@@ -1763,16 +1990,16 @@ cancel_else_body@13:
 
 // updater.algo.ts::Updater.setRoster(admins: bytes) -> bytes:
 setRoster:
-    // updater.algo.ts:71
+    // updater.algo.ts:78
     // private setRoster(admins: Roster): void {
     proto 1 1
-    // updater.algo.ts:72
+    // updater.algo.ts:79
     // const n = admins.length
     frame_dig -1
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
     dup
-    // updater.algo.ts:73
+    // updater.algo.ts:80
     // assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
     pushint 3
     >=
@@ -1790,25 +2017,25 @@ setRoster:
     intc_1 // 1
 
 setRoster_bool_merge@5:
-    // updater.algo.ts:73
+    // updater.algo.ts:80
     // assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
     assert // expected 3 to 11 odd seats
-    // updater.algo.ts:74
+    // updater.algo.ts:81
     // for (const i of urange(n)) {
     intc_0 // 0
 
 setRoster_for_header@6:
-    // updater.algo.ts:74
+    // updater.algo.ts:81
     // for (const i of urange(n)) {
     dup
     dig 2
     <
     bz setRoster_after_for@13
-    // updater.algo.ts:76
+    // updater.algo.ts:83
     // budget(450)
-    pushint 450
+    intc 10 // 450
     callsub budget
-    // updater.algo.ts:77
+    // updater.algo.ts:84
     // const address = admins.at(i).bytes
     frame_dig -1
     extract 2 0
@@ -1821,24 +2048,24 @@ setRoster_for_header@6:
     extract3 // on error: index access is out of bounds
     dup
     cover 3
-    // updater.algo.ts:78
+    // updater.algo.ts:85
     // assert(!address.equals(Global.zeroAddress.bytes), 'zero admin')
     global ZeroAddress
     ==
     !
     assert // zero admin
-    // updater.algo.ts:79
+    // updater.algo.ts:86
     // for (const j of urange(i)) {
     intc_0 // 0
 
 setRoster_for_header@8:
-    // updater.algo.ts:79
+    // updater.algo.ts:86
     // for (const j of urange(i)) {
     dup
     dig 2
     <
     bz setRoster_after_for@11
-    // updater.algo.ts:80
+    // updater.algo.ts:87
     // assert(!address.equals(admins.at(j).bytes), 'duplicate admin')
     dup
     intc_2 // 32
@@ -1851,7 +2078,7 @@ setRoster_for_header@8:
     ==
     !
     assert // duplicate admin
-    // updater.algo.ts:79
+    // updater.algo.ts:86
     // for (const j of urange(i)) {
     intc_1 // 1
     +
@@ -1865,18 +2092,18 @@ setRoster_after_for@11:
     // return Bytes(prefix).concat(op.itob(seat))
     dup
     itob
-    // updater.algo.ts:82
+    // updater.algo.ts:89
     // op.AppGlobal.put(seatKey('a', i), address)
-    bytec 10 // "a"
+    bytec 13 // "a"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     swap
     concat
-    // updater.algo.ts:82
+    // updater.algo.ts:89
     // op.AppGlobal.put(seatKey('a', i), address)
     uncover 3
     app_global_put
-    // updater.algo.ts:74
+    // updater.algo.ts:81
     // for (const i of urange(n)) {
     intc_1 // 1
     +
@@ -1887,13 +2114,13 @@ setRoster_after_for@13:
     dup
 
 setRoster_while_top@14:
-    // updater.algo.ts:84
+    // updater.algo.ts:91
     // for (let i: uint64 = n; i < this.seats.value; i++) {
     intc_0 // 0
-    // updater.algo.ts:16
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:84
+    // updater.algo.ts:91
     // for (let i: uint64 = n; i < this.seats.value; i++) {
     app_global_get_ex
     assert // check GlobalState exists
@@ -1904,27 +2131,27 @@ setRoster_while_top@14:
     // return Bytes(prefix).concat(op.itob(seat))
     dup
     itob
-    // updater.algo.ts:85
+    // updater.algo.ts:92
     // op.AppGlobal.delete(seatKey('a', i))
-    bytec 10 // "a"
+    bytec 13 // "a"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     dig 1
     concat
-    // updater.algo.ts:85
+    // updater.algo.ts:92
     // op.AppGlobal.delete(seatKey('a', i))
     app_global_del
-    // updater.algo.ts:86
+    // updater.algo.ts:93
     // op.AppGlobal.delete(seatKey('v', i))
     bytec 6 // "v"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     swap
     concat
-    // updater.algo.ts:86
+    // updater.algo.ts:93
     // op.AppGlobal.delete(seatKey('v', i))
     app_global_del
-    // updater.algo.ts:84
+    // updater.algo.ts:91
     // for (let i: uint64 = n; i < this.seats.value; i++) {
     intc_1 // 1
     +
@@ -1932,10 +2159,10 @@ setRoster_while_top@14:
 
 setRoster_after_while@16:
     pop
-    // updater.algo.ts:16
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:88
+    // updater.algo.ts:95
     // this.seats.value = n
     swap
     app_global_put
@@ -1949,23 +2176,23 @@ setRoster_bool_false@4:
 
 // updater.algo.ts::Updater.adminSeat() -> uint64:
 adminSeat:
-    // updater.algo.ts:91
+    // updater.algo.ts:98
     // private adminSeat(): uint64 {
     proto 0 1
-    // updater.algo.ts:92
+    // updater.algo.ts:99
     // for (const i of urange(this.seats.value)) {
     intc_0 // 0
-    // updater.algo.ts:16
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:92
+    // updater.algo.ts:99
     // for (const i of urange(this.seats.value)) {
     app_global_get_ex
     assert // check GlobalState exists
     intc_0 // 0
 
 adminSeat_for_header@1:
-    // updater.algo.ts:92
+    // updater.algo.ts:99
     // for (const i of urange(this.seats.value)) {
     dupn 2
     dig 3
@@ -1974,22 +2201,22 @@ adminSeat_for_header@1:
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     itob
-    // updater.algo.ts:93
+    // updater.algo.ts:100
     // const [address, present] = op.AppGlobal.getExBytes(0, seatKey('a', i))
-    bytec 10 // "a"
+    bytec 13 // "a"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     swap
     concat
-    // updater.algo.ts:93
+    // updater.algo.ts:100
     // const [address, present] = op.AppGlobal.getExBytes(0, seatKey('a', i))
     intc_0 // 0
     swap
     app_global_get_ex
-    // updater.algo.ts:94
+    // updater.algo.ts:101
     // assert(present, 'missing admin seat')
     assert // missing admin seat
-    // updater.algo.ts:95
+    // updater.algo.ts:102
     // if (address.equals(Txn.sender.bytes)) return i
     txn Sender
     ==
@@ -1998,7 +2225,7 @@ adminSeat_for_header@1:
     retsub
 
 adminSeat_after_if_else@4:
-    // updater.algo.ts:92
+    // updater.algo.ts:99
     // for (const i of urange(this.seats.value)) {
     intc_1 // 1
     +
@@ -2007,31 +2234,31 @@ adminSeat_after_if_else@4:
 
 // updater.algo.ts::Updater.majority(sequence: uint64, payload: bytes) -> uint64:
 majority:
-    // updater.algo.ts:102
+    // updater.algo.ts:109
     // private majority(sequence: uint64, payload: bytes): boolean {
     proto 2 1
     intc_0 // 0
-    // updater.algo.ts:103
+    // updater.algo.ts:110
     // assert(sequence === this.sequence.value, 'stale governance sequence')
     dup
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:103
+    // updater.algo.ts:110
     // assert(sequence === this.sequence.value, 'stale governance sequence')
     app_global_get_ex
     assert // check GlobalState exists
     frame_dig -2
     ==
     assert // stale governance sequence
-    // updater.algo.ts:104
+    // updater.algo.ts:111
     // budget(800)
     pushint 800
     callsub budget
-    // updater.algo.ts:105
+    // updater.algo.ts:112
     // const seat = this.adminSeat()
     callsub adminSeat
-    // updater.algo.ts:106
+    // updater.algo.ts:113
     // const ballot = op.sha256(Txn.applicationArgs(0).concat(op.itob(sequence)).concat(payload))
     txna ApplicationArgs 0
     frame_dig -2
@@ -2049,40 +2276,40 @@ majority:
     itob
     dup
     cover 2
-    // updater.algo.ts:107
+    // updater.algo.ts:114
     // op.AppGlobal.put(seatKey('v', seat), ballot)
     bytec 6 // "v"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     swap
     concat
-    // updater.algo.ts:107
+    // updater.algo.ts:114
     // op.AppGlobal.put(seatKey('v', seat), ballot)
     swap
     app_global_put
-    // updater.algo.ts:108
+    // updater.algo.ts:115
     // let votes: uint64 = 0
     intc_0 // 0
-    // updater.algo.ts:109
+    // updater.algo.ts:116
     // for (const i of urange(this.seats.value)) {
     dup
-    // updater.algo.ts:16
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:109
+    // updater.algo.ts:116
     // for (const i of urange(this.seats.value)) {
     app_global_get_ex
     assert // check GlobalState exists
     intc_0 // 0
 
 majority_for_header@1:
-    // updater.algo.ts:109
+    // updater.algo.ts:116
     // for (const i of urange(this.seats.value)) {
     dup
     dig 2
     <
     bz majority_after_for@7
-    // updater.algo.ts:110
+    // updater.algo.ts:117
     // budget(200)
     pushint 200
     callsub budget
@@ -2090,21 +2317,21 @@ majority_for_header@1:
     // return Bytes(prefix).concat(op.itob(seat))
     dup
     itob
-    // updater.algo.ts:111
+    // updater.algo.ts:118
     // const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
     bytec 6 // "v"
     // updater.algo.ts:11
     // return Bytes(prefix).concat(op.itob(seat))
     swap
     concat
-    // updater.algo.ts:111
+    // updater.algo.ts:118
     // const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
     intc_0 // 0
     swap
     app_global_get_ex
     swap
     frame_bury 0
-    // updater.algo.ts:112
+    // updater.algo.ts:119
     // if (present && choice.equals(ballot)) votes++
     bz majority_after_if_else@5
     frame_dig 0
@@ -2117,7 +2344,7 @@ majority_for_header@1:
     cover 2
 
 majority_after_if_else@5:
-    // updater.algo.ts:109
+    // updater.algo.ts:116
     // for (const i of urange(this.seats.value)) {
     intc_1 // 1
     +
@@ -2125,7 +2352,7 @@ majority_after_if_else@5:
 
 majority_after_for@7:
     popn 2
-    // updater.algo.ts:114
+    // updater.algo.ts:121
     // emit('Vote', sequence, seat, ballot)
     uncover 3
     uncover 2
@@ -2136,13 +2363,13 @@ majority_after_for@7:
     swap
     concat
     log
-    // updater.algo.ts:115
+    // updater.algo.ts:122
     // if (votes <= this.seats.value / 2) return false
     intc_0 // 0
-    // updater.algo.ts:16
+    // updater.algo.ts:19
     // seats = GlobalState<uint64>({ key: 'seats' })
     bytec_3 // "seats"
-    // updater.algo.ts:115
+    // updater.algo.ts:122
     // if (votes <= this.seats.value / 2) return false
     app_global_get_ex
     assert // check GlobalState exists
@@ -2155,19 +2382,19 @@ majority_after_for@7:
     retsub
 
 majority_after_if_else@9:
-    // updater.algo.ts:116
+    // updater.algo.ts:123
     // this.sequence.value = sequence + 1
     frame_dig -2
     intc_1 // 1
     +
-    // updater.algo.ts:18
+    // updater.algo.ts:21
     // sequence = GlobalState<uint64>({ key: 'sequence' })
     bytec 4 // "sequence"
-    // updater.algo.ts:116
+    // updater.algo.ts:123
     // this.sequence.value = sequence + 1
     swap
     app_global_put
-    // updater.algo.ts:117
+    // updater.algo.ts:124
     // return true
     intc_1 // 1
     swap
@@ -2176,16 +2403,16 @@ majority_after_if_else@9:
 
 // updater.algo.ts::Updater.approval(target: bytes, approvalId: bytes, consent: bytes, until: uint64) -> bytes:
 approval:
-    // updater.algo.ts:188
+    // updater.algo.ts:208
     // private approval(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64): bytes {
     proto 4 1
-    // updater.algo.ts:189
+    // updater.algo.ts:209
     // assert(this.cycle.value % 2 === 0, 'paused')
     intc_0 // 0
-    // updater.algo.ts:20
+    // updater.algo.ts:23
     // cycle = GlobalState<uint64>({ key: 'cycle' })
-    bytec_0 // "cycle"
-    // updater.algo.ts:189
+    bytec_1 // "cycle"
+    // updater.algo.ts:209
     // assert(this.cycle.value % 2 === 0, 'paused')
     app_global_get_ex
     assert // check GlobalState exists
@@ -2193,7 +2420,7 @@ approval:
     %
     !
     assert // paused
-    // updater.algo.ts:190
+    // updater.algo.ts:210
     // assert(until > Global.round && until <= Global.round + 60000, 'invalid expiry')
     frame_dig -1
     global Round
@@ -2208,16 +2435,16 @@ approval:
     intc_1 // 1
 
 approval_bool_merge@4:
-    // updater.algo.ts:190
+    // updater.algo.ts:210
     // assert(until > Global.round && until <= Global.round + 60000, 'invalid expiry')
     assert // invalid expiry
-    // updater.algo.ts:191
+    // updater.algo.ts:211
     // const [approval, exists] = op.Box.get(Bytes('t').concat(target))
-    bytec 9 // "t"
+    bytec 12 // "t"
     frame_dig -4
     concat
     box_get
-    // updater.algo.ts:192
+    // updater.algo.ts:212
     // assert(exists && approval.length === 64, 'unknown release')
     bz approval_bool_false@7
     dup
@@ -2228,30 +2455,30 @@ approval_bool_merge@4:
     intc_1 // 1
 
 approval_bool_merge@8:
-    // updater.algo.ts:192
+    // updater.algo.ts:212
     // assert(exists && approval.length === 64, 'unknown release')
     assert // unknown release
-    // updater.algo.ts:193
+    // updater.algo.ts:213
     // assert(op.extract(approval, 0, 32).equals(approvalId), 'release approval changed')
     dup
     extract 0 32
     frame_dig -3
     ==
     assert // release approval changed
-    // updater.algo.ts:194
+    // updater.algo.ts:214
     // assert(this.consent.value.equals(consent), 'consent predates resume')
     intc_0 // 0
-    // updater.algo.ts:21
+    // updater.algo.ts:24
     // consent = GlobalState<bytes>({ key: 'consent' })
     bytec 8 // "consent"
-    // updater.algo.ts:194
+    // updater.algo.ts:214
     // assert(this.consent.value.equals(consent), 'consent predates resume')
     app_global_get_ex
     assert // check GlobalState exists
     frame_dig -2
     ==
     assert // consent predates resume
-    // updater.algo.ts:195
+    // updater.algo.ts:215
     // return approval
     retsub
 
@@ -2266,12 +2493,12 @@ approval_bool_false@3:
 
 // updater.algo.ts::Updater.weight(members: bytes) -> uint64:
 weight:
-    // updater.algo.ts:198
+    // updater.algo.ts:218
     // private weight(members: bytes): uint64 {
     proto 1 1
     intc_0 // 0
-    bytec_1 // ""
-    // updater.algo.ts:199
+    bytec_2 // ""
+    // updater.algo.ts:219
     // assert(members.length !== 0 && members.length % 32 === 0, 'invalid membership')
     frame_dig -1
     len
@@ -2284,17 +2511,17 @@ weight:
     intc_1 // 1
 
 weight_bool_merge@4:
-    // updater.algo.ts:199
+    // updater.algo.ts:219
     // assert(members.length !== 0 && members.length % 32 === 0, 'invalid membership')
     assert // invalid membership
-    // updater.algo.ts:200
+    // updater.algo.ts:220
     // let previous: bytes = Bytes('')
-    bytec_1 // ""
+    bytec_2 // ""
     frame_bury 0
-    // updater.algo.ts:201
+    // updater.algo.ts:221
     // let total: uint64 = 0
     intc_0 // 0
-    // updater.algo.ts:202
+    // updater.algo.ts:222
     // for (const i of urange(members.length / 32)) {
     swap
     intc_2 // 32
@@ -2303,17 +2530,17 @@ weight_bool_merge@4:
     intc_0 // 0
 
 weight_for_header@5:
-    // updater.algo.ts:202
+    // updater.algo.ts:222
     // for (const i of urange(members.length / 32)) {
     dup
     dig 3
     <
     bz weight_after_for@14
-    // updater.algo.ts:203
+    // updater.algo.ts:223
     // budget(350)
     pushint 350
     callsub budget
-    // updater.algo.ts:204
+    // updater.algo.ts:224
     // const member = op.extract(members, i * 32, 32)
     dupn 2
     intc_2 // 32
@@ -2323,7 +2550,7 @@ weight_for_header@5:
     intc_2 // 32
     extract3
     cover 2
-    // updater.algo.ts:205
+    // updater.algo.ts:225
     // assert(i === 0 || BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
     bz weight_bool_true@8
     dig 1
@@ -2335,16 +2562,16 @@ weight_bool_true@8:
     intc_1 // 1
 
 weight_bool_merge@10:
-    // updater.algo.ts:205
+    // updater.algo.ts:225
     // assert(i === 0 || BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
     assert // unsorted or duplicate member
-    // updater.algo.ts:207
+    // updater.algo.ts:227
     // const [balance, online] = op.VoterParams.voterBalance(Account(member))
     dig 1
     voter_params_get VoterBalance
     swap
     frame_bury 1
-    // updater.algo.ts:208
+    // updater.algo.ts:228
     // if (online) total += balance
     bz weight_after_if_else@12
     uncover 2
@@ -2353,7 +2580,7 @@ weight_bool_merge@10:
     cover 2
 
 weight_after_if_else@12:
-    // updater.algo.ts:202
+    // updater.algo.ts:222
     // for (const i of urange(members.length / 32)) {
     intc_1 // 1
     +
@@ -2368,53 +2595,91 @@ weight_bool_false@9:
 weight_after_for@14:
     pop
     bury 1
-    // updater.algo.ts:210
-    // return stakeUnits(total, op.onlineStake())
+    // updater.algo.ts:230
+    // const supply = op.onlineStake()
     online_stake
     dup
     cover 2
-    // calendar.algo.ts:26
+    // calendar.algo.ts:28
     // assert(supply > 0 && amount <= supply, 'invalid online stake')
-    bz weight_bool_false@18
+    bz weight_bool_false@20
     dup
     dig 2
     <=
-    bz weight_bool_false@18
+    bz weight_bool_false@20
     intc_1 // 1
 
-weight_bool_merge@19:
-    // calendar.algo.ts:26
+weight_bool_merge@21:
+    // calendar.algo.ts:28
     // assert(supply > 0 && amount <= supply, 'invalid online stake')
     assert // invalid online stake
-    // calendar.algo.ts:28
+    // calendar.algo.ts:30
     // const [hi, lo] = op.mulw(amount, 1_000_000)
-    pushint 1000000
+    dup
+    intc 7 // 1000000
     mulw
-    // calendar.algo.ts:29
+    // calendar.algo.ts:31
     // const [, , , remainder] = op.divmodw(hi, lo, 0, supply)
     dup2
     intc_0 // 0
-    uncover 5
+    uncover 6
     dup
     cover 4
     divmodw
     cover 6
     popn 3
-    // calendar.algo.ts:30
+    // calendar.algo.ts:32
     // return op.divw(hi, lo, supply) + (remainder > 0 ? 1 : 0)
+    cover 2
+    dig 2
     divw
-    swap
+    uncover 2
     intc_0 // 0
     !=
     +
-    // updater.algo.ts:210
-    // return stakeUnits(total, op.onlineStake())
+    cover 2
+    // updater.algo.ts:232
+    // const threshold = this.smallThreshold.value
+    intc_0 // 0
+    // updater.algo.ts:18
+    // smallThreshold = GlobalState<uint64>({ key: 'threshold' })
+    bytec 11 // "threshold"
+    // updater.algo.ts:232
+    // const threshold = this.smallThreshold.value
+    app_global_get_ex
+    swap
+    dup
+    cover 2
+    cover 4
+    assert // check GlobalState exists
+    // updater.algo.ts:234
+    // if (BigUint(total) * BigUint(1_000_000) < BigUint(supply) * BigUint(threshold)) return smallMarker + threshold
+    uncover 2
+    itob
+    pushbytes 0x0f4240
+    b*
+    uncover 2
+    itob
+    uncover 2
+    itob
+    b*
+    b<
+    bz weight_after_if_else@16
+    intc 7 // 1000000
+    +
     frame_bury 0
     retsub
 
-weight_bool_false@18:
+weight_after_if_else@16:
+    pop
+    // updater.algo.ts:235
+    // return weight
+    frame_bury 0
+    retsub
+
+weight_bool_false@20:
     intc_0 // 0
-    b weight_bool_merge@19
+    b weight_bool_merge@21
 
 weight_bool_false@3:
     intc_0 // 0
@@ -2423,10 +2688,10 @@ weight_bool_false@3:
 
 // updater.algo.ts::Updater.scope(key: bytes) -> bytes:
 scope:
-    // updater.algo.ts:213
+    // updater.algo.ts:238
     // private scope(key: bytes): bytes {
     proto 1 1
-    // updater.algo.ts:214
+    // updater.algo.ts:239
     // return op.sha256(Bytes('NodeUp/v1').concat(op.itob(Global.currentApplicationId.id)).concat(key))
     global CurrentApplicationID
     itob
@@ -2441,48 +2706,48 @@ scope:
 
 // updater.algo.ts::Updater.requireGrant(id: bytes, owner: bytes, scope: bytes, until: uint64) -> void:
 requireGrant:
-    // updater.algo.ts:217
+    // updater.algo.ts:242
     // private requireGrant(id: bytes, owner: bytes, scope: bytes, until: uint64): void {
     proto 4 0
-    bytec_1 // ""
+    bytec_2 // ""
     dupn 2
-    // updater.algo.ts:218-219
+    // updater.algo.ts:243-244
     // const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
     //   appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
     itxn_begin
-    // updater.algo.ts:218
+    // updater.algo.ts:243
     // const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
     intc_0 // 0
-    // updater.algo.ts:24
+    // updater.algo.ts:27
     // delegationRegistry = GlobalState<uint64>({ key: 'delegation' })
-    bytec 20 // "delegation"
-    // updater.algo.ts:218
+    bytec 24 // "delegation"
+    // updater.algo.ts:243
     // const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
     app_global_get_ex
     assert // check GlobalState exists
-    // updater.algo.ts:219
+    // updater.algo.ts:244
     // appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
     pushbytes "grant"
     itxn_field ApplicationArgs
     frame_dig -4
     itxn_field ApplicationArgs
     itxn_field ApplicationID
-    // updater.algo.ts:218-219
+    // updater.algo.ts:243-244
     // const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
     //   appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
     pushint 6
     itxn_field TypeEnum
-    // updater.algo.ts:219
+    // updater.algo.ts:244
     // appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
     intc_0 // 0
     itxn_field Fee
-    // updater.algo.ts:218-219
+    // updater.algo.ts:243-244
     // const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
     //   appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
     itxn_submit
     itxn LastLog
     dup
-    // updater.algo.ts:220
+    // updater.algo.ts:245
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     len
     dup
@@ -2510,10 +2775,10 @@ requireGrant:
     frame_dig 3
     cover 2
     substring3
-    bytec 22 // 0x151f7c75
+    bytec 26 // 0x151f7c75
     ==
     bz requireGrant_bool_false@9
-    // updater.algo.ts:221
+    // updater.algo.ts:246
     // reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     pushint 36
     frame_dig 4
@@ -2531,11 +2796,11 @@ requireGrant:
     substring3
     frame_dig -3
     ==
-    // updater.algo.ts:220-221
+    // updater.algo.ts:245-246
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     bz requireGrant_bool_false@9
-    // updater.algo.ts:221
+    // updater.algo.ts:246
     // reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     pushint 68
     frame_dig 4
@@ -2553,11 +2818,11 @@ requireGrant:
     substring3
     txn Sender
     ==
-    // updater.algo.ts:220-221
+    // updater.algo.ts:245-246
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     bz requireGrant_bool_false@9
-    // updater.algo.ts:222
+    // updater.algo.ts:247
     // reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
     pushint 100
     frame_dig 4
@@ -2573,31 +2838,31 @@ requireGrant:
     substring3
     frame_dig -2
     ==
-    // updater.algo.ts:220-222
+    // updater.algo.ts:245-247
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     //   reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
     bz requireGrant_bool_false@9
-    // updater.algo.ts:222
+    // updater.algo.ts:247
     // reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
     frame_dig 3
     pushint 100
     extract_uint64
     frame_dig -1
     >=
-    // updater.algo.ts:220-222
+    // updater.algo.ts:245-247
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     //   reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
     bz requireGrant_bool_false@9
-    // updater.algo.ts:223
+    // updater.algo.ts:248
     // op.getByte(reply,108) === 1, 'invalid delegation')
     frame_dig 3
     pushint 108
     getbyte
     intc_1 // 1
     ==
-    // updater.algo.ts:220-223
+    // updater.algo.ts:245-248
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     //   reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
@@ -2606,7 +2871,7 @@ requireGrant:
     intc_1 // 1
 
 requireGrant_bool_merge@10:
-    // updater.algo.ts:220-223
+    // updater.algo.ts:245-248
     // assert(reply.length === 109 && reply.slice(0,4).equals(Bytes.fromHex('151f7c75')) &&
     //   reply.slice(4,36).equals(owner) && reply.slice(36,68).equals(Txn.sender.bytes) &&
     //   reply.slice(68,100).equals(scope) && op.extractUint64(reply,100) >= until &&
@@ -2621,10 +2886,10 @@ requireGrant_bool_false@9:
 
 // updater.algo.ts::Updater.nativeGrants(members: bytes, grants: bytes, until: uint64) -> bytes:
 nativeGrants:
-    // updater.algo.ts:226
+    // updater.algo.ts:251
     // private nativeGrants(members: bytes, grants: bytes, until: uint64): bytes {
     proto 3 1
-    // updater.algo.ts:227
+    // updater.algo.ts:252
     // assert(members.length > 0 && members.length % 32 === 0 && members.length === grants.length)
     frame_dig -3
     len
@@ -2642,10 +2907,10 @@ nativeGrants:
     intc_1 // 1
 
 nativeGrants_bool_merge@5:
-    // updater.algo.ts:227
+    // updater.algo.ts:252
     // assert(members.length > 0 && members.length % 32 === 0 && members.length === grants.length)
     assert
-    // updater.algo.ts:228
+    // updater.algo.ts:253
     // const key = Bytes('n').concat(op.sha256(members))
     frame_dig -3
     sha256
@@ -2653,10 +2918,10 @@ nativeGrants_bool_merge@5:
     swap
     concat
     dup
-    // updater.algo.ts:229
+    // updater.algo.ts:254
     // const scope = this.scope(key)
     callsub scope
-    // updater.algo.ts:230
+    // updater.algo.ts:255
     // for (const i of urange(members.length / 32)) {
     uncover 2
     intc_2 // 32
@@ -2664,13 +2929,13 @@ nativeGrants_bool_merge@5:
     intc_0 // 0
 
 nativeGrants_for_header@6:
-    // updater.algo.ts:230
+    // updater.algo.ts:255
     // for (const i of urange(members.length / 32)) {
     dup
     dig 2
     <
     bz nativeGrants_after_for@9
-    // updater.algo.ts:231
+    // updater.algo.ts:256
     // this.requireGrant(op.extract(grants,i*32,32),op.extract(members,i*32,32),scope,until)
     dup
     intc_2 // 32
@@ -2686,7 +2951,7 @@ nativeGrants_for_header@6:
     dig 4
     frame_dig -1
     callsub requireGrant
-    // updater.algo.ts:230
+    // updater.algo.ts:255
     // for (const i of urange(members.length / 32)) {
     intc_1 // 1
     +
@@ -2694,7 +2959,7 @@ nativeGrants_for_header@6:
 
 nativeGrants_after_for@9:
     popn 3
-    // updater.algo.ts:233
+    // updater.algo.ts:258
     // return key
     retsub
 
@@ -2705,23 +2970,23 @@ nativeGrants_bool_false@4:
 
 // updater.algo.ts::Updater.writePermit(key: bytes, value: bytes) -> void:
 writePermit:
-    // updater.algo.ts:237
+    // updater.algo.ts:262
     // private writePermit(key: bytes, value: bytes): void {
     proto 2 0
-    bytec_1 // ""
-    // updater.algo.ts:238
+    bytec_2 // ""
+    // updater.algo.ts:263
     // const [oldSize, exists] = op.Box.length(key)
     frame_dig -2
     box_len
-    // updater.algo.ts:239
+    // updater.algo.ts:264
     // if (!exists) {
     bnz writePermit_else_body@9
     pop
-    // updater.algo.ts:240
+    // updater.algo.ts:265
     // assert(Txn.groupIndex > 0)
     txn GroupIndex
     assert
-    // updater.algo.ts:241
+    // updater.algo.ts:266
     // const deposit = gtxn.PaymentTxn(Txn.groupIndex - 1)
     txn GroupIndex
     intc_1 // 1
@@ -2733,7 +2998,7 @@ writePermit:
     intc_1 // pay
     ==
     assert // transaction type is pay
-    // updater.algo.ts:242
+    // updater.algo.ts:267
     // assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
     gtxns Receiver
     global CurrentApplicationAddress
@@ -2744,27 +3009,27 @@ writePermit:
     txn Sender
     ==
     bz writePermit_bool_false@7
-    // updater.algo.ts:243
+    // updater.algo.ts:268
     // deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     frame_dig 0
     gtxns RekeyTo
     global ZeroAddress
     ==
-    // updater.algo.ts:242-243
+    // updater.algo.ts:267-268
     // assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
     //   deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     bz writePermit_bool_false@7
-    // updater.algo.ts:243
+    // updater.algo.ts:268
     // deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     frame_dig 0
     gtxns CloseRemainderTo
     global ZeroAddress
     ==
-    // updater.algo.ts:242-243
+    // updater.algo.ts:267-268
     // assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
     //   deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     bz writePermit_bool_false@7
-    // updater.algo.ts:244
+    // updater.algo.ts:269
     // deposit.amount === 2500 + 400 * (key.length + value.length), 'missing permit storage deposit')
     frame_dig 0
     gtxns Amount
@@ -2778,7 +3043,7 @@ writePermit:
     pushint 2500
     +
     ==
-    // updater.algo.ts:242-244
+    // updater.algo.ts:267-269
     // assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
     //   deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     //   deposit.amount === 2500 + 400 * (key.length + value.length), 'missing permit storage deposit')
@@ -2786,14 +3051,14 @@ writePermit:
     intc_1 // 1
 
 writePermit_bool_merge@8:
-    // updater.algo.ts:242-244
+    // updater.algo.ts:267-269
     // assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
     //   deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
     //   deposit.amount === 2500 + 400 * (key.length + value.length), 'missing permit storage deposit')
     assert // missing permit storage deposit
 
 writePermit_after_if_else@10:
-    // updater.algo.ts:246
+    // updater.algo.ts:271
     // op.Box.put(key,value)
     frame_dig -2
     frame_dig -1
@@ -2805,7 +3070,7 @@ writePermit_bool_false@7:
     b writePermit_bool_merge@8
 
 writePermit_else_body@9:
-    // updater.algo.ts:245
+    // updater.algo.ts:270
     // } else assert(oldSize === value.length)
     frame_dig -1
     len
@@ -2814,27 +3079,26 @@ writePermit_else_body@9:
     b writePermit_after_if_else@10
 
 
-// updater.algo.ts::Updater.window(id: bytes, members: bytes, weight: uint64, requested: uint64, target: bytes) -> bytes:
+// updater.algo.ts::Updater.window(id: bytes, members: bytes, weight: uint64, requested: uint64) -> bytes:
 window:
-    // updater.algo.ts:251
-    // private window(id: bytes, members: bytes, weight: uint64, requested: uint64, target: bytes): bytes {
-    proto 5 1
-    bytec_1 // ""
-    dupn 9
-    // updater.algo.ts:252
+    // updater.algo.ts:276
+    // private window(id: bytes, members: bytes, weight: uint64, requested: uint64): bytes {
+    proto 4 1
+    bytec_2 // ""
+    dupn 15
+    // updater.algo.ts:277
     // const key = Bytes('b').concat(id)
     pushbytes "b"
-    frame_dig -5
+    frame_dig -4
     concat
     dup
-    // updater.algo.ts:253
+    // updater.algo.ts:278
     // const [old, exists] = op.Box.get(key)
     box_get
-    dup
-    // updater.algo.ts:254
+    // updater.algo.ts:279
     // if (exists) refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
     bz window_after_if_else@2
-    frame_dig 11
+    frame_dig 17
     dup
     intc_0 // 0
     extract_uint64
@@ -2844,123 +3108,576 @@ window:
     callsub refund
 
 window_after_if_else@2:
-    // updater.algo.ts:255
-    // let start: uint64 = Global.latestTimestamp
-    global LatestTimestamp
-    // updater.algo.ts:256
-    // let end: uint64 = 0
-    intc_0 // 0
-    cover 2
-    // updater.algo.ts:257
-    // if (weight > 10000) {
-    frame_dig -3
-    pushint 10000
+    // updater.algo.ts:282
+    // if (weight > smallMarker) {
+    frame_dig -2
+    intc 7 // 1000000
     >
-    dup
-    bz window_else_body@4
-    bury 1
-    bury 1
-    bury 1
-    // calendar.algo.ts:36
-    // assert(weight > 10000 && weight <= 100000, 'node exceeds hourly capacity')
-    bz window_bool_false@11
-    frame_dig -3
-    intc 7 // 100000
-    <=
-    bz window_bool_false@11
-    intc_1 // 1
-
-window_bool_merge@12:
-    // calendar.algo.ts:36
-    // assert(weight > 10000 && weight <= 100000, 'node exceeds hourly capacity')
-    assert // node exceeds hourly capacity
-    // calendar.algo.ts:37
+    bz window_else_body@7
+    // updater.algo.ts:283
+    // start = allocateSmall(requested, this.ordinaryLimit.value, this.priorityLimit.value)
+    intc_0 // 0
+    // updater.algo.ts:16
+    // ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
+    bytec 9 // "ordinary"
+    // updater.algo.ts:283
+    // start = allocateSmall(requested, this.ordinaryLimit.value, this.priorityLimit.value)
+    app_global_get_ex
+    assert // check GlobalState exists
+    intc_0 // 0
+    // updater.algo.ts:17
+    // priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
+    bytec 10 // "hourLimit"
+    // updater.algo.ts:283
+    // start = allocateSmall(requested, this.ordinaryLimit.value, this.priorityLimit.value)
+    app_global_get_ex
+    swap
+    frame_bury 8
+    assert // check GlobalState exists
+    // calendar.algo.ts:90
     // const now = Global.latestTimestamp
     global LatestTimestamp
+    dup
+    // calendar.algo.ts:91
+    // const current: uint64 = now / 3600
+    intc 4 // 3600
+    /
+    dup
+    // calendar.algo.ts:92
+    // const priority = requested === 1
+    frame_dig -1
+    intc_1 // 1
+    ==
+    dup
+    cover 2
+    cover 3
+    // calendar.algo.ts:93
+    // let hour: uint64 = current + 1
+    intc_1 // 1
+    +
+    frame_bury 6
+    // calendar.algo.ts:94
+    // if (priority) hour = current
+    bz window_else_body@44
+    dup
+    frame_bury 6
+
+window_after_if_else@52:
+    // calendar.algo.ts:99
+    // op.Box.create(key, rows * rowSize)
+    bytec_0 // "calendar"
+    pushint 3200
+    box_create
+    pop
+    // calendar.algo.ts:100
+    // const [table] = op.Box.get(key)
+    bytec_0 // "calendar"
+    box_get
+    pop
+    cover 2
+
+window_while_top@53:
+    // calendar.algo.ts:101
+    // while (hour <= current + 24) {
+    dup
+    pushint 24
+    +
+    frame_dig 6
+    dup
+    uncover 2
+    <=
+    // calendar.algo.ts:101-136
+    // while (hour <= current + 24) {
+    //   budget(450)
+    //   const offset = row(hour)
+    //   const live = op.extractUint64(table, offset) === hour
+    //   const count: uint64 = live ? op.extractUint64(table, offset + 112) : 0
+    //   const mask: uint64 = live ? op.extractUint64(table, offset + 120) : 0
+    //   if (count < (priority ? maximum : ordinary)) {
+    //     let start: uint64 = now
+    //     let updated: uint64 = mask
+    //     if (!priority) {
+    //       start = 0
+    //       // Try the beginning, halfway point, quarters, then eighths, etc.
+    //       // Already booked UTC minutes keep their positions after policy changes.
+    //       for (let divisions: uint64 = 1; divisions < 2 * ordinary && start === 0; divisions *= 2) {
+    //         for (let part: uint64 = divisions === 1 ? 0 : 1; part < divisions; part += 2) {
+    //           budget(200)
+    //           const seat: uint64 = part * ordinary / divisions
+    //           const minute: uint64 = seat * 60 / ordinary
+    //           const candidate: uint64 = hour * 3600 + minute * 60
+    //           if (!op.getBit(mask, minute) && candidate <= now + 86400) {
+    //             start = candidate
+    //             updated = op.setBit(mask, minute, 1)
+    //             break
+    //           }
+    //         }
+    //       }
+    //     }
+    //     if (start !== 0) {
+    //       if (!live) op.Box.replace(key, offset, op.itob(hour).concat(op.bzero(rowSize - 8)))
+    //       op.Box.replace(key, offset + 112, op.itob(count + 1).concat(op.itob(updated)))
+    //       return start
+    //     }
+    //   }
+    //   assert(requested === 0, 'requested hour full')
+    //   hour++
+    // }
+    assert // calendar full
+    // calendar.algo.ts:102
+    // budget(450)
+    intc 10 // 450
+    callsub budget
+    // calendar.algo.ts:19
+    // function row(hour: uint64): uint64 { return (hour % rows) * rowSize }
+    dup
+    pushint 25
+    %
+    intc 6 // 128
+    *
+    dup
+    cover 3
+    // calendar.algo.ts:104
+    // const live = op.extractUint64(table, offset) === hour
+    dig 5
+    swap
+    extract_uint64
+    ==
+    dup
+    // calendar.algo.ts:105
+    // const count: uint64 = live ? op.extractUint64(table, offset + 112) : 0
+    bz window_ternary_false@55
+    dig 2
+    pushint 112
+    +
+    dig 5
+    swap
+    extract_uint64
+    cover 3
+
+window_ternary_merge@56:
+    // calendar.algo.ts:106
+    // const mask: uint64 = live ? op.extractUint64(table, offset + 120) : 0
+    dup
+    bz window_ternary_false@58
+    dig 2
+    pushint 120
+    +
+    dig 6
+    swap
+    extract_uint64
+    frame_bury 7
+
+window_ternary_merge@59:
+    // calendar.algo.ts:107
+    // if (count < (priority ? maximum : ordinary)) {
+    dig 7
+    frame_dig 8
+    dig 6
+    select
+    dig 4
+    >
+    bz window_after_if_else@77
+    // calendar.algo.ts:110
+    // if (!priority) {
+    dig 4
+    bz window_if_body@61
+    frame_dig 7
+    frame_bury 15
+    dig 6
+    frame_bury 11
+
+window_after_if_else@73:
+    // calendar.algo.ts:128
+    // if (start !== 0) {
+    frame_dig 11
+    bz window_after_if_else@77
+    bury 1
+    uncover 3
+    pop
+    uncover 3
+    pop
+    uncover 3
+    pop
+    uncover 3
+    pop
+    // calendar.algo.ts:129
+    // if (!live) op.Box.replace(key, offset, op.itob(hour).concat(op.bzero(rowSize - 8)))
+    bnz window_after_if_else@76
+    frame_dig 6
+    itob
+    pushint 120
+    bzero
+    concat
+    bytec_0 // "calendar"
+    dig 2
+    uncover 2
+    box_replace
+
+window_after_if_else@76:
+    // calendar.algo.ts:130
+    // op.Box.replace(key, offset + 112, op.itob(count + 1).concat(op.itob(updated)))
+    pushint 112
+    +
+    swap
+    intc_1 // 1
+    +
+    itob
+    frame_dig 15
+    itob
+    concat
+    bytec_0 // "calendar"
+    cover 2
+    box_replace
+    // updater.algo.ts:284
+    // const hourEnd: uint64 = (start / 3600 + 1) * 3600
+    frame_dig 11
+    dup
+    intc 4 // 3600
+    /
+    intc_1 // 1
+    +
+    intc 4 // 3600
+    *
+    dup
+    uncover 2
+    // updater.algo.ts:285
+    // end = start + 300 < hourEnd ? start + 300 : hourEnd
+    intc 5 // 300
+    +
+    dup
+    uncover 2
+    <
+    bnz window_ternary_true@4
+    pop
+
+window_after_if_else@8:
+    // updater.algo.ts:293
+    // budget(450) // Persist the receipt and complete permit validation after the search.
+    intc 10 // 450
+    callsub budget
+    // updater.algo.ts:294
+    // op.Box.put(key, op.itob(start).concat(op.itob(weight)))
+    frame_dig 11
+    itob
+    frame_dig -2
+    itob
+    dup2
+    concat
+    frame_dig 16
+    swap
+    box_put
+    // updater.algo.ts:295
+    // return op.sha256(members).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight))
+    frame_dig -3
+    sha256
+    uncover 2
+    concat
+    uncover 2
+    itob
+    concat
+    swap
+    concat
+    frame_bury 0
+    retsub
+
+window_ternary_true@4:
+    bury 1
+    b window_after_if_else@8
+
+window_after_if_else@77:
+    pop
+    bury 1
+    bury 1
+    // calendar.algo.ts:134
+    // assert(requested === 0, 'requested hour full')
+    frame_dig -1
+    !
+    assert // requested hour full
+    // calendar.algo.ts:135
+    // hour++
+    frame_dig 6
+    intc_1 // 1
+    +
+    frame_bury 6
+    b window_while_top@53
+
+window_if_body@61:
+    // calendar.algo.ts:111
+    // start = 0
+    intc_0 // 0
+    frame_bury 11
+    // calendar.algo.ts:114
+    // for (let divisions: uint64 = 1; divisions < 2 * ordinary && start === 0; divisions *= 2) {
+    intc_1 // 1
+    frame_bury 4
+    frame_dig 7
+    frame_bury 15
+
+window_while_top@62:
+    // calendar.algo.ts:114
+    // for (let divisions: uint64 = 1; divisions < 2 * ordinary && start === 0; divisions *= 2) {
+    pushint 2
+    dig 8
+    *
+    frame_dig 4
+    >
+    bz window_after_if_else@73
+    frame_dig 11
+    bnz window_after_if_else@73
+    // calendar.algo.ts:115
+    // for (let part: uint64 = divisions === 1 ? 0 : 1; part < divisions; part += 2) {
+    frame_dig 4
+    intc_1 // 1
+    ==
+    !
+    frame_bury 9
+
+window_while_top@65:
+    // calendar.algo.ts:115
+    // for (let part: uint64 = divisions === 1 ? 0 : 1; part < divisions; part += 2) {
+    frame_dig 9
+    frame_dig 4
+    <
+    bz window_block@71
+    // calendar.algo.ts:116
+    // budget(200)
+    pushint 200
+    callsub budget
+    // calendar.algo.ts:117
+    // const seat: uint64 = part * ordinary / divisions
+    frame_dig 9
+    dig 8
+    dup
+    cover 2
+    *
+    frame_dig 4
+    /
+    // calendar.algo.ts:118
+    // const minute: uint64 = seat * 60 / ordinary
+    pushint 60
+    *
+    swap
+    /
+    dup
+    cover 4
+    // calendar.algo.ts:119
+    // const candidate: uint64 = hour * 3600 + minute * 60
+    frame_dig 6
+    intc 4 // 3600
+    *
+    dig 1
+    pushint 60
+    *
+    +
+    swap
+    // calendar.algo.ts:120
+    // if (!op.getBit(mask, minute) && candidate <= now + 86400) {
+    frame_dig 7
+    swap
+    getbit
+    bnz window_after_if_else@69
+    dig 8
+    intc 11 // 86400
+    +
+    dig 1
+    >=
+    bz window_after_if_else@69
+    // calendar.algo.ts:122
+    // updated = op.setBit(mask, minute, 1)
+    frame_dig 7
+    uncover 5
+    intc_1 // 1
+    setbit
+    frame_bury 15
+    frame_bury 11
+
+window_block@71:
+    // calendar.algo.ts:114
+    // for (let divisions: uint64 = 1; divisions < 2 * ordinary && start === 0; divisions *= 2) {
+    frame_dig 4
+    pushint 2
+    *
+    frame_bury 4
+    b window_while_top@62
+
+window_after_if_else@69:
+    pop
+    uncover 3
+    pop
+    // calendar.algo.ts:115
+    // for (let part: uint64 = divisions === 1 ? 0 : 1; part < divisions; part += 2) {
+    frame_dig 9
+    pushint 2
+    +
+    frame_bury 9
+    b window_while_top@65
+
+window_ternary_false@58:
+    // calendar.algo.ts:106
+    // const mask: uint64 = live ? op.extractUint64(table, offset + 120) : 0
+    intc_0 // 0
+    frame_bury 7
+    b window_ternary_merge@59
+
+window_ternary_false@55:
+    // calendar.algo.ts:105
+    // const count: uint64 = live ? op.extractUint64(table, offset + 112) : 0
+    intc_0 // 0
+    cover 3
+    b window_ternary_merge@56
+
+window_else_body@44:
+    // calendar.algo.ts:95
+    // else if (requested !== 0) {
+    frame_dig -1
+    bz window_after_if_else@52
+    // calendar.algo.ts:96
+    // assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= current + 24, 'hour outside calendar')
+    frame_dig -1
+    intc 4 // 3600
+    %
+    bnz window_bool_false@49
+    frame_dig -1
+    intc 4 // 3600
+    /
+    dup
+    frame_bury 13
+    frame_dig 6
+    >=
+    bz window_bool_false@49
+    dup
+    pushint 24
+    +
+    frame_dig 13
+    >=
+    bz window_bool_false@49
+    intc_1 // 1
+
+window_bool_merge@50:
+    // calendar.algo.ts:96
+    // assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= current + 24, 'hour outside calendar')
+    assert // hour outside calendar
+    // calendar.algo.ts:97
+    // hour = requested / 3600
+    frame_dig -1
+    intc 4 // 3600
+    /
+    frame_bury 6
+    b window_after_if_else@52
+
+window_bool_false@49:
+    intc_0 // 0
+    b window_bool_merge@50
+
+window_else_body@7:
+    // updater.algo.ts:287
+    // assert(requested !== 1, 'priority requires a small validator')
+    frame_dig -1
+    intc_1 // 1
+    !=
+    assert // priority requires a small validator
     // calendar.algo.ts:38
+    // assert(weight > 0 && weight <= 100000, 'node exceeds hourly capacity')
+    frame_dig -2
+    bz window_bool_false@12
+    frame_dig -2
+    intc 8 // 100000
+    <=
+    bz window_bool_false@12
+    intc_1 // 1
+
+window_bool_merge@13:
+    // calendar.algo.ts:38
+    // assert(weight > 0 && weight <= 100000, 'node exceeds hourly capacity')
+    assert // node exceeds hourly capacity
+    // calendar.algo.ts:39
+    // const now = Global.latestTimestamp
+    global LatestTimestamp
+    // calendar.algo.ts:40
     // const first: uint64 = now / 300 + 1
     dup
-    intc 4 // 300
+    intc 5 // 300
     /
     intc_1 // 1
     +
     dup
     cover 2
-    frame_bury 4
-    // calendar.algo.ts:39
+    frame_bury 5
+    // calendar.algo.ts:41
     // const last: uint64 = (now + 86400) / 300
-    pushint 86400
+    intc 11 // 86400
     +
-    intc 4 // 300
+    intc 5 // 300
     /
     swap
-    // calendar.algo.ts:40
+    // calendar.algo.ts:42
     // let hour: uint64 = first / 12
     pushint 12
     /
-    frame_bury 5
-    // calendar.algo.ts:41
+    frame_bury 6
+    // calendar.algo.ts:43
     // if (requested !== 0) {
-    frame_dig -2
-    bz window_after_if_else@19
-    // calendar.algo.ts:42
+    frame_dig -1
+    bz window_after_if_else@20
+    // calendar.algo.ts:44
     // assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= last / 12, 'hour outside calendar')
-    frame_dig -2
-    intc 5 // 3600
+    frame_dig -1
+    intc 4 // 3600
     %
-    bnz window_bool_false@17
-    frame_dig -2
-    intc 5 // 3600
+    bnz window_bool_false@18
+    frame_dig -1
+    intc 4 // 3600
     /
     dup
-    frame_bury 8
-    frame_dig 5
+    frame_bury 12
+    frame_dig 6
     >=
-    bz window_bool_false@17
+    bz window_bool_false@18
     dup
     pushint 12
     /
-    frame_dig 8
+    frame_dig 12
     >=
-    bz window_bool_false@17
+    bz window_bool_false@18
     intc_1 // 1
 
-window_bool_merge@18:
-    // calendar.algo.ts:42
+window_bool_merge@19:
+    // calendar.algo.ts:44
     // assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= last / 12, 'hour outside calendar')
     assert // hour outside calendar
-    // calendar.algo.ts:43
-    // hour = requested / 3600
-    frame_dig -2
-    intc 5 // 3600
-    /
-    frame_bury 5
-
-window_after_if_else@19:
     // calendar.algo.ts:45
+    // hour = requested / 3600
+    frame_dig -1
+    intc 4 // 3600
+    /
+    frame_bury 6
+
+window_after_if_else@20:
+    // calendar.algo.ts:47
     // op.Box.create(key, rows * rowSize)
-    bytec_2 // "calendar"
-    pushint 2800
+    bytec_0 // "calendar"
+    pushint 3200
     box_create
     pop
-    // calendar.algo.ts:46
+    // calendar.algo.ts:48
     // const [table] = op.Box.get(key)
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     box_get
     pop
     swap
 
-window_while_top@20:
-    // calendar.algo.ts:47
+window_while_top@21:
+    // calendar.algo.ts:49
     // while (hour <= last / 12) {
     dup
     pushint 12
     /
-    frame_dig 5
+    frame_dig 6
     dup
     uncover 2
     <=
-    // calendar.algo.ts:47-81
+    // calendar.algo.ts:49-83
     // while (hour <= last / 12) {
     //   budget(350)
     //   const offset = row(hour)
@@ -2997,66 +3714,65 @@ window_while_top@20:
     //   hour++
     // }
     assert // calendar full
-    // calendar.algo.ts:48
+    // calendar.algo.ts:50
     // budget(350)
     pushint 350
     callsub budget
-    // calendar.algo.ts:17
+    // calendar.algo.ts:19
     // function row(hour: uint64): uint64 { return (hour % rows) * rowSize }
     dup
     pushint 25
     %
-    pushint 112
+    intc 6 // 128
     *
     dup
     cover 3
-    // calendar.algo.ts:50
+    // calendar.algo.ts:52
     // const live = op.extractUint64(table, offset) === hour
     dig 4
     swap
     extract_uint64
     ==
     dup
-    frame_bury 6
-    // calendar.algo.ts:51
+    // calendar.algo.ts:53
     // let total: uint64 = 0
     intc_0 // 0
-    frame_bury 9
-    // calendar.algo.ts:52
+    frame_bury 14
+    // calendar.algo.ts:54
     // if (live) total = op.extractUint64(table, offset + 8)
-    bz window_after_if_else@22
-    dig 1
+    bz window_after_if_else@23
+    dig 2
     intc_3 // 8
     +
-    dig 3
+    dig 4
     swap
     extract_uint64
-    frame_bury 9
+    frame_bury 14
 
-window_after_if_else@22:
-    // calendar.algo.ts:53
+window_after_if_else@23:
+    // calendar.algo.ts:55
     // if (total + weight <= 100000) {
-    frame_dig 9
-    frame_dig -3
+    frame_dig 14
+    frame_dig -2
     +
-    intc 7 // 100000
+    intc 8 // 100000
     <=
-    bz window_after_if_else@39
-    // calendar.algo.ts:56
+    bz window_after_if_else@40
+    // calendar.algo.ts:58
     // const withGrowth: uint64 = weight + (weight + 999) / 1000
-    frame_dig -3
+    frame_dig -2
     pushint 999
     +
     pushint 1000
     /
-    frame_dig -3
+    frame_dig -2
     +
-    // calendar.algo.ts:57
+    // calendar.algo.ts:59
     // const available: uint64 = 100000 - total
-    intc 7 // 100000
-    frame_dig 9
+    intc 8 // 100000
+    frame_dig 14
     -
-    // calendar.algo.ts:58
+    // calendar.algo.ts:60
     // const charge: uint64 = withGrowth < available ? withGrowth : available
     dup2
     <
@@ -3064,67 +3780,67 @@ window_after_if_else@22:
     cover 2
     select
     frame_bury 3
-    // calendar.algo.ts:61
+    // calendar.algo.ts:63
     // let best: uint64 = 0
     intc_0 // 0
     frame_bury 0
-    // calendar.algo.ts:62
+    // calendar.algo.ts:64
     // let bestScore: uint64 = 0
     intc_0 // 0
     frame_bury 1
-    // calendar.algo.ts:63
+    // calendar.algo.ts:65
     // for (const i of urange(12)) {
     intc_0 // 0
 
-window_for_header@24:
-    // calendar.algo.ts:63
+window_for_header@25:
+    // calendar.algo.ts:65
     // for (const i of urange(12)) {
     dup
     pushint 12
     <
-    bz window_after_for@36
-    // calendar.algo.ts:64
+    bz window_after_for@37
+    // calendar.algo.ts:66
     // const bucket: uint64 = hour * 12 + i
-    frame_dig 5
+    frame_dig 6
     pushint 12
     *
     dig 1
     +
     dup
     frame_bury 2
-    // calendar.algo.ts:65
+    // calendar.algo.ts:67
     // if (bucket < first || bucket > last) continue
-    frame_dig 4
+    frame_dig 5
     <
-    bnz window_block@35
+    bnz window_block@36
     frame_dig 2
-    dig 2
+    dig 3
     >
-    bnz window_block@35
-    // calendar.algo.ts:66
+    bnz window_block@36
+    // calendar.algo.ts:68
     // budget(1400)
     pushint 1400
     callsub budget
-    // calendar.algo.ts:67
+    // calendar.algo.ts:69
     // let score: uint64 = used(table, bucket) * 9
-    dig 3
+    dig 4
     frame_dig 2
     callsub used
     pushint 9
     *
-    frame_bury 7
-    // calendar.algo.ts:68
+    frame_bury 10
+    // calendar.algo.ts:70
     // for (const d of urange(1, 9)) {
     intc_1 // 1
 
-window_for_header@29:
-    // calendar.algo.ts:68
+window_for_header@30:
+    // calendar.algo.ts:70
     // for (const d of urange(1, 9)) {
     dup
     pushint 9
     <
-    bz window_after_for@31
-    // calendar.algo.ts:69
+    bz window_after_for@32
+    // calendar.algo.ts:71
     // score += (9 - d) * (used(table, bucket - d) + used(table, bucket + d))
     pushint 9
     dig 1
@@ -3134,7 +3850,7 @@ window_for_header@29:
     cover 2
     dig 3
     -
-    dig 7
+    dig 8
     dup
     cover 4
     swap
@@ -3147,75 +3863,75 @@ window_for_header@29:
     callsub used
     +
     *
-    frame_dig 7
+    frame_dig 10
     +
-    frame_bury 7
-    // calendar.algo.ts:68
+    frame_bury 10
+    // calendar.algo.ts:70
     // for (const d of urange(1, 9)) {
     intc_1 // 1
     +
-    b window_for_header@29
+    b window_for_header@30
 
-window_after_for@31:
+window_after_for@32:
     pop
-    // calendar.algo.ts:71
+    // calendar.algo.ts:73
     // if (best === 0 || score < bestScore) { best = bucket; bestScore = score }
     frame_dig 0
-    bz window_if_body@33
-    frame_dig 7
+    bz window_if_body@34
+    frame_dig 10
     frame_dig 1
     <
-    bz window_block@35
+    bz window_block@36
 
-window_if_body@33:
-    frame_dig 7
+window_if_body@34:
+    frame_dig 10
     frame_bury 1
     frame_dig 2
     frame_bury 0
 
-window_block@35:
-    // calendar.algo.ts:63
+window_block@36:
+    // calendar.algo.ts:65
     // for (const i of urange(12)) {
     intc_1 // 1
     +
-    b window_for_header@24
+    b window_for_header@25
 
-window_after_for@36:
-    popn 2
-    // calendar.algo.ts:73
+window_after_for@37:
+    pop
+    bury 1
+    // calendar.algo.ts:75
     // assert(best !== 0, 'no future window')
     frame_dig 0
     assert // no future window
-    // calendar.algo.ts:74
+    // calendar.algo.ts:76
     // if (!live) op.Box.replace(key, offset, op.itob(hour).concat(op.bzero(rowSize - 8)))
+    bnz window_after_if_else@39
     frame_dig 6
-    bnz window_after_if_else@38
-    frame_dig 5
     itob
-    pushint 104
+    pushint 120
     bzero
     concat
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     dig 2
     uncover 2
     box_replace
 
-window_after_if_else@38:
-    // calendar.algo.ts:75
+window_after_if_else@39:
+    // calendar.algo.ts:77
     // op.Box.replace(key, offset + 8, op.itob(total + charge))
     dup
     intc_3 // 8
     +
-    frame_dig 9
+    frame_dig 14
     frame_dig 3
     dup
     cover 4
     +
     itob
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     cover 2
     box_replace
-    // calendar.algo.ts:76
+    // calendar.algo.ts:78
     // op.Box.replace(key, offset + 16 + (best % 12) * 8, op.itob(used(table, best) + charge))
     pushint 16
     +
@@ -3233,120 +3949,66 @@ window_after_if_else@38:
     dig 3
     +
     itob
-    bytec_2 // "calendar"
+    bytec_0 // "calendar"
     cover 2
     box_replace
-    // calendar.algo.ts:77
+    // calendar.algo.ts:79
     // return [best * 300, charge]
-    intc 4 // 300
+    intc 5 // 300
     *
-    // updater.algo.ts:261
+    // updater.algo.ts:291
     // end = start + 300
     dup
-    intc 4 // 300
+    intc 5 // 300
     +
     cover 2
-    // updater.algo.ts:262
-    // op.Box.put(key, op.itob(start).concat(op.itob(weight)))
-    dup
-    itob
-    dig 2
-    itob
-    concat
-    frame_dig 10
-    swap
-    box_put
-    swap
-    frame_bury -3
+    frame_bury 11
+    frame_bury -2
+    b window_after_if_else@8
 
-window_after_if_else@7:
-    // updater.algo.ts:268
-    // return op.sha256(members).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight))
-    frame_dig -4
-    sha256
-    swap
-    itob
-    concat
-    swap
-    itob
-    concat
-    frame_dig -3
-    itob
-    concat
-    frame_bury 0
-    retsub
-
-window_after_if_else@39:
+window_after_if_else@40:
+    pop
     bury 1
-    // calendar.algo.ts:79
+    // calendar.algo.ts:81
     // assert(requested === 0, 'requested hour full')
-    frame_dig -2
+    frame_dig -1
     !
     assert // requested hour full
-    // calendar.algo.ts:80
+    // calendar.algo.ts:82
     // hour++
-    frame_dig 5
+    frame_dig 6
     intc_1 // 1
     +
-    frame_bury 5
-    b window_while_top@20
+    frame_bury 6
+    b window_while_top@21
 
-window_bool_false@17:
+window_bool_false@18:
     intc_0 // 0
-    b window_bool_merge@18
+    b window_bool_merge@19
 
-window_bool_false@11:
+window_bool_false@12:
     intc_0 // 0
-    b window_bool_merge@12
-
-window_else_body@4:
-    pop
-    // updater.algo.ts:264
-    // assert(requested === 0, 'small nodes use earliest start')
-    frame_dig -2
-    !
-    assert // small nodes use earliest start
-    // updater.algo.ts:265
-    // if (exists) op.Box.delete(key)
-    swap
-    bz window_after_if_else@6
-    frame_dig 10
-    box_del
-    pop
-
-window_after_if_else@6:
-    // updater.algo.ts:266
-    // start += op.extractUint64(op.sha256(id.concat(target)), 0) % 300
-    frame_dig -5
-    frame_dig -1
-    concat
-    sha256
-    intc_0 // 0
-    extract_uint64
-    intc 4 // 300
-    %
-    +
-    b window_after_if_else@7
+    b window_bool_merge@13
 
 
 // updater.algo.ts::Updater.registryRead(selector: bytes, validator: uint64) -> bytes:
 registryRead:
-    // updater.algo.ts:280
+    // updater.algo.ts:307
     // private registryRead(selector: bytes, validator: uint64): bytes {
     proto 2 1
-    // updater.algo.ts:281
+    // updater.algo.ts:308
     // assert(this.registry.value !== 0, 'no reti registry')
     intc_0 // 0
-    // updater.algo.ts:25
+    // updater.algo.ts:28
     // registry = GlobalState<uint64>({ key: 'registry' })
-    bytec 21 // "registry"
-    // updater.algo.ts:281
+    bytec 25 // "registry"
+    // updater.algo.ts:308
     // assert(this.registry.value !== 0, 'no reti registry')
     app_global_get_ex
     assert // check GlobalState exists
     dup
     assert // no reti registry
-    // updater.algo.ts:282
+    // updater.algo.ts:309
     // const reply = itxn.applicationCall({ appId: this.registry.value, appArgs: [selector, op.itob(validator)], fee: 0 }).submit().lastLog
     itxn_begin
     frame_dig -1
@@ -3361,14 +4023,14 @@ registryRead:
     itxn_field Fee
     itxn_submit
     itxn LastLog
-    // updater.algo.ts:283
+    // updater.algo.ts:310
     // assert(op.extract(reply, 0, 4).equals(Bytes.fromHex('151f7c75')), 'invalid registry return')
     dup
     extract 0 4
-    bytec 22 // 0x151f7c75
+    bytec 26 // 0x151f7c75
     ==
     assert // invalid registry return
-    // updater.algo.ts:284
+    // updater.algo.ts:311
     // return reply.slice(4)
     dup
     len
@@ -3386,15 +4048,15 @@ registryRead:
 
 // updater.algo.ts::Updater.retiOwner(validator: uint64) -> bytes:
 retiOwner:
-    // updater.algo.ts:287
+    // updater.algo.ts:314
     // private retiOwner(validator: uint64): bytes {
     proto 1 1
-    // updater.algo.ts:288
+    // updater.algo.ts:315
     // const roles = this.registryRead(arc4.methodSelector('getValidatorOwnerAndManager(uint64)(address,address)'), validator)
     pushbytes 0x2fa22c4b // method "getValidatorOwnerAndManager(uint64)(address,address)"
     frame_dig -1
     callsub registryRead
-    // updater.algo.ts:289
+    // updater.algo.ts:316
     // assert(roles.length === 64, 'invalid reti roles')
     dup
     len
@@ -3402,7 +4064,7 @@ retiOwner:
     pushint 64
     ==
     assert // invalid reti roles
-    // updater.algo.ts:290
+    // updater.algo.ts:317
     // return roles.slice(0,32)
     intc_0 // 0
     dig 1
@@ -3424,12 +4086,12 @@ retiOwner:
 
 // updater.algo.ts::Updater.retiMembers(validator: uint64, node: uint64, expected: bytes) -> bytes:
 retiMembers:
-    // updater.algo.ts:293
+    // updater.algo.ts:320
     // private retiMembers(validator: uint64, node: uint64, expected: bytes<24>): bytes {
     proto 3 1
     intc_0 // 0
-    bytec_1 // ""
-    // updater.algo.ts:294
+    bytec_2 // ""
+    // updater.algo.ts:321
     // assert(node >= 1 && node <= 8)
     frame_dig -2
     bz retiMembers_bool_false@3
@@ -3440,20 +4102,20 @@ retiMembers:
     intc_1 // 1
 
 retiMembers_bool_merge@4:
-    // updater.algo.ts:294
+    // updater.algo.ts:321
     // assert(node >= 1 && node <= 8)
     assert
-    // updater.algo.ts:295
+    // updater.algo.ts:322
     // const assignments = this.registryRead(arc4.methodSelector('getNodePoolAssignments(uint64)((uint64[3])[8])'), validator)
     pushbytes 0x7bbb6c8d // method "getNodePoolAssignments(uint64)((uint64[3])[8])"
     frame_dig -3
     callsub registryRead
     dup
     frame_bury 0
-    // updater.algo.ts:296
+    // updater.algo.ts:323
     // assert(assignments.length === 192 && op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
     len
-    intc 6 // 192
+    intc 9 // 192
     ==
     bz retiMembers_bool_false@7
     frame_dig -2
@@ -3471,24 +4133,24 @@ retiMembers_bool_merge@4:
     intc_1 // 1
 
 retiMembers_bool_merge@8:
-    // updater.algo.ts:296
+    // updater.algo.ts:323
     // assert(assignments.length === 192 && op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
     assert // assignment changed
-    // updater.algo.ts:297
+    // updater.algo.ts:324
     // let members: bytes = Bytes('')
-    bytec_1 // ""
-    // updater.algo.ts:298
+    bytec_2 // ""
+    // updater.algo.ts:325
     // for (const i of urange(3)) {
     intc_0 // 0
 
 retiMembers_for_header@9:
-    // updater.algo.ts:298
+    // updater.algo.ts:325
     // for (const i of urange(3)) {
     dup
     pushint 3
     <
     bz retiMembers_after_for@18
-    // updater.algo.ts:299
+    // updater.algo.ts:326
     // const pool = op.extractUint64(expected, i * 8)
     dup
     intc_3 // 8
@@ -3498,10 +4160,10 @@ retiMembers_for_header@9:
     extract_uint64
     dup
     frame_bury 1
-    // updater.algo.ts:300
+    // updater.algo.ts:327
     // if (pool !== 0) {
     bz retiMembers_after_if_else@16
-    // updater.algo.ts:301
+    // updater.algo.ts:328
     // const member = op.sha512_256(Bytes('appID').concat(op.itob(pool)))
     frame_dig 1
     itob
@@ -3510,13 +4172,13 @@ retiMembers_for_header@9:
     concat
     sha512_256
     cover 2
-    // updater.algo.ts:302
+    // updater.algo.ts:329
     // let offset: uint64 = 0
     intc_0 // 0
     cover 2
 
 retiMembers_while_top@12:
-    // updater.algo.ts:303
+    // updater.algo.ts:330
     // while (offset < members.length && BigUint(op.extract(members, offset, 32)) < BigUint(member)) offset += 32
     dig 1
     len
@@ -3539,7 +4201,7 @@ retiMembers_while_top@12:
     b retiMembers_while_top@12
 
 retiMembers_after_while@15:
-    // updater.algo.ts:304
+    // updater.algo.ts:331
     // members = members.slice(0, offset).concat(member).concat(members.slice(offset))
     intc_0 // 0
     dig 1
@@ -3570,7 +4232,7 @@ retiMembers_after_while@15:
     swap
 
 retiMembers_after_if_else@16:
-    // updater.algo.ts:298
+    // updater.algo.ts:325
     // for (const i of urange(3)) {
     intc_1 // 1
     +
@@ -3578,7 +4240,7 @@ retiMembers_after_if_else@16:
 
 retiMembers_after_for@18:
     pop
-    // updater.algo.ts:307
+    // updater.algo.ts:334
     // return members
     frame_bury 0
     retsub
@@ -3594,22 +4256,22 @@ retiMembers_bool_false@3:
 
 // updater.algo.ts::Updater.cancelBooking(id: bytes) -> void:
 cancelBooking:
-    // updater.algo.ts:338
+    // updater.algo.ts:365
     // private cancelBooking(id: bytes): void {
     proto 1 0
-    // updater.algo.ts:339
+    // updater.algo.ts:366
     // const key = Bytes('b').concat(id)
     pushbytes "b"
     frame_dig -1
     concat
     dup
-    // updater.algo.ts:340
+    // updater.algo.ts:367
     // const [old, exists] = op.Box.get(key)
     box_get
-    // updater.algo.ts:341
+    // updater.algo.ts:368
     // if (exists) {
     bz cancelBooking_after_if_else@2
-    // updater.algo.ts:342
+    // updater.algo.ts:369
     // refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
     frame_dig 1
     dup
@@ -3619,7 +4281,7 @@ cancelBooking:
     intc_3 // 8
     extract_uint64
     callsub refund
-    // updater.algo.ts:343
+    // updater.algo.ts:370
     // op.Box.delete(key)
     frame_dig 0
     box_del

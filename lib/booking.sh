@@ -27,8 +27,17 @@ parse_permit() {
     local value=$1
     [[ $value =~ ^[0-9a-f]{112}$ && ${value:64:6} == 000000 && ${value:80:6} == 000000 && ${value:96:8} == 00000000 ]] || die 'malformed booking'
     permit_scope=${value:0:64}; permit_start=$((16#${value:64:16})); permit_end=$((16#${value:80:16})); permit_weight=$((16#${value:96:16}))
-    ((permit_start>0 && ((permit_weight<=10000 && permit_end==0) ||
-        (permit_weight>10000 && permit_weight<=100000 && permit_end==permit_start+300 && permit_start%300==0)))) || die 'invalid booking window'
+    if [[ ${count_calendar:-false} == true ]]; then
+        if ((permit_weight>1000000 && permit_weight<=1100000)); then
+            ((permit_start>0 && permit_end>permit_start && permit_end<=permit_start+300 &&
+                (permit_end-1)/3600==permit_start/3600)) || die 'invalid small booking window'
+        else
+            ((permit_start>0 && permit_start%300==0 && permit_end==permit_start+300 && permit_weight>0 && permit_weight<=100000)) || die 'invalid booking window'
+        fi
+    else
+        ((permit_start>0 && ((permit_weight<=10000 && permit_end==0) ||
+            (permit_weight>10000 && permit_weight<=100000 && permit_end==permit_start+300 && permit_start%300==0)))) || die 'invalid booking window'
+    fi
 }
 # Every grant lookup uses the same source and round as the permit. The ordered
 # IDs and complete records also identify the authorization in recovery snapshots.
@@ -112,8 +121,17 @@ verify_bookings() {
         [[ $scope == "$permit_scope" ]] || continue
         # Compare as integers, without multiplying a network-sized balance.
         local limit=$permit_weight
-        ((limit>10000)) || limit=10000
-        if ((total > (supply/1000000)*limit+((supply%1000000)*limit)/1000000)); then
+        local exclusive=0
+        if ((limit>1000000)); then limit=$((limit-1000000)); exclusive=1
+        elif [[ ${count_calendar:-false} != true ]] && ((limit<=10000)); then limit=10000; fi
+        local remainder=$((supply%1000000*limit))
+        local maximum=$((supply/1000000*limit+remainder/1000000))
+        if ((exclusive && remainder%1000000==0)); then maximum=$((maximum-1)); fi
+        if ((total>maximum)); then
+            if ((exclusive)); then
+                printf 'Booking skipped: current stake reaches or exceeds the small-validator threshold of %s millionths of online stake.\n' "$limit" >&2
+                continue
+            fi
             printf 'Booking skipped: current stake exceeds the authorized share of %s millionths of online stake.\n' "$limit" >&2
             continue
         fi

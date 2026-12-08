@@ -36,6 +36,8 @@ local_stalled=false; public_stalled=false; local_age=0; remote_genesis=$genesis
 api() { fixture_api local "$@"; }
 public_api() { fixture_api "$recovery_endpoint" "$@"; }
 fixture_dir=$tmp
+fixture_programs=$root/tests/fixtures/v051-programs.json
+fixture_balance=500000
 fixture_ts=$(date +%s)
 fixture_api() {
     local source=$1 route=$2 out=$3 r=10 stalled=$local_stalled age=$local_age network=$genesis
@@ -61,7 +63,7 @@ fixture_api() {
         /v2/blocks/*/hash) jq -n --arg hash "$hash" '{blockHash:$hash}';;
         /versions) jq -n --arg g "$network" '{genesis_hash_b64:$g,build:{major:5,minor:0,build_number:5,channel:"stable"}}';;
         /v2/blocks/*) jq -n --argjson r "$r" --argjson t "$(($fixture_ts-age))" '{block:{rnd:$r,ts:$t}}';;
-        /v2/applications/1) jq --slurpfile p "$root/tests/fixtures/programs.json" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
+        /v2/applications/1) jq --slurpfile p "$fixture_programs" '{id:1,params:($p[0]+{creator:"fixture","global-state":.approved})}' "$view";;
         /v2/ledger/supply) jq -n --argjson r "$r" '{current_round:$r,"online-stake":1000000000}';;
         /v2/applications/*/box*)
             local boxes=.boxes app_id=${route#/v2/applications/}
@@ -78,8 +80,8 @@ fixture_api() {
             local addr=${route#/v2/accounts/} fault=''
             addr=${addr%%\?*}
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
-            jq --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
-              {address:$a,round:10,amount:500000,status:(.accountStatus // $status),participation:
+            jq --argjson amount "$fixture_balance" --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
+              {address:$a,round:10,amount:$amount,status:(.accountStatus // $status),participation:
                 (if .accounts[$a] then .registration else null end)} as $info |
               (if $status=="Offline" and .accounts[$a] then $info+$suspended[0] else $info end) |
               if $f=="future" then .round+=1 elif $f=="partial" then del(.address) else . end' "$view";;
@@ -107,6 +109,29 @@ while IFS= read -r item; do
     local_stalled=false
 done < <(jq -c '.base as $b | .cases[] | $b+.' "$root/tests/fixtures/gates.json")
 echo 'Shared gate vectors passed'
+
+# Check the strict activation threshold at single-microAlgo precision.
+(
+    fixture_programs=$root/tests/fixtures/programs.json
+    python3 - "$root/tests/fixtures/gates.json" "$fixture_ts" > "$tmp/case" <<'PYCASE'
+import base64, json, struct, sys
+with open(sys.argv[1]) as source:
+    case = json.load(source)["base"]
+start = (int(sys.argv[2]) // 3600 + 1) * 3600
+box = next(box for box in case["boxes"] if box["role"] == "permit")
+data = bytearray(base64.b64decode(box["value"]))
+data[144:168] = struct.pack(">QQQ", start, start + 300, 1000500)
+box["value"] = base64.b64encode(data).decode()
+print(json.dumps(case))
+PYCASE
+    fixture_balance=499999
+    decision
+    [[ $target == "$(printf '%064d' 0)" ]]
+    fixture_balance=500000
+    decision 2>"$tmp/error"
+    [[ -z $target ]]
+    grep -Fq 'reaches or exceeds the small-validator threshold' "$tmp/error"
+)
 
 jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 : > "$tmp/requests"

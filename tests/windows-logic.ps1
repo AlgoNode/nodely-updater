@@ -241,8 +241,8 @@ public class RangeFixture : HttpMessageHandler {
     Assert-That ($outStream.Length -eq 3) 'Incomplete transfer'
     Expect-Failure { Copy-Bounded $res $outStream 2 $cancel } 'exceeds'
     $res.Dispose(); $outStream.Dispose(); $cancel.Dispose()
-    # Identical on-chain bytecode to the compiled repository programs.
-    $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/programs.json')
+    # The shared legacy vectors use the v0.5.1 permit format.
+    $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/v051-programs.json')
     $cfg=@{app_id=1;creator='fixture';genesis_hash='test'}
     foreach ($entry in (Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/source-urls.json'))) {
         if ($entry.allowed) { Test-SourceList $entry.urls $rules.assets }
@@ -253,6 +253,7 @@ public class RangeFixture : HttpMessageHandler {
     $suspended=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/suspended-account.json')
     $firstOffline=$false; $accountStatus='Online'
     $script:publicCalls=@(); $script:publicRound=10; $script:publicGenesis='test'; $script:unsupported=$false
+    $fixtureBalance=500000
     $fixtureTime=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
         $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
@@ -293,7 +294,7 @@ public class RangeFixture : HttpMessageHandler {
             '/v2/accounts/*' {
                 $addr=$Route.Split('/')[3].Split('?')[0]
                 Assert-That (!$PublicEndpoint -or $Route -ceq "/v2/accounts/${addr}?exclude=all") 'Unsupported public subresource'
-                $info=@{address=$addr;round=$r;amount=500000;status=$accountStatus}
+                $info=@{address=$addr;round=$r;amount=$fixtureBalance;status=$accountStatus}
                 if ($view.accounts.$addr) { $info.participation=$view.registration }
                 if ($view.accountStatus) { $info.status=$view.accountStatus }
                 if ($accountStatus -eq 'Offline' -and $view.accounts.$addr) {
@@ -336,6 +337,24 @@ public class RangeFixture : HttpMessageHandler {
         $vector.accounts=@{}
         Assert-That (!(Get-Decision).enrolled.Count) 'Missing participation registration accepted'
         $cfg.Remove('delegation_grants')
+    }
+    & {
+        $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/programs.json')
+        $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        $permit=$vector.boxes | Where-Object role -eq 'permit'
+        $data=[Convert]::FromBase64String($permit.value)
+        $start=$fixtureTime-($fixtureTime%3600)+3600
+        $offset=144
+        foreach ($word in $start,($start+300),1000500) {
+            $bytes=[BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder([long]$word))
+            [Array]::Copy($bytes,0,$data,$offset,8)
+            $offset+=8
+        }
+        $permit.value=[Convert]::ToBase64String($data)
+        $fixtureBalance=499999
+        Assert-That ((Get-Decision).target -ceq ('0'*64)) 'Small validator one microAlgo below threshold was skipped'
+        $fixtureBalance=500000
+        Assert-That (!(Get-Decision).target) 'Small validator at the exclusive threshold was accepted'
     }
     foreach ($case in $vectors.cases) {
         $vector=@{}

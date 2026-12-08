@@ -14,7 +14,23 @@ build_booking_request() {
     binding=$(cat "$tmp/release"); [[ ${#binding} == 128 ]] || die 'target has no current release approval'
     args=(--arg "$(abi_bytes "$target")" --arg "$(abi_bytes "${binding:0:64}")" --arg "\"$consent\"" --arg "$booking_expiry")
     members_hex=$(cut -f1 "$tmp/members" | address_hex | LC_ALL=C sort | tr -d '\n')
-    printf 'Gate %s, delegate %s, SHA-256 %s, expiry round %s, requested UTC hour %s (0 = earliest)\n' "$app" "$delegate" "$target" "$booking_expiry" "$booking_window"
+    if [[ $count_calendar == true && $booking_priority == false && $booking_window == 0 && $terminal == true ]]; then
+        local keypress mark
+        while :; do
+            mark=' '; [[ $booking_priority == false ]] || mark=x
+            printf '\r[%s] Priority upgrade (small validators, current UTC hour). Space toggles, Enter confirms, q cancels. ' "$mark" >&2
+            IFS= read -rsn1 keypress || die 'booking cancelled'
+            case $keypress in ' ') if [[ $booking_priority == true ]]; then booking_priority=false; else booking_priority=true; fi;;
+                ''|$'\r') break;; q|Q) die 'booking cancelled';; esac
+        done
+        printf '\n' >&2
+    fi
+    if [[ $booking_priority == true ]]; then
+        [[ $count_calendar == true ]] || die 'priority requires a gate with a small-validator calendar'
+        booking_window=1
+        printf 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.\n'
+    fi
+    printf 'Gate %s, delegate %s, SHA-256 %s, expiry round %s, requested window %s (0 = earliest, 1 = priority)\n' "$app" "$delegate" "$target" "$booking_expiry" "$booking_window"
     while IFS=$'\t' read -r account _; do printf 'Participation account %s\n' "$account"; refs+=(--app-account "$account"); done < "$tmp/members"
     for ((index=0;index<${#summary};index+=274)); do
         id=${summary:index:64}; record=${summary:index+64:210}

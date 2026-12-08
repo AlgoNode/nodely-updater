@@ -212,7 +212,7 @@ tmp=$(mktemp -d)
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
-    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR] --out /absolute/path/group.txn'
+    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] --out /absolute/path/group.txn'
     echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
     echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
     echo '       updater.sh revoke-delegation|refund-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/request.json'
@@ -320,8 +320,9 @@ else
     fi
     if [[ $action == booking-request ]]; then
         profile=${1:?supply profile or booking options}; shift
-        booking_target=''; booking_expiry=''; booking_window=0; booking_output=''
+        booking_target=''; booking_expiry=''; booking_window=0; booking_output=''; booking_priority=false
         while (($#)); do
+            if [[ $1 == --priority ]]; then booking_priority=true; shift; continue; fi
             [[ $# -ge 2 ]] || die "missing argument for $1"
             case $1 in --target) booking_target=$2;; --expiry) booking_expiry=$2;; --window) booking_window=$2;; --out) booking_output=$2;; *) die "unknown booking argument: $1";; esac
             shift 2
@@ -330,6 +331,7 @@ else
             $booking_output == /* && ! -e $booking_output && ! -L $booking_output ]] || ((booking_window%3600!=0)); then
             die 'supply a SHA-256, expiry round, aligned UTC hour and new absolute output path'
         fi
+        [[ $booking_priority == false || $booking_window == 0 ]] || die 'choose priority or a requested hour'
         set -- "$profile"
     fi
     onboarding=false

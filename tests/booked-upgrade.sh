@@ -73,7 +73,7 @@ if [[ ${3:-} == reti ]]; then
 fi
 app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
    --arg "$roster" --arg "\"$owner\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-   --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+   --extra-pages 2 --global-ints 9 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null
@@ -124,6 +124,7 @@ if [[ ${3:-} == reti ]]; then
     book_reti_pool
 else
     requested=0
+    if [[ $share == 0.6 ]]; then requested=1; fi
     if [[ $transition == future ]]; then requested=$(( ($(date +%s)/3600+2)*3600 )); fi
     if [[ $transition == cohost ]]; then
         other_owner=$(jq -er '.alloc[]|select(.comment=="B")|.addr' "$ALGORAND_DATA/genesis.json")
@@ -138,13 +139,13 @@ read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.
 if [[ ${3:-} == reti ]]; then
     ((weight>10000 && weight<=25000 && end==start+300)); deadline=$((end+240))
 elif [[ $transition == cohost ]]; then
-    ((weight>=5999 && weight<=6001 && end==0))
+    ((weight==1010000 && end>start && end<=start+300))
     deadline=$((start+900))
 elif [[ $share == 6 ]]; then
     ((weight>=60058 && weight<=60063 && end==start+300))
     deadline=$((end+180))
 else
-    ((weight>=5999 && weight<=6001 && end==0))
+    ((weight==1010000 && end>start && end<=start+300))
     deadline=$((start+900))
 fi
 echo "${3:-booked} grant start=$start end=$end reserved=$weight at $(date +%s), PID $pid"

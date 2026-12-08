@@ -10,7 +10,9 @@ export function budget(minimum: uint64): void {
 
 // An hour tag, total, and twelve five-minute bucket totals, in millionths of stake.
 // The extra row keeps the current and last partial hours of a 24h horizon distinct.
-const rowSize = 112
+// The last two words count small-node starts and mark occupied UTC minutes.
+const rowSize = 128
+export const smallMarker = 1_000_000
 const rows = 25
 const key = Bytes('calendar')
 
@@ -33,7 +35,7 @@ export function stakeUnits(amount: uint64, supply: uint64): uint64 {
 // Returns the UTC start of a five-minute window. requested is an aligned UNIX
 // timestamp, or zero for first available. An explicit request never silently moves.
 export function allocate(weight: uint64, requested: uint64): readonly [uint64, uint64] {
-  assert(weight > 10000 && weight <= 100000, 'node exceeds hourly capacity')
+  assert(weight > 0 && weight <= 100000, 'node exceeds hourly capacity')
   const now = Global.latestTimestamp
   const first: uint64 = now / 300 + 1
   const last: uint64 = (now + 86400) / 300
@@ -82,14 +84,74 @@ export function allocate(weight: uint64, requested: uint64): readonly [uint64, u
   assert(false, 'calendar full')
 }
 
+// A normal reservation uses one of the evenly spaced UTC minutes. Slot order
+// splits the grid in half first, so sparse bookings also span the hour.
+export function allocateSmall(requested: uint64, ordinary: uint64, maximum: uint64): uint64 {
+  const now = Global.latestTimestamp
+  const current: uint64 = now / 3600
+  const priority = requested === 1
+  let hour: uint64 = current + 1
+  if (priority) hour = current
+  else if (requested !== 0) {
+    assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= current + 24, 'hour outside calendar')
+    hour = requested / 3600
+  }
+  op.Box.create(key, rows * rowSize)
+  const [table] = op.Box.get(key)
+  while (hour <= current + 24) {
+    budget(450)
+    const offset = row(hour)
+    const live = op.extractUint64(table, offset) === hour
+    const count: uint64 = live ? op.extractUint64(table, offset + 112) : 0
+    const mask: uint64 = live ? op.extractUint64(table, offset + 120) : 0
+    if (count < (priority ? maximum : ordinary)) {
+      let start: uint64 = now
+      let updated: uint64 = mask
+      if (!priority) {
+        start = 0
+        // Try the beginning, halfway point, quarters, then eighths, etc.
+        // Already booked UTC minutes keep their positions after policy changes.
+        for (let divisions: uint64 = 1; divisions < 2 * ordinary && start === 0; divisions *= 2) {
+          for (let part: uint64 = divisions === 1 ? 0 : 1; part < divisions; part += 2) {
+            budget(200)
+            const seat: uint64 = part * ordinary / divisions
+            const minute: uint64 = seat * 60 / ordinary
+            const candidate: uint64 = hour * 3600 + minute * 60
+            if (!op.getBit(mask, minute) && candidate <= now + 86400) {
+              start = candidate
+              updated = op.setBit(mask, minute, 1)
+              break
+            }
+          }
+        }
+      }
+      if (start !== 0) {
+        if (!live) op.Box.replace(key, offset, op.itob(hour).concat(op.bzero(rowSize - 8)))
+        op.Box.replace(key, offset + 112, op.itob(count + 1).concat(op.itob(updated)))
+        return start
+      }
+    }
+    assert(requested === 0, 'requested hour full')
+    hour++
+  }
+  assert(false, 'calendar full')
+}
+
 // A cancelled future start can be returned. Keep the charge for a window which
 // has opened, since a read-only updater might already have stopped the node.
 export function refund(start: uint64, weight: uint64): void {
-  if (weight <= 10000 || start <= Global.latestTimestamp) return
+  if (start <= Global.latestTimestamp) return
   const hour: uint64 = start / 3600
   const offset = row(hour)
   const [table] = op.Box.get(key)
   assert(op.extractUint64(table, offset) === hour)
+  if (weight > smallMarker) {
+    const mask = op.extractUint64(table, offset + 120)
+    const minute: uint64 = start / 60 % 60
+    assert(op.getBit(mask, minute), 'missing small reservation')
+    op.Box.replace(key, offset + 112, op.itob(op.extractUint64(table, offset + 112) - 1).concat(op.itob(op.setBit(mask, minute, 0))))
+    return
+  }
   op.Box.replace(key, offset + 8, op.itob(op.extractUint64(table, offset + 8) - weight))
   op.Box.replace(key, offset + 16 + (start / 300 % 12) * 8, op.itob(used(table, start / 300) - weight))
 }

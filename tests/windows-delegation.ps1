@@ -42,7 +42,7 @@ try {
     $registry=New-TestApp @('--approval-prog',"$root/contract/delegation/approval.teal",'--clear-prog',"$root/contract/delegation/clear.teal",'--global-ints','0','--global-byteslices','0','--local-ints','0','--local-byteslices','0')
     $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',(Get-EnrollmentAppAddress $registry),'-a','100000')
     $roster='0003'+(Get-AddressHex $owner)+(Get-AddressHex $accounts[0])+(Get-AddressHex $accounts[1])
-    $gate=New-TestApp @('--approval-prog',"$root/contract/approval.teal",'--clear-prog',"$root/contract/clear.teal",'--global-ints','6','--global-byteslices','24','--local-ints','0','--local-byteslices','0','--extra-pages','1','--foreign-app',"$registry",'--app-arg','b64:T9C/7g==','--app-arg',('b64:'+ [Convert]::ToBase64String((ConvertFrom-Hex $roster))),'--app-arg',"addr:$owner",'--app-arg','int:0','--app-arg',"int:$registry",'--fee','10000')
+    $gate=New-TestApp @('--approval-prog',"$root/contract/approval.teal",'--clear-prog',"$root/contract/clear.teal",'--global-ints','9','--global-byteslices','24','--local-ints','0','--local-byteslices','0','--extra-pages','2','--foreign-app',"$registry",'--app-arg','b64:T9C/7g==','--app-arg',('b64:'+ [Convert]::ToBase64String((ConvertFrom-Hex $roster))),'--app-arg',"addr:$owner",'--app-arg','int:0','--app-arg',"int:$registry",'--fee','10000')
     Add-Member -InputObject $cfg -NotePropertyName app_id -NotePropertyValue $gate
     Add-Member -InputObject $cfg -NotePropertyName creator -NotePropertyValue $owner
     Add-Member -InputObject $cfg -NotePropertyName genesis_hash -NotePropertyValue (Get-AlgodJson '/versions').genesis_hash_b64

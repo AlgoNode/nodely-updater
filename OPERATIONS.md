@@ -17,10 +17,10 @@ goal app method --create --from "$CREATOR" --method 'create(address[],address,ui
   --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
   --arg "$DELEGATION_REGISTRY" --foreign-app "$DELEGATION_REGISTRY" \
   --approval-prog contract/approval.teal --clear-prog contract/clear.teal \
-  --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
+  --extra-pages 2 --global-ints 9 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
 ```
 
-Record and distribute the confirmed application ID, creator and genesis hash. Fund the application account before the first approval. There are 64 release entries shared across platforms, independent of roster size. At a box minimum balance of 2,500 + 400 microAlgos per key and value byte, each release box needs 41,300 microAlgos. The 2,800-byte calendar costs 1,125,700 microAlgos when first used. Allow additional balance for outstanding per-node receipts and the application account minimum. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
+Record and distribute the confirmed application ID, creator and genesis hash. Fund the application account before the first approval. There are 64 release entries shared across platforms, independent of roster size. At a box minimum balance of 2,500 + 400 microAlgos per key and value byte, each release box needs 41,300 microAlgos. The 3,200-byte calendar costs 1,285,700 microAlgos when first used. Allow additional balance for outstanding per-node receipts and the application account minimum. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
 
 ## Governance
 
@@ -38,6 +38,7 @@ Each admin signs an independent call for the same method, sequence and arguments
 |---|---|---|
 | Approve or withdraw an exact release | Current admin majority | `approveRelease(uint64,byte[32],byte[32])void`, `removeRelease(uint64,byte[32])void` |
 | Replace seats or change their number atomically | Current admin majority | `replaceAdmins(uint64,address[])void` |
+| Set ordinary limit, total hourly limit and exclusive small-validator threshold | Current admin majority | `setSmallPolicy(uint64,uint64,uint64,uint64)void` |
 | Rotate the guardian | Current admin majority | `rotateGuardian(uint64,address)void` |
 | Immediately pause installations | Guardian or any single current admin | `pause()void` |
 | Resume installations | Current admin majority | `resume(uint64)void` |
@@ -109,19 +110,25 @@ A booking binds the selected release approval ID, the current creation/resume tr
 
 ## Book an upgrade window
 
+The new immutable gate keeps two independent calendars in one 3,200-byte box. A ring of 25 UTC hour tags covers the current partial hour and the next 24 hours. Previously deployed gates keep their original rules. Moving to the new gate requires deploying it, selecting its application ID, and authorizing fresh grants for that gate.
+
 The node polls every five minutes and reads the chain. Submit booking transactions from the delegate's signing workstation. Select `requested=0` for the first available UTC hour or supply the Unix timestamp of a chosen UTC hour boundary. A full or out-of-range explicit request fails atomically and preserves any earlier reservation.
 
 | Node share of online stake at consent | Start assigned by contract | Operator action |
 |---|---|---|
-| Up to and including 1% | Consent timestamp plus a deterministic 0–299 seconds | Request the first available start. The gate remains valid through its expiry round. |
-| Above 1%, through 10% | A five-minute window within the next 24 hours | Use the first available hour or request a specific hour. After a missed window, submit fresh consent. |
+| Below 1% by default | One of 15 ordinary starts per hour, beginning with the next full UTC hour | Use the default or choose a future hour. Tick **Priority upgrade** to request an immediate start in the current hour, subject to the 20 total limit. |
+| From 1% through 10% by default | A five-minute window within the next 24 hours | Use the first available hour or request a specific hour. After a missed window, submit fresh consent. |
 | Above 10% on one node | No single reservation fits | Independently operated nodes can book for their respective stake. |
 
 The contract sums AVM voter balances for the signed membership at the protocol’s balance lookback, divides by online stake for the agreement round and rounds up to millionths. [AVM stake semantics](https://dev.algorand.co/concepts/smart-contracts/avm/)
 
-Across all releases, an hour can reserve at most 100,000 millionths. For booked nodes the contract also charges up to 0.1% of the measured share as room for rewards and balance growth, limited to the remaining capacity of that hour. A 6% node normally reserves 6.006%. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels.
+Small-validator limits count bookings across all releases and both native and Réti nodes. With the defaults, the ordinary grid is four minutes apart. Bookings fill the beginning, midpoint, quarters and remaining positions. A full ordinary hour rolls into the next available one within 24 hours. A full priority hour rejects the request. Already scheduled ordinary starts count toward the priority ceiling for that hour. A small start window closes five minutes after it opens or at the next UTC hour, whichever comes first. A late priority request may expire before the next poll.
 
-The cap covers scheduled starts for large nodes. Small validators, upgrades that run past their hour, and unrelated downtime also affect the stake offline at any moment. The contract has no completion signal from the updater.
+Each admin voting to change the policy signs `setSmallPolicy(sequence, ordinary, maximum, threshold)` with the same arguments. Defaults are 15, 20 and 10,000 millionths. The ordinary grid supports 1–60 distinct minutes per hour. The combined maximum must be at least the ordinary limit. The strict threshold ranges from 1 to 100,000 millionths. At equality the stake-weighted calendar applies. Changes affect subsequent bookings. Existing starts and their signed activation bounds survive. Lowering a quota leaves previously allocated starts counted. The 24-hour horizon is fixed.
+
+The stake-weighted calendar can reserve at most 100,000 millionths per hour across all releases. For booked nodes the contract also charges up to 0.1% of the measured share as room for rewards and balance growth, limited to the remaining capacity of that hour. A 6% node normally reserves 6.006%. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels.
+
+The two calendars limit the number of small starts and the reserved stake of larger starts independently. Upgrades can run past their booked hour, and unrelated downtime also affects the stake offline at any moment. The contract has no completion signal from the updater.
 
 **Native nodes.** Sort the raw 32-byte parent keys in unsigned byte order and concatenate them into `members`. Concatenate the corresponding 32-byte escrow keys in the same order into `grants`. B calls `bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void` with target digest, approval ID, consent generation, expiry round, members, grants and requested hour. To cancel, B calls `cancel(byte[],byte[])void` with members and grants.
 
@@ -131,7 +138,7 @@ Include the pinned delegation registry and each grant box, the release box, the 
 
 On the new gate, a native owner can cancel even after revocation. Sign `cancel(byte[],byte[])void` from any account in the exact booked member set, passing the sorted members and an empty grant byte string. For Réti, the current validator owner can sign `cancelReti` with the validator, node, pool slots and grant ID recorded in the booking. Include the permit, receipt and calendar boxes. Réti also needs the registry resources for the current owner lookup. Before the reserved start, cancellation returns its weight to the calendar immediately. From the start onward, the hour retains its charge.
 
-The delegate pays for each newly created permit. At the current box minimums, a native permit costs `2,500 + 400 × (33 + 200 + 32 × member_count)` microAlgos and a Réti permit costs 124,500 microAlgos. Replacing an existing permit reuses its storage. The gate operator funds the shared calendar once (1,125,700 microAlgos) and the receipt for each concurrent reservation (22,500 microAlgos per native scope or 16,100 per Réti scope), in addition to the account and release minimums. A deleted permit or receipt frees that minimum balance inside the gate account for later operations. The delegate’s deposit stays in the gate account.
+The delegate pays for each newly created permit. At the current box minimums, a native permit costs `2,500 + 400 × (33 + 200 + 32 × member_count)` microAlgos and a Réti permit costs 124,500 microAlgos. Replacing an existing permit reuses its storage. The gate operator funds the shared calendar once (1,285,700 microAlgos) and the receipt for each concurrent reservation (22,500 microAlgos per native scope or 16,100 per Réti scope), in addition to the account and release minimums. A deleted permit or receipt frees that minimum balance inside the gate account for later operations. The delegate’s deposit stays in the gate account.
 
 ## Sign contract transactions with native F1
 
@@ -254,4 +261,4 @@ goal clerk inspect booking.txn
 .\updater.ps1 booking-request -Config $profile -TargetDigest $sha256 -ExpiryRound $round -Window 0 -OutputFile "$PWD\booking.txn"
 ```
 
-Zero requests the earliest permitted start. A validator above 1% can request a particular UTC hour using its Unix timestamp. The generator displays the participants, delegate, grants, target, expiry, window, storage deposit and application fee. The application call reserves a flat 257 minimum fees to cover inner transactions and opcode budget purchases. The first booking includes a separate payment with one minimum fee and the exact permit deposit. A replacement for the same scope reuses the permit. Review every transaction before transferring the unsigned file to the delegate's signer. The on-chain application rechecks the release, grants, stake and assignments when the signed transaction is included.
+Zero requests the earliest ordinary start. To request priority in a script, pass `--priority` on Unix or `-Priority` on Windows. The generator encodes this as requested value 1 in the signed call. A positive UTC hour boundary requests a specific hour. The gate validates eligibility at inclusion. The generator displays the participants, delegate, grants, target, expiry, window, storage deposit and application fee. The application call reserves a flat 257 minimum fees to cover inner transactions and opcode budget purchases. The first booking includes a separate payment with one minimum fee and the exact permit deposit. A replacement for the same scope reuses the permit. Review every transaction before transferring the unsigned file to the delegate's signer. The on-chain application rechecks the release, grants, stake and assignments when the signed transaction is included.

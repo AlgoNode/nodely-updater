@@ -3,7 +3,7 @@ import {
   Bytes, bytes, uint64, urange, op, assert, emit, Account, BigUint, itxn,
 } from '@algorandfoundation/algorand-typescript'
 
-import { allocate, budget, refund, stakeUnits } from './calendar.algo'
+import { allocate, allocateSmall, budget, refund, smallMarker, stakeUnits } from './calendar.algo'
 
 type Roster = arc4.DynamicArray<arc4.Address>
 
@@ -11,8 +11,11 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 6, localBytes: 0, localUints: 0 } })
+@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 9, localBytes: 0, localUints: 0 } })
 export class Updater extends Contract {
+  ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
+  priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
+  smallThreshold = GlobalState<uint64>({ key: 'threshold' })
   seats = GlobalState<uint64>({ key: 'seats' })
   guardian = GlobalState<bytes>({ key: 'guardian' })
   sequence = GlobalState<uint64>({ key: 'sequence' })
@@ -37,7 +40,8 @@ export class Updater extends Contract {
       else if (selector.equals(arc4.methodSelector(Updater.prototype.pause))) expected = 1
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 8
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 10
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.create))) expected = 5
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
       else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
       assert(n === expected, 'wrong argument count')
     }
@@ -47,7 +51,7 @@ export class Updater extends Contract {
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 6 &&
+    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
       Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
@@ -61,6 +65,9 @@ export class Updater extends Contract {
     this.registry.value = registry
     this.guardian.value = guardian.bytes
     this.consent.value = Txn.txId
+    this.ordinaryLimit.value = 15
+    this.priorityLimit.value = 20
+    this.smallThreshold.value = 10000
     this.seats.value = 0
     this.sequence.value = 1
     this.cycle.value = 0
@@ -115,6 +122,19 @@ export class Updater extends Contract {
     if (votes <= this.seats.value / 2) return false
     this.sequence.value = sequence + 1
     return true
+  }
+
+  @abimethod()
+  setSmallPolicy(sequence: uint64, ordinary: uint64, maximum: uint64, threshold: uint64): void {
+    assert(ordinary > 0 && ordinary <= 60 && maximum >= ordinary, 'invalid hourly limits')
+    assert(threshold > 0 && threshold <= 100000, 'invalid small stake threshold')
+    const policy = op.itob(ordinary).concat(op.itob(maximum)).concat(op.itob(threshold))
+    if (this.majority(sequence, policy)) {
+      this.ordinaryLimit.value = ordinary
+      this.priorityLimit.value = maximum
+      this.smallThreshold.value = threshold
+      emit('SmallPolicyChanged', sequence, ordinary, maximum, threshold)
+    }
   }
 
   @abimethod()
@@ -207,7 +227,12 @@ export class Updater extends Contract {
       const [balance, online] = op.VoterParams.voterBalance(Account(member))
       if (online) total += balance
     }
-    return stakeUnits(total, op.onlineStake())
+    const supply = op.onlineStake()
+    const weight = stakeUnits(total, supply)
+    const threshold = this.smallThreshold.value
+    // Compare the unrounded share at the boundary, including exactly 1%.
+    if (BigUint(total) * BigUint(1_000_000) < BigUint(supply) * BigUint(threshold)) return smallMarker + threshold
+    return weight
   }
 
   private scope(key: bytes): bytes {
@@ -248,23 +273,25 @@ export class Updater extends Contract {
 
   // The receipt survives close-out/clear. Replacing a future booking returns
   // its capacity atomically. An already opened slot stays charged for the hour.
-  private window(id: bytes, members: bytes, weight: uint64, requested: uint64, target: bytes): bytes {
+  private window(id: bytes, members: bytes, weight: uint64, requested: uint64): bytes {
     const key = Bytes('b').concat(id)
     const [old, exists] = op.Box.get(key)
     if (exists) refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
-    let start: uint64 = Global.latestTimestamp
-    let end: uint64 = 0
-    if (weight > 10000) {
+    let start: uint64
+    let end: uint64
+    if (weight > smallMarker) {
+      start = allocateSmall(requested, this.ordinaryLimit.value, this.priorityLimit.value)
+      const hourEnd: uint64 = (start / 3600 + 1) * 3600
+      end = start + 300 < hourEnd ? start + 300 : hourEnd
+    } else {
+      assert(requested !== 1, 'priority requires a small validator')
       const reservation = allocate(weight, requested)
       start = reservation[0]
       weight = reservation[1]
       end = start + 300
-      op.Box.put(key, op.itob(start).concat(op.itob(weight)))
-    } else {
-      assert(requested === 0, 'small nodes use earliest start')
-      if (exists) op.Box.delete(key)
-      start += op.extractUint64(op.sha256(id.concat(target)), 0) % 300
     }
+    budget(450) // Persist the receipt and complete permit validation after the search.
+    op.Box.put(key, op.itob(start).concat(op.itob(weight)))
     return op.sha256(members).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight))
   }
 
@@ -272,7 +299,7 @@ export class Updater extends Contract {
   bookNative(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, members: bytes, grants: bytes, requested: uint64): void {
     const approval = this.approval(target,approvalId,consent,until)
     const key = this.nativeGrants(members,grants,until)
-    const permit = this.window(key,members,this.weight(members),requested,target)
+    const permit = this.window(key,members,this.weight(members),requested)
     this.writePermit(key,target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(Txn.sender.bytes).concat(grants))
     emit('GateOpened', Txn.sender, target, until, this.cycle.value)
   }
@@ -314,7 +341,7 @@ export class Updater extends Contract {
     const members = this.retiMembers(validator,node,expected)
     const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
     this.requireGrant(grant,owner,this.scope(key.concat(expected).concat(op.sha256(members))),until)
-    const permit = this.window(key, members, this.weight(members), requested, target)
+    const permit = this.window(key, members, this.weight(members), requested)
     this.writePermit(key, target.concat(approval).concat(op.itob(until)).concat(op.itob(this.cycle.value)).concat(permit).concat(expected).concat(owner).concat(Txn.sender.bytes).concat(grant))
     emit('RetiGateOpened', validator, node, target, until)
   }

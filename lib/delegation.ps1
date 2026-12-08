@@ -506,12 +506,27 @@ function Invoke-DelegationManagement([string]$Path) {
     } finally { [IO.Directory]::Delete($work,$true) }
 }
 
-function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,[string]$Output) {
+function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,[string]$Output,[switch]$Priority) {
     Assert-That ($Target -cmatch '\A[0-9a-f]{64}\z' -and $Hour%3600 -eq 0) 'Supply a digest and aligned UTC hour'
     Assert-That ([IO.Path]::IsPathRooted($Output) -and !(Test-Path -LiteralPath $Output)) 'Supply a new absolute output path'
     Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
     $terms=$Gate.bookingTerms
     Assert-That ($Until -gt $Gate.round -and $Until -le $Gate.round+60000 -and $terms.cycle%2 -eq 0) 'Gate paused or booking expiry outside the next 60000 rounds'
+    if ($Gate.gateFormat -ge 3 -and !$Priority -and !$Hour -and $terminal) {
+        do {
+            $mark=if ($Priority) { 'x' } else { ' ' }
+            [Console]::Error.Write("`r[$mark] Priority upgrade (small validators, current UTC hour). Space toggles, Enter confirms, Q cancels. ")
+            $key=[Console]::ReadKey($true).Key
+            if ($key -eq 'Spacebar') { $Priority=!$Priority }
+            if ($key -eq 'Q') { throw 'Booking cancelled' }
+        } until ($key -eq 'Enter')
+        [Console]::Error.WriteLine()
+    }
+    if ($Priority) {
+        Assert-That ($Gate.gateFormat -ge 3 -and !$Hour) 'Priority requires a gate with a small-validator calendar and no requested hour'
+        $Hour=1
+        Write-Output 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.'
+    }
     $parent=[IO.Path]::GetDirectoryName($Output)
     if ($privileged) { Assert-TrustedPath $parent }
     $work=Join-Path $parent ('.nodeup-booking-'+[guid]::NewGuid().ToString('N'))
@@ -524,7 +539,7 @@ function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,
         $binding=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
         Assert-That (!$Gate.retry -and $binding.Length -eq 128) 'Target has no current release approval or the round changed'
         $refs=@('--access','--foreign-app',"$($terms.registry)")
-        Write-Output "Gate $($cfg.app_id), delegate $delegate, SHA-256 $Target, expiry round $Until, requested UTC hour $Hour (0 = earliest)"
+        Write-Output "Gate $($cfg.app_id), delegate $delegate, SHA-256 $Target, expiry round $Until, requested window $Hour (0 = earliest, 1 = priority)"
         foreach ($account in $Gate.matchingAccounts) { "Participation account $account"; $refs+=@('--app-account',$account) }
         for ($i=0;$i -lt $summary.Length;$i+=274) {
             $id=$summary.Substring($i,64); $record=$summary.Substring($i+64,210)

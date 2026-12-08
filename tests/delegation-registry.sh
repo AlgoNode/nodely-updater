@@ -188,10 +188,10 @@ create_gate() {
     goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
         --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --foreign-app "$app" --fee 10000 \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-        --extra-pages 1 --global-ints 6 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
+        --extra-pages 2 --global-ints 9 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
     gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
-    goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-200000}" >/dev/null
+    goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-2500000}" >/dev/null
     goal clerk send -f "$owner" -t "$second" -a 200000 >/dev/null
     target=$(printf 'private binary' | openssl dgst -sha256 -binary | openssl base64 -A)
     if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then target=$(openssl dgst -sha256 -binary < "$lab/bin/algod" | openssl base64 -A); fi
@@ -210,7 +210,7 @@ book() {
     local refs=(--app-account "$owner" --foreign-app "$app" --box "$app,addr:$grant"
         --box "b64:$(release_box "$target")" --box "b64:$(unhex "$nodekey" | openssl base64 -A)"
         --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
-    if [[ ${TEST_BOOKING_LAG:-0} == 1 || ${TEST_STAKE_DRIFT:-0} == 1 ]]; then refs+=(--access --box str:calendar); fi
+    refs+=(--access --box str:calendar)
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
@@ -578,8 +578,8 @@ reti_booking() {
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 --arg 1 --arg 1 \
         --arg "\"$(unhex "$slots" | openssl base64 -A)\"" --arg "\"$(printf '%s\n' "$d" | address_hex | { read -r h; unhex "$h"; } | openssl base64 -A)\"" --arg 0 \
         --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
-        --box "$reti,b64:dgAAAAAAAAAB" --box "b64:$(release_box "$target")" \
-        --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 14000 --out book
+        --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(release_box "$target")" \
+        --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 20000 --out book
     goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+288)))" --out rent
     sign_booking
 }

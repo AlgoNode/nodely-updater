@@ -96,11 +96,14 @@ read_gates() {
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
     jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
+    count_calendar=false
     for field in approval-program clear-state-program; do
         encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
         printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
         code=$(hash_file "$tmp/program")
-        jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and ."v0.5.0-approval-program"==$digest)' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
+        if [[ $field == approval-program && $code == "$(jq -er '."approval-program"' "$root/lib/contract-pins.json")" ]]; then count_calendar=true; fi
+        jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and
+            (."v0.5.0-approval-program"==$digest or ."v0.5.1-approval-program"==$digest))' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
     done
     last=$(jq -er '."last-round"' "$tmp/end")
     [[ $last == "$round" ]] || return 0

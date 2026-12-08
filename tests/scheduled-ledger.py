@@ -17,7 +17,7 @@ from urllib.parse import unquote
 root = Path(__file__).resolve().parents[1]
 lab = Path(sys.argv[2])
 vectors = json.loads((root / "tests/fixtures/gates.json").read_text())
-programs = json.loads((root / "tests/fixtures/programs.json").read_text())
+programs = json.loads((root / "tests/fixtures/v051-programs.json").read_text())
 policy = json.loads((root / "release-sources.json").read_text())["mainnet_recovery"]
 creator = "A" * 58
 

@@ -54,8 +54,8 @@ A validator can authorize an exact release from another machine. The node acts o
 | Shared node | All participating parents grant the same delegate authority over this membership and its booking selects an approved release | Evaluate booking | — | Evaluate agreed booking |
 | Command | `configure` passes layout and decision checks, with an open or closed gate | Emit configuration | — | Emit configuration |
 | Installed digest | `check` or `apply` finds the authorized daemon digest already installed | No change | — | No change |
-| Booking | Native node at or below 1% aggregate, delegate holds a live grant from each matched parent | Apply after assigned jitter | — | Same after RPC agreement |
-| Booking | Native node above 1%, signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
+| Booking | Native node below the governed small threshold, delegate holds a live grant from each matched parent | Stage for its counted UTC window | — | Same after RPC agreement |
+| Booking | Native node at or above the governed threshold, signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
 | Booking | Missing delegation at consent, requested UTC hour full, more than 24h ahead, or node above 10% | Contract rejects the new request | — | Same contract rule |
 | Booking | Live stake exceeds allowance or large-node membership differs | Skip grant | — | Skip grant |
 | Réti | Current registry owner granted authority to the signer, and node assignment and local pools match | Evaluate booking | — | Evaluate agreed booking |
@@ -99,3 +99,5 @@ Maintain this table with changes to the decision rules. The shared vectors exerc
 ## Aggregate stake in a small-validator batch
 
 Consider 100 distinct native validators, each with 0.5% of online stake, granting the same delegate authority for the same release. Each booking weighs 5,000 millionths, below the 10,000-millionth threshold. The v0.5.0 small-node path assigns a deterministic opening delay of 0–299 seconds and no closing timestamp. Once the last delay has elapsed, all 100 bookings can be open at once until their expiry rounds. If their polls coincide then, 50% of online stake can start an upgrade together. The example uses 100 disjoint account sets and one booking per scope. The 10% hourly calendar reserves zero capacity for these bookings.
+
+On the new gate, the same 100 validators initially fill six ordinary hours with 15 bookings each and a seventh with 10. A full ordinary hour covers 7.5% of stake in this example. Five additional priority bookings in that hour bring the total to 20 starts and 10% of stake. The separate large-validator calendar can independently reserve 10% of stake in the same hour. At the default small threshold, 20 validators each just under 1% can collectively account for almost 20% of stake. These limits apply to starts. The length of an outage can extend beyond its start window.
