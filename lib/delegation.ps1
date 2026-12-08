@@ -254,17 +254,60 @@ function Get-EnrollmentScope($Gate,[uint64]$Reti,[string]$Work) {
     $result.scope=Get-EnrollmentDigest ('4e6f646555702f7631'+('{0:x16}' -f [uint64]$cfg.app_id)+$binding)
     return $result
 }
+function Show-EnrollmentQr([string[]]$Rows) {
+    $width=$Rows[0].Length
+    $fg=[Console]::ForegroundColor; $bg=[Console]::BackgroundColor
+    try {
+        [Console]::ForegroundColor='Black'; [Console]::BackgroundColor='White'
+        $glyphs=@(' ',[char]0x2584,[char]0x2580,[char]0x2588)
+        for ($y=0;$y -lt $rows.Count;$y+=2) {
+            $bottom=if ($y+1 -lt $rows.Count) { $rows[$y+1] } else { '0'*$width }
+            $line=for ($x=0;$x -lt $width;$x++) { $glyphs[2*[int]($rows[$y][$x] -eq '1')+[int]($bottom[$x] -eq '1')] }
+            [Console]::WriteLine((-join $line))
+        }
+    } finally { [Console]::ForegroundColor=$fg; [Console]::BackgroundColor=$bg }
+}
+function Read-DelegateAddress([string]$Work) {
+    Write-Host "Choose the wallet that will approve upgrades (B)`n1. New post-quantum Falcon-1024 address`n2. New classic Ed25519 address`n3. Existing account address"
+    $choice=Read-Host 'Choose 1, 2 or 3'
+    if ($choice -ceq '3') {
+        $address=Read-Host 'Enter the wallet address that will approve upgrades (B)'
+        Test-EnrollmentAddress $address $Work
+        return $address
+    }
+    Assert-That ($choice -in '1','2') 'Choose 1, 2 or 3'
+    Assert-That ($terminal -and !$LogFile -and ![Console]::IsOutputRedirected) 'Key generation requires a private interactive terminal'
+    $keyTool=Join-Path $cfg.binary_dir 'algokey.exe'
+    Assert-That ([IO.File]::Exists($keyTool)) 'The selected installation needs algokey.exe to generate an account'
+    if ($privileged) { Assert-TrustedPath $keyTool }
+    if ($choice -ceq '1') {
+        $screen='Import Quantum account'; $prefix='Address: '
+        $discard=if ($env:OS -eq 'Windows_NT') { 'NUL' } else { '/dev/null' }
+        $keyArgs=@('pq','generate','--scheme','f1','--keyfile',$discard)
+    } else {
+        $screen='Recover an account > Algo25 (25 words)'; $prefix='Public key: '; $keyArgs=@('generate')
+    }
+    $lines=@(& $keyTool @keyArgs 2>$null)
+    Assert-That ($LASTEXITCODE -eq 0) 'Account generation failed. Falcon-1024 requires algokey with pq support'
+    foreach ($line in $lines) {
+        if ($line.StartsWith($prefix)) { $address=$line.Substring($prefix.Length) }
+        if ($line.StartsWith('Private key mnemonic: ')) { $phrase=$line.Substring('Private key mnemonic: '.Length) }
+    }
+    Assert-That ($phrase -cmatch '\A[a-z]{1,8}( [a-z]{1,8}){24}\z') 'Invalid recovery phrase from algokey'
+    Test-EnrollmentAddress $address $Work
+    [Console]::WriteLine("Private recovery phrase for B. Anyone with these words or this QR can sign as B.`n$phrase")
+    [Console]::WriteLine("In Pera choose $screen, then Scan QR Code on the passphrase screen.")
+    Show-EnrollmentQr @(Get-PaymentQr $phrase -Recovery)
+    $response=Read-Host "Delegate (B) $address. Save the words and enter the address shown in Pera to confirm the backup"
+    Assert-That ($response -ceq $address) 'Imported address does not match B. Enrollment cancelled'
+    return $address
+}
 function Show-DelegationPayment($Request) {
     Write-Host "Required Pera sender and refund address (A)`n$($Request.owner)"
     $deadline=Get-SettlementDeadline $Request
     Write-Host "Last settlement round: $deadline. First refund round: $($deadline+1)."
     $rows=@(Get-PaymentQr "perawallet://$($Request.escrow)?amount=$($Request.amount)")
-    $glyphs=@(' ',[char]0x2584,[char]0x2580,[char]0x2588)
-    for ($y=0;$y -lt $rows.Count;$y+=2) {
-        $bottom=if ($y+1 -lt $rows.Count) { $rows[$y+1] } else { '0'*45 }
-        $line=for ($x=0;$x -lt 45;$x++) { $glyphs[2*[int]($rows[$y][$x] -eq '1')+[int]($bottom[$x] -eq '1')] }
-        Write-Host (-join $line) -ForegroundColor Black -BackgroundColor White
-    }
+    Show-EnrollmentQr $rows
     Write-Host "Destination (D)  $($Request.escrow)`nAmount           $($Request.amount) microAlgos`nSelect A in Pera and leave the note empty."
 }
 function Get-EnrollmentNfd([string]$Address,[string]$Genesis,[string]$Mainnet) {
@@ -309,13 +352,48 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         $fee=Get-UInt $params.'min-fee'
         Assert-That ($params.'genesis-hash' -ceq $cfg.genesis_hash -and $fee -gt 0 -and $fee -le 1000000) 'Unexpected network or fee'
         $amount=157300+(16+12*259)*$fee
-        $path="$configPath.delegation-$(Get-EnrollmentDigest ($scope.scope+(Get-AddressHex $scope.subjects[0]))).json"
-        if ([IO.File]::Exists($path)) {
-            $saved=Read-JsonFile $path; $delegate=$saved.delegate; $expiry=Get-UInt $saved.expiry
-            Write-Host "Resuming the saved public request $path"
+        $requests=@(); $anchor=$null; $pending=$null; $unfinished=$null; $stale=$false
+        foreach ($owner in $scope.subjects) {
+            $path="$configPath.delegation-$(Get-EnrollmentDigest ($scope.scope+(Get-AddressHex $owner))).json"
+            $entry=@{path=$path;owner=$owner;status='new'}
+            if (Test-Path -LiteralPath $path) {
+                $item=Get-Item -LiteralPath $path -Force
+                Assert-That (!$item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Invalid saved request file'
+                $saved=Read-JsonFile $path; $entry.saved=$saved
+                Assert-That ($saved.kind -eq 0 -and $saved.owner -ceq $owner -and $saved.scope -ceq $scope.scope -and
+                    $saved.genesis -ceq $cfg.genesis_hash -and $saved.registry -eq $registry) 'Saved request does not match this owner and scope'
+                $program=Get-EscrowProgram $saved $work
+                Assert-That ($program -and $program.escrow -ceq $saved.escrow) 'Could not reproduce saved escrow'
+                $id=Get-AddressHex $saved.escrow
+                $record=Get-EnrollmentBox $registry $id
+                if ($record) {
+                    Assert-That ($record.Length -eq 210 -and $record.Substring(208) -cmatch '^0[01]$') 'Invalid saved grant record'
+                    if ($record.EndsWith('00') -or $Gate.round -gt (Get-UInt $saved.expiry)) { $entry.status='ended' }
+                    else {
+                        $entry.status='live'; if (!$anchor) { $anchor=$entry }
+                        if (!$unfinished -and $cfg.delegation_grants -cnotcontains $id) { $unfinished=$entry }
+                    }
+                } elseif ($Gate.round -ge (Get-SettlementDeadline $saved)) {
+                    $account=Get-AlgodJson "/v2/accounts/$($saved.escrow)?exclude=all"
+                    Assert-That ($account.address -ceq $saved.escrow -and (Get-UInt $account.amount) -eq 0) "Settlement ended. Refund the funded escrow using $path before starting a new request"
+                    $entry.status='ended'
+                } else { $entry.status='pending'; if (!$pending) { $pending=$entry } }
+                if ($entry.status -eq 'ended') { $stale=$true }
+            }
+            $requests+=$entry
+        }
+        $resume=if ($pending) { $pending } elseif ($unfinished) { $unfinished } elseif (!$stale) { $anchor }
+        Write-Host "If B's keys are lost, each owner (A) can revoke its grant using the saved public request and authorize a new B. Only A needs to sign."
+        if ($resume) {
+            $delegate=$resume.saved.delegate; $expiry=Get-UInt $resume.saved.expiry
+            foreach ($entry in $requests) {
+                if ($entry.status -eq 'pending') {
+                    Assert-That ($entry.saved.delegate -ceq $delegate -and $entry.saved.expiry -eq $expiry) "Pending request has different delegate or expiry: $($entry.path)"
+                }
+            }
+            Write-Host "Resuming the saved public request $($resume.path)"
         } else {
-            $delegate=Read-Host 'Enter the wallet address that will approve upgrades (B)'
-            Test-EnrollmentAddress $delegate $work
+            $delegate=Read-DelegateAddress $work
             $expiry=Read-Host "Last round of delegated authority (current round $($Gate.round))"
             Assert-That ($expiry -cmatch '\A[1-9][0-9]{0,14}\z') 'Invalid expiry round'
             $expiry=[uint64]$expiry
@@ -325,8 +403,15 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         $scope.subjects | ForEach-Object { Write-Host $_ }
         Assert-That ((Read-Host "Amount per grant $amount microAlgos. Type yes to continue") -ceq 'yes') 'Enrollment cancelled'
         $ids=@()
-        foreach ($owner in $scope.subjects) {
-            $path="$configPath.delegation-$(Get-EnrollmentDigest ($scope.scope+(Get-AddressHex $owner))).json"
+        foreach ($entry in $requests) {
+            $owner=$entry.owner; $path=$entry.path
+            if ($entry.status -eq 'ended' -or ($entry.status -eq 'live' -and
+                    ($entry.saved.delegate -cne $delegate -or $entry.saved.expiry -ne $expiry))) {
+                $backup="$path.$($entry.saved.escrow).saved"
+                [IO.File]::Move($path,$backup)
+                Write-Host "Previous request preserved at $backup"
+                if ($entry.status -eq 'live') { Write-Host 'This previous grant stays valid until expiry or owner revocation.' }
+            }
             $terms=@{version=$format;kind=0;scope=$scope.scope;owner=$owner;delegate=$delegate;genesis=$cfg.genesis_hash;registry=$registry;expiry=$expiry;amount=$amount;min_fee=$fee;start=$Gate.round}
             $req=New-EnrollmentRequest $terms $path $work
             $id=Get-AddressHex $req.escrow

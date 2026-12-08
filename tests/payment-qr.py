@@ -14,9 +14,9 @@ def bind(name, result, *args):
 scanner = bind("image_scanner_create", ptr)()
 image = bind("image_create", ptr)()
 bind("image_set_format", None, ptr, c.c_ulong)(image, int.from_bytes(b"Y800","little"))
-def check(matrix, link):
-    assert len(matrix)==45 and all(len(row)==45 for row in matrix)
-    width = 45*6
+def check(matrix, link, size=45):
+    assert len(matrix)==size and all(len(row)==size for row in matrix)
+    width = size*6
     pixels = b"".join(b"".join((b"\x00" if ch==49 else b"\xff")*6 for ch in row)*6 for row in matrix)
     bind("image_set_size",None,ptr,c.c_uint,c.c_uint)(image,width,width)
     bind("image_set_data",None,ptr,c.c_char_p,c.c_ulong,ptr)(image,pixels,len(pixels),None)
@@ -33,3 +33,12 @@ for amount in (1, 131700, 3281300, 9999999999999999999):
         matrix = subprocess.check_output(command, input=(link+"\n").encode(), cwd=root).splitlines()
         check(matrix, link)
 print("PASS ZBar decoded the exact destination and amount for both Pera QR encoders")
+
+# Both Pera import screens accept space-separated words. Include the maximum
+# payload size as well as a shorter phrase; these synthetic words hold no keys.
+for phrase in (" ".join(["example"]*25), " ".join(["abstract"]*25)):
+    for command in (["awk", "-v", "recovery=1", "-f", str(root / "lib/payment-qr.awk")],
+                    ["pwsh", "-NoProfile", "-Command", ". ./lib/payment-qr.ps1; Get-PaymentQr ([Console]::ReadLine()) -Recovery"]):
+        matrix = subprocess.check_output(command, input=(phrase+"\n").encode(), cwd=root).splitlines()
+        check(matrix, phrase, 61)
+print("PASS ZBar decoded the full 25-word recovery payload from both encoders")

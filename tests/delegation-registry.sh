@@ -24,6 +24,12 @@ if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then
     jq '.Genesis.Wallets[0].Stake=6 | .Genesis.Wallets[1].Stake=94' "$lab/template.json" > "$lab/reserved.json"
     mv "$lab/reserved.json" "$lab/template.json"
 fi
+if [[ ${TEST_STAKE_DRIFT:-0} == 1 ]]; then
+    jq '.Genesis.RewardsPoolBalance=100000 | .Genesis.Wallets=[
+        {Name:"Validator",Stake:6,Online:true},{Name:"Other",Stake:74,Online:true},{Name:"Idle",Stake:20,Online:false}] |
+        .Nodes[0].Wallets += [{Name:"Other"},{Name:"Idle"}]' "$lab/template.json" > "$lab/drift.json"
+    mv "$lab/drift.json" "$lab/template.json"
+fi
 if [[ ${TEST_OFFHOST_REVOKE:-0} == 1 ]]; then
     jq '.Nodes[0].IsRelay=false | .Nodes += [{Name:"Peer",IsRelay:true,Wallets:[{Name:"Other"}]}]' "$lab/template.json" > "$lab/peers.json"
     goal network create -r "$net" -n f1qa -t "$lab/peers.json" >/dev/null
@@ -48,6 +54,13 @@ api() {
     if [[ $# == 2 ]]; then private_api "$1" > "$2"; else private_api "$1"; fi
 }
 owner=$(jq -er '.alloc[]|select(.comment=="Validator")|.addr' "$ALGORAND_DATA/genesis.json")
+if [[ ${TEST_STAKE_DRIFT:-0} == 1 ]]; then
+    other=$(jq -er '.alloc[]|select(.comment=="Other")|.addr' "$ALGORAND_DATA/genesis.json")
+    idle=$(jq -er '.alloc[]|select(.comment=="Idle")|.addr' "$ALGORAND_DATA/genesis.json")
+    keyid=$(printf 'X-Algo-API-Token: %s\n' "$(cat "$ALGORAND_DATA/algod.admin.token")" |
+        curl -q --noproxy '*' -fsS --header @- "http://$endpoint/v2/participation" | jq -er --arg a "$other" '.[]|select(.address==$a)|.id')
+    goal account deletepartkey --partkeyid "$keyid" >/dev/null
+fi
 if [[ ${1:-ed25519} == f1 ]]; then
     algokey pq generate --scheme f1 --keyfile "$lab/delegate.key" >/dev/null
     delegate=$(algokey pq info --keyfile "$lab/delegate.key" | awk '/Address:/{print $NF}')
@@ -197,12 +210,12 @@ book() {
     local refs=(--app-account "$owner" --foreign-app "$app" --box "$app,addr:$grant"
         --box "b64:$(release_box "$target")" --box "b64:$(unhex "$nodekey" | openssl base64 -A)"
         --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
-    if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then refs+=(--access --box str:calendar); fi
+    if [[ ${TEST_BOOKING_LAG:-0} == 1 || ${TEST_STAKE_DRIFT:-0} == 1 ]]; then refs+=(--access --box str:calendar); fi
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
-        --arg 0 "${refs[@]}" --fee "${booking_fee:-12000}" --out book
+        --arg "${booking_hour:-0}" "${refs[@]}" --fee "${booking_fee:-12000}" --out book
     if [[ ${1:-} == reuse ]]; then
         algokey pq sign --keyfile "$lab/delegate.key" --txfile book --outfile signed
         return
@@ -252,7 +265,7 @@ snapshot() (
     config="$captures/config.json"
     read_gates capture
     [[ $stable_snapshot == true ]]
-    if [[ $phase == expired ]]; then
+    if [[ $phase == expired || $phase == drift-over ]]; then
         [[ ! -s $tmp/gates && -s $tmp/enrolled ]]
     elif [[ $phase != revoked ]]; then
         [[ -s $tmp/gates && -s $tmp/enrolled ]]
@@ -273,8 +286,12 @@ snapshot() (
 )
 if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then scope=$(printf 'multi-transaction block' | openssl dgst -sha256 -r | cut -d' ' -f1)
 else
-    if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then gate_funding=2500000; booking_fee=100000; fi
+    if [[ ${TEST_BOOKING_LAG:-0} == 1 || ${TEST_STAKE_DRIFT:-0} == 1 ]]; then gate_funding=2500000; booking_fee=100000; fi
     create_gate
+fi
+if [[ ${TEST_GRANT_RENEWAL:-0} == 1 ]]; then
+    source "$root/tests/grant-renewal.sh"
+    exit 0
 fi
 if [[ ${TEST_OFFHOST_REVOKE:-0} == 1 ]]; then
     source "$root/tests/offhost-revocation.sh"
@@ -418,6 +435,10 @@ echo "PASS historical PAY and three D signatures; registry MBR increased by $sto
 if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
     jq -e '.idx>0 and .treedepth>=2 and (.proof|length)>0' proof >/dev/null
     echo "PASS standalone PAY settled from a multi-transaction consensus block, leaf $(jq -r .idx proof) at depth $(jq -r .treedepth proof)"
+    exit 0
+fi
+if [[ ${TEST_STAKE_DRIFT:-0} == 1 ]]; then
+    source "$root/tests/stake-drift.sh"
     exit 0
 fi
 if [[ ${TEST_BOOKING_LAG:-0} == 1 ]]; then

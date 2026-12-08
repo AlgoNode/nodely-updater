@@ -18,6 +18,12 @@ $binary=Join-Path $cfg.binary_dir algod.exe
 Copy-Item "$env:SystemRoot/System32/ping.exe" $binary
 $child=Start-Process $binary -ArgumentList '-t','127.0.0.1' -WindowStyle Hidden -PassThru
 try {
+    Assert-StoppedBinaryDirectory $child.Id
+    $second=Start-Process $binary -ArgumentList '-t','127.0.0.1' -WindowStyle Hidden -PassThru
+    try {
+        try { Assert-StoppedBinaryDirectory $child.Id; throw 'Shared binary accepted' }
+        catch { if ($_.Exception.Message -notlike 'Previous daemon is still running*') { throw } }
+    } finally { $second.Kill(); $second.WaitForExit(); $second.Dispose() }
     try { Assert-StoppedBinaryDirectory; throw 'Live process accepted' }
     catch { if ($_.Exception.Message -notlike 'Previous daemon is still running*') { throw } }
 } finally { $child.Kill(); $child.WaitForExit(); $child.Dispose() }

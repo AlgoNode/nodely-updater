@@ -9,8 +9,11 @@ bash tests/package-policy.sh
 bash tests/deb-service-scope.sh
 bash tests/failures.sh
 bash tests/key-rotation.sh
+bash tests/archive-signatures.sh
 bash tests/sources.sh
 bash tests/discovery.sh
+python3 tests/listener-scope.py
+bash tests/process-scope.sh
 bash tests/configure.sh
 bash tests/gates.sh
 bash tests/enrollment-scope.sh

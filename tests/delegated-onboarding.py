@@ -10,12 +10,12 @@ import subprocess
 import sys
 import time
 
-root, config, owner, delegate, expiry = sys.argv[1:]
+root, config, owner, delegate, expiry = sys.argv[1:6]
 config = Path(config)
 assert Path(os.environ["ALGORAND_DATA"]).resolve() == Path(json.loads(config.read_text())["data_dir"]).resolve()
 assert json.loads((Path(os.environ["ALGORAND_DATA"])/"genesis.json").read_text())["network"] == "f1qa"
 
-def wizard(config, resume, funded=False):
+def wizard(config, resume, funded=False, prepaid=False):
     master, slave = pty.openpty()
     process = subprocess.Popen([root+"/updater.sh", "scheduler-preflight", "--onboard", str(config)],
                                stdin=slave, stdout=slave, stderr=slave)
@@ -42,6 +42,8 @@ def wizard(config, resume, funded=False):
         if resume:
             until(b"Resuming the saved public request")
         else:
+            until(b"Choose 1, 2 or 3: ")
+            os.write(master, b"3\n")
             until(b"approve upgrades (B): ")
             os.write(master, (delegate+"\n").encode())
             until(b"current round")
@@ -53,6 +55,14 @@ def wizard(config, resume, funded=False):
             until(b"no matching payment in the proof window")
             assert process.wait(timeout=10) != 0
             assert b"Destination (D)" not in output
+            return
+        if prepaid:
+            until(b"Escrow already funded")
+            until(b"Apply choices")
+            assert b"Destination (D)" not in output
+            os.write(master,b"\t\t\n")
+            until(b"Scheduler preflight passed")
+            assert process.wait(timeout=10)==0
             return
         until(b"leave the note empty")
         files=list(config.parent.glob(config.name+".delegation-*.json"))
@@ -77,13 +87,20 @@ def wizard(config, resume, funded=False):
                 process.kill()
                 process.wait()
         os.close(master)
+def send(sender, receiver, amount):
+    subprocess.run(["goal", "clerk", "send", "-f", sender, "-t", receiver, "-a", str(amount),
+                    "--noteb64", ""], check=True, capture_output=True)
+
+if sys.argv[6:] == ["prepay"]:
+    fresh=wizard(config,False)
+    send(owner,fresh["escrow"],fresh["amount"])
+    wizard(config,True,prepaid=True)
+    sys.exit(0)
+
 wrong_profile = config.with_name("wrong-wallet.json")
 shutil.copyfile(config, wrong_profile)
 request = wizard(wrong_profile, False)
 wrong_sender = subprocess.check_output(["goal", "account", "new"], text=True).split()[-1]
-def send(sender, receiver, amount):
-    subprocess.run(["goal", "clerk", "send", "-f", sender, "-t", receiver, "-a", str(amount),
-                    "--noteb64", ""], check=True, capture_output=True)
 send(owner, wrong_sender, request["amount"] + 200000)
 send(wrong_sender, request["escrow"], request["amount"])
 before = wrong_profile.read_bytes()

@@ -393,14 +393,14 @@ if [[ $controller == nodekit ]]; then
     nodekit=$(cfg .nodekit); [[ $nodekit == /* && -f $nodekit && -x $nodekit ]] || die "invalid NodeKit executable: $nodekit"
     unit=algorand.service
 fi
-if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true || ( $action == scheduler-preflight && -n $ring ) ]]; then
+if [[ $adapter == deb || $adapter == rpm || $(jq -r '.require_signature // false' "$config") == true || -n $ring ]]; then
     if [[ $adapter =~ ^(deb|rpm)$ ]]; then
         [[ -z $ring || $ring == /* ]] || die "use an absolute release signing keyring path"
         [[ -z $ring || -f $ring ]] || die "invalid release signing keyring"
     else
         [[ $ring == /* && -f $ring ]] || die "supply a dedicated release signing keyring"
     fi
-    if [[ $action == scheduler-preflight && -n $ring && ! -r $ring ]]; then die "cannot read release signing keyring: $ring"; fi
+    if [[ -n $ring && ! -r $ring ]]; then die "cannot read release signing keyring: $ring"; fi
     if [[ $offer_packages == true ]]; then
         signature_tools=()
         if [[ $adapter == deb || $adapter == rpm ]]; then signature_tools+=(gpg); fi
@@ -436,7 +436,7 @@ layout() {
     net=$(cat "$data/algod.net"); port=${net##*:}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "invalid algod port"
     [[ $port == "$configured_port" || $(jq -r '.follow_algod_port // false' "$config") == true ]] || die "port changed"
-    verify_api_listener "$pid" "$port"
+    verify_api_listener "$pid" "$port" "$host"
     if [[ $os == Linux ]]; then
         if [[ $controller == systemd || $controller == nodekit ]]; then
             [[ $(systemctl show "$unit" -p MainPID --value) == "$pid" ]] || die "systemd PID mismatch"

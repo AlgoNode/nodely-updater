@@ -27,6 +27,8 @@ onboarding_menu() (
         printf '\033[H\033[2J' >&2
         printf 'NodeUp onboarding\nNode: %q\nUpgrade authorization\n' "$directory" >&2
         printf '%s ● Verified delegation for this node\n' "${pointers[0]}" >&2
+        printf '%s\n' "    Lost B's keys? Use revoke-delegation with owner A and the saved grant" \
+            '    request, then rerun setup to authorize a new B.' >&2
         printf '%s\n' '' 'Algod telemetry' >&2
         printf '%s [%s] Nodely telemetry (anonymous when newly enabled)\n' "${pointers[1]}" "$mark" >&2
         printf '    Current: %s\n\n' "$status" >&2

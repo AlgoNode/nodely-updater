@@ -88,7 +88,7 @@ for answer in ("q", down + " " + down + down, down + " q"):
     terminal(menu, success=False, answer=answer)
     assert settings.read_bytes() == original
 text, _ = terminal(menu, answer=up + up)
-sequence(text, "Upgrade authorization", "Verified delegation for this node", "Algod telemetry", "[x]", "Apply choices", "Cancel", "Scheduler preflight passed")
+sequence(text, "Upgrade authorization", "Verified delegation for this node", "revoke-delegation with owner A", "authorize a new B", "Algod telemetry", "[x]", "Apply choices", "Cancel", "Scheduler preflight passed")
 assert settings.read_bytes() == original
 terminal(menu, answer="\t  \t")  # Toggle twice, preserve the existing public name.
 assert settings.read_bytes() == original

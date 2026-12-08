@@ -89,9 +89,10 @@ function Stop-RebootedSwap($Tx,[string]$Reason) {
     Set-NodeService stop
     Assert-That ($process.WaitForExit(60000)) 'Previous daemon is still running'
 }
-function Assert-StoppedBinaryDirectory {
+function Assert-StoppedBinaryDirectory([int]$AllowedPid=0) {
     $selected=Get-DirectoryIdentity $cfg.binary_dir
     foreach ($process in Get-CimInstance Win32_Process -Filter "Name='algod.exe'" -ErrorAction Stop) {
+        if ($process.ProcessId -eq $AllowedPid) { continue }
         Assert-That $process.ExecutablePath 'Cannot verify a running algod process'
         $other=Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))
         Assert-That ($other -cne $selected) 'Previous daemon is still running in the selected binary directory'
@@ -397,6 +398,20 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
         } finally { $res.Dispose() }
     } finally { $req.Dispose(); $cancel.Dispose() }
 }
+function Confirm-ArchiveSignature($Item,[string]$Archive,[string]$Cache,$Rules,$Config) {
+    if (!$Config.require_signature -and !$Config.release_keyring) { return }
+    Assert-That ($Item.signature -and [IO.File]::Exists($Config.release_keyring)) 'Signature and trusted keyring required'
+    $sig=Get-VerifiedFile $Cache $Item.signature.sha256 $Item.signature.urls 1MB $Rules.cdn
+    $verifier=(Get-Command gpgv.exe -CommandType Application -ErrorAction Stop).Source
+    # Windows PowerShell 5.1 surfaces even gpgv's success diagnostics as errors.
+    $preference=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        $status=& $verifier --status-fd 1 --keyring $Config.release_keyring $sig $Archive 2>$null
+        $code=$LASTEXITCODE
+    } finally { $ErrorActionPreference=$preference }
+    Assert-That ($code -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
+}
 function Test-SchedulerTools($Config, [switch]$OfferInstall) {
     Assert-That ([Environment]::Is64BitProcess) 'Use native 64-bit Windows PowerShell for the scheduler'
     $commands=@('Add-Type','Add-Member','Get-Acl','Get-ChildItem','Get-CimInstance','Get-FileHash',
@@ -432,6 +447,18 @@ function Test-SchedulerTools($Config, [switch]$OfferInstall) {
         Assert-That ($Config.release_keyring -match '^[A-Za-z]:[\\/]' -and [IO.File]::Exists($Config.release_keyring)) 'Missing trusted release signing keyring at an absolute local path'
     }
 }
+function Assert-ApiListener([int]$DaemonId,[IPAddress]$Selected,$Listeners) {
+    $exact=@(); $wildcard=@()
+    foreach ($listener in $Listeners) {
+        $ip=[IPAddress]::Parse($listener.LocalAddress)
+        if ($ip.IsIPv4MappedToIPv6) { $ip=$ip.MapToIPv4() }
+        if ($ip.Equals($Selected)) { $exact+=$listener.OwningProcess }
+        elseif ($ip.Equals([IPAddress]::IPv6Any) -or
+                ($ip.Equals([IPAddress]::Any) -and $Selected.Equals([IPAddress]::Loopback))) { $wildcard+=$listener.OwningProcess }
+    }
+    $owners=@($(if ($exact.Count) { $exact } else { $wildcard }) | Select-Object -Unique)
+    Assert-That ($owners.Count -eq 1 -and $owners[0] -eq $DaemonId) 'Unexpected API listener'
+}
 function Test-Layout {
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
     $daemon = Get-Process -Id $daemonId
@@ -451,8 +478,8 @@ function Test-Layout {
     $port = [int]$Matches[1]
     $uri = [uri]$cfg.algod_url
     Assert-That ($cfg.algod_url -match '^http://(127\.0\.0\.1|\[::1\]):[0-9]+/?$' -and ($port -eq $uri.Port -or $cfg.follow_algod_port -eq $true)) 'Unexpected API address'
-    $owners = @(Get-NetTCPConnection -State Listen -LocalPort $port | Select-Object -ExpandProperty OwningProcess -Unique)
-    Assert-That ($owners.Count -eq 1 -and $owners[0] -eq $daemonId) 'Unexpected API listener'
+    Assert-ApiListener $daemonId $uri.DnsSafeHost (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+    Assert-StoppedBinaryDirectory $daemonId
     $script:endpoint = 'http://'+$uri.Host+':'+$port
     $rootDir = Split-Path $cfg.binary_dir
     foreach ($file in 'algorand.json','voi','voi.data') {
@@ -585,7 +612,11 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $weight=[Convert]::ToUInt64($g.permit.Substring(96,16),16)
             Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
             if ($scope -cne $g.permit.Substring(0,64)) { continue }
-            if ($balance*1000000 -gt $supply*[decimal][Math]::Max([long]10000,[long]$weight)) { continue }
+            $limit=[Math]::Max([long]10000,[long]$weight)
+            if ($balance*1000000 -gt $supply*[decimal]$limit) {
+                [Console]::Error.WriteLine("Booking skipped: current stake exceeds the authorized share of $limit millionths of online stake.")
+                continue
+            }
             if ((Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint) -cne $g.binding) { continue }
             if ($end -and $end -le $tip.time) { continue }
             if ($tip.target -and ($tip.target -cne $g.target -or $tip.binding -cne $g.binding)) { throw 'Conflicting validator gates' }
@@ -842,6 +873,10 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
     Write-Output "Verified the installed daemon and advancing ledger ($version)"
 }
 
+function Test-TelemetryGuid($Value) {
+    return ($Value -is [string] -and $Value -cmatch '\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -and
+        $Value -cne '00000000-0000-0000-0000-000000000000')
+}
 function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
     $file=Join-Path $Directory 'logging.config'
     $scope='instance'
@@ -862,9 +897,10 @@ function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
         if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'unknown (linked configuration)' }
         $v=Read-JsonFile $file
         if ($v.Enable -isnot [bool]) { return 'unknown (invalid configuration)' }
+        if ($NodeGuid -and (Test-TelemetryGuid $v.GUID)) { $NodeGuid.Value=$v.GUID }
         if (!$v.Enable) { return "disabled ($scope configuration)" }
         if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') { return "enabled with another provider ($scope configuration)" }
-        if ($NodeGuid) { $NodeGuid.Value=$v.GUID }
+        if (!(Test-TelemetryGuid $v.GUID)) { return "Nodely configured with invalid GUID (enable telemetry to repair, $scope configuration)" }
         $name=if ($v.Name -ceq 'anon') { 'anonymous name' } elseif ($v.Name -like '@*') { 'public name' } else { 'custom or default name' }
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
@@ -879,6 +915,8 @@ NodeUp onboarding
 Node: $Directory
 Upgrade authorization
 $($pointer[0]) $([char]0x25cf) Verified delegation for this node
+    Lost B's keys? Use revoke-delegation with owner A and the saved grant
+    request, then rerun setup to authorize a new B.
 
 Algod telemetry
 $($pointer[1]) [$mark] Nodely telemetry (anonymous when newly enabled)
@@ -920,6 +958,10 @@ function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
         Assert-That (!$entry.PSIsContainer -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected telemetry file type'
         $v=Read-JsonFile $file
         Assert-That ($v -is [PSCustomObject]) 'Invalid telemetry configuration'
+    } elseif ($Name -cne 'off') {
+        $inherited=$null
+        $null=Get-NodelyTelemetry $Directory ([ref]$inherited)
+        if ($inherited) { Add-Member -InputObject $v -NotePropertyName GUID -NotePropertyValue $inherited }
     }
     if ($Name -ceq 'off') {
         Add-Member -InputObject $v -NotePropertyName Enable -NotePropertyValue $false -Force
@@ -929,7 +971,7 @@ function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') {
         $v.PSObject.Properties.Remove('UserName'); $v.PSObject.Properties.Remove('Password')
     }
-    if (!$v.GUID) { Add-Member -InputObject $v -NotePropertyName GUID -NotePropertyValue ([guid]::NewGuid().ToString()) -Force }
+    if (!(Test-TelemetryGuid $v.GUID)) { Add-Member -InputObject $v -NotePropertyName GUID -NotePropertyValue ([guid]::NewGuid().ToString()) -Force }
     foreach ($pair in @{Enable=$true;URI='https://tel.4160.nodely.io';Name=$Name}.GetEnumerator()) {
         Add-Member -InputObject $v -NotePropertyName $pair.Key -NotePropertyValue $pair.Value -Force
     }

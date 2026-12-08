@@ -264,12 +264,7 @@ function Invoke-Update {
         $rules=Get-SourceRules $policy "windows-$arch-func" $item.version
         Confirm-OfficialRelease $state $rules $item
         $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
-        if ($item.signature -or $cfg.require_signature) {
-            Assert-That ($item.signature -and [IO.File]::Exists($cfg.release_keyring)) 'Signature and trusted keyring required'
-            $sig=Get-VerifiedFile $cache $item.signature.sha256 $item.signature.urls 1MB $rules.cdn
-            $status=& gpgv.exe --status-fd 1 --keyring $cfg.release_keyring $sig $archive
-            Assert-That ($LASTEXITCODE -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
-        }
+        Confirm-ArchiveSignature $item $archive $cache $rules $cfg
         if ($Action -eq 'apply') {
             $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $next=@($gate.windows | Where-Object { !$_.end -or $_.end -gt $now } | ForEach-Object {$_.start} | Sort-Object)[0]

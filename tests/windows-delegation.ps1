@@ -50,6 +50,7 @@ try {
     $Action='scheduler-preflight'
     $tip=Get-Decision
     function Read-Host([string]$Prompt) {
+        if ($Prompt -eq 'Choose 1, 2 or 3') { return '3' }
         if ($Prompt -like '*wallet address*') { return $delegateAddress }
         if ($Prompt -like 'Last round*') { return '900' }
         if ($Prompt -like '*Type yes*') { return 'yes' }

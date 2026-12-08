@@ -113,7 +113,10 @@ verify_bookings() {
         # Compare as integers, without multiplying a network-sized balance.
         local limit=$permit_weight
         ((limit>10000)) || limit=10000
-        ((total <= (supply/1000000)*limit+((supply%1000000)*limit)/1000000)) || continue
+        if ((total > (supply/1000000)*limit+((supply%1000000)*limit)/1000000)); then
+            printf 'Booking skipped: current stake exceeds the authorized share of %s millionths of online stake.\n' "$limit" >&2
+            continue
+        fi
         box_read "$reader" "$app" "74$digest" "$tmp/approval-box" || return 2
         release=$(cat "$tmp/approval-box"); [[ $release == "$(hex_b64 "$b")" && ${#release} -eq 128 ]] || continue
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$b" "$owner" "$expiry" "$permit_start" "$permit_end" "$encoded" "$total/$supply" >> "$tmp/gates"

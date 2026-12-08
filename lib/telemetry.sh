@@ -1,3 +1,4 @@
+telemetry_guid_pattern='\A(?!00000000-0000-0000-0000-000000000000\z)[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z'
 # Algod reads per-instance logging.config before its OS account's global file.
 telemetry_source() {
     local node_uid home_dir
@@ -20,8 +21,9 @@ telemetry_status() {
     esac
     if [[ ! -f $telemetry_file || -L $telemetry_file || ! -r $telemetry_file ]]; then echo 'unknown (unreadable configuration)'; return; fi
     local status
-    status=$(jq -ser 'select(length==1) | .[0] | select(type=="object" and (.Enable|type)=="boolean") |
+    status=$(jq -ser --arg guid_pattern "$telemetry_guid_pattern" 'select(length==1) | .[0] | select(type=="object" and (.Enable|type)=="boolean") |
         if .Enable==false then "disabled" elif (.URI//""|rtrimstr("/"))!="https://tel.4160.nodely.io" then "enabled with another provider"
+        elif (.GUID|type!="string" or (test($guid_pattern)|not)) then "Nodely configured with invalid GUID (enable telemetry to repair)"
         elif .Name=="anon" then "Nodely enabled (anonymous name)" elif (.Name//""|startswith("@")) then "Nodely enabled (public name)"
         else "Nodely enabled (custom or default name)" end' "$telemetry_file" 2>/dev/null) || status='unknown (invalid configuration)'
     printf '%s · %s configuration\n' "$status" "$telemetry_scope"
@@ -33,13 +35,15 @@ enable_telemetry() {
     id_at_start=$(directory_id "$data")
     layout
     [[ $pid == "$original_pid" && $(directory_id "$data") == "$id_at_start" ]] || die 'installation changed during setup'
-    local writer=()
+    local writer=() inherited=""
+    telemetry_source
+    if [[ $telemetry_scope == account ]]; then inherited=$telemetry_file; fi
     if [[ $uid != "$EUID" ]]; then
         [[ $EUID == 0 ]] || die 'run telemetry setup as the data owner'
         if [[ $os == Linux ]]; then writer=(runuser -u "$(id -nu "$uid")" --)
         else writer=(sudo -n -u "#$uid" --); fi
     fi
-    ${writer[@]+"${writer[@]}"} /bin/bash "$root/lib/write-telemetry.sh" "$data" "$telemetry_name" "$id_at_start"
+    ${writer[@]+"${writer[@]}"} /bin/bash "$root/lib/write-telemetry.sh" "$data" "$telemetry_name" "$id_at_start" "$inherited"
     report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
 }
 
@@ -107,10 +111,9 @@ post_upgrade_event() (
         case $code in layout|authorization|recovery|preparation|restart|apply) ;; *) return 1;; esac
     elif [[ $phase != Heartbeat ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
     [[ -n ${report_git_hash:-} && -n ${report_tag:-} ]] || return 1
-    body=$(jq -cse --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '
+    body=$(jq -cse --arg guid_pattern "$telemetry_guid_pattern" --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '
         select(length==1) | .[0] | select(.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")
-        | .GUID | select(type=="string" and length==36 and test("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-                         and .!="00000000-0000-0000-0000-000000000000")
+        | .GUID | select(type=="string" and test($guid_pattern))
         | {uuid:.,phase:$p,tag:$tag,git_hash:$hash}
           + (if $t=="" then {} else {target:$t} end)
           + (if $c=="" then {} else {code:$c} end)' "$report_settings") || return 1

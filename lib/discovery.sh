@@ -48,14 +48,15 @@ node_config_files() {
 # matching registration. An unreadable or moving snapshot must not break ties.
 node_accounts() (
     set -e
-    local pid=$1 data=$2 endpoint port net tokenfile src uid round acct attempt active match registration
+    local pid=$1 data=$2 endpoint host port net tokenfile src uid round acct attempt active match registration
     [[ -f $data/algod.pid && $(cat "$data/algod.pid") == "$pid" ]] || die 'PID mismatch'
     check_data_process "$pid"
     [[ -f $data/algod.net ]] || die 'no socket information'
     net=$(cat "$data/algod.net"); port=${net##*:}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die 'invalid port'
-    verify_api_listener "$pid" "$port"
-    if [[ $net == '[::1]:'* || $net == '[::]:'* ]]; then endpoint="http://[::1]:$port"; else endpoint="http://127.0.0.1:$port"; fi
+    if [[ $net == '[::1]:'* || $net == '[::]:'* ]]; then host='[::1]'; else host=127.0.0.1; fi
+    verify_api_listener "$pid" "$port" "$host"
+    endpoint="http://$host:$port"
     src=$data/algod.admin.token; tokenfile=$tmp/chooser-token
     [[ -f $src && ! -L $src ]] || die 'no per-instance admin token'
     uid=$(ps -p "$pid" -o uid= | tr -d ' ')

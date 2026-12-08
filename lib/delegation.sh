@@ -229,17 +229,57 @@ discover_delegation_scope() {
     fi
     { printf NodeUp/v1; unhex "$(word_hex "$app")$mapping"; } | delegation_digest
 }
+draw_delegation_qr() {
+    awk 'NR%2 {top=$0; next} {draw($0);top=""} END {if(top!="")draw("")}
+        function draw(bottom, i,line,a,b) {
+            for(i=1;i<=length(top);i++){a=substr(top,i,1)=="1";b=substr(bottom,i,1)=="1";line=line (a?(b?"█":"▀"):(b?"▄":" "))}
+            printf "\033[30;107m%s\033[0m\n",line
+        }'
+}
+select_delegation_address() (
+    set +x
+    local choice response address phrase output screen prefix line
+    printf '%s\n' 'Choose the wallet that will approve upgrades (B)' \
+        '1. New post-quantum Falcon-1024 address' '2. New classic Ed25519 address' '3. Existing account address' >&2
+    printf 'Choose 1, 2 or 3: ' >&2
+    IFS= read -r choice || die 'enrollment cancelled'
+    case $choice in
+        3) printf 'Enter the address of the wallet that will approve upgrades (B): ' >&2
+           IFS= read -r address || die 'enrollment cancelled';;
+        1|2)
+            [[ -t 0 && -t 2 ]] || die 'key generation requires a private interactive terminal'
+            [[ -x $bin/algokey ]] || die 'the selected installation needs algokey to generate an account'
+            if ((EUID==0)); then trusted_path "$bin/algokey"; fi
+            if [[ $choice == 1 ]]; then
+                screen='Import Quantum account'; prefix='Address: '
+                output=$("$bin/algokey" pq generate --scheme f1 --keyfile /dev/null 2>/dev/null) || die 'Falcon-1024 generation requires algokey with pq support'
+            else
+                screen='Recover an account > Algo25 (25 words)'; prefix='Public key: '
+                output=$("$bin/algokey" generate 2>/dev/null) || die 'Ed25519 generation failed'
+            fi
+            while IFS= read -r line; do
+                case $line in 'Private key mnemonic: '*) phrase=${line#Private key mnemonic: };; "$prefix"*) address=${line#"$prefix"};; esac
+            done < <(printf '%s\n' "$output")
+            unset output line
+            [[ ${phrase:-} =~ ^[a-z]{1,8}([[:space:]][a-z]{1,8}){24}$ ]] && delegation_key "${address:-}" >/dev/null || die 'invalid algokey output'
+            printf 'Private recovery phrase for B. Anyone with these words or this QR can sign as B.\n%s\n' "$phrase" >&2
+            printf 'In Pera choose %s, then Scan QR Code on the passphrase screen.\n' "$screen" >&2
+            printf '%s\n' "$phrase" | LC_ALL=C awk -v recovery=1 -f "$root/lib/payment-qr.awk" | draw_delegation_qr >&2 || die 'could not render recovery QR'
+            unset phrase
+            printf 'Delegate (B) %s\nSave the words and enter the address shown in Pera to confirm the backup: ' "$address" >&2
+            IFS= read -r response && [[ $response == "$address" ]] || die 'imported address does not match B; enrollment cancelled';;
+        *) die 'choose 1, 2 or 3';;
+    esac
+    delegation_key "$address" >/dev/null || die 'invalid delegate address or checksum'
+    printf '%s\n' "$address"
+)
 show_delegation_qr() {
     local file=$1 d amount owner settle_by
     IFS=$'\t' read -r owner d amount settle_by < <(jq -er '[.owner,.escrow,.amount,(.settle_by//.expiry)]|@tsv' "$file")
     printf '\nRequired Pera sender and refund address (A)\n%s\n' "$owner" >&2
     printf 'Last settlement round: %s. First refund round: %s.\n' "$settle_by" "$((settle_by+1))" >&2
     printf 'perawallet://%s?amount=%s\n' "$d" "$amount" | LC_ALL=C awk -f "$root/lib/payment-qr.awk" |
-        awk 'NR%2 {top=$0; next} {draw($0);top=""} END {if(top!="")draw("")}
-        function draw(bottom, i,line,a,b) {
-            for(i=1;i<=length(top);i++){a=substr(top,i,1)=="1";b=substr(bottom,i,1)=="1";line=line (a?(b?"█":"▀"):(b?"▄":" "))}
-            printf "\033[30;107m%s\033[0m\n",line
-        }' >&2
+        draw_delegation_qr >&2
     printf 'Destination (D)  %s\nAmount           %s microAlgos\nSelect A in Pera and leave the note empty.\n' "$d" "$amount" >&2
 }
 # Locate the confirmed PAY in algod's ordered block payset. Pending transaction
@@ -328,17 +368,52 @@ enroll_delegation() {
     api /v2/transactions/params "$work/params.json"
     minfee=$(jq -er --arg g "$genesis" 'select(."genesis-hash"==$g)|."min-fee"|select(.>0 and .<=1000000 and floor==.)' "$work/params.json") || die 'unexpected network or fee'
     round_start=$round
-    IFS= read -r owner < "$work/subjects"
-    owner_key=$(delegation_key "$owner") || die 'invalid grant owner'
-    metadata="$config.delegation-$(unhex "$scope$owner_key" | delegation_digest).json"
-    if [[ -e $metadata ]]; then
-        if ((EUID==0)); then trusted_path "$metadata"; fi
+    local anchor='' pending='' unfinished='' stale=false requests=() states=() idx=0 status backup
+    while IFS= read -r owner; do
+        owner_key=$(delegation_key "$owner") || die 'invalid grant owner'
+        workfile="$config.delegation-$(unhex "$scope$owner_key" | delegation_digest).json"
+        requests+=("$workfile"); status=new
+        if [[ -e $workfile || -L $workfile ]]; then
+            [[ -f $workfile && ! -L $workfile ]] || die 'invalid saved request file'
+            if ((EUID==0)); then trusted_path "$workfile"; fi
+            jq -e --arg owner "$owner" --arg s "$scope" --arg g "$genesis" --argjson app "$registry" \
+                '.kind==0 and .owner==$owner and .scope==$s and .genesis==$g and .registry==$app' "$workfile" >/dev/null || die 'saved request does not match this owner and scope'
+            d=$(compile_delegation "$work" "$workfile") || die 'invalid saved request'
+            [[ $d == "$(jq -er .escrow "$workfile")" ]] || die 'could not reproduce saved escrow'
+            existing=$(delegation_box "$registry" "$(delegation_key "$d")" "$work/record") || die 'could not read saved grant status'
+            expiry=$(jq -er .expiry "$workfile")
+            if [[ -n $existing ]]; then
+                [[ ${#existing} == 210 && ${existing:208:2} =~ ^0[01]$ ]] || die 'invalid saved grant record'
+                if [[ ${existing:208:2} == 00 ]] || ((round_start>expiry)); then status=ended
+                else
+                    status=live; anchor=${anchor:-$workfile}
+                    if ! jq -e --arg id "$(delegation_key "$d")" '(.delegation_grants//[])|index($id)!=null' "$config" >/dev/null; then unfinished=${unfinished:-$workfile}; fi
+                fi
+            elif ((round_start >= $(jq -er '.settle_by//.expiry' "$workfile"))); then
+                api "/v2/accounts/$d?exclude=all" "$work/escrow-account"
+                jq -e --arg d "$d" '.address==$d and .amount==0' "$work/escrow-account" >/dev/null || die "settlement ended; refund the funded escrow using $workfile before starting a new request"
+                status=ended
+            else status=pending; pending=${pending:-$workfile}; fi
+            if [[ $status == ended ]]; then stale=true; fi
+        fi
+        states+=("$status")
+    done < "$work/subjects"
+    metadata=${pending:-$unfinished}
+    if [[ -z $metadata && $stale == false ]]; then metadata=$anchor; fi
+    printf '%s\n' "If B's keys are lost, each owner (A) can revoke its grant using the saved public request and authorize a new B. Only A needs to sign." >&2
+    if [[ -n $metadata ]]; then
         delegate=$(jq -er .delegate "$metadata"); expiry=$(jq -er .expiry "$metadata")
+        # Resolve all pending terms before asking any owner for another payment.
+        for ((idx=0;idx<${#requests[@]};idx++)); do
+            if [[ ${states[idx]} == pending ]]; then
+                jq -e --arg d "$delegate" --argjson e "$expiry" '.delegate==$d and .expiry==$e' "${requests[idx]}" >/dev/null ||
+                    die "pending request has different delegate or expiry: ${requests[idx]}"
+            fi
+        done
+        idx=0
         printf 'Resuming the saved public request %s\n' "$metadata" >&2
     else
-        printf 'Enter the address of the wallet that will approve upgrades (B): ' >&2
-        IFS= read -r delegate || die 'enrollment cancelled'
-        delegation_key "$delegate" >/dev/null || die 'invalid delegate address or checksum'
+        delegate=$(select_delegation_address) || die 'delegate selection cancelled'
         printf 'Enter the last round of delegated authority (current round %s): ' "$round_start" >&2
         IFS= read -r expiry || die 'enrollment cancelled'
     fi
@@ -350,8 +425,16 @@ enroll_delegation() {
     IFS= read -r response && [[ $response == yes ]] || die 'enrollment cancelled'
     while IFS= read -r owner; do
         owner_key=$(delegation_key "$owner") || die 'invalid owner address'
-        workfile="$config.delegation-$(unhex "$scope$owner_key" | delegation_digest).json"
-        if ((EUID==0)) && [[ -e $workfile ]]; then trusted_path "$workfile"; fi
+        workfile=${requests[idx]}; status=${states[idx]}; idx=$((idx+1))
+        if [[ $status == ended ]] || { [[ $status == live ]] && ! jq -e --arg d "$delegate" --argjson e "$expiry" '.delegate==$d and .expiry==$e' "$workfile" >/dev/null; }; then
+            backup="$workfile.$(jq -er .escrow "$workfile").saved"
+            if [[ -e $backup || -L $backup ]]; then
+                [[ ! -L $backup && $backup -ef $workfile ]] || die "saved request archive already exists: $backup"
+            else ln "$workfile" "$backup" || die 'could not preserve old grant request'; fi
+            rm -- "$workfile"
+            printf 'Previous request preserved at %s\n' "$backup" >&2
+            if [[ $status == live ]]; then printf 'This previous grant stays valid until expiry or owner revocation.\n' >&2; fi
+        fi
         d=$(prepare_delegation "$work" "$workfile" "$owner" "$delegate" "$registry" "$expiry" "$scope" 0 "$genesis" "$round_start" "$minfee") || die "cannot prepare or resume request: $workfile"
         existing=$(delegation_box "$registry" "$(delegation_key "$d")" "$work/record") || die 'could not read delegation escrow status'
         if [[ -z $existing ]]; then

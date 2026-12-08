@@ -50,6 +50,18 @@ try {
         $logging.GUID=$invalid; Write-AtomicJson $settings $logging
         if (Send-UpgradeEvent Heartbeat) { throw 'Invalid telemetry UUID accepted' }
     }
+    foreach ($invalid in $null,'broken',123,'00000000-0000-0000-0000-000000000000') {
+        $logging.GUID=$invalid
+        if ($null -eq $invalid) { $logging.Remove('GUID') }
+        Write-AtomicJson $settings $logging
+        if ((Get-NodelyTelemetry $state) -notlike '*invalid GUID*') { throw 'Missing invalid GUID diagnosis' }
+        Set-NodelyTelemetry $state anon
+        $repaired=(Read-JsonFile $settings).GUID
+        Set-NodelyTelemetry $state anon
+        if ((Read-JsonFile $settings).GUID -cne $repaired -or !(Send-UpgradeEvent Heartbeat) -or
+            ($seen[$seen.Count-1]|ConvertFrom-Json).uuid -cne $repaired) { throw 'Repair did not produce a stable heartbeat identity' }
+    }
+    $seen.Clear()
     $logging.GUID=$uuid; Write-AtomicJson $settings $logging
     $reportTarget=''
     $marker=Join-Path $state 'last-reported-heartbeat'

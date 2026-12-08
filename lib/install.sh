@@ -110,8 +110,9 @@ check_installation_scope() {
     awk '$2 !~ /^Z/ && $0 ~ /(^|[[:space:]\/])algod$/ {print $1}' "$tmp/processes" > "$tmp/algod-pids"
     while IFS= read -r other; do
         [[ $other != "$allowed_pid" ]] || continue
-        [[ -n ${inventory:-} ]] || die "another algod is running; supply a complete installation inventory"
         live=$(process_path "$other") || die "cannot identify neighboring algod PID $other"
+        if [[ $os == Linux && ${live##*/} != algod && $live != *' (deleted)' && ! $live -ef $bin/algod ]]; then continue; fi
+        [[ -n ${inventory:-} ]] || die "another algod is running; supply a complete installation inventory"
         found=false
         for ((i=0;i<count;i++)); do
             if [[ $live -ef ${bins[i]}/algod && -r ${dirs[i]}/algod.pid && $(cat "${dirs[i]}/algod.pid") == "$other" ]]; then
@@ -309,6 +310,9 @@ fetch() {
     done < "$tmp/mirrors"
     die "all mirrors failed verification or download"
 }
+verify_release_signature() {
+    if [[ $adapter =~ ^(rpm|deb)$ || -n ${ring:-} ]] || jq -e '.require_signature==true' "$config" >/dev/null; then verify_sig; fi
+}
 verify_sig() {
     local sig
     sig=$(jq -er '.signature.sha256' "$tmp/item") || die "release signature required"
@@ -420,7 +424,7 @@ check_rpm_transaction() {
     rpm -U --test --nosignature "$pkg"
 }
 prepare() {
-    if [[ $adapter =~ ^(rpm|deb)$ ]] || jq -e '.signature!=null' "$tmp/item" >/dev/null || jq -e '.require_signature==true' "$config" >/dev/null; then verify_sig; fi
+    verify_release_signature
     case "$adapter" in
       func|archive|brew)
         stage_archive
@@ -472,17 +476,31 @@ install_prepared() {
 }
 
 verify_api_listener() {
-    local pid=$1 port=$2 inodes listeners fd
+    local pid=$1 port=$2 host=$3 inodes listeners fd
+    [[ $host == 127.0.0.1 || $host == '[::1]' ]] || die 'expected a loopback API address'
     if [[ $os == Linux ]]; then
         local tables=(/proc/net/tcp); [[ ! -e /proc/net/tcp6 ]] || tables+=(/proc/net/tcp6)
-        inodes=$(awk -v port="$(printf '%04X' "$port")" '$4=="0A" && substr($2,length($2)-3)==port {print $10}' "${tables[@]}")
+        inodes=$(awk -v port="$(printf '%04X' "$port")" -v host="$host" '
+            $4=="0A" && substr($2,length($2)-3)==port {
+                ip=substr($2,1,length($2)-5)
+                if ((host=="127.0.0.1" && (ip=="0100007F" || ip=="0000000000000000FFFF00000100007F")) ||
+                    (host=="[::1]" && ip=="00000000000000000000000001000000")) exact=exact " " $10
+                else if (ip=="00000000000000000000000000000000" || (host=="127.0.0.1" && ip=="00000000")) wildcard=wildcard " " $10
+            }
+            END {print (exact?exact:wildcard)}' "${tables[@]}") || die "cannot enumerate listening sockets"
         [[ -n $inodes ]] || die "no listening socket"
-        # Read all descriptor links in one process. A disappearing non-listening FD is harmless.
         listeners=$(readlink /proc/"$pid"/fd/* || :)
         for fd in $inodes; do grep -Fxq "socket:[$fd]" <<< "$listeners" || die "API port ownership mismatch"; done
     else
-        # Apple's lsof emits descriptor records even when only PID fields are requested.
-        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fp | awk '/^p[0-9]+$/' | sort -u)
-        [[ $listeners == "p$pid" ]] || die "API port ownership mismatch"
+        listeners=$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fptn | awk -v host="$host" -v port="$port" '
+            /^p/ {pid=substr($0,2)}
+            /^t/ {family=substr($0,2)}
+            /^n/ {
+                ip=substr($0,2); sub(":" port "$","",ip)
+                if (ip==host || (host=="127.0.0.1" && ip=="[::ffff:127.0.0.1]")) exact[pid]=1
+                else if ((ip=="*" && (family=="IPv6" || host=="127.0.0.1")) || ip=="[::]" || (ip=="0.0.0.0" && host=="127.0.0.1")) wildcard[pid]=1
+            }
+            END {for(p in exact) {print p; found=1}; if(!found) for(p in wildcard) print p}') || die "cannot enumerate listening sockets"
+        [[ $listeners == "$pid" ]] || die "API port ownership mismatch"
     fi
 }

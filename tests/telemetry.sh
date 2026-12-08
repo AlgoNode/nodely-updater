@@ -17,6 +17,11 @@ if bash "$root/lib/write-telemetry.sh" "$data" anon "$(directory_id "$data")"; t
 jq -e '.Name=="@MyNode"' "$t/neighbor" >/dev/null
 echo 'PASS anonymous and public telemetry, GUID and config preservation, unrelated endpoint credentials removed, linked sibling refused'
 
+# Enabling a per-instance override retains the daemon account's effective GUID.
+mkdir "$t/fresh"
+bash "$root/lib/write-telemetry.sh" "$t/fresh" anon "$(directory_id "$t/fresh")" "$t/neighbor"
+jq -e '.GUID=="a5b382aa-f797-42bB-bc8a-000000000123"' "$t/fresh/logging.config" >/dev/null
+
 # Capture the real curl interface without sending fixture credentials off the host.
 source "$root/updater.sh"
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
@@ -88,6 +93,18 @@ echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal 
         jq -n --argjson id "$invalid" '{Enable:true,URI:"https://tel.4160.nodely.io",GUID:$id}' > "$data/logging.config"
         poll; count 0; [[ ! -e $marker ]]
     done
+    response=202
+    for invalid in null '"invalid"' '123' '"00000000-0000-0000-0000-000000000000"'; do
+        jq -n --argjson id "$invalid" '{Enable:true,URI:"https://tel.4160.nodely.io"} + (if $id==null then {} else {GUID:$id} end)' > "$data/logging.config"
+        grep -Fq 'invalid GUID' <<< "$(telemetry_status)"
+        bash "$root/lib/write-telemetry.sh" "$data" anon "$(directory_id "$data")"
+        repaired=$(jq -er .GUID "$data/logging.config")
+        bash "$root/lib/write-telemetry.sh" "$data" anon "$(directory_id "$data")"
+        [[ $(jq -er .GUID "$data/logging.config") == "$repaired" && $(telemetry_status) == 'Nodely enabled ('* ]]
+        report_settings=$data/logging.config; post_upgrade_event Heartbeat
+        grep '^{' "$t/args" | tail -n 1 | jq -e --arg uuid "$repaired" '.phase=="Heartbeat" and .uuid==$uuid' >/dev/null
+    done
+    : > "$t/args"
     echo '{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"c8af7576-f54a-4177-91e3-dc5b89081751"}' > "$data/logging.config"
     response=429; poll; count 1; [[ ! -e $marker ]]
     response=202; poll; count 2; [[ $(cat "$marker") == "$clock" ]]

@@ -1,5 +1,5 @@
 # Run Windows PowerShell against the same immutable ledger snapshots as Bash.
-param([Parameter(Mandatory)][string]$Snapshots)
+param([Parameter(Mandatory)][string]$Snapshots,[switch]$StakeDrift)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot '../lib/windows.ps1')
 $pins=Read-JsonFile (Join-Path $PSScriptRoot '../lib/contract-pins.json')
@@ -10,7 +10,8 @@ function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint)
     $json=[IO.File]::ReadAllText($path)
     return ,(ConvertFrom-Json ('{"data":'+$json+'}')).data
 }
-foreach ($phase in 'booked','revoked') {
+$phases=if ($StakeDrift) { 'drift-booked','drift-at','drift-over' } else { 'booked','revoked' }
+foreach ($phase in $phases) {
     $fixture=Join-Path $Snapshots $phase
     $cfg=Read-JsonFile (Join-Path $fixture 'config.json')
     foreach ($Action in 'check','scheduler-preflight') {
@@ -19,8 +20,11 @@ foreach ($phase in 'booked','revoked') {
             $keys=Get-AlgodJson '/v2/participation'
             $snapshot=Get-GateSnapshot $tip $pins $keys $public
             Assert-That ($null -ne $snapshot) 'Unstable capture'
-            Assert-That ([bool]$tip.target -eq ($phase -eq 'booked')) "Unexpected $phase authorization"
-            Assert-That ([bool]$tip.enrolled.Count -eq ($phase -eq 'booked')) "Unexpected $phase enrollment"
+            Assert-That ([bool]$tip.target -eq ($phase -notin 'revoked','drift-over')) "Unexpected $phase authorization"
+            Assert-That ([bool]$tip.enrolled.Count -eq ($phase -ne 'revoked')) "Unexpected $phase enrollment"
+            if ($StakeDrift -and $phase -ne 'drift-booked') {
+                Assert-That ((Test-BookingWindow $tip $tip.time) -eq ($phase -eq 'drift-at')) "Unexpected activation at $phase"
+            }
             Write-Output "PASS $phase $Action public=$([bool]$public)"
         }
     }

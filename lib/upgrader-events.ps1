@@ -38,8 +38,7 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         Test-PrivateDirectory $path
         $nodeGuid=$null
         if ((Get-NodelyTelemetry $cfg.data_dir ([ref]$nodeGuid)) -notlike 'Nodely enabled (*') { return $false }
-        if ($nodeGuid -isnot [string] -or $nodeGuid -cnotmatch '\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -or
-            $nodeGuid -eq '00000000-0000-0000-0000-000000000000') { return $false }
+        if (!(Test-TelemetryGuid $nodeGuid)) { return $false }
         $token=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
         if ($token -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
         if (!$reportBuild) { return $false }
