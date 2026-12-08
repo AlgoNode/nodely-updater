@@ -481,3 +481,5 @@ public class RangeFixture : HttpMessageHandler {
     }
     'PowerShell logic checks passed'
 } finally { Remove-Item -Recurse -Force -LiteralPath $tmp }
+# The expected native refusal cases set LASTEXITCODE on Windows PowerShell.
+exit 0

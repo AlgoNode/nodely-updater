@@ -5,7 +5,7 @@ export LC_ALL=C
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=lib/terminal.sh
 source "$root/lib/terminal.sh"
-use_terminal
+use_terminal release
 die() { terminal_error "$@"; }
 terminal_line '🔎' 'NodeUp · prepare release manifest'
 sha() { openssl dgst -sha256 -binary | od -An -v -tx1 | tr -d ' \n'; }

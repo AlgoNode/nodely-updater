@@ -217,7 +217,7 @@ NodeUp binds its configured data directory to a live PID, its open data lock, ex
 
 ### Upgrader events at the telemetry proxy
 
-A local test of tproxy revision `6e1bfa5` passed synthetic `/Upgrader/Intent`, `/Upgrader/Started`, `/Upgrader/Succeeded` and `/Upgrader/Failed` events through the same parser used for algod. All four produced the existing `telemetry.4160.all` record with the event name preserved. HTTP POST with JSON is technically sufficient. The current ingress checks HTTP Basic authentication and a mainnet path. Shared client credentials cannot establish which process originated an event.
+The mainnet updater endpoint authenticates each installation with a scoped bearer token and returns HTTP 202 when it accepts an event. The proxy emits the `telemetry.4160.upgrader` record. Its `uuid` field identifies the associated node in algod telemetry.
 
 NodeUp supports opt-in mainnet reporting at `https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader`. Obtain a separate updater token provisioned on the telemetry edges. Store its 64 lowercase hex characters in `state_dir/updater-events.token`. On Unix the updater account must own the file with mode 0400 or 0600. On Windows restrict the file ACL to the updater account, SYSTEM and Administrators. Remove the file to opt out. The selected node must also have effective Nodely telemetry enabled.
 

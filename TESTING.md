@@ -28,7 +28,7 @@ Run `TEST_LONG_REFUND=1 bash tests/delegation-registry.sh` to fund an enrollment
 | Windows 11, PowerShell 5.1 | A replaced NTFS directory and a lingering process in the binary directory each prevented restoration. A real Windows Docker CLI targeting an unavailable local engine reproduced the original terminating error and passed with the fix. |
 | Scheduler refresh and removal | A real systemd timer with an isolated unit name retained an operator edit when adopting a legacy service. The new timeout was 11,100 seconds. Removal exported the edited service. On Windows, Task Scheduler retained the native task's trigger and priority and exported both WSL task definitions on removal. The WSL task test used a disposable distribution name and exercised scheduling only. |
 
-The launchd dictionary merge passed local tests for custom values, deletions and conflicting program arguments. Running the new registrar lifecycle on macOS remains pending. The `macos-15` workflow runs it on a disposable host.
+On the hosted macOS 15 runner, the registrar installed a launch daemon without arguments. Refresh preserved the operator's `Nice` setting and applied the new log path. Uninstall removed the job and saved the customized plist. [macOS acceptance run](https://github.com/AlgoNode/nodely-updater/actions/runs/47999055582/job/147249423748)
 
 ## Local checks
 

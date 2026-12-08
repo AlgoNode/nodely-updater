@@ -130,7 +130,7 @@ report_line() {
     if [[ $terminal == true ]]; then terminal_line "$1" "$2"; else log "$2"; fi
 }
 # Called by the ERR trap.
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329
 command_failed() {
     if [[ $terminal == true ]]; then terminal_line '🛑' "Command failed at $1:$2"
     else echo "$(stamp) Command failed at $1:$2" >&2; fi

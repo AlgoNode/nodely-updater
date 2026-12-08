@@ -14,7 +14,7 @@ source "$root/updater.sh"
 os=Darwin
 # shellcheck source=lib/terminal.sh
 source "$root/lib/terminal.sh"
-use_terminal
+use_terminal register
 # shellcheck disable=SC2034 # consumed by require_tools
 offer_packages=true
 die() { terminal_error "$@"; }
