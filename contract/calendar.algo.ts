@@ -34,7 +34,7 @@ export function stakeUnits(amount: uint64, supply: uint64): uint64 {
 
 // Returns the UTC start of a five-minute window. requested is an aligned UNIX
 // timestamp, or zero for first available. An explicit request never silently moves.
-export function allocate(weight: uint64, requested: uint64): readonly [uint64, uint64] {
+export function allocate(weight: uint64, requested: uint64, growthReserveBps: uint64): readonly [uint64, uint64] {
   assert(weight > 0 && weight <= 100000, 'node exceeds hourly capacity')
   const now = Global.latestTimestamp
   const first: uint64 = now / 300 + 1
@@ -54,8 +54,8 @@ export function allocate(weight: uint64, requested: uint64): readonly [uint64, u
     if (live) total = op.extractUint64(table, offset + 8)
     if (total + weight <= 100000) {
       // Rewards may accrue between the agreement balance round and activation.
-      // Charge up to 0.1% additional relative weight against actual free capacity.
-      const withGrowth: uint64 = weight + (weight + 999) / 1000
+      // Round the relative reserve up to a millionth, then cap it at free capacity.
+      const withGrowth: uint64 = weight + (weight * growthReserveBps + 9999) / 10000
       const available: uint64 = 100000 - total
       const charge: uint64 = withGrowth < available ? withGrowth : available
       // Minimize overlap with starts in the neighboring 45 minutes on either

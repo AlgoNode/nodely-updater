@@ -17,7 +17,7 @@ goal app method --create --from "$CREATOR" --method 'create(address[],address,ui
   --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
   --arg "$DELEGATION_REGISTRY" --foreign-app "$DELEGATION_REGISTRY" \
   --approval-prog contract/approval.teal --clear-prog contract/clear.teal \
-  --extra-pages 2 --global-ints 9 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
+  --extra-pages 2 --global-ints 10 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
 ```
 
 Record and distribute the confirmed application ID, creator and genesis hash. Fund the application account before the first approval. There are 64 release entries shared across platforms, independent of roster size. At a box minimum balance of 2,500 + 400 microAlgos per key and value byte, each release box needs 41,300 microAlgos. The 3,200-byte calendar costs 1,285,700 microAlgos when first used. Allow additional balance for outstanding per-node receipts and the application account minimum. The fee above is a private-ledger-tested budget at a 1,000 microAlgo base fee. Simulate for the deployed network and signing scheme, especially for creation and roster changes. [Algorand TypeScript source](contract/updater.algo.ts) · [ARC-56 interface](contract/Updater.arc56.json)
@@ -39,6 +39,7 @@ Each admin signs an independent call for the same method, sequence and arguments
 | Approve or withdraw an exact release | Current admin majority | `approveRelease(uint64,byte[32],byte[32])void`, `removeRelease(uint64,byte[32])void` |
 | Replace seats or change their number atomically | Current admin majority | `replaceAdmins(uint64,address[])void` |
 | Set ordinary limit, total hourly limit and exclusive small-validator threshold | Current admin majority | `setSmallPolicy(uint64,uint64,uint64,uint64)void` |
+| Set the relative growth reserve for stake-weighted bookings | Current admin majority | `setGrowthReserve(uint64,uint64)void` |
 | Rotate the guardian | Current admin majority | `rotateGuardian(uint64,address)void` |
 | Immediately pause installations | Guardian or any single current admin | `pause()void` |
 | Resume installations | Current admin majority | `resume(uint64)void` |
@@ -126,7 +127,9 @@ Small-validator limits count bookings across all releases and both native and R�
 
 Each admin voting to change the policy signs `setSmallPolicy(sequence, ordinary, maximum, threshold)` with the same arguments. Defaults are 15, 20 and 10,000 millionths. The ordinary grid supports 1–60 distinct minutes per hour. The combined maximum must be at least the ordinary limit. The strict threshold ranges from 1 to 100,000 millionths. At equality the stake-weighted calendar applies. Changes affect subsequent bookings. Existing starts and their signed activation bounds survive. Lowering a quota leaves previously allocated starts counted. The 24-hour horizon is fixed.
 
-The stake-weighted calendar can reserve at most 100,000 millionths per hour across all releases. For booked nodes the contract also charges up to 0.1% of the measured share as room for rewards and balance growth, limited to the remaining capacity of that hour. A 6% node normally reserves 6.006%. Within that hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels.
+The stake-weighted calendar can reserve at most 100,000 millionths per hour across all releases. The default growth reserve is 5% of the measured share, rounded up to a millionth of online stake. A 6% validator normally reserves 6.30%. If its hour has only 6.10% free, it books that hour for 6.10%. A validator must fit at its measured share before any reserve is added. A current admin majority can set the reserve for future bookings by voting on `setGrowthReserve(sequence, basisPoints)`, where 500 means 5% and the supported range is 0–10,000 (0–100%). Governance changes apply to new and replaced bookings. Existing permits retain their recorded charge.
+
+Within the booked hour the contract selects the five-minute start with the least nearby booked stake, weighting the closest starts most heavily and including neighboring hours. Ties take the earliest start. The client checks local participation, live stake and the release again before shutdown. A change that puts the node above its reserved share requires fresh consent. An unopened reservation can be cancelled or replaced. Once its window opens, the hour retains its charge even if the owner cancels.
 
 The two calendars limit the number of small starts and the reserved stake of larger starts independently. Upgrades can run past their booked hour, and unrelated downtime also affects the stake offline at any moment. The contract has no completion signal from the updater.
 

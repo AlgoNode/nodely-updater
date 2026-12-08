@@ -26,7 +26,7 @@ reti_grant=$(private_grant "$tiny" "$delegate" "$reti_scope")
 reti "$delegate" 1
 raw=$(api "/v2/applications/$app/box?name=b64:$(printf '%s' "$rkey" | jq -sRr @uri)" | jq -er .value)
 read -r rstart rend rweight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[144:168]))' "$raw")
-((rweight>20000 && rweight<=20022 && rend==rstart+300))
+((rweight>=21000 && rweight<=21002 && rend==rstart+300))
 genesis=$(api /versions | jq -er .genesis_hash_b64)
 "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/reti-updater" \
    --creator "$tiny" --app-id "$app" --genesis-hash "$genesis" --reti-validator 1 --reti-node 1 --mirror https://fixture.invalid > "$lab/reti.json"

@@ -11,11 +11,12 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 9, localBytes: 0, localUints: 0 } })
+@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 10, localBytes: 0, localUints: 0 } })
 export class Updater extends Contract {
   ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
   priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
   smallThreshold = GlobalState<uint64>({ key: 'threshold' })
+  growthReserveBps = GlobalState<uint64>({ key: 'growthBps' })
   seats = GlobalState<uint64>({ key: 'seats' })
   guardian = GlobalState<bytes>({ key: 'guardian' })
   sequence = GlobalState<uint64>({ key: 'sequence' })
@@ -33,7 +34,7 @@ export class Updater extends Contract {
     const n = Txn.numAppArgs
     if (n > 0) {
       const selector = Txn.applicationArgs(0)
-      let expected: uint64 = 3 // create, removeRelease, replaceAdmins, rotateGuardian
+      let expected: uint64 = 3 // removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve
       if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
       else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
@@ -51,7 +52,7 @@ export class Updater extends Contract {
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 9 &&
+    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 10 &&
       Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
@@ -68,6 +69,7 @@ export class Updater extends Contract {
     this.ordinaryLimit.value = 15
     this.priorityLimit.value = 20
     this.smallThreshold.value = 10000
+    this.growthReserveBps.value = 500
     this.seats.value = 0
     this.sequence.value = 1
     this.cycle.value = 0
@@ -134,6 +136,15 @@ export class Updater extends Contract {
       this.priorityLimit.value = maximum
       this.smallThreshold.value = threshold
       emit('SmallPolicyChanged', sequence, ordinary, maximum, threshold)
+    }
+  }
+
+  @abimethod()
+  setGrowthReserve(sequence: uint64, basisPoints: uint64): void {
+    assert(basisPoints <= 10000, 'invalid growth reserve')
+    if (this.majority(sequence, op.itob(basisPoints))) {
+      this.growthReserveBps.value = basisPoints
+      emit('GrowthReserveChanged', sequence, basisPoints)
     }
   }
 
@@ -285,7 +296,7 @@ export class Updater extends Contract {
       end = start + 300 < hourEnd ? start + 300 : hourEnd
     } else {
       assert(requested !== 1, 'priority requires a small validator')
-      const reservation = allocate(weight, requested)
+      const reservation = allocate(weight, requested, this.growthReserveBps.value)
       start = reservation[0]
       weight = reservation[1]
       end = start + 300

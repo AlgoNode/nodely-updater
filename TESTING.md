@@ -36,6 +36,8 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 
 Run `TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh` with Algorand 5.1.1 tools and PowerShell on PATH. The fixture reserves a five-minute window for a 6% validator and captures a block one second before its start. With the host clock three seconds inside the window, both clients wait and read the next private-ledger snapshot. They authorize the original booking when the block reaches the start and refuse a booking that expired or whose grant the owner revoked during the wait.
 
+Run `TEST_STAKE_DRIFT=1 bash tests/delegation-registry.sh` to hold the validator balance fixed and vary online stake. Both clients must accept the permit at its recorded charge and skip it when online supply drops one microAlgo below the boundary. The companion `bash tests/bookings.sh` checks the default 5% reserve, partial reservations up to the 10% hourly cap, and majority changes that apply to future bookings.
+
 The configure fixture also runs the CLI in a pseudo-terminal. It checks the missing-`jq` refusal, the sequence of preflight messages, JSON and selected-path output, and plain scheduler logs. A dry apply must preserve the fixture PID and leave its state directory absent. On Windows, `tests/windows-logic.ps1` runs native PowerShell with `apply -Dry` against a profile with no daemon PID and verifies that the refusal creates no updater state.
 
 ```sh

@@ -78,7 +78,8 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
-pins = {"v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",
+pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
+        "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",
         "v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4"}
 fixtures = {}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):

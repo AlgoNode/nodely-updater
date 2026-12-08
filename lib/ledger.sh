@@ -101,9 +101,13 @@ read_gates() {
         encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
         printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
         code=$(hash_file "$tmp/program")
-        if [[ $field == approval-program && $code == "$(jq -er '."approval-program"' "$root/lib/contract-pins.json")" ]]; then count_calendar=true; fi
-        jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and
-            (."v0.5.0-approval-program"==$digest or ."v0.5.1-approval-program"==$digest))' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
+        if [[ $field == approval-program ]] && jq -e --arg digest "$code" '
+            ."approval-program"==$digest or ."fixed-reserve-calendar-approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then
+            count_calendar=true
+        else
+            jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and
+                (."v0.5.0-approval-program"==$digest or ."v0.5.1-approval-program"==$digest))' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
+        fi
     done
     last=$(jq -er '."last-round"' "$tmp/end")
     [[ $last == "$round" ]] || return 0

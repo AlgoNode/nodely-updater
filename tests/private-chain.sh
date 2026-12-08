@@ -40,7 +40,7 @@ for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 10
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$third\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
-    --fee 20000 --extra-pages 2 --global-byteslices 24 --global-ints 9 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
+    --fee 20000 --extra-pages 2 --global-byteslices 24 --global-ints 10 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
 api() {
     local endpoint
     endpoint=$(cat "$data/algod.net")

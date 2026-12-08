@@ -14,7 +14,7 @@ mkdir "$lab/bin"
 for tool in algod goal kmd algocfg algokey; do cp "$(command -v "$tool")" "$lab/bin/$tool"; done
 export PATH=$lab/bin:$PATH
 cat > "$lab/template" <<'JSON'
-{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"One","Stake":1,"Online":true},{"Name":"Ten","Stake":10,"Online":true},{"Name":"Rest","Stake":75.5,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"One"},{"Name":"Ten"},{"Name":"Rest"}]}]}
+{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"One","Stake":1,"Online":true},{"Name":"Ten","Stake":10,"Online":true},{"Name":"Partial","Stake":3.6,"Online":true},{"Name":"Rest","Stake":71.9,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"One"},{"Name":"Ten"},{"Name":"Partial"},{"Name":"Rest"}]}]}
 JSON
 # Add independent small validators without changing the existing boundary stakes.
 jq '.Genesis.Wallets[-1].Stake -= 2 | [range(20)|"Small"+tostring] as $names |
@@ -44,7 +44,7 @@ assign() {
 assign "$tiny" "$registry"
 app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 9 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 10 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -77,7 +77,7 @@ ts=$(api "/v2/blocks/$ts?header-only=true&format=json" | jq -r .block.ts)
 hour=$(( (ts/3600+2)*3600 ))
 book "$one" 0
 read -r start end weight <<< "$(permit "$one")"
-((end==start+300 && weight>=10000 && weight<=10011))
+((end==start+300 && weight>=10500 && weight<=10502))
 book "$ten" "$((hour+25200))"
 read -r start end weight <<< "$(permit "$ten")"
 ((end==start+300 && weight==100000))
@@ -87,7 +87,7 @@ deny 'hour outside calendar' book "$large" "$((hour+1))"
 deny 'hour outside calendar' book "$large" "$((hour+86400))"
 book "$large" "$hour"
 read -r a end weight <<< "$(permit "$large")"
-((a/3600==hour/3600 && end==a+300 && weight>=60058 && weight<=60063))
+((a/3600==hour/3600 && end==a+300 && weight>=62998 && weight<=63003))
 # Capacity is shared even when the owner selects a different approved release.
 first_target=$targ; first_approval=$approval
 second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
@@ -112,7 +112,7 @@ deny 'record.length === 105' book_members 0 "$large" "$tiny"
 skip_owner=''
 book_members 0 "$large" "$tiny"
 read -r start end weight <<< "$(permit "$large" "$tiny")"
-((weight>=65063 && weight<=65068 && end==start+300))
+((weight>=68248 && weight<=68253 && end==start+300))
 echo "PASS $HOSTNAME: native multi-account booking requires explicit delegation and charges combined stake"
 # The registry is a test double with the upstream getter signatures and validator box layout.
 rkey=$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)
@@ -178,6 +178,40 @@ echo "PASS $HOSTNAME: Reti registry owner, manager refusal, node scope, owner tr
 if [[ ${NODEUP_TEST_RETI_POOL:-0} == 1 ]]; then
     source "$root/tests/reti-pool.sh"
 fi
+# 6% reserves 6.30%. A 3.60% validator fits alongside it, using only
+# 3.70% of its desired 3.78%. Both stored charges exhaust the 10% cap.
+partial=$(addr Partial)
+reserve_hour=$((hour+5*3600))
+book "$large" "$reserve_hour"
+book "$partial" "$reserve_hour"
+before_large=$(permit "$large"); before_partial=$(permit "$partial")
+read -r _ _ large_charge <<< "$before_large"
+read -r partial_start _ partial_charge <<< "$before_partial"
+((partial_start/3600==reserve_hour/3600 && partial_charge>=36997 && partial_charge<=37002 && large_charge+partial_charge==100000))
+deny 'requested hour full' book "$two" "$reserve_hour"
+
+reserve_abi='setGrowthReserve(uint64,uint64)void'
+reserve_vote() { call "$1" "$reserve_abi" --arg "$2" --arg "$3"; }
+reserve_bps() { state_field Z3Jvd3RoQnBz uint; }
+seq=$(sequence)
+[[ $(reserve_bps) == 500 ]]
+deny 'invalid growth reserve' reserve_vote "$tiny" "$seq" 10001
+deny 'not a current admin' reserve_vote "$delegate" "$seq" 200
+reserve_vote "$tiny" "$seq" 200
+reserve_vote "$two" "$seq" 0
+[[ $(sequence) == "$seq" && $(reserve_bps) == 500 ]]
+reserve_vote "$medium" "$seq" 200
+[[ $(reserve_bps) == 200 && $(sequence) == "$((seq+1))" ]]
+deny 'stale governance sequence' reserve_vote "$two" "$seq" 0
+[[ $(permit "$large") == "$before_large" && $(permit "$partial") == "$before_partial" ]]
+deny 'requested hour full' book "$two" "$reserve_hour"
+# Replacement refunds the original charge and uses the new policy in the same hour.
+book "$large" "$reserve_hour"
+read -r start _ charge <<< "$(permit "$large")"
+((start/3600==reserve_hour/3600 && charge>=61198 && charge<=61203))
+[[ $(permit "$partial") == "$before_partial" ]]
+echo 'PASS governed 5% growth reserve, partial fit up to exactly 10%, and original charges retained until rebooking'
+
 # Advance only this disposable dev-mode ledger's timestamps.
 timestamp() { local r; r=$(api /v2/status | jq -r '."last-round"'); api "/v2/blocks/$r?header-only=true&format=json" | jq -r .block.ts; }
 set_offset() {

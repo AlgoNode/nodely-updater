@@ -64,7 +64,7 @@ delegation=$(private_registry "$parent")
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 9 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 10 --local-ints 0 --local-byteslices 0 \
     --fee "$((fee+10000))" --out "$unsigned"
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
