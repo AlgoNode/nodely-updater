@@ -78,6 +78,12 @@ done
 [[ $delegate == ed25519 || $delegate == falcon || $delegate =~ ^[A-Z2-7]{58}$ ]] || die 'delegate must be ed25519, falcon or an Algorand address'
 [[ $expiry_spec == 90d || $expiry_spec == 1y || $expiry_spec == 2y || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 90d, 1y or 2y'
 [[ -z $public_name ]] || { [[ ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* ]] || die 'invalid public name'; }
+case $release_base in
+    https://*) release_proto='=https';;
+    http://127.0.0.1*) release_proto='=https,http';;
+    http://localhost*) release_proto='=https,http';;
+    *) die 'release base must be https (http is allowed for loopback mirrors)';;
+esac
 
 [[ $(uname -s) == Darwin ]] || die 'this installer is for macOS'
 (( EUID == 0 )) || die 'run as root: curl ... | sudo bash -s -- --app-id ... --creator ... --mirror ...'
@@ -99,6 +105,7 @@ ask() { # $1 variable, $2 prompt, $3 default
 tmp=$(mktemp -d "${TMPDIR:-/private/tmp}/nodeup-install.XXXXXXXX") || die 'cannot create a temporary directory'
 cleanup() {
     local rc=$?
+    case ${GNUPGHOME:-} in /private/tmp/nodeup-gpg.*|/tmp/nodeup-gpg.*) rm -rf -- "$GNUPGHOME";; esac
     [[ -z ${GNUPGHOME:-} ]] || unset GNUPGHOME
     rm -rf -- "$tmp"
     return "$rc"
@@ -272,7 +279,7 @@ decide_node() {
     step '⚙️   Selecting the installation adapter and controller'
     local prefix nodekit
     adapter=archive
-    if [[ ${node_bin%/} == /usr/local/share/func/bin || ${node_bin%/} == /usr/share/func/bin ]]; then
+    if [[ ${node_bin%/} == "${FUNC_DATA_DIR:-/usr/local/share/func}/bin" ]]; then
         adapter=func
     elif [[ -n $brew_bin ]]; then
         prefix=$(sudo -n -u "$brew_owner" -H "$brew_bin" --prefix algorandfoundation/node/algorand 2>/dev/null) || prefix=''
@@ -319,22 +326,24 @@ expiry_round() {
 fetch_release() {
     local signature=false
     step '📦  Downloading and verifying the NodeUp release'
-    curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 60 \
-        -o "$tmp/SHA256SUMS" "$release_base/SHA256SUMS" ||
+    curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 60 \
+        -o "$tmp/SHA256SUMS" -- "$release_base/SHA256SUMS" ||
         die 'cannot download SHA256SUMS'
     release_name=$(awk '$2 ~ /^nodely-updater-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$/ {print $2; exit}' "$tmp/SHA256SUMS") || die 'no NodeUp archive in SHA256SUMS'
     [[ -n $release_name ]] || die 'no NodeUp archive in SHA256SUMS'
     version=${release_name#nodely-updater-}; version=${version%.tar.gz}
     [[ -z $pinned_version || $version == "$pinned_version" ]] || die "latest release is $version, not $pinned_version"
-    curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 300 \
-        -o "$tmp/$release_name" "$release_base/$release_name" || die 'cannot download the release archive'
-    ( cd "$tmp" && shasum -a 256 -c SHA256SUMS --ignore-missing ) >/dev/null 2>&1 || die 'release archive digest mismatch'
-    if curl -q -fsSL --proto '=https,http' --connect-timeout 12 --max-time 60 \
-        -o "$tmp/SHA256SUMS.asc" "$release_base/SHA256SUMS.asc"; then
+    curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 300 \
+        -o "$tmp/$release_name" -- "$release_base/$release_name" || die 'cannot download the release archive'
+    awk -v n="$release_name" '$2==n {print; found++} END {exit !found}' "$tmp/SHA256SUMS" > "$tmp/archive.sums" ||
+        die "SHA256SUMS does not name $release_name"
+    ( cd "$tmp" && shasum -a 256 -c archive.sums ) >/dev/null 2>&1 || die 'release archive digest mismatch'
+    if curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 60 \
+        -o "$tmp/SHA256SUMS.asc" -- "$release_base/SHA256SUMS.asc"; then
         signature=true
     fi
     if [[ $signature == true ]] && command -v gpg >/dev/null 2>&1; then
-        GNUPGHOME=$tmp/gnupg; export GNUPGHOME
+        GNUPGHOME=/private/tmp/nodeup-gpg.$$; export GNUPGHOME
         mkdir -m 700 "$GNUPGHOME"
         gpg --batch --quiet --import <<'EOF'
 -----BEGIN PGP PUBLIC KEY BLOCK-----
@@ -368,6 +377,11 @@ install_files() {
     step '📂  Installing NodeUp scripts'
     local stage="$tmp/extract" source path
     mkdir -m 700 "$stage"
+    tar -tzf "$tmp/$release_name" > "$tmp/members" || die 'cannot list the release archive'
+    awk -v p="nodely-updater-$version/" 'index($0,p)!=1 || $0 ~ /\/\.\.\// || $0 ~ /^\// {print; bad=1} END {exit bad}' "$tmp/members" ||
+        die 'unexpected member in the release archive'
+    tar -tvzf "$tmp/$release_name" | awk 'substr($1,1,1)=="l" {print; bad=1} END {exit bad}' ||
+        die 'the release archive contains a symlink'
     tar -xzf "$tmp/$release_name" -C "$stage" || die 'cannot unpack the release archive'
     source=$stage/nodely-updater-$version
     [[ -f $source/updater.sh && -f $source/release-sources.json ]] || die 'release archive is incomplete'
@@ -408,7 +422,8 @@ write_profile() {
     genesis=$(jq -er '."genesis-hash"|select(type=="string" and test("^[A-Za-z0-9+/]{43}=\\z"))' "$tmp/params") ||
         die 'cannot read the network genesis hash from the local node'
     install -d -m 700 "$config_dir" "$state_dir"
-    [[ $scheduled_uid == 0 ]] || chown "$scheduled_user" "$config_dir" "$state_dir"
+    if [[ $scheduled_uid == 0 ]]; then chown root "$config_dir" "$state_dir"
+    else chown "$scheduled_user" "$config_dir" "$state_dir"; fi
     args=( configure --data-dir "$node_data" --state-dir "$state_dir"
         --app-id "$app_id" --creator "$creator" --genesis-hash "$genesis" --mirror "$mirror" )
     case $controller in
@@ -477,14 +492,15 @@ enroll_delegate() {
 install_sudoers() {
     [[ $scheduled_uid != 0 && $controller == launchd ]] || return 0
     step '🛡️   Granting the scheduled account launchctl'
+    [[ $scheduled_user != *[[:space:]]* ]] || die "cannot grant launchctl to $scheduled_user"
     local line="$scheduled_user ALL=(root) NOPASSWD: /bin/launchctl bootout system/$controller_label, /bin/launchctl bootstrap system /Library/LaunchDaemons/$controller_label.plist"
     printf '%s\n' "$line" > "$tmp/sudoers"
     if [[ -f $sudoers_file ]] && cmp -s "$tmp/sudoers" "$sudoers_file"; then
         say '✅' "$sudoers_file is current"
         return 0
     fi
+    visudo -c -f "$tmp/sudoers" >/dev/null 2>&1 || die 'the sudoers rule is invalid'
     install -m 440 -o root -g wheel "$tmp/sudoers" "$sudoers_file" || die 'cannot install the sudoers rule'
-    visudo -c -f "$sudoers_file" >/dev/null 2>&1 || die 'the sudoers rule is invalid'
     say '✅' "Passwordless launchctl granted to $scheduled_user"
 }
 
@@ -496,10 +512,10 @@ register_job() {
     /usr/libexec/PlistBuddy -c "Set :ProgramArguments:3 $config_file" "$tmp/job.plist" || die 'cannot set the profile path'
     /usr/libexec/PlistBuddy -c "Set :UserName $scheduled_user" "$tmp/job.plist" >/dev/null 2>&1 ||
         /usr/libexec/PlistBuddy -c "Add :UserName string $scheduled_user" "$tmp/job.plist" || die 'cannot set the job account'
-    /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PATH $job_path" "$tmp/job.plist" >/dev/null 2>&1 ||
-        /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:PATH string $job_path" "$tmp/job.plist" || die 'cannot set the job PATH'
-    /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:HOME $job_home" "$tmp/job.plist" >/dev/null 2>&1 ||
-        /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:HOME string $job_home" "$tmp/job.plist" || die 'cannot set the job HOME'
+    plutil -replace EnvironmentVariables.PATH -string "$job_path" "$tmp/job.plist" ||
+        plutil -insert EnvironmentVariables.PATH -string "$job_path" "$tmp/job.plist" || die 'cannot set the job PATH'
+    plutil -replace EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" ||
+        plutil -insert EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" || die 'cannot set the job HOME'
     /usr/libexec/PlistBuddy -c "Set :StandardOutPath $log_file" "$tmp/job.plist"
     /usr/libexec/PlistBuddy -c "Set :StandardErrorPath $log_file" "$tmp/job.plist"
     install -m 644 -o root -g wheel "$tmp/job.plist" "$plist"

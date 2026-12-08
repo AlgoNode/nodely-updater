@@ -21,6 +21,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
 $oneYearRounds=31536000
+$powershell=if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' } else { 'powershell.exe' }
 $programFiles=if ($env:ProgramFiles) { $env:ProgramFiles } else { [IO.Path]::GetTempPath() }
 $programData=if ($env:ProgramData) { $env:ProgramData } else { [IO.Path]::GetTempPath() }
 $scripts=Join-Path $programFiles 'Nodely Updater'
@@ -56,6 +57,12 @@ function Show-Plan {
     for ($i=0;$i -lt $steps.Count;$i++) { [Console]::Error.WriteLine(('{0,3}  {1}' -f ($i+1),$steps[$i])) }
 }
 
+if ($Delegate -notin 'ed25519','falcon' -and $Delegate -cnotmatch '\A[A-Z2-7]{58}\z') {
+    Stop-With 'Delegate must be ed25519, falcon or an Algorand address'
+}
+if ($Expiry -notin '90d','1y','2y' -and $Expiry -cnotmatch '\A[1-9][0-9]{0,14}\z') {
+    Stop-With 'Expiry must be a round or 90d, 1y or 2y'
+}
 if ($env:OS -ne 'Windows_NT') { Stop-With 'this installer is for Windows' }
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -63,12 +70,6 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 if ($PSVersionTable.PSVersion.Major -lt 5 -or ($PSVersionTable.PSVersion.Major -eq 5 -and $PSVersionTable.PSVersion.Minor -lt 1)) {
     Stop-With 'Windows PowerShell 5.1 or newer is required'
-}
-if ($Delegate -notin 'ed25519','falcon' -and $Delegate -cnotmatch '\A[A-Z2-7]{58}\z') {
-    Stop-With 'Delegate must be ed25519, falcon or an Algorand address'
-}
-if ($Expiry -notin '90d','1y','2y' -and $Expiry -cnotmatch '\A[1-9][0-9]{0,14}\z') {
-    Stop-With 'Expiry must be a round or 90d, 1y or 2y'
 }
 
 Show-Plan
@@ -94,7 +95,7 @@ function Find-Node {
     $proc=Get-CimInstance Win32_Process -Filter "Name='algod.exe'" | Select-Object -First 1
     if (!$proc) { return $false }
     $dataDir=''
-    if ($proc.CommandLine -match '-d\s+"?([^"\s]+)') { $dataDir=$matches[1].TrimEnd('"') }
+    if ($proc.CommandLine -match '(?:^|\s)-d(?:\s+|=)(?:"([^"]+)"|(\S+))') { $dataDir=($matches[1]+$matches[2]).TrimEnd('\') }
     if (!$dataDir) { $dataDir=Join-Path (Join-Path $env:ProgramData 'func') 'algorand' }
     if (!(Test-Path -LiteralPath (Join-Path $dataDir 'algod.net'))) { return $false }
     $tokenFile=Join-Path $dataDir 'algod.admin.token'
@@ -114,7 +115,9 @@ function Test-Synced {
     $script:nodeRound=[uint64]$status.'last-round'
     $block=Get-Algod "/v2/blocks/$($script:nodeRound)?format=json&header-only=true"
     $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    if (!($block.block.ts -is [long]) -or $block.block.ts -gt ($now+30) -or $block.block.ts -lt ($now-120)) { return $false }
+    $blockTime=0.0
+    if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return $false }
+    if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return $false }
     $keys=@(Get-Algod '/v2/participation')
     $inRange=@($keys | Where-Object {
         $_.key.'vote-first-valid' -le $script:nodeRound -and $_.key.'vote-last-valid' -ge $script:nodeRound })
@@ -124,8 +127,9 @@ function Test-Synced {
         $registration=$account.participation
         if (!$registration) { continue }
         if ($registration.'vote-first-valid' -gt $script:nodeRound -or $registration.'vote-last-valid' -lt $script:nodeRound) { continue }
-        if ($registration.'vote-participation-key' -ceq $key.key.'vote-participation-key' -and
-            $registration.'selection-participation-key' -ceq $key.key.'selection-participation-key') {
+        $voteKey=$registration.'vote-participation-key'; $selectionKey=$registration.'selection-participation-key'
+        if (!$voteKey -or !$selectionKey -or !$key.key.'vote-participation-key' -or !$key.key.'selection-participation-key') { continue }
+        if ($voteKey -ceq $key.key.'vote-participation-key' -and $selectionKey -ceq $key.key.'selection-participation-key') {
             $script:nodeAccount=$key.address
             return $true
         }
@@ -247,7 +251,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     $null=[IO.Directory]::CreateDirectory($cfgDir)
     & icacls $cfgDir /inheritance:r /grant:r $systemAcl $adminAcl | Out-Null
     if ($LASTEXITCODE -ne 0) { Stop-With 'could not protect the profile directory' }
-    $profileJson=(& powershell.exe -NoProfile -File $updater configure -DataDir $script:nodeData -StateDir $stateDir `
+    $profileJson=(& $powershell -NoProfile -ExecutionPolicy Bypass -File $updater configure -DataDir $script:nodeData -StateDir $stateDir `
         -AppId $AppId -Creator $Creator -GenesisHash $genesis -Mirror $Mirror)
     if ($LASTEXITCODE -ne 0 -or !$profileJson) { Stop-With 'configuration was refused' }
     [IO.File]::WriteAllText($config,($profileJson -join "`n"),(New-Object Text.UTF8Encoding($false)))
@@ -257,9 +261,9 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     if ($Telemetry -eq 'on') {
         Step 'Enabling Nodely telemetry'
         if ($PublicName) {
-            & powershell.exe -NoProfile -File $updater telemetry $config -PublicName $PublicName
+            & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater telemetry $config -PublicName $PublicName
         } else {
-            & powershell.exe -NoProfile -File $updater telemetry $config
+            & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater telemetry $config
         }
         if ($LASTEXITCODE -ne 0) { Stop-With 'telemetry setup was refused' }
         if ($Token) {
@@ -267,6 +271,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
             $tokenPath=Join-Path $stateDir 'updater-events.token'
             [IO.File]::WriteAllText($tokenPath,$Token+"`n",(New-Object Text.UTF8Encoding($false)))
             & icacls $tokenPath /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+            if ($LASTEXITCODE -ne 0) { Stop-With 'could not restrict the updater token ACL' }
             Write-Line ([char]::ConvertFromUtf32(0x1F511)) 'Scoped updater token installed'
         } else {
             Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'No -Token: remote monitoring of upgrades is unavailable; updater.log still shows progress'
@@ -279,9 +284,9 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     Write-Line ([char]::ConvertFromUtf32(0x1F5DD)) "Delegated authority ends at round $expiryRound"
     $mnemonicOut=Join-Path $cfgDir 'delegate.mnemonic'
     if ($Delegate -cmatch '\A[A-Z2-7]{58}\z') {
-        & powershell.exe -NoProfile -File $updater enroll $config -Delegate $Delegate -ExpiryRound $expiryRound -AssumeYes
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater enroll $config -Delegate $Delegate -ExpiryRound $expiryRound -AssumeYes
     } else {
-        & powershell.exe -NoProfile -File $updater enroll $config -Delegate $Delegate -ExpiryRound $expiryRound -AssumeYes -MnemonicOut $mnemonicOut
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater enroll $config -Delegate $Delegate -ExpiryRound $expiryRound -AssumeYes -MnemonicOut $mnemonicOut
     }
     if ($LASTEXITCODE -ne 0) { Stop-With 'delegation enrollment was refused' }
     if (Test-Path -LiteralPath $mnemonicOut) {
@@ -296,8 +301,9 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
 
     Step 'Registering the five-minute scheduled task'
     $register=Join-Path $scripts 'examples\windows\register.ps1'
-    $shell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    & $shell -NoProfile -NonInteractive -File $register -Updater $updater -Config $config
+    $registerArgs=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$register,'-Updater',$updater,'-Config',$config,'-RemoteSigned')
+    if (Get-ScheduledTask -TaskName 'Nodely Algorand Updater' -ErrorAction SilentlyContinue) { $registerArgs+='-Refresh' }
+    & $powershell @registerArgs
     if ($LASTEXITCODE -ne 0) { Stop-With 'scheduler registration was refused' }
     $task=Get-ScheduledTask -TaskName 'Nodely Algorand Updater' -ErrorAction SilentlyContinue
     if (!$task) { Stop-With 'the scheduled task is not registered' }
