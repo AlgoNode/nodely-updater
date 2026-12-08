@@ -451,10 +451,10 @@ enroll_delegate() {
     else
         run_as_scheduled /bin/bash "$install_dir/updater.sh" enroll "$config_file" \
             --delegate "$delegate" --expiry "$expiry" --assume-yes \
-            --mnemonic-out "$state_dir/delegate.mnemonic" || die 'delegation enrollment was refused'
-        if [[ -f $state_dir/delegate.mnemonic ]]; then
+            --mnemonic-out "$config_dir/delegate.mnemonic" || die 'delegation enrollment was refused'
+        if [[ -f $config_dir/delegate.mnemonic ]]; then
             say '🧠' 'Delegate recovery words (import them into Pera Wallet now):'
-            sed 's/^/    /' "$state_dir/delegate.mnemonic" >&2
+            sed 's/^/    /' "$config_dir/delegate.mnemonic" >&2
         fi
     fi
     # The profile and its requests share one private directory.
@@ -484,6 +484,7 @@ NodeUp $version is installed.
   Telemetry      $telemetry${token:+ (remote monitoring enabled)}
 EOF
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
+    [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2
     cat >&2 <<'EOF'
 
 Next:
