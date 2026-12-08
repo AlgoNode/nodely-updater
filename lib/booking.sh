@@ -46,7 +46,7 @@ delegated_candidate() {
     local offset i name expires grant summary='' record members_hex scope_input expected_size count
     members_hex=$(cut -f1 "$tmp/members" | address_hex | LC_ALL=C sort | tr -d '\n')
     member_keys=$members_hex
-    count=$(("${#member_keys}"/64))
+    count=$((${#member_keys}/64))
     if [[ -n ${reti_validator:-} ]]; then
         local registry registry_state
         registry=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=" and .value.type==2)|.value.uint|select(.>0)' "$tmp/app") || die 'invalid reti registry'
@@ -54,7 +54,7 @@ delegated_candidate() {
         box_read "$reader" "$registry" "76$(word_hex "$reti_validator")" "$tmp/reti-registry" || return 2
         registry_state=$(cat "$tmp/reti-registry")
         [[ ${#registry_state} -ge 464 && ${registry_state:0:16} == "$(word_hex "$reti_validator")" ]] || die 'invalid reti registry record'
-        offset=$(("${#registry_state}"-384+(reti_node-1)*48))
+        offset=$((${#registry_state}-384+(reti_node-1)*48))
         slots=${registry_state:offset:48}; owner=${registry_state:16:64}
         member_keys=$owner; count=1; expected_size=576
     else

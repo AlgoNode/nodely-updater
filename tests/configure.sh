@@ -88,7 +88,7 @@ mkdir -p -m 700 "$tmp/state"
 [[ ! -e $NODEUP_TEST_EVENTS ]]
 "$root/updater.sh" scheduler-installed "$tmp/config"
 jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (first | .phase=="Installed"
-    and .uuid==$logging[0].GUID and .os=="linux" and (.arch=="amd64" or .arch=="arm64")
+    and .uuid==$logging[0].GUID and (.os=="linux" or .os=="macos") and (.arch=="amd64" or .arch=="arm64")
     and .install_type=="archive" and .algod_version=="5.1.1" and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
 : > "$NODEUP_TEST_EVENTS"
 for poll in 1 2; do

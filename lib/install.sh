@@ -168,7 +168,13 @@ discover() {
         elif command -v rpm >/dev/null && result=$(rpm -qf --qf '%{NAME}' "$exe" 2>/dev/null); then
             [[ $result == algorand ]] || die "unexpected RPM owner: $result"; discovered=rpm
         fi
-    elif command -v brew >/dev/null && prefix=$(brew --prefix algorandfoundation/node/algorand 2>/dev/null) && [[ "$prefix/bin/algod" -ef "$exe" ]]; then discovered=brew
+    elif command -v brew >/dev/null; then
+        # Probe without tripping the caller's ERR trap on macOS bash 3.2.
+        local saved_err; saved_err=$(trap -p ERR)
+        trap - ERR
+        prefix=$(brew --prefix algorandfoundation/node/algorand 2>/dev/null) || prefix=''
+        if [[ -n $prefix && "$prefix/bin/algod" -ef "$exe" ]]; then discovered=brew; fi
+        [[ -z $saved_err ]] || eval "$saved_err"
     fi
 }
 check_debian_updates() {

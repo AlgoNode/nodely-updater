@@ -41,7 +41,7 @@ build_booking_request() {
     if [[ -n ${reti_validator:-} ]]; then
         local reti registry_state
         reti=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=")|.value.uint' "$tmp/app")
-        registry_state=$(cat "$tmp/reti-registry"); offset=$(("${#registry_state}"-384+(reti_node-1)*48)); slots=${registry_state:offset:48}
+        registry_state=$(cat "$tmp/reti-registry"); offset=$((${#registry_state}-384+(reti_node-1)*48)); slots=${registry_state:offset:48}
         refs+=(--foreign-app "$reti" --box "$reti,b64:$(booking_b64 "76$(word_hex "$reti_validator")")")
         args+=(--arg "$reti_validator" --arg "$reti_node" --arg "$(abi_bytes "$slots")" --arg "$(abi_bytes "$grants")")
         method='bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void'
