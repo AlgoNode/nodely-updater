@@ -67,6 +67,8 @@ When the local daemon reports catchup, stops at an unsupported consensus round, 
 
 Both providers receive the queried validator addresses. Agreement corroborates the RPC responses. The comparison still depends on the providers’ view of mainnet.
 
+This repository is public, so its code calls public algod and indexer endpoints without the Nodely API token. The recovery checks, the release-source canary and the macOS installer use tokenless endpoints; the local node is read through its own token file.
+
 The running binary's build and participation-key inventory always come from the local node. A suspended validator can authorize recovery through its open gate while its on-chain vote and selection keys still match a single in-range local record. An absent, expired or canceled gate grants no release. After installation, the local daemon must itself serve fresh, advancing rounds before the updater clears the journal. [Upgrade scenarios and decision matrix](SCENARIOS.md)
 
 ### Installation matrix
