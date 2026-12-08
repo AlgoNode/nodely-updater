@@ -1,8 +1,24 @@
 # Install NodeUp on macOS
 
-NodeUp uses a system LaunchDaemon on Intel and Apple Silicon Macs. The example below covers a dedicated FUNC node. It assumes algod is running and synchronized, FUNC updates are set to manual or notify, and the system job has a trusted `jq` 1.6 or newer. Keep the scripts and every directory on a root job’s PATH under administrator control.
+NodeUp uses a system LaunchDaemon on Intel and Apple Silicon Macs.
+
+## One-line installer
+
+The installer handles a Mac that already runs a synchronized validator with an active participation key. It shows every step, offers the automated setup or a custom one, and then installs the verified release, enables Nodely telemetry, creates the upgrade delegate with its words and QR for Pera Wallet, prints the owner's payment QR and waits for the grant, registers the five-minute job and removes its scratch files. It refuses before downloading when no running node is synced with an active key registered for its account.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-macos.sh |
+  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL" \
+                    --token "$UPDATER_TOKEN"
+```
+
+The gate identity comes from the deployment operator. Without `--token`, remote upgrade monitoring stays unavailable and the local log is the only progress record. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). The installer runs as root, keeps the scripts under `/opt/nodely-updater`, writes `/etc/nodely-updater/node.json` for the account that runs the job, and creates the log file for that account. It replaces an earlier installation and keeps the tools the scheduled job needs.
+
+The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet. The owner wallet approves the first payment and every upgrade window.
 
 ## Configure a FUNC node
+
+The example below covers a dedicated FUNC node. It assumes algod is running and synchronized, FUNC updates are set to manual or notify, and the system job has a trusted `jq` 1.6 or newer. Keep the scripts and every directory on a root job’s PATH under administrator control.
 
 Start in a trusted NodeUp Git checkout at the release you intend to install. Obtain the gate application ID, creator address, base64 network genesis hash and HTTPS manifest mirror from the deployment operator. Set `APP_ID`, `CREATOR`, `GENESIS_HASH`, and `MANIFEST_BASE_URL` in your shell.
 
