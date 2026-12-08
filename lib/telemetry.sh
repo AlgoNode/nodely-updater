@@ -94,6 +94,48 @@ finish_poll() {
     fi
 }
 
+# Read the selected daemon's public version endpoint even when the poll has not
+# reached authorization yet. Missing or stopped components have no version field.
+event_algod_version() (
+    local live listener port exe
+    live=$(cat "$data/algod.pid") && [[ $live =~ ^[1-9][0-9]*$ ]] || return 1
+    exe=$(process_path "$live") && [[ "$bin/algod" -ef "$exe" ]] || return 1
+    listener=$(cat "$data/algod.net") || return 1
+    port=${listener##*:}
+    [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || return 1
+    verify_api_listener "$live" "$port" "$host"
+    curl -q --silent --fail --noproxy '*' --proto '=http' --max-time 2 --max-filesize 16384 \
+        "http://$host:$port/versions" | jq -er --arg g "$genesis" 'select(.genesis_hash_b64==$g)
+        | .build | [.major,.minor,.build_number] | select(all(.[]; type=="number" and .>=0 and floor==.)) | join(".")'
+)
+
+event_environment() {
+    local system=linux subsystem=native kind=$adapter algod_ver kit_ver='' func_ver=''
+    if [[ $os == Darwin ]]; then system=macos
+    elif [[ -n ${WSL_INTEROP:-} || -n ${WSL_DISTRO_NAME:-} || $(uname -r) == *[Mm]icrosoft* ]]; then subsystem=wsl; fi
+    algod_ver=$(event_algod_version) || algod_ver=''
+    if [[ $controller == nodekit ]]; then
+        kind=nodekit
+        # The published Go executable embeds its linker setting. Reading it avoids
+        # starting NodeKit, whose --version path also checks the network.
+        kit_ver=$(LC_ALL=C grep -aoE -- '-X main\.version=v?[0-9][0-9A-Za-z.+-]{0,63}' "$nodekit" | sed -n '1s/.*=//p') || kit_ver=''
+    elif [[ $adapter == func ]]; then
+        if [[ $os == Darwin ]]; then
+            # The macOS single-file .NET bundle contains the application's deps.json.
+            func_ver=$(LC_ALL=C grep -aoE '"FUNC/[0-9][0-9A-Za-z.+-]{0,63}"' /opt/func/FUNC | sed -n '1s@^"FUNC/\(.*\)"$@\1@p') || func_ver=''
+        elif command -v dpkg-query >/dev/null; then
+            func_ver=$(dpkg-query -W '-f=${db:Status-Status} ${Version}' func) || func_ver=''
+            if [[ $func_ver == installed\ * ]]; then func_ver=${func_ver#installed }; else func_ver=''; fi
+        fi
+    elif [[ $adapter == brew ]]; then kind=homebrew
+    elif [[ $adapter == archive && -x $bin/update.sh ]]; then kind=update-script; fi
+    jq -cn --arg os "$system" --arg arch "$arch" --arg sub "$subsystem" --arg kind "$kind" \
+        --arg algod "$algod_ver" --arg kit "$kit_ver" --arg func "$func_ver" '
+        {os:$os,arch:$arch,subsystem:$sub,install_type:$kind} +
+        ({algod_version:$algod,nodekit_version:$kit,func_version:$func}
+         | with_entries(select(.value | length<=64 and test("^v?[0-9]+([.][0-9]+){2,3}([+-][A-Za-z0-9.-]+)*\\z"))))'
+}
+
 # A private token in this installation's updater state opts it into reporting.
 # Return a delivery result only to the caller's best-effort bookkeeping.
 post_upgrade_event() (
@@ -109,7 +151,7 @@ post_upgrade_event() (
     local digest=''
     if [[ $phase == Failed && -z ${report_target:-} ]]; then
         case $code in layout|authorization|recovery|preparation|restart|apply) ;; *) return 1;; esac
-    elif [[ $phase != Heartbeat ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
+    elif [[ $phase != Heartbeat && $phase != Installed ]]; then hex64 "$report_target" || return 1; digest=$report_target; fi
     [[ -n ${report_git_hash:-} && -n ${report_tag:-} ]] || return 1
     body=$(jq -cse --arg guid_pattern "$telemetry_guid_pattern" --arg tag "$report_tag" --arg hash "$report_git_hash" --arg p "$phase" --arg t "$digest" --arg c "$code" '
         select(length==1) | .[0] | select(.Enable==true and (.URI|rtrimstr("/"))=="https://tel.4160.nodely.io")
@@ -117,6 +159,9 @@ post_upgrade_event() (
         | {uuid:.,phase:$p,tag:$tag,git_hash:$hash}
           + (if $t=="" then {} else {target:$t} end)
           + (if $c=="" then {} else {code:$c} end)' "$report_settings") || return 1
+    local environment
+    environment=$(event_environment) || return 1
+    body=$(jq -c --argjson environment "$environment" '. + $environment' <<< "$body") || return 1
     printf 'Authorization: Bearer %s\n' "$secret" | curl -q --silent --fail --noproxy '*' --proto '=https' --max-time 2 \
         --header @- --header 'Content-Type: application/json' --data "$body" --output /dev/null \
         --write-out '%{http_code}' 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' | grep -qx 202

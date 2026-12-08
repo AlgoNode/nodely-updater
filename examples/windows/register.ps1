@@ -62,3 +62,6 @@ $limit=New-TimeSpan -Seconds ([Math]::Max(2700,2100+[int]$health))
 if ($Refresh) { Update-ManagedTask $name $action $limit; return }
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit $limit
 Register-ScheduledTask -Description $managedTaskDescription -TaskName $name -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest
+# Reporting is best effort after Task Scheduler has accepted the registration.
+try { & $shell @options -File $Updater scheduler-installed $Config } catch { }
+exit 0

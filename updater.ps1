@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','revoke-delegation','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','scheduler-installed','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[string]$OutputFile,
@@ -127,6 +127,16 @@ function Invoke-Update {
         New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile
         return
     }
+    if ($Action -eq 'scheduler-installed') {
+        $state=$cfg.state_dir
+        if ($cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+            Test-PrivateDirectory $state
+            Test-Layout
+            $reportBuild=Get-UpdaterBuild $PSScriptRoot
+            $null=Send-UpgradeEvent Installed
+        }
+        return
+    }
     if ($Action -eq 'scheduler-preflight') {
         Write-Step 0x1F9F0 'Checking scheduled tools for FUNC / Windows'
         Test-SchedulerTools $cfg -OfferInstall:$terminal
@@ -151,6 +161,9 @@ function Invoke-Update {
                 Set-NodelyTelemetry $cfg.data_dir $name
                 Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
             }
+        }
+        if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*' -or ![IO.File]::Exists((Join-Path $cfg.state_dir 'updater-events.token'))) {
+            [Console]::Error.WriteLine('Warning: Remote upgrade monitoring is unavailable without Nodely telemetry and a scoped updater token. Check the local updater log for progress.')
         }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return

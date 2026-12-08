@@ -14,6 +14,13 @@ try {
     $reportBuild=Get-UpdaterBuild $state
     if ($reportBuild.tag -cne 'v1.2.3' -or $reportBuild.git_hash -cne ('a'*40)) { throw 'Invalid archive identity' }
     $cfg=@{data_dir=$state}
+    $arch='arm64'
+    function Test-Layout { }
+    function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
+    function Get-ItemProperty($LiteralPath,$ErrorAction) {
+        if ($LiteralPath -notlike '*5A7F3586*') { throw 'unexpected FUNC key' }
+        return @{DisplayName='FUNC';DisplayVersion='5.5.4'}
+    }
     $reportTarget='f'*64
     $path=Join-Path $state 'updater-events.token'
     function Test-PrivateDirectory($Path) { if ($deny) { throw 'untrusted' } }
@@ -34,8 +41,11 @@ try {
     [IO.File]::WriteAllText($path,'e'*64)
     foreach ($phase in 'Intent','Started','Succeeded') { if (!(Send-UpgradeEvent $phase)) { throw "Missing $phase" } }
     if (!(Send-UpgradeEvent Failed apply)) { throw 'Missing failure event' }
+    if (!(Send-UpgradeEvent Installed)) { throw 'Missing installation event' }
+    if (($seen[4]|ConvertFrom-Json).target) { throw 'Unexpected installation target' }
     foreach ($json in $seen) {
         $body=$json | ConvertFrom-Json
+        if ($body.os -cne 'windows' -or $body.subsystem -cne 'native' -or $body.arch -cne 'arm64' -or $body.install_type -cne 'func' -or $body.algod_version -cne '5.1.1' -or $body.func_version -cne '5.5.4' -or $body.nodekit_version) { throw 'Incorrect installation data' }
         if ($body.uuid -cne $uuid -or $body.tag -cne 'v1.2.3' -or $body.git_hash -cne ('a'*40)) { throw 'Missing event identity' }
     }
     $event=$seen[3] | ConvertFrom-Json
@@ -44,7 +54,7 @@ try {
     $status=202; $deny=$true; if (Send-UpgradeEvent Intent) { throw 'Insecure token accepted' }
     $deny=$false; $logging.Enable=$false; Write-AtomicJson $settings $logging
     if (Send-UpgradeEvent Intent) { throw 'Ignored telemetry settings' }
-    if ($seen.Count -ne 5) { throw 'Unexpected request count' }
+    if ($seen.Count -ne 6) { throw 'Unexpected request count' }
     $seen.Clear(); $logging.Enable=$true
     foreach ($invalid in $null,'invalid','00000000-0000-0000-0000-000000000000') {
         $logging.GUID=$invalid; Write-AtomicJson $settings $logging
@@ -88,15 +98,16 @@ try {
     foreach ($json in $seen) {
         $event=$json | ConvertFrom-Json
         if ($event.uuid -cne $uuid -or $event.phase -cne 'Heartbeat' -or $event.git_hash -cne ('a'*40) -or $event.tag -cne 'v1.2.3' -or
-            (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'git_hash,phase,tag,uuid') { throw 'Unexpected heartbeat payload' }
+            (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'algod_version,arch,func_version,git_hash,install_type,os,phase,subsystem,tag,uuid') { throw 'Unexpected heartbeat payload' }
     }
     $seen.Clear()
+    $stopped=$true
     $pollTime=1800000000; $pollPhase='authorization'; $pollTarget=''
     $journal=Join-Path $state transaction.json
     $record=Write-PollStatus failed
     if ($record.reason -cne 'authorization' -or $record.ContainsKey('target') -or !(Send-UpgradeEvent Failed $record.reason)) { throw 'Pre-target failure missing' }
     $early=$seen[0] | ConvertFrom-Json
-    if ($early.uuid -cne $uuid -or $early.phase -cne 'Failed' -or $early.code -cne 'authorization' -or $early.target) { throw 'Unexpected early failure payload' }
+    if ($early.algod_version -or $early.func_version -cne '5.5.4' -or $early.uuid -cne $uuid -or $early.phase -cne 'Failed' -or $early.code -cne 'authorization' -or $early.target) { throw 'Unexpected early failure payload' }
     Write-AtomicJson $journal @{phase='starting';target=('f'*64)}
     $record=Write-PollStatus failed
     if ($record.reason -cne 'restart' -or $record.target -cne ('f'*64)) { throw 'Failed restart missing target or reason' }

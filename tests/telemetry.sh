@@ -25,7 +25,27 @@ jq -e '.GUID=="a5b382aa-f797-42bB-bc8a-000000000123"' "$t/fresh/logging.config" 
 # Capture the real curl interface without sending fixture credentials off the host.
 source "$root/updater.sh"
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
-state=$t/state; tmp=$t/tmp; mkdir "$state" "$tmp"
+state=$t/state; tmp=$t/tmp; bin=$t/bin; mkdir "$state" "$tmp" "$bin"
+arch=amd64; adapter=archive; controller=goal
+# Stub the local version probe independently of the outgoing POST capture.
+event_algod_version() { echo 5.1.1; }
+expected_env=$(event_environment)
+jq -e '.algod_version=="5.1.1" and .arch=="amd64" and .install_type=="archive"' <<< "$expected_env" >/dev/null
+(
+    os=Linux; WSL_DISTRO_NAME=Ubuntu
+    touch "$bin/update.sh"; chmod +x "$bin/update.sh"
+    event_environment | jq -e '.os=="linux" and .subsystem=="wsl" and .install_type=="update-script"' >/dev/null
+    rm "$bin/update.sh"
+    adapter=deb; controller=nodekit; nodekit=$bin/nodekit
+    printf 'build\t-ldflags="-X main.version=1.7.1"\n' > "$nodekit"
+    event_environment | jq -e '.nodekit_version=="1.7.1" and .install_type=="nodekit"' >/dev/null
+    controller=systemd; adapter=func
+    dpkg-query() { echo 'installed 5.5.4'; }
+    event_environment | jq -e '.func_version=="5.5.4" and .install_type=="func" and (has("nodekit_version")|not)' >/dev/null
+    dpkg-query() { echo 'installed path/to/manager'; }
+    event_algod_version() { return 1; }
+    event_environment | jq -e '(has("func_version") or has("algod_version"))|not' >/dev/null
+)
 policy=$root/release-sources.json
 genesis=$(jq -r .mainnet_recovery.genesis_hash "$policy")
 target=$(printf '%064d' 1); binding=$target$target
@@ -65,8 +85,9 @@ action=apply; begin_upgrade_reporting; begin_upgrade_reporting
 [[ $(wc -l < "$t/headers") -eq 1 && $(cat "$state/last-reported-intent") == "$binding" ]]
 for phase in Started Succeeded; do post_upgrade_event "$phase"; done
 post_upgrade_event Failed apply
-[[ $(wc -l < "$t/headers") -eq 4 ]]
-jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'length==4 and all(.[];.git_hash==$h and .tag==$t and .uuid=="a5b382aa-f797-42bB-bc8a-000000000123")' < <(grep '^{' "$t/args") >/dev/null
+post_upgrade_event Installed
+[[ $(wc -l < "$t/headers") -eq 5 ]]
+jq -se --arg h "$report_git_hash" --arg t "$report_tag" --argjson env "$expected_env" 'length==5 and .[4].phase=="Installed" and (.[4]|has("target")|not) and all(.[]; contains($env) and .git_hash==$h and .tag==$t and .uuid=="a5b382aa-f797-42bB-bc8a-000000000123")' < <(grep '^{' "$t/args") >/dev/null
 grep -Fq '"code":"apply"' "$t/args"
 grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
 if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi
@@ -77,7 +98,7 @@ if post_upgrade_event Started; then exit 1; fi
 chmod 600 "$state/updater-events.token"
 echo '{"Enable":false,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.config"
 if post_upgrade_event Started; then exit 1; fi
-[[ $(wc -l < "$t/headers") -eq 5 ]]
+[[ $(wc -l < "$t/headers") -eq 6 ]]
 echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal and private credential handling'
 
 # A successful receipt survives separate polls and advances once after missed days.
@@ -116,7 +137,7 @@ echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal 
     response=202; poll; poll; count 5; [[ $(cat "$marker") == "$clock" ]]
     echo corrupted > "$marker"; poll; count 6
     clock=$((clock-120)); poll; count 7
-    jq -se --arg h "$report_git_hash" --arg t "$report_tag" 'all(.[]; .=={uuid:"c8af7576-f54a-4177-91e3-dc5b89081751",phase:"Heartbeat",git_hash:$h,tag:$t})' \
+    jq -se --arg h "$report_git_hash" --arg t "$report_tag" --argjson env "$expected_env" 'all(.[]; .==($env+{uuid:"c8af7576-f54a-4177-91e3-dc5b89081751",phase:"Heartbeat",git_hash:$h,tag:$t}))' \
         < <(grep '^{' "$t/args") >/dev/null
 )
 echo 'PASS heartbeat first-run retry, 24-hour boundary, catch-up, clock rollback and receipt repair'

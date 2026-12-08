@@ -109,5 +109,6 @@ done
 printf '%s\n' "$config" > "$managed/config"
 systemctl daemon-reload
 systemctl enable --now "$timer"
-if [[ $mode == refresh ]]; then systemctl restart "$timer"; fi
+if [[ $mode == refresh ]]; then systemctl restart "$timer"
+else "${runner[@]}" env PATH="$job_path" /bin/bash "$root/updater.sh" scheduler-installed "$config" || :; fi
 terminal_line '✅' 'Scheduler installed and active'

@@ -17,6 +17,7 @@ cat >> "$dest/updater.sh" <<'STUB'
 case $1 in
     select-node) printf '%s/node.json\n' "${0%/src/updater.sh}";;
     scheduler-preflight) [[ $2 == --onboard && -f $3 ]];;
+    scheduler-installed) [[ -f $2 ]] && echo installed >> "${2%/*}/events";;
     apply) :;;
     *) exit 2;;
 esac
@@ -38,6 +39,7 @@ esac
 for backup in "$live".saved.*; do [[ ! -e $backup && ! -L $backup ]] || exit 1; done
 trap 'if [[ -d $tmp/legacy-state && ! -e $baseline ]]; then mv "$tmp/legacy-state" "$baseline"; fi; if [[ -d $baseline ]]; then "$reg" --uninstall || :; fi; rm -rf "$tmp"' EXIT
 "$reg"
+[[ $(cat "$tmp/events") == installed ]]
 if [[ $(uname -s) == Linux ]]; then
     sed -i '/^Description=/a Documentation=https://fixture.invalid/operator' "$live"
     # Recreate an installation made by the preceding registrar, which stored
@@ -60,6 +62,7 @@ else
     [[ $(/usr/libexec/PlistBuddy -c 'Print :Nice' "$live") == 3 && $(/usr/libexec/PlistBuddy -c 'Print :StandardErrorPath' "$live") == "$tmp/updated.err" ]]
 fi
 "$reg" --uninstall
+[[ $(cat "$tmp/events") == installed ]]
 [[ ! -e $live && ! -e $baseline ]]
 for backup in "$live".saved.*; do [[ -f $backup ]]; cp "$backup" "$tmp/saved"; rm "$backup"; done
 [[ -s $tmp/saved && -f $tmp/node.json ]]

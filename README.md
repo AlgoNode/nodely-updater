@@ -21,6 +21,17 @@ These checks establish who published the bytes and who authorized their installa
 
 ## Operator quick start
 
+Choose the installation guide for the host that runs your validator.
+
+| Installation | Scheduler |
+|---|---|
+| [Ubuntu or Debian](docs/install/ubuntu-debian.md) | systemd timer |
+| [Ubuntu or Debian under WSL](docs/install/wsl.md) | Windows Task Scheduler with a WSL keep-running task |
+| [Native Windows with FUNC](docs/install/windows-func.md) | Windows Task Scheduler as SYSTEM |
+| [macOS with FUNC, Homebrew or NodeKit](docs/install/macos.md) | System LaunchDaemon |
+
+**Without Nodely telemetry you cannot monitor upgrade progress through Nodely.** Remote mainnet reporting also requires a valid algod telemetry GUID and a scoped updater token. Local scheduler logs remain available. [Telemetry setup](OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+
 NodeUp ships no binaries on any platform. Every new project dependency requires explicit operator signoff before it is added. Runtime tools such as `jq` come from the host. During an authorized upgrade, NodeUp obtains the selected node release from the configured upstream sources.
 
 During interactive setup and scheduler preflight, NodeUp offers to install missing curl, jq and required GnuPG tools through APT, DNF or an existing Homebrew installation. Review the displayed command and enter `y` to run it. Signed native Windows profiles offer GnuPG through WinGet when available. Unattended jobs and dry runs report missing tools without installing packages.

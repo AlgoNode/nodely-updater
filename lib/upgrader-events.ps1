@@ -29,6 +29,30 @@ function Write-PollStatus([string]$Outcome) {
     return $record
 }
 
+function Get-UpdaterEnvironment {
+    $fields=@{os='windows';arch=$arch;subsystem='native';install_type='func'}
+    $versionPattern='\Av?[0-9]+(\.[0-9]+){2,3}([+-][A-Za-z0-9.-]+)*\z'
+    try {
+        Test-Layout
+        $running=(Get-NodeBuild).version
+        if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
+    } catch { } # A stopped daemon can still report a poll failure.
+    $uninstall='Microsoft\Windows\CurrentVersion\Uninstall\{5A7F3586-4D20-473C-8D0D-851B2B6E20DE}_is1'
+    foreach ($branch in 'HKLM:\SOFTWARE','HKLM:\SOFTWARE\WOW6432Node') {
+        try {
+            $entry=Get-ItemProperty -LiteralPath "$branch\$uninstall" -ErrorAction Stop
+            $installed=$entry.DisplayVersion
+            if ($entry.DisplayName -eq 'FUNC' -or $entry.DisplayName -like 'FUNC version *') {
+                if ($installed.Length -le 64 -and $installed -cmatch $versionPattern) {
+                    $fields.func_version=$installed
+                    break
+                }
+            }
+        } catch { }
+    }
+    return $fields
+}
+
 # A private per-installation token opts the selected node into best-effort reporting.
 function Send-UpgradeEvent([string]$Phase, [string]$Code) {
     try {
@@ -45,11 +69,12 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         $payload=@{uuid=$nodeGuid;phase=$Phase;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
         if ($Phase -eq 'Failed' -and !$reportTarget) {
             if ($Code -cnotin 'layout','authorization','recovery','preparation','restart','apply') { return $false }
-        } elseif ($Phase -ne 'Heartbeat') {
+        } elseif ($Phase -notin 'Heartbeat','Installed') {
             if ($reportTarget -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
             $payload.target=$reportTarget
         }
         if ($Code) { $payload.code=$Code }
+        $payload+=Get-UpdaterEnvironment
         $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader')
         try {
             $request.Headers.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$token)

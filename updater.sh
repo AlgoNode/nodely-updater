@@ -222,7 +222,7 @@ usage() {
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|scheduler-preflight|scheduler-installed|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
     [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
@@ -503,6 +503,14 @@ case $action in
         layout
         if [[ $terminal == true ]]; then report_layout; fi
         enable_telemetry; exit 0;;
+    scheduler-installed)
+        if [[ -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]] && read_updater_build; then
+            [[ $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || exit 0
+            if ((EUID==0)); then trusted_path "$state"; fi
+            layout; telemetry_source; report_settings=$telemetry_file
+            post_upgrade_event Installed || :
+        fi
+        exit 0;;
     scheduler-preflight)
         terminal_line '🧰' "Checking scheduled tools for $adapter / $controller"
         check_scheduler_tools; layout
@@ -521,6 +529,9 @@ case $action in
         if [[ $onboarding == true ]]; then
             telemetry_name=$(onboarding_menu "$(telemetry_status)" "$data") || die 'onboarding cancelled'
             if [[ $telemetry_name != keep ]]; then enable_telemetry; fi
+        fi
+        if [[ $(telemetry_status) != 'Nodely enabled ('* || ! -f $state/updater-events.token ]]; then
+            echo 'Warning: Remote upgrade monitoring is unavailable without Nodely telemetry and a scoped updater token. Check the local updater log for progress.' >&2
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;

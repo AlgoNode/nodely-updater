@@ -111,4 +111,7 @@ fi
 mkdir -p "$managed"; trusted_path "$managed"
 if [[ $proposed != "$managed/base.plist" ]]; then install -m 600 "$proposed" "$managed/base.plist"; fi
 if ! launchctl print system/org.nodely.updater >/dev/null 2>&1; then launchctl bootstrap system "$dest"; fi
+if [[ $mode == install ]]; then
+    sudo -n -H -u "$user" env PATH="$job_path" "$root/updater.sh" scheduler-installed "$cfg" || :
+fi
 terminal_line '✅' 'Scheduler installed and active'

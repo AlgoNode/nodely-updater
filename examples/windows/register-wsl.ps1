@@ -67,3 +67,5 @@ try {
     throw
 }
 Start-ScheduledTask -TaskName $keep
+try { & $wsl --distribution $Distribution --user $LinuxUser --exec /bin/bash $Updater scheduler-installed $Config } catch { }
+exit 0
