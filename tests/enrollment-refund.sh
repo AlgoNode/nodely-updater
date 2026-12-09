@@ -25,7 +25,7 @@ done
 ((tip==deadline && tip-funded>1000))
 goal clerk send -f "$d" -t "$owner" -a 0 --close-to "$owner" --fee 1000 --firstvalid "$deadline" --lastvalid "$((deadline+12))" --out "$work/early"
 goal clerk sign -i "$work/early" -o signed --program "$work/escrow.teal"
-reject 'refund with FirstValid equal to the last settlement round' 'txn FirstValid load 0 extract 72 8 btoi > assert'
+refuse 'refund with FirstValid equal to the last settlement round' 'txn FirstValid load 0 extract 72 8 btoi > assert'
 escrow_before=$(balance "$d")
 before=$(balance "$owner")
 (
