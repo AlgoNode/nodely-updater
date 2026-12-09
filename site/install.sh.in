@@ -6,7 +6,8 @@
 #
 # It fetches the platform installer from @SITE@ and runs it with this network's gate:
 # app @APP_ID@, creator @CREATOR@, manifest mirror @MIRROR@.
-# Arguments after `--` go to the installer and override these defaults.
+# It installs the NodeUp release this site was built from (v@VERSION@). Arguments after `--` go to the
+# installer and override these defaults.
 # Everything runs inside main, so bash has read the whole script before the installer starts:
 # the installer prompts on /dev/tty and never sees the rest of this script on stdin.
 set -eu
@@ -29,6 +30,7 @@ main() {
         echo "NodeUp: install-$os.sh does not match this dispatcher (sha256 ${got%% *}); retry in a minute" >&2
         exit 1
     fi
-    bash "$tmp/install.sh" --app-id '@APP_ID@' --creator '@CREATOR@' --mirror '@MIRROR@' "$@" </dev/null
+    bash "$tmp/install.sh" --app-id '@APP_ID@' --creator '@CREATOR@' --mirror '@MIRROR@' \
+        --version '@VERSION@' --release-base 'https://github.com/AlgoNode/nodely-updater/releases/download/v@VERSION@' "$@" </dev/null
 }
 main "$@"

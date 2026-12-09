@@ -73,7 +73,7 @@
     <summary>What the installer does</summary>
     <ol>
       <li>Checks the host tools, then finds the running validator and proves it is synced with an active participation key registered on chain.</li>
-      <li>Downloads the NodeUp release from GitHub and verifies its signed checksum list against the pinned release key.</li>
+      <li>Downloads the NodeUp release this site was built from and checks its checksum list, and its signature against the pinned release key when GnuPG is installed.</li>
       <li>Replaces any previous installation and writes the node profile for the account that runs the job.</li>
       <li>Enables Nodely telemetry, unless you turn it off.</li>
       <li>Creates the upgrade delegate wallet and prints its 25 words and a QR code for Pera Wallet.</li>

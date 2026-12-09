@@ -8,7 +8,7 @@
 # creator @CREATOR@, manifest mirror @MIRROR@. Parameters you pass override these defaults.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$nodeupDefaults = @{ AppId = '@APP_ID@'; Creator = '@CREATOR@'; Mirror = '@MIRROR@' }
+$nodeupDefaults = @{ AppId = '@APP_ID@'; Creator = '@CREATOR@'; Mirror = '@MIRROR@'; Version = '@VERSION@'; ReleaseBase = 'https://github.com/AlgoNode/nodely-updater/releases/download/v@VERSION@' }
 $nodeupArgs = @{}
 for ($i = 0; $i -lt $args.Count; $i++) {
     $name = [string]$args[$i]
@@ -19,7 +19,20 @@ for ($i = 0; $i -lt $args.Count; $i++) {
 }
 foreach ($k in $nodeupDefaults.Keys) { if (-not $nodeupArgs.ContainsKey($k)) { $nodeupArgs[$k] = $nodeupDefaults[$k] } }
 $nodeupSource = (Invoke-WebRequest -UseBasicParsing '@SITE@/install-windows.ps1').Content
-if ($nodeupSource -is [byte[]]) { $nodeupSource = [Text.Encoding]::UTF8.GetString($nodeupSource) }
-$nodeupHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($nodeupSource))).Replace('-', '').ToLowerInvariant()
+if ($nodeupSource -isnot [byte[]]) { $nodeupSource = [Text.Encoding]::UTF8.GetBytes([string]$nodeupSource) }
+$nodeupHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($nodeupSource)).Replace('-', '').ToLowerInvariant()
 if ($nodeupHash -ne '@SHA_WINDOWS@') { throw "NodeUp: install-windows.ps1 does not match this dispatcher (sha256 $nodeupHash); retry in a minute" }
-& ([scriptblock]::Create($nodeupSource)) @nodeupArgs
+# The installer ends with exit; run it as a child process so a refusal leaves this window open.
+$nodeupFile = Join-Path ([IO.Path]::GetTempPath()) ('nodeup-install-' + [guid]::NewGuid().ToString('N') + '.ps1')
+$nodeupList = @()
+foreach ($k in $nodeupArgs.Keys) {
+    $nodeupList += "-$k"
+    if ($nodeupArgs[$k] -isnot [bool]) { $nodeupList += [string]$nodeupArgs[$k] }
+}
+try {
+    [IO.File]::WriteAllBytes($nodeupFile, $nodeupSource)
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $nodeupFile @nodeupList
+    if ($LASTEXITCODE -ne 0) { Write-Warning "NodeUp installer stopped (exit $LASTEXITCODE)" }
+} finally {
+    Remove-Item -LiteralPath $nodeupFile -Force -ErrorAction SilentlyContinue
+}
