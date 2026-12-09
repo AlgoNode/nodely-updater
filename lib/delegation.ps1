@@ -350,7 +350,9 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
         Assert-That ($registryInfo.id -eq $registry -and $format -gt 0) 'Unrecognized delegation registry'
         $appAddress=Get-EnrollmentAppAddress $registry
         Write-Host "Participation keys on $($cfg.data_dir) at round $($Gate.round)"
-        foreach ($k in (Get-AlgodJson '/v2/participation')) {
+        $keys=@()
+        foreach ($entry in @(Get-AlgodJson '/v2/participation')) { foreach ($k in @($entry)) { $keys+=$k } }
+        foreach ($k in $keys) {
             $name=Get-EnrollmentNfd $k.address $cfg.genesis_hash $policy.mainnet_recovery.genesis_hash
             $registered=$Gate.matchingRegistrations[$k.address]
             $candidate=Get-InRangeParticipation @($k) $Gate.round

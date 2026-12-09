@@ -3,7 +3,8 @@
 function Get-DiscoveryAccounts {
     for ($i=0;$i -lt 3;$i++) {
         $probe=Get-RoundStatus
-        $keys=Get-AlgodJson '/v2/participation'
+        $keys=@()
+        foreach ($entry in @(Get-AlgodJson '/v2/participation')) { foreach ($key in @($entry)) { $keys+=$key } }
         $eligible=Get-InRangeParticipation $keys $probe.round
         $summary=@(); $active=$false; $retry=$false
         foreach ($addr in @($keys | ForEach-Object {$_.address} | Sort-Object -Unique)) {

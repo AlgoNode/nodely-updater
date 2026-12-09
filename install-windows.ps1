@@ -118,7 +118,8 @@ function Test-Synced {
     $blockTime=0.0
     if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return $false }
     if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return $false }
-    $keys=@(Get-Algod '/v2/participation')
+    $keys=@()
+    foreach ($entry in @(Get-Algod '/v2/participation')) { foreach ($key in @($entry)) { $keys+=$key } }
     $inRange=@($keys | Where-Object {
         $_.key.'vote-first-valid' -le $script:nodeRound -and $_.key.'vote-last-valid' -ge $script:nodeRound })
     if (!$inRange.Count) { return $false }
@@ -173,7 +174,8 @@ $tmp=Join-Path ([IO.Path]::GetTempPath()) ('nodeup-install-'+[Guid]::NewGuid().T
 $null=[IO.Directory]::CreateDirectory($tmp)
 try {
     Step 'Downloading and verifying the NodeUp release'
-    $sumsText=(Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS").Content
+    $sumsResponse=(Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS").Content
+    if ($sumsResponse -is [byte[]]) { $sumsText=[Text.Encoding]::ASCII.GetString($sumsResponse) } else { $sumsText=[string]$sumsResponse }
     $line=($sumsText -split "`n" | Where-Object { $_ -match '^\s*[0-9a-f]{64}\s+nodely-updater-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz\s*$' } | Select-Object -First 1)
     if (!$line) { Stop-With 'no NodeUp archive in SHA256SUMS' }
     $parts=$line.Trim() -split '\s+'
