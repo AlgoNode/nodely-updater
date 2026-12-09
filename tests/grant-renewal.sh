@@ -36,6 +36,6 @@ for client in bash powershell; do
     cmp "$path.$old.saved" "$lab/before"
     book; goal clerk rawsend -f signed >/dev/null
     grant=$old; granthex=$old_hex; grant_delegate=$old_delegate
-    book; reject 'replaced delegate booking with revoked grant' 'record.length === 105'
+    book; refuse 'replaced delegate booking with revoked grant' 'record.length === 105'
     echo "PASS $client renewal after expiry, rotation after revocation, original request preservation, funded resume and new delegate booking"
 done

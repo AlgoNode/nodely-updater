@@ -20,7 +20,7 @@ if ($env:OS -ne 'Windows_NT') {
 
 $out=& $installer -Yes -Plan 2>&1
 if ($LASTEXITCODE -ne 0) {
-    if ($out -match 'no running algod') {
+    if ($out -match 'no running algod|Algorand Node service is missing') {
         Write-Output 'SKIP no running node; start FUNC and rerun for the adapter scenarios'
         exit 0
     }
