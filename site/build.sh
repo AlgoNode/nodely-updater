@@ -29,17 +29,22 @@ for f in install-macos.sh install-linux.sh install-windows.ps1; do git show "$ta
 SHA_MACOS=$(sha256sum "$out/install-macos.sh" | cut -d' ' -f1)
 SHA_LINUX=$(sha256sum "$out/install-linux.sh" | cut -d' ' -f1)
 SHA_WINDOWS=$(sha256sum "$out/install-windows.ps1" | cut -d' ' -f1)
-fill site/index.html.in > "$out/index.html"
 fill site/install.sh.in > "$out/install.sh"
 fill site/install.ps1.in > "$out/install.ps1"
-if grep -l '@[A-Z_]*@' "$out/index.html" "$out/install.sh" "$out/install.ps1"; then echo 'unfilled placeholder' >&2; exit 1; fi
-cp site/site.css site/site.js site/404.html site/_headers "$out/"
+cp site/site.css site/site.js site/404.html site/_headers site/nodely.svg "$out/"
+cp -r site/fonts "$out/fonts"
 shopt -s nullglob
 for m in site/m/*.json; do
     name=$(basename "$m" .json)
     [[ $(sha256sum "$m" | cut -d' ' -f1) == "$name" ]] || { echo "$m is not named by its sha256" >&2; exit 1; }
     cp "$m" "$out/m/"
 done
+# The page's ticker shows the digests of the scripts and manifests it serves, repeated to fill a wide screen.
+ticker=$(cd "$out" && find . -type f \( -name 'install*' -o -path './m/*' \) -printf '%P\n' | LC_ALL=C sort | xargs sha256sum |
+    awk '{printf "<span><b>%s</b>%s</span>", $2, $1}')
+ticker=$ticker$ticker
+fill site/index.html.in | awk -v t="$ticker" '{gsub(/@TICKER@/, t); print}' > "$out/index.html"
+if grep -l '@[A-Z_]*@' "$out/index.html" "$out/install.sh" "$out/install.ps1"; then echo 'unfilled placeholder' >&2; exit 1; fi
 sums=$(cd "$out" && find . -type f ! -name _headers -printf '%P\n' | LC_ALL=C sort | xargs sha256sum)
 printf '%s\n' "$sums" > "$out/SHA256SUMS"
 echo "built $name site from $tag in $out"

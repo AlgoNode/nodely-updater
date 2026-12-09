@@ -18,7 +18,7 @@ tabs.forEach((tab, i) => {
 });
 const ua = navigator.userAgent;
 if (/Windows/.test(ua)) select(document.getElementById('t-windows'));
-else if (/Linux/.test(ua) && !/Android/.test(ua)) select(document.getElementById('t-linux'));
+else if (/Mac OS X|Macintosh/.test(ua)) select(document.getElementById('t-macos'));
 if (document.activeElement && document.activeElement.getAttribute('role') === 'tab') document.activeElement.blur();
 for (const btn of document.querySelectorAll('.copy')) {
   btn.addEventListener('click', async () => {

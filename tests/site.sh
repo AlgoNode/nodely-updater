@@ -2,7 +2,7 @@
 # Build the nup.run site for testnet from the current release tag and check what the one-liners will run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tag=v$(cat lib/VERSION)
+tag=${SITE_TAG:-v$(cat lib/VERSION)}
 if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "SKIP site: tag $tag is not fetched"; exit 0; fi
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 site/build.sh testnet "$out" "$tag" >/dev/null
@@ -19,4 +19,12 @@ done
 ! grep -l '@[A-Z_]*@' "$out"/*.html "$out"/install.sh "$out"/install.ps1 || fail 'unfilled placeholder'
 { sh -n "$out/install.sh" && shellcheck -s sh "$out/install.sh"; } || fail 'install.sh lint'
 grep -Fq "Algorand testnet" "$out/index.html" || fail 'page does not name the network'
+# Type guard: every size and family in the stylesheet comes from the named scale (--text-*, --font-*).
+css=site/site.css
+if grep -n -E 'font-size:' "$css" | grep -v -E 'font-size: var\(--text-[a-z-]+\)'; then fail 'raw font-size in site.css'; fi
+if grep -n -E 'font-family:' "$css" | grep -v -E '@font-face|font-family: var\(--font-(sans|mono)\)'; then fail 'raw font-family in site.css'; fi
+if grep -n -E '(^|[;{ ])font:' "$css" | grep -v -E 'font: inherit'; then fail 'font shorthand in site.css'; fi
+grep -Fq '<title>./nup.run - Node(ly) UPdater</title>' "$out/index.html" || fail 'page title'
+grep -Fq 'https://github.com/AlgoNode/nodely-updater"' "$out/index.html" || fail 'no GitHub link'
+grep -Fq "<b>install.sh</b>$(sha256sum "$out/install.sh" | cut -d' ' -f1)" "$out/index.html" || fail 'ticker lacks the install.sh digest'
 echo "PASS site: testnet one-liners from $tag carry the gate, pin the installers and match SHA256SUMS"
