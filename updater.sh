@@ -549,7 +549,7 @@ case $action in
         if [[ $terminal == true ]]; then report_layout; fi
         enable_telemetry; exit 0;;
     scheduler-installed)
-        if [[ -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]] && read_updater_build; then
+        if [[ -n $(updater_events_network) ]] && read_updater_build; then
             [[ $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || exit 0
             if ((EUID==0)); then trusted_path "$state"; fi
             layout; telemetry_source; report_settings=$telemetry_file
@@ -575,8 +575,8 @@ case $action in
             telemetry_name=$(onboarding_menu "$(telemetry_status)" "$data") || die 'onboarding cancelled'
             if [[ $telemetry_name != keep ]]; then enable_telemetry; fi
         fi
-        if [[ $(telemetry_status) != 'Nodely enabled ('* || ! -f $state/updater-events.token ]]; then
-            echo 'Warning: Remote upgrade monitoring is unavailable without Nodely telemetry and a scoped updater token. Check the local updater log for progress.' >&2
+        if [[ $(telemetry_status) != 'Nodely enabled ('* || -z $(updater_events_network) ]]; then
+            echo 'Warning: Remote upgrade monitoring needs Nodely telemetry on a mainnet or testnet node. Check the local updater log for progress.' >&2
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;
@@ -602,7 +602,7 @@ if [[ $action == apply ]]; then
 fi
 mkdir -p "$cache"
 heartbeat_after_layout=false
-if [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]]; then
+if [[ $action == apply && -n $(updater_events_network) ]]; then
     if ! read_updater_build; then
         log 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available'
     elif [[ -e $data/logging.config || -L $data/logging.config ]]; then

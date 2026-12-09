@@ -6,11 +6,10 @@ The installer handles a host that already runs a synchronized validator with an 
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
-  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL" \
-                    --token "$UPDATER_TOKEN"
+  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL"
 ```
 
-The gate identity comes from the deployment operator. Without `--token`, remote upgrade monitoring stays unavailable and the journal is the only progress record. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--release-base URL` (mirror), `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). A DEB installation keeps the profile in `/etc/nodely-updater`; a standalone node owned by an account runs the job as that account with the profile and state private to it.
+The gate identity comes from the deployment operator. Remote upgrade monitoring follows the node’s Nodely telemetry setting. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--release-base URL` (mirror), `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). A DEB installation keeps the profile in `/etc/nodely-updater`; a standalone node owned by an account runs the job as that account with the profile and state private to it.
 
 The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet.
 The installer needs a NodeUp release that includes the `enroll` action. Releases before it, including v0.5.1, are refused with a message; point `--release-base` at a newer mirror until the next release is published. The owner wallet approves the first payment and every upgrade window.
@@ -66,4 +65,4 @@ sudo journalctl -u nodely-updater.service -n 40
 
 Look for the next timer trigger and, after it fires, a poll result in the journal. Use the same installer with `--refresh` after changing the job or `--uninstall` to remove it.
 
-**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet reporting also needs a valid algod telemetry GUID and a scoped updater token in the private state directory. To capture the installation event, provision the token before registration. Local progress remains available in the journal. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet and testnet nodes report with the updater’s built-in public token; other networks never report. Reporting also needs a valid algod telemetry GUID. Local progress remains available in the journal. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)

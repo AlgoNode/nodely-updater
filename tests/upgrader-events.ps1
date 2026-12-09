@@ -13,7 +13,9 @@ try {
     [IO.File]::WriteAllText($buildFile,('a'*40)+' v1.2.3')
     $reportBuild=Get-UpdaterBuild $state
     if ($reportBuild.tag -cne 'v1.2.3' -or $reportBuild.git_hash -cne ('a'*40)) { throw 'Invalid archive identity' }
-    $cfg=@{data_dir=$state}
+    $mainnetGenesis='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
+    $policy=@{mainnet_recovery=@{genesis_hash=$mainnetGenesis}}
+    $cfg=@{data_dir=$state;genesis_hash=$mainnetGenesis}
     $arch='arm64'
     function Test-Layout { }
     function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
@@ -32,12 +34,16 @@ try {
     $localClient=New-Object PSObject
     $localClient | Add-Member ScriptMethod SendAsync {
         param($request,$completion,$cancel)
-        if ($request.Headers.Authorization.Parameter -cne ('e'*64) -or $request.RequestUri.AbsoluteUri -cne 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader') { throw 'Unexpected request' }
+        if ($request.Headers.Authorization.Parameter -cne $expectToken -or $request.RequestUri.AbsoluteUri -cne $expectUri) { throw 'Unexpected request' }
         $seen.Add($request.Content.ReadAsStringAsync().GetAwaiter().GetResult())
         return [Threading.Tasks.Task]::FromResult([Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]$status))
     }
     $status=202; $deny=$false
-    if (Send-UpgradeEvent Intent) { throw 'Missing opt-in accepted' }
+    $expectUri='https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader'
+    # The built-in public token reports; a leftover token file from older releases is ignored.
+    $expectToken=$UpdaterEventsToken
+    if (!(Send-UpgradeEvent Intent)) { throw 'Built-in token not used' }
+    $seen.Clear()
     [IO.File]::WriteAllText($path,'e'*64)
     foreach ($phase in 'Intent','Started','Succeeded') { if (!(Send-UpgradeEvent $phase)) { throw "Missing $phase" } }
     if (!(Send-UpgradeEvent Failed apply)) { throw 'Missing failure event' }
@@ -51,10 +57,18 @@ try {
     $event=$seen[3] | ConvertFrom-Json
     if ($event.code -cne 'apply' -or $event.target -cne $reportTarget -or $event.phase -cne 'Failed') { throw 'Incorrect payload' }
     $status=429; if (Send-UpgradeEvent Intent) { throw 'Rate limit treated as delivery' }
-    $status=202; $deny=$true; if (Send-UpgradeEvent Intent) { throw 'Insecure token accepted' }
-    $deny=$false; $logging.Enable=$false; Write-AtomicJson $settings $logging
+    $status=202; $logging.Enable=$false; Write-AtomicJson $settings $logging
     if (Send-UpgradeEvent Intent) { throw 'Ignored telemetry settings' }
     if ($seen.Count -ne 6) { throw 'Unexpected request count' }
+    # Testnet reports on its own path; any other network never reports.
+    $logging.Enable=$true; Write-AtomicJson $settings $logging; Remove-Item -LiteralPath $path
+    $expectToken=$UpdaterEventsToken; $expectUri='https://tel.4160.nodely.io/v1/testnet-v1.0/upgrader'
+    $cfg.genesis_hash=$TestnetGenesisHash
+    if (!(Send-UpgradeEvent Intent)) { throw 'Testnet event not sent' }
+    $cfg.genesis_hash=('A'*43)+'='
+    if (Send-UpgradeEvent Intent) { throw 'Private network reported' }
+    if ($seen.Count -ne 7) { throw 'Unexpected network request count' }
+    $cfg.genesis_hash=$mainnetGenesis; $expectUri='https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader'
     $seen.Clear(); $logging.Enable=$true
     foreach ($invalid in $null,'invalid','00000000-0000-0000-0000-000000000000') {
         $logging.GUID=$invalid; Write-AtomicJson $settings $logging

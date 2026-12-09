@@ -33,7 +33,7 @@ Choose the installation guide for the host that runs your validator.
 | [Native Windows with FUNC](docs/install/windows-func.md) | Windows Task Scheduler as SYSTEM |
 | [macOS with FUNC, Homebrew or NodeKit](docs/install/macos.md) | System LaunchDaemon |
 
-**Without Nodely telemetry you cannot monitor upgrade progress through Nodely.** Remote mainnet reporting also requires a valid algod telemetry GUID and a scoped updater token. Local scheduler logs remain available. [Telemetry setup](OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+**Without Nodely telemetry you cannot monitor upgrade progress through Nodely.** Remote reporting works on mainnet and testnet nodes and also requires a valid algod telemetry GUID; the updater ships its own public events token. Local scheduler logs remain available. [Telemetry setup](OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
 
 NodeUp ships no binaries on any platform. Every new project dependency requires explicit operator signoff before it is added. Runtime tools such as `jq` come from the host. During an authorized upgrade, NodeUp obtains the selected node release from the configured upstream sources.
 
@@ -117,7 +117,7 @@ Interactive commands show their preflight steps on the terminal. Scheduler jobs 
 
 ### Nodely telemetry
 
-For updater heartbeats, enable Nodely telemetry on the selected mainnet node and install its scoped updater token. Use the scripts and `lib/` from a NodeUp release archive, or run from a Git checkout. The first scheduled run sends a heartbeat with the updater tag and Git hash. Subsequent runs send one when 24 hours have elapsed since the last accepted heartbeat. [Updater event setup](OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+For updater heartbeats, enable Nodely telemetry on the selected mainnet or testnet node. Use the scripts and `lib/` from a NodeUp release archive, or run from a Git checkout. The first scheduled run sends a heartbeat with the updater tag and Git hash. Subsequent runs send one when 24 hours have elapsed since the last accepted heartbeat. [Updater event setup](OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
 
 Run `./enable-nodely-telemery.sh` for the anonymous name `anon`. Add `--public-name MyNode` to publish `@MyNode`. On native Windows FUNC, use `updater.ps1 telemetry [-PublicName MyNode]`. The helper writes the selected installation's `logging.config`. It retains an existing per-node GUID or creates a new one for that data directory. Settings take effect at the daemon's next restart. The preview and preflight show the configured provider and naming mode. A configured provider alone cannot confirm delivery. Telemetry associates node activity with a persistent GUID. [Nodely quickstart](https://nodely.io/docs/telemetry/quickstart/)
 

@@ -33,7 +33,7 @@ Usage: install-linux.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --app-id ID            Gate application ID from the deployment operator
   --creator ADDRESS      Gate creator address
   --mirror HTTPS_URL     HTTPS manifest mirror
-  --token HEX            Scoped updater telemetry token (64 hex characters)
+  --token HEX            Ignored (older releases); the updater ships its own token
   --public-name NAME     Publish telemetry under @NAME instead of anon
   --telemetry on|off     Enable Nodely telemetry (default on)
   --delegate ed25519|falcon|ADDRESS   Delegate wallet to enroll (default ed25519)
@@ -462,18 +462,8 @@ enable_telemetry() {
     [[ -z $public_name ]] || name_args=(--public-name "$public_name")
     run_as_scheduled /bin/bash "$install_dir/updater.sh" telemetry "$config_file" ${name_args[@]+"${name_args[@]}"} ||
         die 'telemetry setup was refused'
-    if [[ -n $token ]]; then
-        [[ $token =~ ^[0-9a-f]{64}$ ]] || die 'the updater token must be 64 lowercase hex characters'
-        printf '%s\n' "$token" > "$tmp/updater-events.token"
-        if [[ $scheduled_uid == 0 ]]; then
-            install -m 400 -o root -g root "$tmp/updater-events.token" "$state_dir/updater-events.token"
-        else
-            install -m 400 -o "$scheduled_user" "$tmp/updater-events.token" "$state_dir/updater-events.token"
-        fi
-        say '🔑' 'Scoped updater token installed'
-    else
-        say '⚠️ ' 'No --token: remote monitoring of upgrades is unavailable; the journal still shows progress'
-    fi
+    say '📈' 'Upgrade events report to Nodely with the built-in updater token (mainnet and testnet)'
+    [[ -z $token ]] || say 'ℹ️ ' '--token is no longer used: the updater ships its own events token'
 }
 
 delegate_address=''
@@ -519,7 +509,7 @@ NodeUp $version is installed.
   State          $state_dir
   Timer          nodely-updater.timer (every five minutes)
   Log            journalctl -u nodely-updater.service
-  Telemetry      $telemetry${token:+ (remote monitoring enabled)}
+  Telemetry      $telemetry
 EOF
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
     [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2

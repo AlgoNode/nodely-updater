@@ -1,3 +1,13 @@
+# The updater events token is public, like algod's telemetry credentials: it ships in these scripts and the
+# telemetry proxy accepts it only on the updater intake.
+updater_events_token=9e37afec7795d86bb516d3aa8e815a27113a0c293d74c733ad35f4974f51fa55
+testnet_genesis_hash='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+# The intake path for this installation's network: mainnet and testnet report, other networks never do.
+updater_events_network() {
+    if [[ $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]]; then echo mainnet-v1.0
+    elif [[ $genesis == "$testnet_genesis_hash" ]]; then echo testnet-v1.0
+    fi
+}
 telemetry_guid_pattern='\A(?!00000000-0000-0000-0000-000000000000\z)[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z'
 # Algod reads per-instance logging.config before its OS account's global file.
 telemetry_source() {
@@ -136,17 +146,16 @@ event_environment() {
          | with_entries(select(.value | length<=64 and test("^v?[0-9]+([.][0-9]+){2,3}([+-][A-Za-z0-9.-]+)*\\z"))))'
 }
 
-# A private token in this installation's updater state opts it into reporting.
+# Effective Nodely telemetry on a mainnet or testnet node opts it into reporting.
 # Return a delivery result only to the caller's best-effort bookkeeping.
 post_upgrade_event() (
     set +x
-    local file=$state/updater-events.token phase=$1 code=${2:-} secret body
-    [[ -f $file && ! -L $file && -r $file && $(owner_of "$file") == "$EUID" &&
-       $(mode_of "$file") =~ ^(400|600)$ && $(wc -c < "$file") -le 66 ]] || return 1
+    local phase=$1 code=${2:-} secret=$updater_events_token body network
+    network=$(updater_events_network)
+    [[ -n $network ]] || return 1
     [[ -f $report_settings && ! -L $report_settings ]] || return 1
     # A new per-instance override takes precedence over an account-wide setting.
     if [[ -e $data/logging.config && $report_settings != "$data/logging.config" ]]; then return 1; fi
-    secret=$(cat "$file") || return 1
     hex64 "$secret" || return 1
     local digest=''
     if [[ $phase == Failed && -z ${report_target:-} ]]; then
@@ -164,7 +173,7 @@ post_upgrade_event() (
     body=$(jq -c --argjson environment "$environment" '. + $environment' <<< "$body") || return 1
     printf 'Authorization: Bearer %s\n' "$secret" | curl -q --silent --fail --noproxy '*' --proto '=https' --max-time 2 \
         --header @- --header 'Content-Type: application/json' --data "$body" --output /dev/null \
-        --write-out '%{http_code}' 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' | grep -qx 202
+        --write-out '%{http_code}' "https://tel.4160.nodely.io/v1/$network/upgrader" | grep -qx 202
 ) 2>/dev/null
 
 # Called under the same per-installation lock as apply. Only a 202 starts a new day.
@@ -180,7 +189,7 @@ report_due_heartbeat() {
 }
 
 begin_upgrade_reporting() {
-    [[ $action == apply && -f $state/updater-events.token && $genesis == "$(jq -r .mainnet_recovery.genesis_hash "$policy")" ]] || return 0
+    [[ $action == apply && -n $(updater_events_network) ]] || return 0
     [[ -n ${report_git_hash:-} ]] || return 0
     telemetry_source
     [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0

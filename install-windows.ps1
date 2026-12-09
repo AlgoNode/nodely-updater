@@ -279,16 +279,8 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
             & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater telemetry $config
         }
         if ($LASTEXITCODE -ne 0) { Stop-With 'telemetry setup was refused' }
-        if ($Token) {
-            if ($Token -cnotmatch '\A[0-9a-f]{64}\z') { Stop-With 'the updater token must be 64 lowercase hex characters' }
-            $tokenPath=Join-Path $stateDir 'updater-events.token'
-            [IO.File]::WriteAllText($tokenPath,$Token+"`n",(New-Object Text.UTF8Encoding($false)))
-            & icacls $tokenPath /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
-            if ($LASTEXITCODE -ne 0) { Stop-With 'could not restrict the updater token ACL' }
-            Write-Line ([char]::ConvertFromUtf32(0x1F511)) 'Scoped updater token installed'
-        } else {
-            Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'No -Token: remote monitoring of upgrades is unavailable; updater.log still shows progress'
-        }
+        Write-Line ([char]::ConvertFromUtf32(0x1F4C8)) 'Upgrade events report to Nodely with the built-in updater token (mainnet and testnet)'
+        if ($Token) { Write-Line ([char]::ConvertFromUtf32(0x2139)) '-Token is no longer used: the updater ships its own events token' }
     } else {
         Write-Line ([char]::ConvertFromUtf32(0x1F4E1)) 'Nodely telemetry left disabled'
     }

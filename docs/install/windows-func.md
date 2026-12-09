@@ -6,10 +6,10 @@ The installer handles a host that already runs a synchronized FUNC node with an 
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-windows.ps1))) `
-    -AppId "$APP_ID" -Creator "$CREATOR" -Mirror "$MANIFEST_BASE_URL" -Token "$UPDATER_TOKEN"
+    -AppId "$APP_ID" -Creator "$CREATOR" -Mirror "$MANIFEST_BASE_URL"
 ```
 
-The gate identity comes from the deployment operator. Without `-Token`, remote upgrade monitoring stays unavailable and `updater.log` is the only progress record. Useful options: `-Telemetry off`, `-Delegate falcon`, `-Expiry 90d|1y|2y`, `-PublicName NAME`, `-Version X.Y.Z`, `-ReleaseBase URL` (mirror), `-Plan` (checks the node and prints the plan without changing anything), and `-Yes` (automated setup without prompting). The installer needs a NodeUp release that includes the `enroll` action; older releases are refused with a message.
+The gate identity comes from the deployment operator. Remote upgrade monitoring follows the node’s Nodely telemetry setting. Useful options: `-Telemetry off`, `-Delegate falcon`, `-Expiry 90d|1y|2y`, `-PublicName NAME`, `-Version X.Y.Z`, `-ReleaseBase URL` (mirror), `-Plan` (checks the node and prints the plan without changing anything), and `-Yes` (automated setup without prompting). The installer needs a NodeUp release that includes the `enroll` action; older releases are refused with a message.
 
 The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet. The owner wallet approves the first payment and every upgrade window.
 
@@ -61,4 +61,4 @@ Get-Content -LiteralPath "$cfgDir\updater.log" -Tail 40
 
 The log appears after the first poll. Check the last run result and next trigger time. If SYSTEM requires RemoteSigned for locally provisioned scripts, use the registration helper’s `-RemoteSigned` option in accordance with your machine policy. To update the job, repeat registration with `-Refresh`. To remove it, run `& $register -Uninstall -Updater $updater`.
 
-**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet reporting needs a valid algod telemetry GUID and the scoped updater token in the protected state directory. Provision the token before registration to receive the installation event. Local progress is available in `updater.log`. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet and testnet nodes report with the updater’s built-in public token; other networks never report. Reporting also needs a valid algod telemetry GUID. Local progress is available in `updater.log`. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)

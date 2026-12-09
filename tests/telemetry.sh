@@ -76,30 +76,36 @@ curl() {
 action=apply; report_target=''
 read_updater_build
 [[ $report_git_hash =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ && -n $report_tag ]]
-begin_upgrade_reporting
-[[ ! -e $t/args ]]
-(umask 077; printf '%064d\n' 42 > "$state/updater-events.token")
 for action in preview check rollback; do begin_upgrade_reporting; done
 [[ ! -e $t/args ]]
+# Without a token file the built-in public token reports.
 action=apply; begin_upgrade_reporting; begin_upgrade_reporting
 [[ $(wc -l < "$t/headers") -eq 1 && $(cat "$state/last-reported-intent") == "$binding" ]]
+grep -Fxq "Authorization: Bearer $updater_events_token" "$t/headers"
+# A leftover token file from older releases is ignored.
+(umask 077; printf '%064d\n' 42 > "$state/updater-events.token")
 for phase in Started Succeeded; do post_upgrade_event "$phase"; done
+[[ $(tail -n 1 "$t/headers") == "Authorization: Bearer $updater_events_token" ]]
 post_upgrade_event Failed apply
 post_upgrade_event Installed
 [[ $(wc -l < "$t/headers") -eq 5 ]]
 jq -se --arg h "$report_git_hash" --arg t "$report_tag" --argjson env "$expected_env" 'length==5 and .[4].phase=="Installed" and (.[4]|has("target")|not) and all(.[]; contains($env) and .git_hash==$h and .tag==$t and .uuid=="a5b382aa-f797-42bB-bc8a-000000000123")' < <(grep '^{' "$t/args") >/dev/null
 grep -Fq '"code":"apply"' "$t/args"
 grep -Fxq 'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader' "$t/args"
-if grep -Fq "$(cat "$state/updater-events.token")" "$t/args"; then exit 1; fi
+if grep -Fq "$updater_events_token" "$t/args"; then exit 1; fi
 response=429
 if post_upgrade_event Intent; then exit 1; fi
-chmod 644 "$state/updater-events.token"
-if post_upgrade_event Started; then exit 1; fi
-chmod 600 "$state/updater-events.token"
 echo '{"Enable":false,"URI":"https://tel.4160.nodely.io"}' > "$data/logging.config"
 if post_upgrade_event Started; then exit 1; fi
 [[ $(wc -l < "$t/headers") -eq 6 ]]
-echo 'PASS opt-in, intent deduplication, lifecycle payloads, rate-limit refusal and private credential handling'
+# Testnet reports on its own path; any other network never reports.
+echo '{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"a5b382aa-f797-42bB-bc8a-000000000123"}' > "$data/logging.config"
+rm -f "$state/updater-events.token"
+response=202; (genesis=$testnet_genesis_hash; post_upgrade_event Started)
+[[ $(tail -n 1 "$t/args") == https://tel.4160.nodely.io/v1/testnet-v1.0/upgrader && $(wc -l < "$t/headers") -eq 7 ]]
+(genesis=$(printf 'A%.0s' {1..43})=; if post_upgrade_event Started; then exit 1; fi)
+[[ $(wc -l < "$t/headers") -eq 7 ]]
+echo 'PASS opt-in, built-in token, mainnet and testnet paths, silent private networks, intent deduplication, lifecycle payloads and rate-limit refusal'
 
 # A successful receipt survives separate polls and advances once after missed days.
 (

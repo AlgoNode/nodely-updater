@@ -8,11 +8,10 @@ The installer handles a Mac that already runs a synchronized validator with an a
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-macos.sh |
-  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL" \
-                    --token "$UPDATER_TOKEN"
+  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL"
 ```
 
-The gate identity comes from the deployment operator. Without `--token`, remote upgrade monitoring stays unavailable and the local log is the only progress record. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). The installer runs as root, keeps the scripts under `/opt/nodely-updater`, writes `/etc/nodely-updater/node.json` for the account that runs the job, and creates the log file for that account. It replaces an earlier installation and keeps the tools the scheduled job needs.
+The gate identity comes from the deployment operator. Remote upgrade monitoring follows the node’s Nodely telemetry setting. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). The installer runs as root, keeps the scripts under `/opt/nodely-updater`, writes `/etc/nodely-updater/node.json` for the account that runs the job, and creates the log file for that account. It replaces an earlier installation and keeps the tools the scheduled job needs.
 
 The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet.
 The installer needs a NodeUp release that includes the `enroll` action. Releases before it, including v0.5.1, are refused with a message; point `--release-base` at a newer mirror until the next release is published. The owner wallet approves the first payment and every upgrade window.
@@ -64,4 +63,4 @@ Install the NodeUp scripts under the same protected `/opt/nodely-updater` path. 
 
 For a profile in the owner’s home directory, make an administrator-owned copy of the supplied plist template under a protected path. Set `ProgramArguments[3]` to the absolute profile path and `UserName` to the node owner. Set `EnvironmentVariables.HOME` and include the actual Homebrew bin in `EnvironmentVariables.PATH`. Set both log paths to files writable by the scheduled user. Register with `sudo /opt/nodely-updater/examples/launchd/register.sh /absolute/path/to/prepared.plist`. For launchd or NodeKit control, verify that this user can stop and start the selected service noninteractively. [LaunchDaemon settings and service permissions](../../SCHEDULING.md#macos-launchd)
 
-**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet reporting needs a valid algod telemetry GUID and the scoped updater token in the scheduled user’s private state directory. Provision the token before registration to capture the installation event. Local progress remains available in the configured log. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet and testnet nodes report with the updater’s built-in public token; other networks never report. Reporting also needs a valid algod telemetry GUID. Local progress remains available in the configured log. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)

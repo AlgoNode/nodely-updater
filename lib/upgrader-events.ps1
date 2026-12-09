@@ -53,17 +53,26 @@ function Get-UpdaterEnvironment {
     return $fields
 }
 
-# A private per-installation token opts the selected node into best-effort reporting.
+# The updater events token is public, like algod's telemetry credentials: it ships in these scripts and the
+# telemetry proxy accepts it only on the updater intake.
+$UpdaterEventsToken='9e37afec7795d86bb516d3aa8e815a27113a0c293d74c733ad35f4974f51fa55'
+$TestnetGenesisHash='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+# The intake path for this installation's network: mainnet and testnet report, other networks never do.
+function Get-UpdaterEventsNetwork {
+    if ($cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash) { return 'mainnet-v1.0' }
+    if ($cfg.genesis_hash -ceq $TestnetGenesisHash) { return 'testnet-v1.0' }
+    return ''
+}
+
+# Effective Nodely telemetry on a mainnet or testnet node opts it into best-effort reporting.
 function Send-UpgradeEvent([string]$Phase, [string]$Code) {
     try {
-        $path=Join-Path $state 'updater-events.token'
-        $file=Get-Item -LiteralPath $path -ErrorAction Stop
-        if ($file.Length -gt 66 -or $file.PSIsContainer) { return $false }
-        Test-PrivateDirectory $path
+        $network=Get-UpdaterEventsNetwork
+        if (!$network) { return $false }
+        $token=$UpdaterEventsToken
         $nodeGuid=$null
         if ((Get-NodelyTelemetry $cfg.data_dir ([ref]$nodeGuid)) -notlike 'Nodely enabled (*') { return $false }
         if (!(Test-TelemetryGuid $nodeGuid)) { return $false }
-        $token=[IO.File]::ReadAllText($path).TrimEnd([char[]]"`r`n")
         if ($token -cnotmatch '\A[a-f0-9]{64}\z') { return $false }
         if (!$reportBuild) { return $false }
         $payload=@{uuid=$nodeGuid;phase=$Phase;tag=$reportBuild.tag;git_hash=$reportBuild.git_hash}
@@ -75,7 +84,7 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
         }
         if ($Code) { $payload.code=$Code }
         $payload+=Get-UpdaterEnvironment
-        $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,'https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader')
+        $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,"https://tel.4160.nodely.io/v1/$network/upgrader")
         try {
             $request.Headers.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$token)
             $request.Content=[Net.Http.StringContent]::new(($payload | ConvertTo-Json -Compress),[Text.Encoding]::UTF8,'application/json')

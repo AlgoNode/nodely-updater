@@ -129,7 +129,7 @@ function Invoke-Update {
     }
     if ($Action -eq 'scheduler-installed') {
         $state=$cfg.state_dir
-        if ($cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+        if (Get-UpdaterEventsNetwork) {
             Test-PrivateDirectory $state
             Test-Layout
             $reportBuild=Get-UpdaterBuild $PSScriptRoot
@@ -162,8 +162,8 @@ function Invoke-Update {
                 Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
             }
         }
-        if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*' -or ![IO.File]::Exists((Join-Path $cfg.state_dir 'updater-events.token'))) {
-            [Console]::Error.WriteLine('Warning: Remote upgrade monitoring is unavailable without Nodely telemetry and a scoped updater token. Check the local updater log for progress.')
+        if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*' -or !(Get-UpdaterEventsNetwork)) {
+            [Console]::Error.WriteLine('Warning: Remote upgrade monitoring needs Nodely telemetry on a mainnet or testnet node. Check the local updater log for progress.')
         }
         Write-Result 0x2705 'Scheduler preflight passed (FUNC / Windows)'
         return
@@ -252,8 +252,7 @@ function Invoke-Update {
             $pollTime=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             try { $null=Write-PollStatus running } catch { }
         }
-        if ($Action -eq 'apply' -and $cfg.genesis_hash -ceq $policy.mainnet_recovery.genesis_hash -and
-            [IO.File]::Exists((Join-Path $state 'updater-events.token'))) {
+        if ($Action -eq 'apply' -and (Get-UpdaterEventsNetwork)) {
             $reportBuild=Get-UpdaterBuild $PSScriptRoot
             if (!$reportBuild) { Write-Result 0x2139 'Updater telemetry pending: install a git archive or use a NodeUp checkout with Git available' }
             elseif ([IO.File]::Exists((Join-Path $cfg.data_dir 'logging.config'))) { Send-DueHeartbeat }

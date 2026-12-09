@@ -10,6 +10,23 @@ cp "$(command -v python3)" "$tmp/bin/algod"
 "$tmp/bin/algod" "$root/tests/offline-node.py" "$tmp/data" &
 fixture=$!
 trap 'kill "$fixture" 2>/dev/null || :; wait "$fixture" 2>/dev/null || :; rm -rf "$tmp"' EXIT
+# The fixture poses as a mainnet node with Nodely telemetry, and the updater ships a working events token:
+# intercept every POST to the telemetry proxy from the start, so no test event reaches the real intake.
+mkdir -p "$tmp/report-path"
+export NODEUP_TEST_REAL_CURL NODEUP_TEST_EVENTS="$tmp/events"
+NODEUP_TEST_REAL_CURL=$(type -P curl)
+cat > "$tmp/report-path/curl" <<'STUB'
+#!/bin/bash
+if [[ ${!#} != https://tel.4160.nodely.io/* ]]; then exec "$NODEUP_TEST_REAL_CURL" "$@"; fi
+while (($#)); do
+    if [[ $1 == --data ]]; then printf '%s\n' "$2" >> "$NODEUP_TEST_EVENTS"; break; fi
+    shift
+done
+cat >/dev/null
+printf 202
+STUB
+chmod +x "$tmp/report-path/curl"
+export PATH="$tmp/report-path:$PATH"
 for ((i=0;i<100;i++)); do [[ ! -s $tmp/data/algod.net ]] || break; sleep .05; done
 configure=("$root/updater.sh" configure --controller goal --data-dir "$tmp/data" --state-dir "$tmp/state"
     --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$genesis" --mirror https://fixture.invalid)
@@ -66,31 +83,15 @@ jq --arg b "$tmp/data" '.binary_dir=$b' "$tmp/config" > "$tmp/wrong"
 if "$root/updater.sh" check "$tmp/wrong" > "$tmp/result" 2>&1; then exit 1; fi
 grep -Fq 'unexpected running executable' "$tmp/result"
 
-# Exercise the real scheduler entry point against the idle fixture with only the telemetry POST intercepted.
-mkdir -p "$tmp/report-path"
-export NODEUP_TEST_REAL_CURL NODEUP_TEST_EVENTS="$tmp/events"
-NODEUP_TEST_REAL_CURL=$(type -P curl)
-cat > "$tmp/report-path/curl" <<'STUB'
-#!/bin/bash
-if [[ ${!#} != https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader ]]; then exec "$NODEUP_TEST_REAL_CURL" "$@"; fi
-while (($#)); do
-    if [[ $1 == --data ]]; then printf '%s\n' "$2" >> "$NODEUP_TEST_EVENTS"; break; fi
-    shift
-done
-cat >/dev/null
-printf 202
-STUB
-chmod +x "$tmp/report-path/curl"
-export PATH="$tmp/report-path:$PATH"
 mkdir -p -m 700 "$tmp/state"
-(umask 077; printf '%064d\n' 0 > "$tmp/state/updater-events.token")
+rm -f "$NODEUP_TEST_EVENTS"
 "$root/updater.sh" check "$tmp/config" > "$tmp/result"
 [[ ! -e $NODEUP_TEST_EVENTS ]]
 "$root/updater.sh" scheduler-installed "$tmp/config"
 jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (first | .phase=="Installed"
     and .uuid==$logging[0].GUID and (.os=="linux" or .os=="macos") and (.arch=="amd64" or .arch=="arm64")
     and .install_type=="archive" and .algod_version=="5.1.1" and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
-: > "$NODEUP_TEST_EVENTS"
+: > "$NODEUP_TEST_EVENTS"; rm -f "$tmp/state/last-reported-heartbeat"
 for poll in 1 2; do
     "$root/updater.sh" apply "$tmp/config" > "$tmp/result"
     grep -Fq 'No currently authorized release' "$tmp/result"

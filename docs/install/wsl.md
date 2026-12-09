@@ -34,4 +34,4 @@ wsl.exe -d $distro -u root -- tail -n 40 /var/log/nodely-updater.log
 
 After the first scheduled poll, check the last run time and the Linux log. To refresh, repeat registration with `-Refresh`. To remove both tasks, use `.\examples\windows\register-wsl.ps1 -Uninstall -Distribution $distro`. Removing the keep-running task can allow the distro and validator to stop when the last client exits.
 
-**Remote monitoring.** Without Nodely telemetry, you cannot monitor upgrade progress through Nodely. Provision the scoped updater token inside the distro’s private state directory before registration and enable Nodely telemetry for the selected algod with a valid GUID. The Linux log remains available. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+**Remote monitoring.** Without Nodely telemetry, you cannot monitor upgrade progress through Nodely. Enable Nodely telemetry for the selected algod with a valid GUID; mainnet and testnet nodes then report with the updater’s built-in public token. The Linux log remains available. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
