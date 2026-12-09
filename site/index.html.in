@@ -64,7 +64,7 @@
       <li>Prints the payment QR and waits while your validator owner wallet funds the grant.</li>
       <li>Registers the five-minute job and removes its download and scratch files.</li>
     </ol>
-    <p>After that your node polls the gate every five minutes. An upgrade starts only for a release the admins approved and your delegate booked, and the updater checks the bytes, the signatures and the restarted node before it clears the transaction.</p>
+    <p>After that your node polls the gate every five minutes. An upgrade starts only for a release the admins approved and your delegate booked, and the updater checks the downloaded files, their signatures and the restarted node before it reports success.</p>
   </section>
 
   <section aria-labelledby="verify">
