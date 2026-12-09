@@ -151,6 +151,17 @@ if (!(Find-Node)) { Stop-With 'no running algod.exe: start the Algorand Node ser
 if (!(Test-Synced)) { Stop-With 'the running node is not synced with an active participation key: wait for catchup to finish and rerun' }
 Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID $($script:nodePid) at $($script:nodeData)"
 Write-Line ([char]::ConvertFromUtf32(0x1F511)) "Active participation key registered on chain at round $($script:nodeRound)"
+# Before anything is downloaded or replaced: the gate must exist on this node's network with the expected creator,
+# so a one-liner for another network stops here and leaves any installation untouched.
+if ($AppId) {
+    if ($AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
+    if ($Creator -cnotmatch '\A[A-Z2-7]{58}\z') { Stop-With 'supply -Creator from the deployment operator' }
+    $gate=$null
+    try { $gate=Get-Algod "/v2/applications/$AppId" } catch { $gate=$null }
+    if (!$gate -or !$gate.params -or [string]$gate.params.creator -eq '') { Stop-With "gate app $AppId does not exist on this node's network: this installer targets another network" }
+    if ([string]$gate.params.creator -cne $Creator) { Stop-With "app $AppId on this node's network was not created by the gate creator: this installer targets another network" }
+    Write-Line ([char]::ConvertFromUtf32(0x1F6A6)) "Gate app $AppId found on this node's network"
+}
 
 $expiryRound=switch ($Expiry) {
     '90d' { [uint64]$script:nodeRound+7776000 }

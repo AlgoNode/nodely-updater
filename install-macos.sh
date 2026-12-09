@@ -196,6 +196,22 @@ api_get() { # data dir, port, route, output
     [[ $status == 200 ]]
 }
 
+# Before anything is downloaded or replaced: the gate this installer was given must exist on the node's network
+# with the expected creator. A one-liner for another network stops here, leaving any installation untouched.
+check_gate() {
+    [[ -n $app_id ]] || return 0
+    [[ $app_id =~ ^[1-9][0-9]*$ ]] || die 'supply --app-id from the deployment operator'
+    [[ $creator =~ ^[A-Z2-7]{58}$ ]] || die 'supply --creator from the deployment operator'
+    local found
+    if ! api_get "$node_data" "$port" "/v2/applications/$app_id" "$tmp/gate" ||
+        ! found=$(jq -er '.params.creator|strings' "$tmp/gate"); then
+        die "gate app $app_id does not exist on this node's network: this installer targets another network"
+    fi
+    [[ $found == "$creator" ]] ||
+        die "app $app_id on this node's network was not created by the gate creator: this installer targets another network"
+    say '🚦' "Gate app $app_id found on this node's network"
+}
+
 node_pid='' node_data='' node_bin='' node_round='' node_uid='' node_user=''
 
 probe_node() { # pid, data dir, binary dir
@@ -578,6 +594,7 @@ find_brew || :
 discover_node
 decide_node
 port=$(sed 's/.*://' "$node_data/algod.net")
+check_gate
 job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
 [[ -z ${openssl_bin:-} ]] || job_path="$openssl_bin:$job_path"

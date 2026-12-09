@@ -41,4 +41,15 @@ foreach ($telemetry in 'on','off') {
     if (!($out -match 'expiry \d+')) { throw 'FAIL expiry round not planned' }
     Write-Output "PASS installer plan with telemetry $telemetry"
 }
+# The gate must exist on the node's network with the expected creator before anything is downloaded.
+$out=Invoke-Installer -Yes -Plan -AppId 1 -Creator ('A'*58) -Mirror 'https://mirror.invalid'
+if ($LASTEXITCODE -eq 0) { throw 'FAIL installer accepted a gate absent from this network' }
+if (!($out -match "does not exist on this node's network|was not created by the gate creator")) { throw ("FAIL wrong-network gate refused for another reason`n" + ($out -join "`n")) }
+Write-Output 'PASS installer refuses a gate from another network before downloading'
+if ($env:NODEUP_TEST_GATE) {
+    $gateApp,$gateCreator=$env:NODEUP_TEST_GATE -split '\s+'
+    $out=Invoke-Installer -Yes -Plan -AppId $gateApp -Creator $gateCreator -Mirror 'https://mirror.invalid'
+    if ($LASTEXITCODE -ne 0 -or !($out -match "Gate app $gateApp found")) { throw ("FAIL gate $gateApp not confirmed`n" + ($out -join "`n")) }
+    Write-Output "PASS installer confirms gate $gateApp on this network"
+}
 Write-Output 'PASS Windows installer scenarios'

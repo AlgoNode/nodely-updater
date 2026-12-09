@@ -32,7 +32,7 @@ else
 fi
 plan() {
     "${runner[@]}" --yes --plan --telemetry "$1" --delegate ed25519 \
-        --app-id 1 --creator "$creator" --mirror https://mirror.invalid 2>&1
+        --mirror https://mirror.invalid "${@:2}" 2>&1
 }
 out=$(plan on) || true
 if grep -q 'no running algod' <<< "$out"; then
@@ -52,4 +52,15 @@ for telemetry in on off; do
     fi
     echo "PASS installer plan with telemetry $telemetry"
 done
+# The gate must exist on the node's network with the expected creator before anything is downloaded.
+out=$(plan on --app-id 1 --creator "$creator") && { echo 'FAIL installer accepted a gate absent from this network'; exit 1; }
+grep -q "does not exist on this node's network\|was not created by the gate creator" <<< "$out" ||
+    { echo 'FAIL wrong-network gate refused for another reason'; printf '%s\n' "$out" >&2; exit 1; }
+echo 'PASS installer refuses a gate from another network before downloading'
+if [[ -n ${NODEUP_TEST_GATE:-} ]]; then
+    read -r gate_app gate_creator <<< "$NODEUP_TEST_GATE"
+    out=$(plan on --app-id "$gate_app" --creator "$gate_creator") || { echo 'FAIL plan with the network gate'; printf '%s\n' "$out" >&2; exit 1; }
+    grep -q "Gate app $gate_app found" <<< "$out" || { echo 'FAIL gate not confirmed'; exit 1; }
+    echo "PASS installer confirms gate $gate_app on this network"
+fi
 echo 'PASS Linux installer scenarios'
