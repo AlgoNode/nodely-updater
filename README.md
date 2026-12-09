@@ -121,6 +121,14 @@ For updater heartbeats, enable Nodely telemetry on the selected mainnet or testn
 
 Run `./enable-nodely-telemery.sh` for the anonymous name `anon`. Add `--public-name MyNode` to publish `@MyNode`. On native Windows FUNC, use `updater.ps1 telemetry [-PublicName MyNode]`. The helper writes the selected installation's `logging.config`. It retains an existing per-node GUID or creates a new one for that data directory. Settings take effect at the daemon's next restart. The preview and preflight show the configured provider and naming mode. A configured provider alone cannot confirm delivery. Telemetry associates node activity with a persistent GUID. [Nodely quickstart](https://nodely.io/docs/telemetry/quickstart/)
 
+## Credits
+
+Planned by Mythos 5.2. Implemented by Astra 6.2 and Opus 5.5.
+
+Audited by Mythos 5.2 and Carbon 4.
+
+Tested on real hardware by Astra 6.2, Grok 4.7 and DeepSeek 4.1 Flash.
+
 ## License
 
 Nodely Updater is licensed under the GNU Affero General Public License, version 3 or, at your option, any later version (`AGPL-3.0-or-later`). [Full license text](LICENSE)
