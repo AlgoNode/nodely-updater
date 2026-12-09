@@ -150,6 +150,20 @@ brew_as_owner() {
     sudo -n -u "$brew_owner" -H env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 "$brew_bin" "$@"
 }
 
+# System LibreSSL has no sha512-256, which the delegation proofs need.
+ensure_openssl() {
+    openssl_bin=''
+    printf '' | openssl dgst -sha512-256 >/dev/null 2>&1 && return 0
+    local candidate=/opt/homebrew/opt/openssl@3/bin/openssl
+    if [[ ! -x $candidate ]]; then
+        find_brew || die 'openssl lacks sha512-256 and Homebrew is not installed'
+        brew_as_owner install openssl@3 || die 'could not install openssl@3'
+    fi
+    [[ -x $candidate ]] || die 'no openssl with sha512-256 found'
+    openssl_bin=$(dirname "$candidate")
+    PATH="$openssl_bin:$PATH"; export PATH; hash -r
+}
+
 ensure_tools() {
     step '🧰  Checking jq, curl and the release tools'
     local missing='' tool
@@ -168,6 +182,7 @@ ensure_tools() {
         done
     fi
     jq -e . >/dev/null <<<'{}' || die 'jq is unusable'
+    ensure_openssl
 }
 
 # Local algod reads. The token stays on the machine and the API is loopback only.
@@ -397,7 +412,9 @@ install_files() {
     chown -R root:wheel "$install_dir"
     chmod -R go-w "$install_dir"
     [[ -x $install_dir/updater.sh ]] || die 'installed updater.sh is not executable'
-    "$install_dir/updater.sh" help 2>&1 | grep -q 'updater.sh enroll' ||
+    local guard_output
+    guard_output=$("$install_dir/updater.sh" help 2>&1) || true
+    [[ $guard_output == *'updater.sh enroll'* ]] ||
         die "release $version predates the one-line installer; publish a newer release or pass --release-base"
     say '✅' "Scripts installed under $install_dir"
 }
@@ -563,6 +580,7 @@ decide_node
 port=$(sed 's/.*://' "$node_data/algod.net")
 job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
+[[ -z ${openssl_bin:-} ]] || job_path="$openssl_bin:$job_path"
 if [[ $scheduled_uid == 0 ]]; then
     jq_path=$(command -v jq) || die 'jq is missing'
     case $jq_path in
