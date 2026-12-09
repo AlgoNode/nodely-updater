@@ -23,3 +23,18 @@ Installer defects found by this run and fixed in the same session:
 - GitHub serves `SHA256SUMS` as bytes, so PowerShell 5.1 returned a byte array and the line match
   failed; the installer decodes it to text first.
 - The delegate and expiry are validated before the platform check, so argument tests run anywhere.
+
+## Remaining scenarios, later the same day
+
+After rebuilding the private ledger with a longer participation window:
+
+| Scenario | Result |
+|---|---|
+| Default FUNC root, telemetry off | PASS: rc=0, "Telemetry off", grant live, task registered |
+| Relocated FUNC root (`C:\ProgramData\func-relocated`), telemetry on | PASS: profile written with the relocated paths, grant live, task registered |
+| Relocated FUNC root, telemetry off | PASS: rc=0, "Telemetry off", preflight passed, task registered |
+
+The relocated run set `FUNC_DATA_DIR` to the new root for the installer session, matching what a
+real FUNC relocation needs; the profile records the relocated binary and data paths. The move also
+showed that `icacls /inheritance:r … /T` can leave files with an empty DACL, which blocks
+`CreateProcess`; `takeown /R /A` followed by `icacls /reset /T` repairs it.

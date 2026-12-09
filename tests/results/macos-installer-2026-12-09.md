@@ -20,3 +20,21 @@ Two installer defects were found by this run and fixed in the same session:
 - System LibreSSL has no `sha512-256`, which the delegation proofs need. The installer now checks
   for it, uses Homebrew's `openssl@3` (installing it when missing) and puts that directory first
   in the job PATH, so both the enrollment and the scheduled job see a capable openssl.
+
+## Remaining scenarios, later the same day
+
+After rebuilding the private ledger with a longer participation window (LastPartKeyRound 500000),
+all four scenarios ran on the same M2-M:
+
+| Scenario | Result |
+|---|---|
+| Homebrew node, telemetry on | PASS (earlier run): launchd job loaded, telemetry enabled |
+| Homebrew node, telemetry off | PASS: rc=0, "Telemetry off", delegate and grant settled |
+| FUNC layout, telemetry on | PASS: adapter func / launchd (func.algorand), telemetry enabled, job loaded |
+| FUNC layout, telemetry off | PASS: rc=0, "Telemetry off", preflight passed |
+
+The FUNC layout was a real `/usr/local/share/func` root with the Homebrew binaries in `bin` and the
+node data in `algorand`, launched by a `func.algorand` LaunchDaemon, which is the layout the
+installer's FUNC adapter expects. One operational note: `examples/launchd/register.sh` refuses to
+refresh the plist while `org.nodely.updater` is running ("retry refresh after the current apply
+finishes"), so a reinstall during an apply needs a rerun or a `launchctl bootout` first.
