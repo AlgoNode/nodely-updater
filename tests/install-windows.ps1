@@ -18,17 +18,22 @@ if ($env:OS -ne 'Windows_NT') {
     exit 0
 }
 
-$out=& $installer -Yes -Plan 2>&1
+# The installer writes its messages straight to the console's error stream, which an in-process
+# redirect cannot capture: run each plan in a child process of the same PowerShell.
+$shell=(Get-Process -Id $PID).Path
+function Invoke-Installer { $ErrorActionPreference='Continue'; & $shell -NoProfile -ExecutionPolicy Bypass -File $installer @args 2>&1 | ForEach-Object { "$_" } }
+$service=Get-Service -Name 'Algorand Node' -ErrorAction SilentlyContinue
+if (!$service -or $service.Status -ne 'Running') {
+    Write-Output 'SKIP no running Algorand Node service; start FUNC and rerun for the adapter scenarios'
+    exit 0
+}
+$out=Invoke-Installer -Yes -Plan
 if ($LASTEXITCODE -ne 0) {
-    if ($out -match 'no running algod|Algorand Node service is missing') {
-        Write-Output 'SKIP no running node; start FUNC and rerun for the adapter scenarios'
-        exit 0
-    }
     throw ("FAIL plan failed`n" + ($out -join "`n"))
 }
 if (!($out -match 'Plan only: FUNC')) { throw 'FAIL no FUNC adapter detected' }
 foreach ($telemetry in 'on','off') {
-    $out=& $installer -Yes -Plan -Telemetry $telemetry 2>&1
+    $out=Invoke-Installer -Yes -Plan -Telemetry $telemetry
     if ($LASTEXITCODE -ne 0) { throw ("FAIL plan with telemetry $telemetry`n" + ($out -join "`n")) }
     if (!($out -match 'Plan only: FUNC')) { throw 'FAIL no adapter detected' }
     if (!($out -match "telemetry $telemetry")) { throw "FAIL telemetry $telemetry not planned" }

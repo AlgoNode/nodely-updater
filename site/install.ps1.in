@@ -1,0 +1,25 @@
+# NodeUp one-line installer for native Windows FUNC, served by @SITE@ (@NETWORK_LABEL@).
+#
+#   irm @SITE@/install.ps1 | iex
+#   & ([scriptblock]::Create((irm @SITE@/install.ps1))) -Telemetry off -Plan
+#
+# Run from an elevated, native 64-bit Windows PowerShell 5.1 or newer session. It fetches the
+# FUNC installer from @SITE@ and runs it with this network's gate: app @APP_ID@,
+# creator @CREATOR@, manifest mirror @MIRROR@. Parameters you pass override these defaults.
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$nodeupDefaults = @{ AppId = '@APP_ID@'; Creator = '@CREATOR@'; Mirror = '@MIRROR@' }
+$nodeupArgs = @{}
+for ($i = 0; $i -lt $args.Count; $i++) {
+    $name = [string]$args[$i]
+    if ($name -notmatch '^-([A-Za-z]+)$') { throw "NodeUp: unexpected argument '$name'" }
+    $name = $Matches[1]
+    if ($i + 1 -lt $args.Count -and ([string]$args[$i + 1]) -notmatch '^-[A-Za-z]+$') { $nodeupArgs[$name] = $args[$i + 1]; $i++ }
+    else { $nodeupArgs[$name] = $true }
+}
+foreach ($k in $nodeupDefaults.Keys) { if (-not $nodeupArgs.ContainsKey($k)) { $nodeupArgs[$k] = $nodeupDefaults[$k] } }
+$nodeupSource = (Invoke-WebRequest -UseBasicParsing '@SITE@/install-windows.ps1').Content
+if ($nodeupSource -is [byte[]]) { $nodeupSource = [Text.Encoding]::UTF8.GetString($nodeupSource) }
+$nodeupHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($nodeupSource))).Replace('-', '').ToLowerInvariant()
+if ($nodeupHash -ne '@SHA_WINDOWS@') { throw "NodeUp: install-windows.ps1 does not match this dispatcher (sha256 $nodeupHash); retry in a minute" }
+& ([scriptblock]::Create($nodeupSource)) @nodeupArgs
