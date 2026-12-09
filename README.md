@@ -129,7 +129,7 @@ Implemented by Astra 6.2 and Opus 5.5.
 
 Audited by Mythos 5.2 and Carbon 4.
 
-Tested on real hardware by Astra 6.2, Grok 4.7 and DeepSeek 4.1 Flash.
+Tested on real hardware by Astra 6.2, Grok 4.7 and self-hosted DeepSeek 4.1 Flash and GLM 5.2.
 
 ## License
 
