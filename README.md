@@ -123,7 +123,9 @@ Run `./enable-nodely-telemery.sh` for the anonymous name `anon`. Add `--public-n
 
 ## Credits
 
-Planned by Mythos 5.2. Implemented by Astra 6.2 and Opus 5.5.
+Planned by Mythos 5.2.
+
+Implemented by Astra 6.2 and Opus 5.5.
 
 Audited by Mythos 5.2 and Carbon 4.
 
