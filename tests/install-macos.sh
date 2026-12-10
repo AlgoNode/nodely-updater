@@ -52,24 +52,65 @@ installer_functions() { # names...
     for name in "$@"; do awk -v n="$name" 'index($0, n "() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$installer"; done
 }
 
-# The plan states what this run will do: the digest check always, the signature only with gpg, and telemetry as chosen.
-plan_text() ( # $1 telemetry, $2 setup
+# The plan states what this run will do: the digest check always, the signature only with gpg, and telemetry as chosen,
+# noting that the custom setup asks again unless --yes rules the question out.
+plan_text() ( # $1 telemetry, $2 no_prompt
     eval "$(installer_functions show_plan)"
     # shellcheck disable=SC2034 # read by show_plan
-    telemetry=$1 setup=$2
+    telemetry=$1 no_prompt=$2
     show_plan 2>&1
 )
-out=$(plan_text on auto)
+out=$(plan_text on true)
 grep -qF 'check its SHA-256 digest, and the maintainer signature when gpg is installed' <<< "$out" ||
     { echo 'FAIL plan promises a signature check that needs gpg'; printf '%s\n' "$out" >&2; exit 1; }
-grep -qF ' 5  Enable Nodely telemetry for remote upgrade monitoring' <<< "$out" ||
+grep -qx ' 5  Enable Nodely telemetry for remote upgrade monitoring' <<< "$out" ||
     { echo 'FAIL plan with telemetry on'; printf '%s\n' "$out" >&2; exit 1; }
-grep -qF ' 5  Leave Nodely telemetry off' <<< "$(plan_text off auto)" ||
+grep -qx ' 5  Leave Nodely telemetry off (--telemetry off)' <<< "$(plan_text off true)" ||
     { echo 'FAIL plan with telemetry off still says it enables telemetry'; exit 1; }
-grep -qF 'unless you answer no in the custom setup' <<< "$(plan_text on custom)" ||
-    { echo 'FAIL plan for the custom setup'; exit 1; }
+grep -qx ' 5  Leave Nodely telemetry off (--telemetry off); the custom setup asks first' <<< "$(plan_text off false)" ||
+    { echo 'FAIL plan does not say the custom setup asks about telemetry'; exit 1; }
 grep -qF 'a few ALGO, shown first' <<< "$out" || { echo 'FAIL plan hides that the grant costs ALGO'; exit 1; }
 echo 'PASS installer plan text follows the chosen setup'
+
+# Answers reach the caller: the A/C choice and customize both read them into a variable named reply.
+answer_to_reply() (
+    eval "$(installer_functions ask)"
+    printf 'C\n' > "$scratch/answers"; exec 3< "$scratch/answers"
+    # shellcheck disable=SC2034 # read by ask
+    prompt_fd=3; reply=''
+    ask reply 'Automated setup [A] or custom [C]? [A]: ' A 2>/dev/null
+    printf '%s\n' "$reply"
+)
+[[ $(answer_to_reply) == C ]] || { echo 'FAIL the answer to the automated or custom question was lost'; exit 1; }
+
+# The custom setup's telemetry question defaults to the --telemetry choice; only an answer changes it.
+custom_telemetry() ( # $1 --telemetry value, $2 answer
+    eval "$(installer_functions ask customize)"
+    printf '%s\n\n\n' "$2" > "$scratch/answers"
+    exec 3< "$scratch/answers"
+    # shellcheck disable=SC2034 # read by customize and ask
+    setup=custom telemetry=$1 prompt_fd=3
+    customize 2>/dev/null
+    printf '%s\n' "$telemetry"
+)
+custom_rest() (
+    eval "$(installer_functions ask customize)"
+    printf 'n\n2\n3\n' > "$scratch/answers"; exec 3< "$scratch/answers"
+    # shellcheck disable=SC2034 # read by customize and ask
+    setup=custom telemetry=on prompt_fd=3
+    customize 2>/dev/null
+    # shellcheck disable=SC2154 # set by customize
+    printf '%s %s %s\n' "$telemetry" "$delegate" "$expiry_spec"
+)
+[[ $(custom_rest) == 'off falcon 2y' ]] || { echo "FAIL custom answers ignored: $(custom_rest)"; exit 1; }
+for case_line in 'off - off' 'on - on' 'off y on' 'on n off' 'off N off'; do
+    read -r given answer expected <<< "$case_line"
+    [[ $answer != - ]] || answer=''
+    got=$(custom_telemetry "$given" "$answer")
+    [[ $got == "$expected" ]] ||
+        { echo "FAIL custom setup with --telemetry $given and answer '$answer' gave telemetry $got"; exit 1; }
+done
+echo 'PASS installer custom setup keeps --telemetry as the default'
 
 # Homebrew keeps openssl@3 under /opt/homebrew on Apple silicon and /usr/local on Intel: either is found, and an
 # openssl without sha512-256 is skipped.
@@ -97,37 +138,42 @@ else
     echo 'SKIP openssl candidate check needs an openssl with sha512-256'
 fi
 
-# With both jq and curl missing, setup installs both before checking again.
+# Setup installs a missing jq with Homebrew. curl, tar and shasum come with macOS (Homebrew's curl is keg-only and would
+# not reach PATH), so a PATH without them stops with a pointer to /usr/bin instead of a Homebrew install.
 tools_farm=$scratch/tools; mkdir "$tools_farm"
-for tool in tar shasum; do
+for tool in tar shasum curl; do
     command -v "$tool" >/dev/null 2>&1 || continue
     ln -s "$(command -v "$tool")" "$tools_farm/$tool"
 done
-if [[ -e $tools_farm/tar && -e $tools_farm/shasum ]] && command -v jq >/dev/null && command -v curl >/dev/null; then
-    real_jq=$(command -v jq) real_curl=$(command -v curl) real_ln=$(command -v ln)
-    out=$(
+if [[ -e $tools_farm/tar && -e $tools_farm/shasum && -e $tools_farm/curl ]] && command -v jq >/dev/null; then
+    real_jq=$(command -v jq) real_ln=$(command -v ln)
+    missing_tools() (
         eval "$(installer_functions ensure_tools)"
         step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }; find_brew() { :; }; ensure_openssl() { :; }
         brew_as_owner() { # install TOOL
             printf 'brew %s\n' "$*"
-            case $2 in jq) "$real_ln" -s "$real_jq" "$tools_farm/jq";; curl) "$real_ln" -s "$real_curl" "$tools_farm/curl";; esac
+            [[ $2 != jq ]] || "$real_ln" -s "$real_jq" "$tools_farm/jq"
         }
         # shellcheck disable=SC2034 # read by ensure_tools
         plan_only=false PATH=$tools_farm
         ensure_tools && echo READY
-    ) || :
-    for expected_line in 'brew install jq' 'brew install curl' READY; do
-        grep -qx "$expected_line" <<< "$out" ||
-            { echo "FAIL missing jq and curl: no '$expected_line'"; printf '%s\n' "$out" >&2; exit 1; }
-    done
-    echo 'PASS installer installs both jq and curl when both are missing'
+    )
+    out=$(missing_tools) || :
+    [[ $out == $'brew install jq\nREADY' ]] ||
+        { echo 'FAIL setup did not install a missing jq'; printf '%s\n' "$out" >&2; exit 1; }
+    rm "$tools_farm/curl"
+    out=$(missing_tools) || :
+    if ! grep -qF 'DIE missing curl: curl, tar and shasum are part of macOS' <<< "$out" || grep -q '^brew' <<< "$out"; then
+        echo 'FAIL a missing curl was not reported as a PATH problem'; printf '%s\n' "$out" >&2; exit 1
+    fi
+    echo 'PASS installer installs a missing jq and reports a missing curl'
 else
-    echo 'SKIP missing-tools check needs tar, shasum, jq and curl'
+    echo 'SKIP missing-tools check needs tar, shasum, curl and jq'
 fi
 
 # The installer gives up unless the node answers as synced with an active participation key that is registered on
 # chain. probe_node runs against canned algod answers; every refusal and the one accepted node are checked.
-if command -v python3 >/dev/null && command -v jq >/dev/null && command -v curl >/dev/null; then
+if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl >/dev/null; then
     api=$scratch/api data=$scratch/node; mkdir -p "$api" "$data"
     token=$(printf 'a%.0s' $(seq 64))
     printf '%s' "$token" > "$data/algod.admin.token"
@@ -182,6 +228,9 @@ if command -v python3 >/dev/null && command -v jq >/dev/null && command -v curl 
     printf '%s\n' 999999 > "$data/algod.pid"
     refuse_node 'algod.pid naming another process' . 3 "$(keys 1 2000)" "$(onchain 1 2000)"
     printf '%s\n' "$$" > "$data/algod.pid"
+    # The refusals above count only if the stub still answers: the accepted node must still be accepted.
+    out=$(node_case . 3 "$(keys 1 2000)" "$(onchain 1 2000)")
+    grep -q ACCEPTED <<< "$out" || { echo 'FAIL the stub algod stopped answering during the refusal checks'; exit 1; }
     out=$(
         eval "$(installer_functions discover_node)"
         step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
