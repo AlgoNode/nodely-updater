@@ -150,18 +150,37 @@ delegation_box() {
     jq -er --arg name "$name" 'select(.name==$name and (.value|type)=="string")|.value' "$out" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'
 }
 delegation_registry() {
-    local field code pinned
+    local code clear bound format
     api "/v2/applications/$1" "$2/registry"
     jq -e --argjson app "$1" '.id==$app' "$2/registry" >/dev/null || die 'unexpected delegation registry'
     delegation_request_version=2
-    for field in approval-program clear-state-program; do
-        code=$(jq -er --arg f "$field" '.params[$f]' "$2/registry" | openssl base64 -A -d | delegation_digest)
-        pinned=$(jq -er --arg f "$field" '.[$f]' "$root/lib/delegation-pins.json")
-        if [[ $code != "$pinned" ]]; then
-            [[ $field == approval-program && $code == "$(jq -er '."v0.5.0-approval-program"' "$root/lib/delegation-pins.json")" ]] || die 'unrecognized delegation registry program'
-            delegation_request_version=1
-        fi
-    done
+    code=$(jq -er '.params."approval-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
+    clear=$(jq -er '.params."clear-state-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
+    if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" ]] &&
+        jq -e --arg d "$code" '."approval-program"==$d or ."immutable-approval-program"==$d' "$root/lib/delegation-pins.json" >/dev/null; then
+        return 0
+    fi
+    if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" &&
+        $code == "$(jq -er '."v0.5.0-approval-program"' "$root/lib/delegation-pins.json")" ]]; then
+        delegation_request_version=1; return 0
+    fi
+    # An upgraded registry is followed like its gate: it must be bound to the
+    # profile's gate and report an interface number this client knows. Off-host
+    # (no profile) the registry's own gate stands in when the binding holds both
+    # ways and the gate reports a known interface number. Needs lib/ledger.sh.
+    bound=$(global_uint "$2/registry" Z2F0ZQ==) || bound=''
+    format=$(global_uint "$2/registry" Zm9ybWF0) || format=''
+    [[ -n $bound && -n $format && $known_registry_formats == *" $format "* ]] || die 'unrecognized delegation registry program'
+    if [[ -n ${app:-} ]]; then
+        [[ $bound == "$app" ]] || die 'unrecognized delegation registry program'
+        return 0
+    fi
+    ((bound>0)) || die 'unrecognized delegation registry program'
+    api "/v2/applications/$bound" "$2/registry-gate"
+    jq -e --argjson g "$bound" '.id==$g' "$2/registry-gate" >/dev/null || die 'unrecognized delegation registry program'
+    [[ $(global_uint "$2/registry-gate" ZGVsZWdhdGlvbg== || :) == "$1" ]] || die 'unrecognized delegation registry program'
+    format=$(global_uint "$2/registry-gate" Zm9ybWF0) || die 'unrecognized delegation registry program'
+    [[ $known_gate_formats == *" $format "* ]] || die 'unrecognized delegation registry program'
 }
 # Optional display information. The scope comes from the registry assignment.
 delegation_pool_number() {

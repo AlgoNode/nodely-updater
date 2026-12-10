@@ -73,7 +73,16 @@ flowchart TD
 | RPCs | Either unavailable, wrong network, stale, catching up, behind the node, or returns invalid data | Use local ledger | — | Refuse |
 | Snapshot | Decision reads cross a round boundary, or the two RPC rounds differ | Retry local snapshot; refuse if exhausted | — | Retry paired snapshot; refuse if exhausted |
 | RPCs | Same round, different block hash, registration, or active authorization (account, digest, binding or expiry) | Use local ledger | — | Refuse |
-| Contract | Wrong application ID, creator or pinned program, or invalid required state | Refuse | — | Refuse |
+| Contract | Wrong application ID or creator, or invalid required state | Refuse | — | Refuse |
+| Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; the testnet gate) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | Same |
+| Contract | Legacy pin with another clear program | Refuse (`unrecognized contract`) | — | Refuse |
+| Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (1) | Continue with the current rules | — | Same |
+| Contract | Any other approval program with `format` missing, not an integer, or unknown | Refuse before any other state is read (`unrecognized contract`) | — | Refuse |
+| Contract | Format path; the gate's delegation registry names another gate, or none | Refuse (`delegation registry is bound to another gate`) | — | Refuse |
+| Contract | Format path; the gate's delegation registry has `format` missing or unknown | Refuse (`unrecognized delegation registry program`) | — | Refuse |
+| Contract | Format path; a gate, registry or give-up decision is pending under the current epoch, not lapsed, not given up, and (registry) not yet executed | Continue; print one line per decision; on `apply` send `UpgradePending` once and write `pending_upgrades` | — | Same |
+| Contract | Format path; a pending decision is malformed | Refuse (`invalid pending upgrade`) | — | Refuse |
+| RPCs | Same round, different gate program or different pending contract upgrades | Use local ledger | — | Refuse |
 | Participation | No local key for this account, even though it has a current on-chain booking | Skip account | — | Skip account |
 | Participation | Account online; both registered public keys match one in-range local record | Count its booking | — | Count its booking |
 | Participation | Account suspended and offline; ledger retains the matching, in-range vote and selection keys | Count its booking | — | Count its booking |
@@ -131,6 +140,7 @@ flowchart TD
 | Command | `check` successfully stages and verifies a new release | Ready; daemon stays up | — | Ready; daemon stays up |
 | Final check | During staging, cancellation, expiry, rotation, withdrawal, or disagreement removes authorization for the selected digest and binding; or installation identity changes | Refuse before stop | — | Refuse before stop |
 | Final check | Effective booking set changes during staging, including a co-hosted signer dropping out | Refuse this attempt and reevaluate at the next poll | — | Same |
+| Final check | The gate's or its registry's approval program or `format` changes during staging (a contract upgrade ran) | Refuse before stop (`gate program changed during this pass; the next pass starts fresh`) | — | Same |
 | Apply | Verified new release; final checks pass, install succeeds and local health passes | **Upgrade verified** | — | **Upgrade verified** |
 | Journal recovery | `check` encounters an existing journal | Refuse; use `apply` | Refuse; use `apply` | Refuse; use `apply` |
 | Journal recovery | `apply` finds stopping phase with original digest, or a recoverable partial archive/FUNC swap with daemon stopped, or a host reboot during the swap (the restarted old or target daemon is stopped first) | Recover original; verify locally | Same | Same |

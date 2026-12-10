@@ -42,9 +42,9 @@ assign() {
     goal app call --from "$tiny" --app-id "$registry" --app-arg str:set --app-arg "addr:$1" --app-arg "addr:$medium" --app-arg "int:$2" --box "$vbox" >/dev/null
 }
 assign "$tiny" "$registry"
-app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64)void' \
-    --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 \
+app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64,uint64)void' \
+    --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 --global-ints 15 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')

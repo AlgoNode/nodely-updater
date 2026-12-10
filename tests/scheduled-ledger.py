@@ -75,12 +75,22 @@ def serve():
                     programs = json.loads((root / "tests/fixtures" / case.get("programs", "v051-programs.json")).read_text())
                     payload = {"id": 2 if fault == "app-id" else 1, "params": {
                         **programs, "creator": "B" * 58 if fault == "creator" else creator, "global-state": a}}
+                    if case.get("programs") == "programs.json":
+                        # The current program is upgradable: it reports interface 1 and is bound to its registry.
+                        state = dict(vectors["upgrades"]["state"])
+                        if case.get("pending"):
+                            state.update(next(c for c in vectors["upgrades"]["cases"] if c["name"] == "pending_all")["state"])
+                        payload["params"]["global-state"] = a + [{"key": k, "value": e} for k, e in state.items()]
                     if fault == "program":
+                        # An unknown program without an interface number.
                         payload["params"]["approval-program"] = "AQ=="
                     if fault == "cycle-bad":
                         payload["params"]["global-state"] = []
                     if second and fault == "cycle-disagree":
                         next(e for e in a if e["key"] == "Y3ljbGU=")["value"]["uint"] += 2
+                elif path == "/v2/applications/2":
+                    payload = {"id": 2, "params": {**vectors["upgrades"]["registry_programs"],
+                                                   "global-state": [{"key": k, "value": e} for k, e in vectors["upgrades"]["registry"].items()]}}
                 elif path == "/v2/ledger/supply":
                     payload = {"current_round": r, "online-stake": 1000000000}
                 elif "/box?name=b64:" in path:
@@ -143,7 +153,7 @@ def suite(action="apply"):
     zero = base64.b64encode(bytes(32)).decode()
 
     def apply(name, vec, fault="", stalled=False, recovery=False, expect="target", message="", overrides=None, manifest=None,
-              action="apply", programs="v051-programs.json"):
+              action="apply", programs="v051-programs.json", pending=False):
         changed = json.loads(json.dumps(vec))
         target = base64.b64decode(key)
         binding = bytes(64)
@@ -171,7 +181,7 @@ def suite(action="apply"):
                 elif box["role"] == "proposal":
                     box["name"] = base64.b64encode(b"p" + digest).decode()
         (lab / "case").write_text(json.dumps({"vector": changed, "fault": fault, "stalled": stalled, "time": int(time.time()),
-                                              "programs": programs}))
+                                              "programs": programs, "pending": pending}))
         (lab / "requests").write_text("")
         config = json.loads((lab / "base.json").read_text())
         config["mainnet_recovery"] = recovery
@@ -200,15 +210,54 @@ def suite(action="apply"):
             item = {"version": version, "channel": "stable", "algod_sha256": "0" * 64, "sha256": "1" * 64}
             manifest = {"schema": 1, "artifacts": {platform_key(): item}}
             out = apply("proposal-" + version + "/" + action, vectors["base"], manifest=manifest,
-                        action=action, programs="programs.json", expect="error", message=message)
+                        action=action, programs="programs.json", expect="error", message=message, pending=True)
+            # Every pending upgrade decision of the gate is shown by the poll.
+            expected = next(c for c in vectors["upgrades"]["cases"] if c["name"] == "pending_all")["lines"]
+            shown = [line for line in out.splitlines() if "upgrade" in line and ("pending" in line or "given up" in line)]
+            assert [line.split(" ", 1)[1] for line in shown] == expected, out
             box = base64.b64encode(b"p" + hashlib.sha256(json.dumps(manifest).encode()).digest()).decode()
             assert "local /v2/applications/1/box?name=b64:" + quote(box, safe="") in (lab / "requests").read_text(), version
             assert any(line.endswith("Stopped: " + message) for line in out.splitlines()), out
             assert (version == "5.1.2") != ("release proposal mismatch" in out), out
             assert not (lab / "state/work").exists(), version
 
+    # Under apply, each pending decision is sent once as an UpgradePending event and
+    # listed in last-poll.json. The curl wrapper keeps the events on this host.
+    def pending_telemetry():
+        settings = lab / "data/logging.config"
+        settings.write_text(json.dumps({"Enable": True, "URI": "https://tel.4160.nodely.io",
+                                        "GUID": "c8af7576-f54a-4177-91e3-dc5b89081751"}))
+        posts = lab / "telemetry-posts"
+        expected = [(c["kind"], c["program"]) for c in pending_rows()]
+        item = {"version": "5.1.3", "channel": "stable", "algod_sha256": "0" * 64, "sha256": "1" * 64}
+        manifest = {"schema": 1, "artifacts": {platform_key(): item}}
+        try:
+            for attempt in (1, 2):
+                posts.write_text("")
+                apply("pending-telemetry/apply-" + str(attempt), vectors["base"], manifest=manifest, programs="programs.json",
+                      expect="error", message="release proposal mismatch", pending=True)
+                sent = [json.loads(line) for line in posts.read_text().splitlines() if line]
+                pending = [(e["code"], e["target"]) for e in sent if e["phase"] == "UpgradePending"]
+                # The second pass finds every decision already reported.
+                assert pending == (expected if attempt == 1 else []), (attempt, sent)
+                poll = json.loads((lab / "state/last-poll.json").read_text())
+                assert poll["outcome"] == "failed" and poll["pending_upgrades"] == pending_rows(), poll
+        finally:
+            settings.unlink()
+        print("PASS pending upgrades reach telemetry and the poll status under apply", flush=True)
+
+    def pending_rows():
+        rows = []
+        for key, kind in (("dXBnMA==", "gate"), ("dXBnMQ==", "registry"), ("dXBnMg==", "renounce")):
+            value = next(c for c in vectors["upgrades"]["cases"] if c["name"] == "pending_all")["state"].get(key)
+            if value:
+                raw = base64.b64decode(value["bytes"])
+                rows.append({"kind": kind, "program": raw[:32].hex(), "ready": int.from_bytes(raw[100:108], "big")})
+        return rows
+
     if action == "check":
         proposals()
+        pending_telemetry()
         print("RELEASE PROPOSAL CHECKS PASSED", flush=True)
         return
     for vector in vectors["cases"]:

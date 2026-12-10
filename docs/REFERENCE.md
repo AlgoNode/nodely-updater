@@ -135,9 +135,10 @@ The state directory must be owned by the account that runs the job and have mode
 | `official-records-v1/` | Saved GitHub release records that prove a release is official | Yes. Needs network to rebuild |
 | `official-channel-v1/` | Receipts of direct downloads from the Algorand release channel | Yes. Needs network to rebuild |
 | `vendor-keys/` | Cached Algorand package signing keys (Unix) | Yes. Fetched again |
-| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target` | Yes. Rewritten next poll |
+| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target`, and `pending_upgrades` while a contract upgrade is pending | Yes. Rewritten next poll |
 | `last-reported-heartbeat` | Time of the last accepted heartbeat | Yes. Sends a heartbeat next poll |
 | `last-reported-intent` | Approval already reported as `Intent` | Yes. Reports it again |
+| `last-reported-upgrades` | Pending contract upgrades already reported as `UpgradePending` | Yes. Reports them again |
 | `updater-events.token` | Left by older releases. Ignored | Yes |
 
 Files next to the profile:
@@ -271,6 +272,8 @@ Refused or unsupported:
 | Current program: approve only an `algod` SHA-256 listed in the manifest's proposal | Change or delete a proposal |
 | Pause new installations | Change recovery endpoints, key URLs or the Homebrew tap |
 
+The right column holds for every program, including one installed by a [contract upgrade](GOVERNANCE.md#upgrade-the-contracts), because the node checks it against its own files. The one exception is "Change or delete a proposal": only the current program forbids it.
+
 To change the whitelist, install a new NodeUp release. Each node trusts the upstream maintainers, GitHub's release records, and the administrator who protects the local file.
 
 ## Verification steps
@@ -283,11 +286,11 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 2 | Lock | State directory private, one poll at a time | No | Exit 1 `another poll is running` |
 | 3 | Recovery | An unfinished journal is recovered and the run ends | No | Exit 1 if recovery fails |
 | 4 | Layout | `algod.pid`, executable, data lock, API port and service match the profile. No other unknown `algod`. Installation owner unchanged. No package auto-update or FUNC auto-update for algorand | Before stop, twice | Exit 1 |
-| 5 | Decision | Network and build, node synced, gate ID and creator, contract program hashes match the pins, gate open, local keys match on-chain registration, live grant from each owner, booking for this node | Before stop | Exit 1, or exit 0 `No currently authorized release` |
+| 5 | Decision | Network and build, node synced, gate ID and creator, the gate program ([Contract programs](#contract-programs)), on an upgradable gate its registry bound to this gate with a `format` NodeUp knows (1), gate open, local keys match on-chain registration, live grant from each owner, booking for this node. Pending contract upgrades are read and reported | Before stop. The gate's and the registry's programs and formats must not change between the first read and the re-reads (`gate program changed during this pass; the next pass starts fresh`) | Exit 1, or exit 0 `No currently authorized release` |
 | 6 | No-op | Approved daemon already installed, or this booking declined after a rollback | No | Exit 0 |
 | 7 | Manifest | Downloaded from your mirrors, SHA-256 equals the on-chain manifest hash, at most 1 MiB | No | Exit 1 |
 | 8 | Release rules | Entry for this platform, daemon hash equals the approved hash, channel `stable`, version strictly newer | No | Exit 1 `release mismatch or downgrade` |
-| 8a | Proposal | Gate running the current `approval-program` pin only: box `p` + manifest hash read under the same round rules as the other gate reads; value 24 + 32n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
+| 8a | Proposal | Gate on the format path only (the `approval-program` pin or an upgraded program with a known `format`): box `p` + manifest hash read under the same round rules as the other gate reads; value 24 + 32n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
 | 9 | Source | Every URL in the local whitelist. Official GitHub record or direct channel download confirms the hash | No | Exit 1 |
 | 10 | Download | Artifact at most 512 MiB, SHA-256 equals the manifest | No | Each listed URL is tried in turn. Exit 1 `all mirrors failed verification or download` only when all fail. A partial download is kept and resumed next poll |
 | 11 | Window | Next booked start more than 300 s away: keep the file in cache | Before stop | Exit 0 `Release cached; outside booking window` |
@@ -299,6 +302,49 @@ Each poll runs these checks in order. The node keeps running until the stop step
 
 - Step 8a works the same on Linux, macOS and Windows. Where the preview (`apply --dry`, Windows `preview`) or `check` shows the release version from the manifest, it stops with the same `release proposal mismatch`.
 - The testnet gate runs the `v0.5.2-approval-program` pin, which has no proposals, so step 8a is skipped there. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
+- In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`).
+
+### Contract programs
+
+[lib/contract-pins.json](../lib/contract-pins.json) holds the SHA-256 of each gate program NodeUp knows. A pin no longer means "this exact program forever". It now picks one of two paths:
+
+```mermaid
+flowchart TD
+    A["Read the gate: ID and creator match the profile?"] -- no --> X["Stop: unexpected application"]
+    A -- yes --> L{"Approval SHA-256 is a legacy pin?"}
+    L -- yes --> C{"Clear program equals clear-state-program?"}
+    C -- no --> U["Stop: unrecognized contract"]
+    C -- yes --> O["Legacy rules: no proposals, no upgrades"]
+    L -- "no (current pin or any other)" --> F{"format is a number NodeUp knows (1)?"}
+    F -- no --> U
+    F -- yes --> R{"Registry gate equals this gate?"}
+    R -- no --> B["Stop: delegation registry is bound to another gate"]
+    R -- yes --> G{"Registry format is a number NodeUp knows (1)?"}
+    G -- no --> V["Stop: unrecognized delegation registry program"]
+    G -- yes --> N["Current rules: calendar, proposals, pending upgrades shown"]
+```
+
+| Pin in `lib/contract-pins.json` | Program | Path |
+|---|---|---|
+| `v0.5.0-approval-program`, `v0.5.1-approval-program` | Immutable, no calendar | Legacy. Clear program must match `clear-state-program` |
+| `fixed-reserve-calendar-approval-program`, `v0.5.2-approval-program` | Immutable, with calendar. The testnet gate runs v0.5.2 | Legacy, calendar on. Clear program must match |
+| `approval-program` | Upgradable, the next gate at creation | Format path |
+| no pin | What an executed upgrade installed | Format path |
+| `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
+
+- The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
+- An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
+- NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.
+
+[lib/delegation-pins.json](../lib/delegation-pins.json) does the same for the registry during grant and revocation:
+
+| Pin | Accepted when |
+|---|---|
+| `approval-program` (upgradable), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
+| `v0.5.0-approval-program` | Clear program matches (version 1 requests) |
+| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 1 |
+
+Otherwise enrollment and revocation stop with `unrecognized delegation registry program`.
 
 ```mermaid
 flowchart TD
@@ -430,14 +476,15 @@ NodeUp reports upgrade progress only when the node's algod telemetry points at N
 | `Started` | The release file is downloaded and hash-checked, and the booked start is within 300 s. Signature and content checks follow. If the window closes before the stop, no further event is sent |
 | `Succeeded` | The health check passed |
 | `Failed` | An `apply` ended with an error. `code` is `layout`, `authorization`, `recovery`, `preparation`, `apply` or `restart` |
+| `UpgradePending` | An `apply` reads a pending contract upgrade it has not reported yet. Once per decision; `state/last-reported-upgrades` remembers the decisions still pending |
 
 | Field | Value |
 |---|---|
 | `uuid` | The node's telemetry GUID, the same one algod telemetry uses |
 | `phase` | One of the phases above |
 | `tag`, `git_hash` | NodeUp release tag and full commit hash |
-| `target` | Approved `algod` SHA-256, on upgrade events |
-| `code` | Failure stage, on `Failed` only |
+| `target` | Approved `algod` SHA-256, on upgrade events. On `UpgradePending`: the approved program hash (64 zeros for giving up upgrades) |
+| `code` | Failure stage, on `Failed`. On `UpgradePending`: `gate`, `registry` or `renounce` |
 | `os`, `arch`, `subsystem` | `linux`, `macos` or `windows`; `amd64` or `arm64`; `native` or `wsl` |
 | `install_type` | `deb`, `rpm`, `archive`, `update-script`, `homebrew`, `func` or `nodekit` |
 | `algod_version`, `nodekit_version`, `func_version` | When they can be read locally |

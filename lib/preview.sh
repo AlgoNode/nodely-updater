@@ -1,8 +1,4 @@
 # Present checks already made by the current action. Messages never supply decision inputs.
-preview_time() {
-    if [[ $os == Darwin ]]; then date -ur "$1" '+%Y-%m-%d %H:%M:%S UTC'
-    else date -u -d "@$1" '+%Y-%m-%d %H:%M:%S UTC'; fi
-}
 report_layout() {
     local d b seen neighbor_pid service=$controller
     case $controller in systemd) service="$controller ($unit)";; launchd) service="$controller ($label)";; esac
@@ -31,6 +27,13 @@ report_decision() {
     if [[ -n $target ]]; then
         while IFS= read -r owner; do report_line '✅' "Consent     $owner"; done < <(cut -f3 "$tmp/gates" | sort -u)
     fi
+    report_upgrades
+}
+# One line per pending contract upgrade decision read by the last decision.
+report_upgrades() {
+    local line
+    [[ -s $tmp/upgrades ]] || return 0
+    while IFS= read -r line; do report_line '⏳' "$line"; done < <(upgrade_lines)
 }
 preview_upgrade() {
     local original_pid original_install current manifest file next_version window start end expiry
@@ -78,8 +81,8 @@ preview_upgrade() {
     if booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then window=open; else window=waiting; fi
     report_line '🕒' "Booking     $window"
     while IFS=$'\t' read -r start end expiry; do
-        if ((end)); then end=$(preview_time "$end"); else end="consent expiry at round $expiry"; fi
-        report_line '  ' "$(preview_time "$start") → $end"
+        if ((end)); then end=$(utc_time "$end"); else end="consent expiry at round $expiry"; fi
+        report_line '  ' "$(utc_time "$start") → $end"
     done < <(cut -f4-6 "$tmp/gates" | awk -F '\t' 'BEGIN{OFS="\t"} {print $2,$3,$1}' | sort -u)
     report_line '📝' 'Planned actions when the booking opens and release verification passes'
     report_line '  ' '1. Verify and stage the release. Recheck consent and installation identity.'

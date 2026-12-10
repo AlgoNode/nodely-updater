@@ -69,7 +69,7 @@ else
 fi
 program=$root/contract/delegation
 goal app create --creator "$owner" --approval-prog "$program/approval.teal" --clear-prog "$program/clear.teal" \
-    --global-ints 0 --global-byteslices 0 --local-ints 0 --local-byteslices 0 > "$lab/created"
+    --global-ints 3 --global-byteslices 0 --local-ints 0 --local-byteslices 0 --extra-pages 1 > "$lab/created"
 app=$(awk '/Created app with app index/{print $NF}' "$lab/created")
 registry=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$owner" -t "$registry" -a 100000 >/dev/null
@@ -188,10 +188,10 @@ create_gate() {
     pool=$(goal app info --app-id "$reti" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$owner" -t "$pool" -a 1000000 >/dev/null
     roster=$(jq -cn --args '$ARGS.positional' "$owner" "$second" "$third")
-    goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
-        --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --foreign-app "$app" --fee 10000 \
+    goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64,uint64)void' \
+        --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --arg 259200 --foreign-app "$app" --fee 10000 \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-        --extra-pages 2 --global-ints 11 --global-byteslices 41 --local-ints 0 --local-byteslices 0 > created-gate
+        --extra-pages 3 --global-ints 15 --global-byteslices 44 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
     gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-2500000}" >/dev/null

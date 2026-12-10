@@ -6,7 +6,7 @@ source "$root/lib/delegation.sh"
 private_registry() {
     local creator=$1 result id address
     result=$(goal app create --creator "$creator" --approval-prog "$root/contract/delegation/approval.teal" \
-        --clear-prog "$root/contract/delegation/clear.teal" --global-ints 0 --global-byteslices 0 --local-ints 0 --local-byteslices 0) || return 1
+        --clear-prog "$root/contract/delegation/clear.teal" --global-ints 3 --global-byteslices 0 --local-ints 0 --local-byteslices 0 --extra-pages 1) || return 1
     id=$(awk '/Created app with app index/{print $NF}' <<< "$result")
     [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
     address=$(goal app info --app-id "$id" | awk '/Application account:/{print $NF}')

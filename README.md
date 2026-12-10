@@ -2,7 +2,7 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.6 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)).
+> **Status:** v0.5.6 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The upgradable contracts for the next gate are built and tested on private networks only; none is deployed.
 
 ## Key features
 
@@ -14,6 +14,7 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 - **Staggered upgrades.** Hourly caps limit how many nodes and how much stake restart at once.
 - **Checks before and after.** Approved hashes and a local list of allowed download sources before the swap (DEB and RPM also check Algorand's release signature), a health check after it. If a standalone or FUNC swap fails before the new `algod` runs, the old files are put back automatically.
 - **Emergency pause.** The guardian or any single admin can stop all new upgrades. Resuming takes a majority vote, and every node books again.
+- **Contract changes in the open.** On the next gate, a majority can upgrade the contracts, but only after a public wait of at least 3 days. Your node shows the pending change during the wait. The testnet gate cannot change ([can the rules change?](#can-the-rules-change)).
 - **Works with what you run.** DEB, RPM, Homebrew, FUNC, NodeKit and standalone installs on Linux, macOS, Windows and WSL. [One-line installers](#install-copy-and-paste) for Ubuntu/Debian, macOS and Windows FUNC.
 - **Shell scripts only.** Bash on Linux and macOS, Windows PowerShell on Windows. No Python, nothing to compile.
 - **Post-quantum option.** The delegate can be a Falcon-1024 account. Admins can sign with Falcon-1024 too.
@@ -51,9 +52,9 @@ flowchart LR
 |---|---|
 | Admins | The seat holders who vote on releases. A gate has 3, 5, 7, 9 or 11 seats. |
 | Automated attester | A key the admins name that can only publish verdicts and propose releases. |
-| Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once, never changed. |
+| Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once; the current gate program never changes it (an executed [contract upgrade](#can-the-rules-change) could). |
 | Guardian | One key that can only pause new upgrades. |
-| Gate | The on-chain application that stores approvals and bookings. It cannot be changed or deleted. |
+| Gate | The on-chain application that stores approvals and bookings. It cannot be deleted. The testnet gate cannot be changed; the next gate can be upgraded by a majority after a public wait. |
 | Owner wallet (A) | Your validator account, in Pera Wallet on your phone. |
 | Delegate (B) | A separate small account that may book upgrades for this one node. |
 | Escrow (D) | A one-time address the installer shows for your payment. Nobody holds a key for it. |
@@ -161,11 +162,11 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 
 | Worry | Answer |
 |---|---|
-| Can admins push an upgrade onto my node? | No. Only your delegate's booking starts an upgrade. |
+| Can admins push an upgrade onto my node? | Testnet gate: no. Only your delegate's booking starts an upgrade. Next gate: not with a vote alone. A contract upgrade could write bookings, but only after a public wait that your node shows ([can the rules change?](#can-the-rules-change)). |
 | Can the gate send my node to a fake download? | No. The gate stores only hashes, never addresses. Download sources come from a whitelist file on your node. |
 | Does my owner wallet key go on the node? | No. The owner wallet only sends plain payments from your phone. |
-| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and never rekeys an account. |
-| Can the gate be changed later? | No. It cannot be updated or deleted. |
+| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. On the next gate, an upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
+| Can the gate be changed later? | Testnet gate: no. Next gate: yes, but only by an admin majority and only after a public wait of at least 3 days. See [can the rules change?](#can-the-rules-change) |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
 | Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
@@ -180,10 +181,42 @@ What a stolen key can do:
 | Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
 | One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node. |
 | Automated attester | Publish verdicts. Propose releases, paying a deposit each time. | Vote, approve, pause or book. |
-| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. | Upgrade your node without your booking. Point your node at another download site. |
+| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. On the next gate, after a wait of at least 3 days: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
 | Guardian | Pause the gate, with the same effect. | Vote, approve or resume. |
 
 The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Windows: `%ProgramData%\Nodely Updater\delegate.mnemonic`). NodeUp never reads that file again. Anyone who can read it can book for your node, so delete it once your own copy is safe. If you lose the words, the ALGO in B is lost and you need a new grant.
+
+### Can the rules change?
+
+| Gate | Can its contract change? |
+|---|---|
+| Testnet gate `781261064` (today) | No. Nobody can change or delete it. |
+| Next gate (not deployed yet) | Yes, through an upgrade. The rules are below. |
+
+How an upgrade works on the next gate:
+
+- A majority of the admins approves the exact new program on-chain.
+- Then everyone waits. The wait is set when the gate is created: at least 3 days.
+- After the wait, anyone can install exactly the approved program. Nobody can install another one.
+- There is no veto. Only the admin majority can cancel.
+- The admins can also give up upgrades for good.
+- Your grant, the gate's address and its ID stay the same.
+
+During the wait your node prints one line per pending change in `check`, the preview and the log. `<hash>` is 64 hex characters, the time is UTC.
+
+| Line | Meaning |
+|---|---|
+| `gate upgrade pending: program <hash> ready <time>` | The gate's contract will change at that time or later |
+| `registry upgrade pending: program <hash> ready <time>` | The delegation registry, which keeps your grant, will change |
+| `upgrades will be given up at <time>` | The contract will be fixed for good. Nothing to do |
+
+What to do:
+
+1. Check the hash against what the admins published.
+2. If you agree, do nothing. Your node keeps working after the upgrade.
+3. If you do not agree, act before the ready time. [Stop it](#stop-it): remove the five-minute job. Or [revoke your grant](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant); this helps only when no registry upgrade is pending too.
+
+After an upgrade that NodeUp does not know yet, every check stops with `unrecognized contract` and leaves your node as it is. Update NodeUp when a new release is out. Details: [governance: upgrade the contracts](docs/GOVERNANCE.md#upgrade-the-contracts).
 
 ## What it costs
 

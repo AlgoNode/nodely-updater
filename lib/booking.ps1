@@ -101,6 +101,8 @@ function Wait-StagedBooking($Staged) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $fresh=Get-Decision
+        # The program and interface seen at the pass's first decision must hold until the stop.
+        Assert-That ($fresh.program -ceq $Staged.program) 'Gate program changed during this pass; the next pass starts fresh'
         Assert-That ($fresh.binding -ceq $Staged.binding -and $fresh.target -ceq $Staged.target -and
             $fresh.version -ceq $Staged.version -and $fresh.channel -ceq $Staged.channel) 'Authorization or installation changed during staging'
         Assert-That ($fresh.receipts -ceq $Staged.receipts) 'Booking changed during staging'

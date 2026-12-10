@@ -628,11 +628,15 @@ if [[ $terminal == true ]]; then report_layout; else log "Telemetry: $(telemetry
 poll_phase=authorization
 oldpid=$pid; selected_install=$(installation_id); decision
 poll_target=$target
-if [[ $terminal == true ]]; then report_decision; fi
+# The poll status lists the decisions of the pass's first decision, as on Windows.
+cp "$tmp/upgrades" "$tmp/poll-upgrades"
+if [[ $terminal == true ]]; then report_decision; else report_upgrades; fi
+report_upgrade_events || :
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
 if [[ $old == "$target" ]]; then log "Approved daemon already installed"; exit 0; fi
 cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
+cp "$tmp/gate-program" "$tmp/staged-program"
 booking_digest=$(hash_file "$tmp/staged-consent")
 if booking_declined "$booking_digest"; then
     log 'Operator rolled back this booking; waiting for fresh authorization'; exit 0

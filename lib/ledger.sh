@@ -1,6 +1,6 @@
 # shellcheck source=lib/booking.sh
 source "$root/lib/booking.sh"
-# Local algod reads and immutable application policy. Sourced by updater.sh.
+# Local algod reads and gate program policy. Sourced by updater.sh.
 api() {
     local route=$1 out=$2 status token
     token=$(cat "$tokenfile"); [[ $token =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid local API token"
@@ -83,11 +83,118 @@ registration_matches() {
     jq -e --arg a "$2" --argjson r "$round" --argjson reg "$3" \
         '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]?; .==$reg[0:2])' "$1" >/dev/null
 }
+# Interface numbers of the upgradable gate and registry that this client knows how to read.
+known_gate_formats=' 1 '
+known_registry_formats=' 1 '
+# UTC date of a Unix time through jq, the same on every date implementation. A time
+# after year 9999 cannot be shown as a date; both clients print it as a number.
+utc_time() {
+    if (($1 > 253402300799)); then printf 'unix time %s\n' "$1"
+    else jq -nr --argjson t "$1" '$t|strftime("%Y-%m-%d %H:%M:%S UTC")'; fi
+}
+# One unsigned integer global of an application response, or failure when it is missing or of another type.
+global_uint() {
+    jq -er --arg k "$2" '[.params."global-state"[]? | select(.key==$k)] | select(length==1) | .[0].value |
+        select(.type==2) | .uint | select(type=="number" and .>=0 and .<=9007199254740991 and floor==.)' "$1"
+}
+# Classify the gate's programs. A legacy pinned approval program keeps its fixed
+# behaviour and pinned clear program. Every other program, the current pin
+# included, can be replaced through the gate's own upgrade process, so it is
+# followed by the interface number it reports in "format". The trust anchor for
+# such a gate is the application ID and creator in the node's profile, checked
+# here first, not the program bytes. An unknown or missing format stops the run
+# before any other gate state is parsed.
+gate_program() {
+    local encoded code clear kind
+    jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
+    encoded=$(jq -er '.params."approval-program"' "$tmp/app") || die "unrecognized contract"
+    printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
+    code=$(hash_file "$tmp/program")
+    encoded=$(jq -er '.params."clear-state-program"' "$tmp/app") || die "unrecognized contract"
+    printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
+    clear=$(hash_file "$tmp/program")
+    count_calendar=false; proposals=false; gate_format=''
+    kind=$(jq -r --arg d "$code" 'if ."v0.5.2-approval-program"==$d or ."fixed-reserve-calendar-approval-program"==$d then "calendar"
+        elif ."v0.5.0-approval-program"==$d or ."v0.5.1-approval-program"==$d then "legacy" else "format" end' "$root/lib/contract-pins.json")
+    if [[ $kind == format ]]; then
+        gate_format=$(global_uint "$tmp/app" Zm9ybWF0) || die "unrecognized contract"
+        [[ $known_gate_formats == *" $gate_format "* ]] || die "unrecognized contract"
+        count_calendar=true; proposals=true
+    else
+        [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/contract-pins.json")" ]] || die "unrecognized contract"
+        if [[ $kind == calendar ]]; then count_calendar=true; fi
+    fi
+    printf '%s %s\n' "$code" "${gate_format:-legacy}" > "$tmp/gate-program"
+}
+# A gate on the format path is bound to its registry. Refuse a registry that names
+# another gate or reports an unknown interface number. The registry's program and
+# format join the gate's in gate-program, so a registry upgrade also ends a pass.
+gate_registry() {
+    local reader=$1 id encoded code format
+    id=$(global_uint "$tmp/app" ZGVsZWdhdGlvbg==) || die 'invalid delegation registry'
+    ((id>0)) || die 'invalid delegation registry'
+    "$reader" "/v2/applications/$id" "$tmp/gate-registry"
+    jq -e --argjson r "$id" '.id==$r' "$tmp/gate-registry" >/dev/null || die 'unexpected delegation registry'
+    [[ $(global_uint "$tmp/gate-registry" Z2F0ZQ== || :) == "$app" ]] || die 'delegation registry is bound to another gate'
+    format=$(global_uint "$tmp/gate-registry" Zm9ybWF0) || die 'unrecognized delegation registry program'
+    [[ $known_registry_formats == *" $format "* ]] || die 'unrecognized delegation registry program'
+    registry_done=$(global_uint "$tmp/gate-registry" ZG9uZQ==) || die 'invalid delegation registry'
+    encoded=$(jq -er '.params."approval-program"' "$tmp/gate-registry") || die 'unrecognized delegation registry program'
+    printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
+    code=$(hash_file "$tmp/program")
+    printf '%s %s %s\n' "$(cat "$tmp/gate-program")" "$code" "$format" > "$tmp/gate-program.new"
+    mv -f "$tmp/gate-program.new" "$tmp/gate-program"
+}
+# Write the pending upgrade decisions as kind, approval program hash and ready
+# time. A decision is pending while upgrades are not given up, it was approved
+# under the current keys (epoch) and its 30-day execution window has not lapsed.
+# The registry decision ends when the registry records its ready time as done.
+read_upgrades() {
+    local renounced epoch slot kind key value ready
+    # Written whole or not at all: a failed read leaves no partial list.
+    rm -f "$tmp/upgrades"
+    : > "$tmp/upgrades.new"
+    if [[ -z $gate_format ]]; then mv -f "$tmp/upgrades.new" "$tmp/upgrades"; return 0; fi
+    renounced=$(global_uint "$tmp/app" cmVub3VuY2Vk) || die 'invalid upgrade state'
+    epoch=$(global_uint "$tmp/app" ZXBvY2g=) || die 'invalid upgrade state'
+    if ((renounced!=0)); then mv -f "$tmp/upgrades.new" "$tmp/upgrades"; return 0; fi
+    for slot in 0 1 2; do
+        case $slot in 0) kind=gate key=dXBnMA==;; 1) kind=registry key=dXBnMQ==;; *) kind=renounce key=dXBnMg==;; esac
+        value=$(jq -er --arg k "$key" '[.params."global-state"[]? | select(.key==$k)] |
+            if length==0 then "" elif length==1 and .[0].value.type==1 and (.[0].value.bytes|type)=="string" then .[0].value.bytes
+            else error("invalid") end' "$tmp/app") || die 'invalid pending upgrade'
+        [[ -n $value ]] || continue
+        value=$(hex_b64 "$value")
+        [[ ${#value} == 232 ]] || die 'invalid pending upgrade'
+        [[ ${value:216:16} == "$(word_hex "$epoch")" ]] || continue
+        if [[ ${value:200:2} == 00 ]]; then
+            ready=$((16#${value:200:16}))
+            ((ledger_time <= ready+2592000)) || continue
+            if [[ $kind == registry && $registry_done == "$ready" ]]; then continue; fi
+        else ready=never; fi
+        printf '%s\t%s\t%s\n' "$kind" "${value:0:64}" "$ready" >> "$tmp/upgrades.new"
+    done
+    mv -f "$tmp/upgrades.new" "$tmp/upgrades"
+}
+# Format the pending decisions for check, status and preview output.
+upgrade_lines() {
+    local kind program ready when
+    while IFS=$'\t' read -r kind program ready; do
+        if [[ $ready == never ]]; then when=never; else when=$(utc_time "$ready") || when="unix time $ready"; fi
+        case $kind in
+            gate) printf 'gate upgrade pending: program %s ready %s\n' "$program" "$when";;
+            registry) printf 'registry upgrade pending: program %s ready %s\n' "$program" "$when";;
+            renounce) printf 'upgrades will be given up at %s\n' "$when";;
+        esac
+    done < "$tmp/upgrades"
+}
 # Read the effective gates from one source, bracketed by status reads at the same round.
 read_gates() {
-    local ledger_reader=$1 acct registration field encoded code last statefile cycle
+    local ledger_reader=$1 acct registration last cycle registry_done=''
     stable_snapshot=false
     "$ledger_reader" "/v2/applications/$app" "$tmp/app"
+    gate_program
+    if [[ -n $gate_format ]]; then gate_registry "$ledger_reader"; fi
     participation_candidates "$tmp/keys" > "$tmp/candidates"
     jq -r 'keys[]' "$tmp/candidates" > "$tmp/accounts"
     # Fetch all responses inside the round bracket before processing them.
@@ -95,22 +202,7 @@ read_gates() {
         "$ledger_reader" "/v2/accounts/$acct?exclude=all" "$tmp/account-$acct"
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
-    jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
-    count_calendar=false; proposals=false
-    for field in approval-program clear-state-program; do
-        encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
-        printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
-        code=$(hash_file "$tmp/program")
-        if [[ $field == approval-program ]] && jq -e --arg digest "$code" '
-            ."approval-program"==$digest or ."v0.5.2-approval-program"==$digest or
-            ."fixed-reserve-calendar-approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then
-            count_calendar=true
-            if jq -e --arg digest "$code" '."approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then proposals=true; fi
-        else
-            jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and
-                (."v0.5.0-approval-program"==$digest or ."v0.5.1-approval-program"==$digest))' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
-        fi
-    done
+    read_upgrades
     last=$(jq -er '."last-round"' "$tmp/end")
     [[ $last == "$round" ]] || return 0
     cycle=$(jq -er '[.params."global-state"[] | select(.key=="Y3ljbGU=")] |
@@ -188,6 +280,9 @@ decision() {
             read -r round block_hash ledger_time < "$tmp/second/identity"
             [[ $round == "$primary_round" ]] || continue
             [[ $block_hash == "$primary_hash" && $ledger_time == "$primary_time" ]] || die "mainnet recovery endpoints disagree on the block hash at round $round"
+            cmp -s "$tmp/first/gate-program" "$tmp/second/gate-program" || die "mainnet recovery endpoints disagree on the gate program at round $round"
+            cmp -s "$tmp/first/upgrades" "$tmp/second/upgrades" || die "mainnet recovery endpoints disagree on pending upgrades at round $round"
+            cp "$tmp/second/gate-program" "$tmp/gate-program"; cp "$tmp/second/upgrades" "$tmp/upgrades"
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
@@ -238,6 +333,8 @@ wait_for_staged_booking() {
     local now deadline=$((SECONDS+60))
     while :; do
         decision
+        # The program and interface seen at the pass's first decision must hold until the stop.
+        cmp -s "$tmp/staged-program" "$tmp/gate-program" || die 'gate program changed during this pass; the next pass starts fresh'
         [[ $target == "$selected" && $binding == "$ticket" && $version == "$previous" && $channel == stable ]] ||
             die "authorization or installation changed during staging"
         cut -f1-7 "$tmp/gates" > "$tmp/fresh-consent"

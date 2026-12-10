@@ -38,9 +38,9 @@ admin=$(goal account new | awk '{print $NF}')
 third=$(goal account new | awk '{print $NF}')
 for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 1000000; done
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
-app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
-    --arg "$roster" --arg "\"$third\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
-    --fee 20000 --extra-pages 2 --global-byteslices 41 --global-ints 11 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
+app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
+    --arg "$roster" --arg "\"$third\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
+    --fee 20000 --extra-pages 3 --global-byteslices 44 --global-ints 15 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
 api() {
     local endpoint
     endpoint=$(cat "$data/algod.net")

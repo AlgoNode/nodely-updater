@@ -7,9 +7,10 @@ This guide is for validators who run NodeUp 0.5.6 or plan to install it. The [RE
 | Word | Plain meaning |
 |---|---|
 | NodeUp | These scripts. They run on your node every five minutes and install a new `algod` only when every check passes. |
-| gate | The on-chain application that records approved releases and bookings. It cannot be changed or deleted. |
+| gate | The on-chain application that records approved releases and bookings. It cannot be deleted. The testnet gate cannot be changed; the next gate can be upgraded after a public wait ([can the rules change?](#can-the-rules-change)). |
 | admins | The holders of the gate's seats. A majority of them approves a release; in the current contract, rejects can raise that majority and one admin can hold a release for a while ([voting](GOVERNANCE.md#voting)). Also called governors. |
 | guardian | A key that can only pause new installations. |
+| pending upgrade | A contract change the admin majority approved that waits for its ready time. NodeUp prints it. |
 | proposal | An on-chain record of one release manifest: its version and the SHA-256 of each `algod` it lists. On the next gate, only a proposed `algod` can be approved. |
 | approval | The admins' vote for one exact release: the SHA-256 of `algod` and of the release manifest. One approval covers one `algod`. |
 | owner wallet (A) | The wallet of your validator account. For setup it only sends ordinary payments. |
@@ -57,6 +58,7 @@ flowchart LR
 | Approve or withdraw a release | Majority vote | No | No | No | No |
 | Pause new installations | Any one admin | Yes | No | No | No |
 | Resume after a pause | Majority vote | No | No | No | No |
+| Upgrade the gate's or registry's program (next gate only) | Majority vote, then a wait of at least 3 days | No | No | No | Shows it during the wait, follows it after |
 | Grant or revoke B's authority | No | No | Yes, one PAY each | No | Builds the request |
 | Book or replace a booking | No | No | No | Yes, approved releases only | Builds the unsigned file |
 | Install a release | No | No | No | No | Yes, after every check |
@@ -66,9 +68,21 @@ What the gate can and cannot do:
 - It stores only hashes. It cannot tell your node where to download anything.
 - Allowed download locations are in a file on your node, `release-sources.json` beside the scripts. See [release sources](REFERENCE.md#release-sources).
 - Binaries always come from the official upstream releases: `algorand/go-algorand`, or `GalaxyPay/go-algo-win` for Windows FUNC. NodeUp ships no binaries.
-- The gate never sends ALGO and never rekeys an account.
+- The current gate program never sends ALGO and never rekeys an account. On the next gate an executed upgrade could ([can the rules change?](#can-the-rules-change)).
 - A release must be stable and newer than the one you run. NodeUp never downgrades on its own.
 - On a gate running the current program, the version is also on-chain in the release proposal. Your node refuses a manifest whose version differs (`release proposal mismatch`). The testnet gate runs the older program, without proposals.
+
+### Can the rules change?
+
+| Gate | Answer |
+|---|---|
+| Testnet gate 781261064 and its registry | No. Their programs can never change. |
+| Next gate and its registry (not deployed yet) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits at least 3 days. After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+
+- An upgrade keeps the gate's ID and address, your grant and your bookings. You do nothing if you agree.
+- A new program could change every rule, including writing bookings for your node. It still cannot make your node install anything but an official, newer release from your local whitelist.
+- During the wait your node prints the pending change ([watch an upgrade](#watch-an-upgrade)). That wait is your time to decide.
+- Full rules and risks: [governance: upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
 
 You still trust the upstream maintainers, GitHub's release records, and whoever installs NodeUp on your node. All checks are listed in [verification steps](REFERENCE.md#verification-steps).
 
@@ -204,6 +218,7 @@ If you close the terminal during setup:
 | An account is added, removed, or loses its last valid key | Yes, from every owner in the new set |
 | Réti owner or pool assignment changes | Yes |
 | A new gate is deployed | Yes |
+| The gate or its registry is upgraded | No. Grants stay. |
 | A new release is approved, or a pause and resume | No, only a new booking |
 | You renew participation keys for the same accounts | No |
 
@@ -360,12 +375,24 @@ Preview what the node would do. It changes nothing and downloads nothing. On Lin
 | `phase` | How far it got: `layout`, `authorization`, `preparation`, `apply`, `restart`, or `recovery` |
 | `target` | The approved SHA-256, when there is one |
 | `reason` | Only when `outcome` is `failed`: the phase where it failed |
+| `pending_upgrades` | Only while a contract upgrade is pending: a list of `kind` (`gate`, `registry` or `renounce`), `program` (the program hash) and `ready` (Unix seconds) |
 
 - A normal idle poll ends `succeeded` in phase `authorization` with no target. Its log says `No currently authorized release`.
 - An old `time` means no poll ran recently. Check the job.
 - A success logs `Starting scheduled upgrade at decision round …`, then `Verified the installed daemon and advancing ledger`. Later polls log `Approved daemon already installed`.
 
 Exit codes are listed in [exit codes](REFERENCE.md#exit-codes).
+
+Pending contract upgrades (next gate only; the testnet gate never shows them). The preview, `check` and `apply` in a terminal print them with ⏳; the scheduled job writes them to the log:
+
+| Line | Meaning | What to do |
+|---|---|---|
+| `gate upgrade pending: program <hash> ready <UTC time>` | The admin majority approved a new gate program. It can be installed from that time, for 30 days | Compare the hash with what the admins published. If you agree, nothing. If not, remove the job or revoke the grant before that time |
+| `registry upgrade pending: program <hash> ready <UTC time>` | Same for the delegation registry, which holds your grant | Same. A revocation means nothing to a registry program that ignores it, so removing the job is the safe choice |
+| `upgrades will be given up at <UTC time>` | From that time, the programs can never change again | Nothing |
+
+- `<hash>` is the program hash that `contract/program-hash.sh` prints, not a SHA-256.
+- After the upgrade NodeUp keeps working when it knows the new interface number. Otherwise every poll stops with `unrecognized contract` and leaves the node running as it is. Update NodeUp to a release that knows it.
 
 ## What it costs
 
@@ -400,7 +427,7 @@ Nodely telemetry is `algod`'s own telemetry, pointed at Nodely. The same setting
 - `algod` uses the new setting after its next restart. NodeUp's reports follow it from the next poll.
 - Running it again without a public name switches back to `anon`.
 
-What NodeUp sends: the event phase, the GUID, the NodeUp version and commit, the approved SHA-256, a short failure code, the system, architecture, subsystem (native or WSL) and installation type, and the `algod` version, plus the NodeKit or FUNC version when you use them. See [telemetry events](REFERENCE.md#telemetry-events).
+What NodeUp sends: the event phase, the GUID, the NodeUp version and commit, the approved SHA-256, a short failure code, the system, architecture, subsystem (native or WSL) and installation type, and the `algod` version, plus the NodeKit or FUNC version when you use them. On `apply` it also sends one `UpgradePending` event for each new pending contract upgrade, with its kind and program hash. See [telemetry events](REFERENCE.md#telemetry-events).
 
 What NodeUp never sends: account addresses, keys, tokens, the 25 words, file paths, host names, error text, or your telemetry name.
 
@@ -445,7 +472,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup revoke-delega
   -Request "$env:ProgramData\Nodely Updater\node.json.delegation-ID.json"
 ```
 
-To revoke from another Linux or macOS machine, it needs `goal` on its PATH and its own synced node on the same network: `./updater.sh revoke-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/saved-grant.json`. On Windows, revoking needs a NodeUp profile on that machine.
+To revoke from another Linux or macOS machine, it needs `goal` on its PATH and its own synced node on the same network: `./updater.sh revoke-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/saved-grant.json`. After a registry upgrade it follows the registry's own gate, when that gate names the registry back and both report an interface number this NodeUp knows. On Windows, revoking needs a NodeUp profile on that machine.
 
 **Refund an unsettled request.** It works from the round after the last settlement round, and returns the whole balance to A minus 0.001 ALGO. Anyone with the request file and a synced node can submit it. Use the revoke command above with `refund-delegation` in place of `revoke-delegation`. The same command refunds an unsettled revocation payment: pass the saved `revoke-KEY.json` beside the grant request instead of the grant request.
 
@@ -493,6 +520,12 @@ ALGO left in the old B can only be spent with the old B's key.
 | `all mirrors failed verification or download` or `rate limit (HTTP 403/429)` | Network trouble, a corrupt download, or GitHub refused the lookup | Nothing. The next poll retries. |
 | `asset or signature URL is outside the local release whitelist` | The approved manifest points somewhere not allowed | Nothing on your side. The node stays as it is. |
 | `release mismatch or downgrade` | The release is not for your platform, or not newer | Nothing |
+| `unrecognized contract` (Windows: `Unrecognized application code`) | The gate runs a program this NodeUp does not know: its approval program is not a legacy pin and its `format` is missing or a number this NodeUp does not know, or a legacy pin with another clear program. Nothing else was read and the node is untouched | After an announced contract upgrade, update NodeUp ([update or remove NodeUp](#update-or-remove-nodeup)). Otherwise check the app ID in the profile and tell the admins |
+| `delegation registry is bound to another gate` (Windows: `Delegation registry is bound to another gate`) | The gate's registry names another gate | Nothing on your side. Tell the admins |
+| `unrecognized delegation registry program` (Windows: `Unrecognized delegation registry program`, during a grant or revocation `Unrecognized delegation registry` or `Unrecognized registry`) | During a poll: your gate's registry reports a `format` this NodeUp does not know. During a grant or revocation: the registry is not a pinned program, and not bound to your gate (off-host: to a gate that names it back) with `format` 1 | Check the profile's app ID. Update NodeUp after an announced registry upgrade |
+| `gate program changed during this pass; the next pass starts fresh` | The gate's or its registry's program or `format` changed while a release was staged | Nothing. The next poll starts over |
+| `mainnet recovery endpoints disagree on the gate program …` or `… on pending upgrades …` | Recovery mode: the two public endpoints see different contract states | Nothing. The next poll retries |
+| `invalid pending upgrade` or `invalid upgrade state` | The gate's upgrade state is malformed | Nothing on your side. Tell the admins |
 | `release proposal mismatch` | The gate's proposal for this manifest is missing or malformed, does not list the booked `algod`, or names another version than the manifest. `check` shows it too. The preview shows it too, except a version difference when it has not read the manifest (always on Windows). | Nothing on your side. The node stays as it is. Tell the admins. |
 | `insufficient staging space` or `insufficient installation space` | Not enough free disk | Free six times the package size plus 128 MiB for the state directory, and twice plus 128 MiB where `algod` lives |
 | `exclude algorand in Unattended-Upgrade::Package-Blacklist` or `disable automatic FUNC node updates` | Something else could upgrade `algod` | Add the exclusion ([Ubuntu or Debian](install/ubuntu-debian.md)), or set FUNC updates to manual |
@@ -597,6 +630,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 
 - Never installs a release that the admin majority did not approve, or that your delegate did not book for this node.
 - Never installs a manifest whose version differs from the on-chain proposal, on a gate running the current program.
+- Never follows a gate or registry program whose interface number (`format`) it does not know. It stops instead.
 - Never downloads release files or signatures from a place that is not in the local whitelist. Manifests come from your profile's mirrors and must match the hash approved on chain.
 - Never downgrades `algod` on its own.
 - Never stops the node outside the booked window.

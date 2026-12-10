@@ -37,6 +37,22 @@ function Get-EnrollmentBox([uint64]$App,[string]$Hex) {
     Assert-That ($box.name -ceq $encoded -and $box.value -is [string]) 'Unexpected registry box'
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
+# The grant request version a registry program takes, or 0 when the program is not recognized.
+# Pinned programs need the pinned clear program. An upgraded registry is followed like its gate:
+# it must be bound to the profile's gate and report an interface number this client knows.
+function Get-RegistryVersion($Info,$Pins) {
+    $code=''; $clear=''
+    if ($Info.params.'approval-program' -is [string]) { $code=Get-ProgramDigest $Info.params.'approval-program' }
+    if ($Info.params.'clear-state-program' -is [string]) { $clear=Get-ProgramDigest $Info.params.'clear-state-program' }
+    if ($clear -and $clear -ceq $Pins.'clear-state-program') {
+        if ($code -ceq $Pins.'approval-program' -or $code -ceq $Pins.'immutable-approval-program') { return 2 }
+        if ($code -ceq $Pins.'v0.5.0-approval-program') { return 1 }
+    }
+    $bound=Get-GlobalUInt $Info.params.'global-state' 'Z2F0ZQ=='
+    $format=Get-GlobalUInt $Info.params.'global-state' 'Zm9ybWF0'
+    if ($cfg.app_id -and $null -ne $bound -and $bound -eq $cfg.app_id -and $null -ne $format -and $KnownRegistryFormats -contains $format) { return 2 }
+    return 0
+}
 function Get-SettlementDeadline($Request) {
     if ($Request.version -eq 2) {
         $deadline=Get-UInt $Request.settle_by
@@ -340,14 +356,19 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
     try {
         $appInfo=Get-AlgodJson "/v2/applications/$($cfg.app_id)"
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
-        Assert-That ($appInfo.params.creator -ceq $cfg.creator -and (Get-PinnedProgramVersion $appInfo.params $pins) -gt 0) 'Unrecognized upgrade gate'
+        $gateProgram=$null
+        if ($appInfo.id -eq $cfg.app_id -and $appInfo.params.creator -ceq $cfg.creator) {
+            try { $gateProgram=Get-GateProgram $appInfo.params $pins } catch { $gateProgram=$null }
+        }
+        Assert-That ($null -ne $gateProgram) 'Unrecognized upgrade gate'
         $globals=Get-StateMap $appInfo.params.'global-state'
         $registry=Get-UInt $globals['ZGVsZWdhdGlvbg=='].uint
         $reti=Get-UInt $globals['cmVnaXN0cnk='].uint
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $registryInfo=Get-AlgodJson "/v2/applications/$registry"
-        $format=Get-PinnedProgramVersion $registryInfo.params $pins
-        Assert-That ($registryInfo.id -eq $registry -and $format -gt 0) 'Unrecognized delegation registry'
+        Assert-That ($registryInfo.id -eq $registry) 'Unrecognized delegation registry'
+        $format=Get-RegistryVersion $registryInfo $pins
+        Assert-That ($format -gt 0) 'Unrecognized delegation registry'
         $appAddress=Get-EnrollmentAppAddress $registry
         Write-Host "Participation keys on $($cfg.data_dir) at round $($Gate.round)"
         $keys=@()
@@ -501,8 +522,9 @@ function Invoke-DelegationManagement([string]$Path) {
         $registry=Get-UInt $req.registry
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $info=Get-AlgodJson "/v2/applications/$registry"
-        $format=Get-PinnedProgramVersion $info.params $pins
-        Assert-That ($info.id -eq $registry -and $format -gt 0) 'Unrecognized registry'
+        Assert-That ($info.id -eq $registry) 'Unrecognized registry'
+        $format=Get-RegistryVersion $info $pins
+        Assert-That ($format -gt 0) 'Unrecognized registry'
         $id=Get-AddressHex $req.escrow
         $record=Get-EnrollmentBox $registry $id
         $prefix=(Get-AddressHex $req.owner)+(Get-AddressHex $req.delegate)+$req.scope+('{0:x16}' -f $expiry)

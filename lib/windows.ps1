@@ -542,31 +542,121 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     }
     return $accounts
 }
-function Get-PinnedProgramVersion($Params,$Pins) {
-    if ((Get-ProgramDigest $Params.'clear-state-program') -cne $Pins.'clear-state-program') { return 0 }
+# Interface numbers of the upgradable gate and registry that this client knows how to read.
+$KnownGateFormats=@(1)
+$KnownRegistryFormats=@(1)
+# One unsigned integer global of a raw global-state list, or $null when it is missing, repeated or of another type.
+function Get-GlobalUInt($Entries,[string]$Key) {
+    $found=@($Entries | Where-Object { $null -ne $_ -and $_.key -ceq $Key })
+    if ($found.Count -ne 1 -or $found[0].value.type -ne 2) { return $null }
+    $u=$found[0].value.uint
+    if (!($u -is [int] -or $u -is [long] -or $u -is [uint64]) -or $u -lt 0) { return $null }
+    return [uint64]$u
+}
+# Classify the gate's programs. A legacy pinned approval program keeps its fixed
+# behaviour and its pinned clear program. Every other program, the current pin
+# included, can be replaced through the gate's own upgrade process, so it is
+# followed by the interface number it reports in "format" and its clear program
+# is not compared. The trust anchor for such a gate is the application ID and
+# creator in the node's profile, which the caller checks first, not the program
+# bytes. An unknown or missing format stops the run before any other gate state
+# is parsed. Version 3 has the small-validator calendar.
+function Get-GateProgram($Params,$Pins) {
+    Assert-That ($Params.'approval-program' -is [string] -and $Params.'clear-state-program' -is [string]) 'Unrecognized application code'
     $digest=Get-ProgramDigest $Params.'approval-program'
-    if ($digest -ceq $Pins.'approval-program') {
-        if ($Pins.'v0.5.1-approval-program') { return 3 }
-        return 2
+    $legacy=0
+    if ($digest -ceq $Pins.'v0.5.2-approval-program' -or $digest -ceq $Pins.'fixed-reserve-calendar-approval-program') { $legacy=3 }
+    elseif ($digest -ceq $Pins.'v0.5.1-approval-program') { $legacy=2 }
+    elseif ($digest -ceq $Pins.'v0.5.0-approval-program') { $legacy=1 }
+    if ($legacy) {
+        Assert-That ((Get-ProgramDigest $Params.'clear-state-program') -ceq $Pins.'clear-state-program') 'Unrecognized application code'
+        return @{digest=$digest;version=$legacy;format=$null;proposals=$false;identity="$digest legacy"}
     }
-    if ($digest -ceq $Pins.'v0.5.2-approval-program') { return 3 }
-    if ($digest -ceq $Pins.'fixed-reserve-calendar-approval-program') { return 3 }
-    if ($digest -ceq $Pins.'v0.5.1-approval-program') { return 2 }
-    if ($digest -ceq $Pins.'v0.5.0-approval-program') { return 1 }
-    return 0
+    $format=Get-GlobalUInt $Params.'global-state' 'Zm9ybWF0'
+    Assert-That ($null -ne $format -and $KnownGateFormats -contains $format) 'Unrecognized application code'
+    # Only the followed program lists approvable binaries in proposal boxes; older pins have none.
+    return @{digest=$digest;version=3;format=$format;proposals=$true;identity="$digest $format"}
+}
+# Pending upgrade decisions as "kind<TAB>approval hash<TAB>ready" rows (ready is 'never'
+# when its top byte is set). A decision is pending while upgrades are not given up, it was
+# approved under the current keys (epoch) and its 30-day execution window has not lapsed.
+# The registry decision ends when the registry records its ready time as done.
+function Get-PendingUpgrades($Entries,[uint64]$Done,[uint64]$Time) {
+    $renounced=Get-GlobalUInt $Entries 'cmVub3VuY2Vk'
+    $epoch=Get-GlobalUInt $Entries 'ZXBvY2g='
+    Assert-That ($null -ne $renounced -and $null -ne $epoch) 'Invalid upgrade state'
+    $rows=@()
+    if ($renounced -ne 0) { return ,$rows }
+    foreach ($slot in @(@('gate','dXBnMA=='),@('registry','dXBnMQ=='),@('renounce','dXBnMg=='))) {
+        $found=@($Entries | Where-Object { $null -ne $_ -and $_.key -ceq $slot[1] })
+        if (!$found.Count) { continue }
+        Assert-That ($found.Count -eq 1 -and $found[0].value.type -eq 1 -and $found[0].value.bytes -is [string]) 'Invalid pending upgrade'
+        $value=''
+        try { $value=ConvertTo-Hex ([Convert]::FromBase64String($found[0].value.bytes)) } catch { }
+        Assert-That ($value.Length -eq 232) 'Invalid pending upgrade'
+        if ([Convert]::ToUInt64($value.Substring(216,16),16) -ne $epoch) { continue }
+        $ready='never'
+        if ($value.Substring(200,2) -ceq '00') {
+            $at=[Convert]::ToUInt64($value.Substring(200,16),16)
+            if ($Time -gt $at+2592000) { continue }
+            if ($slot[0] -ceq 'registry' -and $at -eq $Done) { continue }
+            $ready=$at.ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
+        $rows+="$($slot[0])`t$($value.Substring(0,64))`t$ready"
+    }
+    return ,$rows
+}
+# One line per pending decision for check, status and preview output.
+function Format-UpgradeLines($Rows) {
+    foreach ($row in $Rows) {
+        if (!$row) { continue }
+        $kind,$program,$ready=$row -split "`t"
+        $when='never'
+        if ($ready -cne 'never') {
+            # A time after year 9999 cannot be shown as a date; both clients print it as a number.
+            if ([uint64]$ready -le 253402300799) {
+                $when=[DateTimeOffset]::FromUnixTimeSeconds([long]$ready).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss',[Globalization.CultureInfo]::InvariantCulture)+' UTC'
+            } else { $when="unix time $ready" }
+        }
+        switch ($kind) {
+            'gate' { "gate upgrade pending: program $program ready $when" }
+            'registry' { "registry upgrade pending: program $program ready $when" }
+            'renounce' { "upgrades will be given up at $when" }
+        }
+    }
 }
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
-    $tip.gateFormat=Get-PinnedProgramVersion $app.params $pins
-    Assert-That ($tip.gateFormat -gt 0) 'Unrecognized application code'
-    # Only the current program lists approvable binaries in proposal boxes; older pins have none.
-    $proposals=(Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program'
+    $program=Get-GateProgram $app.params $pins
+    $tip.gateFormat=$program.version
+    $tip.proposals=$program.proposals
+    $tip.program=$program.identity
+    $proposals=$program.proposals
     $approved = Get-StateMap $app.params.'global-state'
     $generation = $approved['Y3ljbGU=']
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
     $cycle = Get-UInt $generation.uint
     Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
+    $tip.upgrades=@()
+    if ($null -ne $program.format) {
+        # A followed gate is bound to its registry. Refuse a registry that names another gate.
+        $bound=$approved['ZGVsZWdhdGlvbg==']
+        Assert-That ($bound.type -eq 2 -and (Get-UInt $bound.uint) -gt 0) 'Invalid delegation registry'
+        $registryApp=Get-AlgodJson "/v2/applications/$($bound.uint)" -PublicEndpoint $PublicEndpoint
+        Assert-That ($registryApp.id -eq $bound.uint) 'Unexpected delegation registry'
+        $registryGate=Get-GlobalUInt $registryApp.params.'global-state' 'Z2F0ZQ=='
+        Assert-That ($null -ne $registryGate -and $registryGate -eq $cfg.app_id) 'Delegation registry is bound to another gate'
+        # A registry with an unknown interface number is not read with the known grant layout.
+        $registryFormat=Get-GlobalUInt $registryApp.params.'global-state' 'Zm9ybWF0'
+        Assert-That ($null -ne $registryFormat -and $KnownRegistryFormats -contains $registryFormat) 'Unrecognized delegation registry program'
+        $done=Get-GlobalUInt $registryApp.params.'global-state' 'ZG9uZQ=='
+        Assert-That ($null -ne $done) 'Invalid delegation registry'
+        Assert-That ($registryApp.params.'approval-program' -is [string]) 'Unrecognized delegation registry program'
+        # The registry's program and format join the gate's, so a registry upgrade also ends a pass.
+        $tip.program="$($program.identity) $(Get-ProgramDigest $registryApp.params.'approval-program') $registryFormat"
+        $tip.upgrades=Get-PendingUpgrades $app.params.'global-state' $done $tip.time
+    }
     $accounts=Get-InRangeParticipation $keys $tip.round
     $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
@@ -654,7 +744,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     if ($tip.retry) { return }
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
-    return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
+    return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n"); program=$tip.program; upgrades=($tip.upgrades -join "`n")}
 }
 # The proposal box p||manifest holds itob(major) itob(minor) itob(patch) and 1 to 8 algod digests.
 # '-' marks an older pinned program without proposals. Without a version only the list is checked.
@@ -701,6 +791,8 @@ function Get-Decision {
             Assert-That ($hash -is [string] -and $hash -cmatch '\A[A-Z2-7]{52}\z') 'Invalid public block hash'
             if ($primary) {
                 Assert-That ($hash -ceq $primary.hash -and $tip.time -eq $primary.time) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
+                Assert-That ($snapshot.program -ceq $primary.program) "Mainnet recovery endpoints disagree on the gate program at round $($tip.round)"
+                Assert-That ($snapshot.upgrades -ceq $primary.upgrades) "Mainnet recovery endpoints disagree on pending upgrades at round $($tip.round)"
                 if ($Action -eq 'scheduler-preflight') {
                     Assert-That ($snapshot.enrolled -ceq $primary.enrolled -and $snapshot.members -ceq $primary.members) 'Mainnet recovery endpoints disagree on contract enrollment'
                 }

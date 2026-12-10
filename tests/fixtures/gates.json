@@ -802,5 +802,369 @@
         "expect": "pass"
       }
     ]
+  },
+  "upgrades": {
+    "programs": {
+      "approval-program": "C4EBTm9kZVVwIHVwZ3JhZGVkIGdhdGUgQQ==",
+      "clear-state-program": "C4EBQw=="
+    },
+    "changed_programs": {
+      "approval-program": "C4EBTm9kZVVwIHVwZ3JhZGVkIGdhdGUgQg==",
+      "clear-state-program": "C4EBQw=="
+    },
+    "state": {
+      "Zm9ybWF0": {
+        "type": 2,
+        "uint": 1
+      },
+      "ZXBvY2g=": {
+        "type": 2,
+        "uint": 0
+      },
+      "cmVub3VuY2Vk": {
+        "type": 2,
+        "uint": 0
+      }
+    },
+    "registry": {
+      "Z2F0ZQ==": {
+        "type": 2,
+        "uint": 1
+      },
+      "Zm9ybWF0": {
+        "type": 2,
+        "uint": 1
+      },
+      "ZG9uZQ==": {
+        "type": 2,
+        "uint": 0
+      }
+    },
+    "cases": [
+      {
+        "name": "unknown_program_format_1",
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "current_pin_format_1",
+        "programs": "programs.json",
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "unknown_program_format_2",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 2
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_missing",
+        "state": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_bytes",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 1,
+            "bytes": "MQ==",
+            "uint": 0
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_fraction",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 1.5
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "current_pin_format_missing",
+        "programs": "programs.json",
+        "state": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "legacy_pin_ignores_format",
+        "programs": "v052-programs.json",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 2
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "registry": {
+          "Z2F0ZQ==": {
+            "type": 2,
+            "uint": 7
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": false,
+        "lines": []
+      },
+      {
+        "name": "registry_bound_to_other_gate",
+        "registry": {
+          "Z2F0ZQ==": {
+            "type": 2,
+            "uint": 7
+          }
+        },
+        "expect": "error",
+        "error": "delegation registry is bound to another gate"
+      },
+      {
+        "name": "registry_unbound",
+        "registry": {
+          "Z2F0ZQ==": null
+        },
+        "expect": "error",
+        "error": "delegation registry is bound to another gate"
+      },
+      {
+        "name": "pending_gate",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_registry",
+        "state": {
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_renounce",
+        "state": {
+          "dXBnMg==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "upgrades will be given up at 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_all",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMg==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC",
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready 2100-01-01 00:00:00 UTC",
+          "upgrades will be given up at 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "registry_decision_executed",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "registry": {
+          "ZG9uZQ==": {
+            "type": 2,
+            "uint": 4102444800
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "decision_before_key_change",
+        "state": {
+          "ZXBvY2g=": {
+            "type": 2,
+            "uint": 1
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "decision_lapsed",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAA7msoAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "upgrades_given_up",
+        "state": {
+          "cmVub3VuY2Vk": {
+            "type": 2,
+            "uint": 1
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "malformed_decision",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAA=="
+          }
+        },
+        "expect": "error",
+        "error": "invalid pending upgrade"
+      },
+      {
+        "name": "registry_format_2",
+        "registry": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 2
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized delegation registry program"
+      },
+      {
+        "name": "registry_format_missing",
+        "registry": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized delegation registry program"
+      },
+      {
+        "name": "pending_after_year_9999",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAADr/9EGAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAOjUpRAAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready unix time 253402300800",
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready unix time 1000000000000"
+        ]
+      },
+      {
+        "name": "pending_last_second_of_9999",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAADr/9EF/AAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 9999-12-31 23:59:59 UTC"
+        ]
+      }
+    ],
+    "registry_programs": {
+      "approval-program": "dXBncmFkZWQgcmVnaXN0cnkgcHJvZ3JhbQ==",
+      "clear-state-program": "dXBncmFkZWQgcmVnaXN0cnkgY2xlYXI="
+    },
+    "changed_registry_programs": {
+      "approval-program": "bmV4dCByZWdpc3RyeSBwcm9ncmFt",
+      "clear-state-program": "dXBncmFkZWQgcmVnaXN0cnkgY2xlYXI="
+    }
   }
 }

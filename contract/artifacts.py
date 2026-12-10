@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 def check_inner_transactions(teal):
-    """Verify the complete field sequence of budget top-ups and registry reads."""
+    """Verify the complete field sequence of budget top-ups, registry reads and the bind call."""
     integer_constants = []
     byte_constants = []
     block = None
@@ -27,6 +27,12 @@ def check_inner_transactions(teal):
         ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
         ("pushbytes", '"grant"'), ("itxn_field", "ApplicationArgs"),
         ("frame_dig", "-4"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
+        ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
+    ]
+    # The gate's creation binds its own delegation registry, once.
+    bind = [
+        ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
+        ("pushbytes", '"bind"'), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     previous = []
@@ -59,7 +65,7 @@ def check_inner_transactions(teal):
             prefix = previous[-6:]
             block = []
         elif op == "itxn_submit":
-            if block not in (budget, grant) and (block != registry or prefix != registry_source):
+            if block not in (budget, grant, bind) and (block != registry or prefix != registry_source):
                 raise SystemExit("Unexpected inner transaction shape or destination")
             block = None
         elif block is not None:
@@ -78,6 +84,7 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
+# The immutable program that preceded upgradable contracts was never deployed and has no pin.
 pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
         "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",
         "v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4",
@@ -94,7 +101,9 @@ outputs[contract / "Updater.arc56.json"] = (out / "Updater.arc56.json").read_byt
 for path, data in ((root / "lib/contract-pins.json", pins),
                    (root / "tests/fixtures/programs.json", fixtures)):
     outputs[path] = (json.dumps(data, indent=2) + "\n").encode()
-registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46"}
+# immutable-approval-program: the registry before upgrades, deployed on testnet (781261050).
+registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46",
+                 "immutable-approval-program": "5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d"}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"DelegationRegistry.{name}.bin").read_bytes()
     registry_pins[field] = hashlib.sha256(binary).hexdigest()

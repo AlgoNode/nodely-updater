@@ -60,12 +60,18 @@ submit() {
         (.txn | has("lsig") or has("sig") or has("msig") | not)' "$lab/confirmed.json" >/dev/null
 }
 source "$root/tests/private-grants.sh"
-delegation=$(private_registry "$parent")
+# The registry accepts bind only from a gate of its own creator, so the Falcon creator creates both.
+goal app create --creator "$creator" --approval-prog "$root/contract/delegation/approval.teal" \
+    --clear-prog "$root/contract/delegation/clear.teal" --global-ints 3 --global-byteslices 0 --local-ints 0 --local-byteslices 0 \
+    --extra-pages 1 --fee "$base_fee" --out "$unsigned"
+submit "$lab/creator.key"
+delegation=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
+goal clerk send -f "$parent" -t "$(goal app info --app-id "$delegation" | awk '/Application account:/{print $NF}')" -a 100000 >/dev/null
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 create_app() {
-    goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
-        --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-        --clear-prog "$root/contract/clear.teal" --extra-pages 2 --local-ints 0 --local-byteslices 0 \
+    goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
+        --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
+        --clear-prog "$root/contract/clear.teal" --extra-pages 3 --local-ints 0 --local-byteslices 0 \
         --fee "$((base_fee+10000))" --out "$unsigned" "$@"
 }
 # The previous release's schema is refused.
@@ -73,7 +79,7 @@ create_app --global-byteslices 24 --global-ints 10
 algokey pq sign -k "$lab/creator.key" -t "$unsigned" -o "$signed"
 if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then echo 'Created an application with the old schema' >&2; exit 1; fi
 python3 "$root/tests/avm-refusal.py" "$lab/rejected" 'invalid schema' "$(grep -o 'app=[0-9]*' "$lab/rejected" | head -1 | cut -d= -f2)=$root/contract/approval.teal"
-create_app --global-byteslices 41 --global-ints 11
+create_app --global-byteslices 44 --global-ints 15
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
 api "/v2/applications/$app" | jq -e --arg c "$creator" '.params.creator==$c' >/dev/null
@@ -510,6 +516,11 @@ for sig in "${sigs[@]}"; do
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
                 --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --box "b64:$(release_box "${target#b64:}")");;
       cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1");;
+      approveUpgrade) args=(--arg "$seq" --arg 0 --arg "$t1" --arg "$t1" --arg "$t1" --arg 0 --arg 0 --arg 0 --arg 1);;
+      # No upgrade is pending; upgrade() as NoOp is refused by its route (tests/upgrades.sh).
+      cancelUpgrade) why='no pending upgrade'; args=(--arg "$seq" --arg 0);;
+      renounce) why='no approved upgrade';;
+      upgrade) why='pushint 4 // UpdateApplication';;
       cancel) why='current booking owner required'
           args=(--arg "$encoded_members" --arg '""' --box "b64:$(unhex "$node_key" | openssl base64 -A)");;
       *) echo "No refusal case for the pipeline key on $sig" >&2; exit 1;;

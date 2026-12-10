@@ -38,6 +38,8 @@ Continuous integration runs on every push and pull request: offline suites, priv
 - Any upgrade on mainnet. No mainnet gate is deployed.
 - An algod upgrade on the public testnet. The testnet run installed NodeUp and a grant only.
 - Release proposals on a public network. No deployed gate runs the current program yet.
+- Contract upgrades on a public network. The upgradable gate and registry are not deployed. See [Contract upgrades](#contract-upgrades).
+- The follow-the-chain client under Windows PowerShell 5.1. Its logic suite ran under PowerShell 7 only.
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.
 - Real ARM64 Linux hardware.
 - A physical Intel Mac.
@@ -574,6 +576,8 @@ Console evidence distinguishes real service, package and ledger operations from 
 | 2026-12-07 | Scheduler dependency preflight on Linux, macOS and Windows | [Scheduler tools](../tests/results/scheduler-tools-2026-12-07.md) |
 | 2026-12-07 | Delegated enrollment on private ledgers | [Delegated onboarding](../tests/results/delegated-onboarding-2026-12-07.md) |
 | 2026-12-07 | Delegated authorization readers, Ed25519 and Falcon-1024 | [Delegated readers](../tests/results/delegated-readers-2026-12-07.txt) |
+| 2026-12-10 | Release proposals on private ledgers | [Release proposals](../tests/results/release-proposals-2026-12-10.md) |
+| 2026-12-10 | Upgradable gate and registry, follow-the-chain clients | [Updatable contracts](../tests/results/updatable-contracts-2026-12-10.md) |
 
 ## Contract and decision tests
 
@@ -587,7 +591,7 @@ Its ephemeral development ledger confirms:
 - registered and rekeyed validators;
 - every supported majority threshold;
 - guardian rotation, withdrawal of a release, pause and fresh consent;
-- immutability;
+- refusal of delete, opt-in and update calls (`txn OnCompletion ! assert`), and of `upgrade()` by the automated attester key;
 - the funded application account’s spending authority after the governance operations.
 
 The same test covers the governor methods, signed with F1 keys:
@@ -616,6 +620,35 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 `bash tests/governor-limits.sh` covers the limits the F1 suite does not reach, with Ed25519 accounts on a private ledger. It fills one release's hold table to 32 entries through admin-list changes, expects `hold table full` for the 33rd, and runs the heaviest governor calls at the documented fee of 20,000 with 11 seats. It also checks that the fullest reachable state fits the schema, and that malformed arguments to the new methods are refused. [Limits test](../tests/governor-limits.sh)
 
 `tests/check.sh` checks that `tests/fixtures/v052-programs.json` matches the `v0.5.2-approval-program` pin. `tests/gates.sh` and `tests/windows-logic.ps1` run the client decision on that previous program, to confirm that current clients still accept its gates.
+
+### Contract upgrades
+
+`bash tests/upgrades.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It moves block time forward with the dev-mode timestamp offset, so a 3-day wait and a 30-day window take seconds. The gate under test waits 3 days and 1 hour, so a check that used the 3-day floor in place of the stored wait would show. It runs in CI right after `tests/governor-limits.sh`, in about 140 to 170 s (`tests/governor-limits.sh` about 175 to 215 s). [Upgrade test](../tests/upgrades.sh)
+
+| Case | What it proves |
+|---|---|
+| Creation | A wait below 3 days or above 1 year is refused, 1 year is accepted. The gate's creation binds its registry. A second gate on the same registry, a direct `bind` and a `bind` from an application of another creator are refused |
+| NodeUp client | A real `updater.sh check` (its clock follows the ledger through a `date` shim) reads the new gate, shows a pending gate and registry upgrade and proceeds, proceeds after executed upgrades to other programs with `format` 1, stops with `unrecognized contract` after one to `format` 3 and with `unrecognized delegation registry program` after a registry upgrade to `format` 2 |
+| Every decision | One admin's vote (a minority) changes neither the stored decision nor the sequence |
+| Before any upgrade | Delete, opt-in, close-out, a bare update, an update through another method, and `upgrade()` as delete or NoOp are refused |
+| (a) | An approved upgrade is refused at once, after the 3-day floor, and 1 s before its ready time |
+| (b), (c) | After the wait, another approval or clear program, or other sizes, are refused |
+| (m) | The guardian cannot cancel, and the upgrade runs while the gate is paused, at exactly its ready time |
+| (d) | Anyone carries out the upgrade. ID, address, global state, release, proposal and permit boxes stay. A booking with the grant from before works. `program-hash.sh` gives the hash the contract accepts |
+| (e) | The same decision cannot run twice |
+| (j) | After an upgrade, the same refusals hold |
+| (n) | A later call in the same group as `upgrade()` already runs the new program |
+| (f) | `replaceAdmins` and `rotateGuardian` void a pending upgrade |
+| (g) | `cancelUpgrade` deletes it. Cancelling nothing is refused. `approveUpgrade` refuses format 0, more than 64 global entries and a target above 2 |
+| (k) | An upgrade with new sizes works for a funded sender, who then carries the minimum balance, and fails with `below min` otherwise. It runs at the last second of its 30-day window |
+| (l) | A ready `upg1` in another application does not upgrade the registry. A registry decision approved before a key change is refused. A registry upgrade approved by the gate's majority waits, refuses wrong programs, sizes and a replay, and keeps the grant |
+| (h) | An upgrade not carried out within 30 days of its ready time is refused, from the first second after the window |
+| (i) | `renounce()` needs its own ready decision: ready gate and registry decisions and a cancelled renounce decision do not renounce. After `renounce`, every upgrade path is refused for good |
+
+- Mutation check: each of 11 single checks removed from the contracts (ready time, approval hash, clear hash, sizes, epoch, 30-day window, deleting `upg0`, renounced, registry replay, registry already bound, the bare non-NoOp assert) makes the test fail. So do 12 more: the `bind` creator check, the 1-year ceiling, a decision on any vote, the floor in place of the stored wait (twice), the registry's epoch check, the registry reading the decision from the sender's foreign application, format 0, `renounce()` on `upg0`, the 64-entry cap, `>` for `>=` at the ready time and `<` for `<=` at the window's end.
+- `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 15 integers), and measures `approveUpgrade` with 11 seats.
+- Clients: `tests/gates.sh` and `tests/windows-logic.ps1` run the shared `upgrades` cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) on healthy and stalled ledgers: known and unknown `format`, legacy pins, registry binding, each pending line, voided, lapsed and given-up decisions, recovery disagreements, a program change during staging, the registry pin table and `UpgradePending` telemetry, a registry with an unknown or missing `format`, a registry program change during staging, ready times after the year 9999 (`unix time N` in both clients), off-host revocation through the registry's own gate, no event on `check`, and a failed delivery sent again. `tests/scheduled-ledger.sh proposals` and `Invoke-Update` in `tests/windows-logic.ps1` also run `apply` with telemetry on: one `UpgradePending` event per decision, none on the next pass, and `pending_upgrades` in `last-poll.json`. 12 Bash and 16 PowerShell single-line mutants each made their suite fail, and 13 Bash and 6 PowerShell more for these cases.
+- Not tested: a PowerShell client against a gate after a real on-chain upgrade, rekeying the application account, `tests/booked-upgrade.sh`, `tests/private-chain.sh`, `tests/windows-delegation.ps1` and the other PowerShell chain suites with the new programs, and anything on a public network.
 
 To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check`.
 

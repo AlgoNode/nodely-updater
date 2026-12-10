@@ -53,10 +53,10 @@ goal clerk rawsend -f "$lab/fund.stxn" >/dev/null
 [[ $(api "/v2/accounts/${A[32]}?exclude=all" | jq -er .amount) -ge 3000000 ]]
 
 roster_of() { local i list=(); for i; do list+=("${A[i]}"); done; jq -cn --args '$ARGS.positional' "${list[@]}"; }
-app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64)void' \
-    --arg "$(roster_of {0..10})" --arg "\"$parent\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" \
-    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 2 \
-    --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64,uint64)void' \
+    --arg "$(roster_of {0..10})" --arg "\"$parent\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" \
+    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 \
+    --global-byteslices 44 --global-ints 15 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$parent" -t "$app_address" -a 2000000 >/dev/null
 app_state() { api "/v2/applications/$app"; }
@@ -148,8 +148,8 @@ state = json.load(sys.stdin)["params"]["global-state"]
 kinds = collections.Counter(chr(base64.b64decode(s["key"])[0]) if s["value"]["type"] == 1 else "uint" for s in state)
 print(" ".join(f"{k}={kinds[k]}" for k in sorted(kinds)))'
 }
-app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":41,"num-uint":11}' >/dev/null
-[[ $(census) == 'a=11 c=1 g=1 s=1 uint=11' ]]
+app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":15}' >/dev/null
+[[ $(census) == 'a=11 c=1 g=1 s=1 uint=15' ]]
 
 # (a) One release's hold table T filled by 32 distinct addresses through roster churn.
 # Each holder first holds T, then P: the P hold ends its T entry through the live
@@ -223,10 +223,31 @@ for i in {0..4}; do [[ $(global_hex "75$(word_hex "$i")") == "$(pk "${U[i]}")" ]
 s=$(sequence)
 for i in {22..32}; do gov "$i" "$gr" --arg "$s" --arg "$i"; done
 [[ $(sequence) == "$s" && $(state_field Z3Jvd3RoQnBz uint) == 500 ]]
-full='a=11 c=1 g=1 h=11 s=1 u=5 uint=11 v=11'
+full='a=11 c=1 g=1 h=11 s=1 u=5 uint=15 v=11'
 [[ $(census) == "$full" ]]
 gov 32 'checkIn()void'
 [[ $(census) == "$full" ]]
+# Three pending upgrade decisions (upg0, upg1, upg2) take the last three byte slices.
+# The deciding approveUpgrade is measured at eleven seats in the fullest state.
+up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
+zero=$(head -c 32 /dev/zero | openssl base64 -A | jq -Rs .)
+s=$(sequence)
+for i in {22..27}; do
+    if ((i == 27)); then
+        read -r consumed added inner <<< "$(budget "$i" "$up" --arg "$s" --arg 0 --arg "$T" --arg "$P" --arg "$Q" --arg 3 --arg 15 --arg 44 --arg 2)"
+        echo "Deciding approveUpgrade: $consumed opcodes with $inner budget calls ($added available); fee needed $((1000 * (inner + 1))) of 20000"
+        ((consumed < added && 1000 * (inner + 1) <= 20000))
+    fi
+    gov "$i" "$up" --arg "$s" --arg 0 --arg "$T" --arg "$P" --arg "$Q" --arg 3 --arg 15 --arg 44 --arg 2
+done
+assert_event 'UpgradeApproved(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8,uint64,uint64)'
+pass 22 "$up" --arg 1 --arg "$T" --arg "$P" --arg "$Q" --arg 1 --arg 3 --arg 0 --arg 2
+pass 22 "$up" --arg 2 --arg "$zero" --arg "$zero" --arg "$zero" --arg 0 --arg 0 --arg 0 --arg 0
+[[ $(census) == "${full/u=5/u=8}" ]]
+app_state | jq -e '[.params."global-state"[] | select(.value.type == 1)] | length == 44' >/dev/null
+for t in 0 1 2; do pass 22 'cancelUpgrade(uint64,uint64)void' --arg "$t"; assert_event 'UpgradeCancelled(uint64,uint64)'; done
+[[ $(census) == "$full" ]]
+s=$(sequence)
 
 # (d) Malformed arguments for the new methods.
 selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
@@ -251,7 +272,7 @@ deny "$array" raw "$auto" "$word" "$(unhex "0006$keys" | openssl base64 -A)"
 deny "$array" raw "$auto" "$word" "$(unhex "0001${keys:0:128}" | openssl base64 -A)"
 deny 'expected at most 5 automated attesters' gov 32 "$auto" --arg "$s" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}" "${A[0]}")"
 [[ $(census) == "$full" && $(sequence) == "$s" ]]
-echo "PASS the fullest global state is 41 byte slices and 11 uints, and malformed arguments are refused"
+echo "PASS the fullest global state is 44 byte slices (41 plus three pending upgrades) and 15 uints, and malformed arguments are refused"
 
 # (e) Release proposals (B078): "The version should be on chain to avoid any human errors."
 # Seats A22-A32 and automated attesters U0-U4 are current; A0 and the guardian are neither.
@@ -330,7 +351,7 @@ echo "PASS proposeRelease refuses a wrong argument count; the automated attester
 pass 22 "$gov_abi" --arg "$(roster_of {0..10})"
 assert_event 'RosterChanged(uint64,byte[32])'
 for i in {0..10}; do [[ $(global_hex "61$(word_hex "$i")") == "$(pk "${A[i]}")" ]]; done
-[[ $(census) == 'a=11 c=1 g=1 s=1 u=5 uint=11 v=11' ]]
+[[ $(census) == 'a=11 c=1 g=1 s=1 u=5 uint=15 v=11' ]]
 # The new roster fills the state again to exactly the same size.
 for i in {0..10}; do
     amount=16000; if ((i == 0)); then amount=31700; fi

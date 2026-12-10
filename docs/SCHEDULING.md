@@ -98,7 +98,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\
 
 **What registration verifies on chain**
 
-- The gate matches the program hashes pinned in `lib/contract-pins.json`.
+- The gate runs a program NodeUp knows: a legacy program pinned in `lib/contract-pins.json` with the pinned clear program, or an upgradable program whose `format` NodeUp knows, with its registry bound to this gate. See [contract programs](REFERENCE.md#contract-programs).
 - A live grant covers the selected node:
   - Native node: every account whose local keys match its current on-chain registration has a grant to the same delegate (B), covering the full set of accounts.
   - Réti node: the current Réti validator owner has granted the delegate (B) authority over this node and its pools. The pool manager can be the delegate.

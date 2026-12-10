@@ -25,6 +25,15 @@ function Write-PollStatus([string]$Outcome) {
     }
     if ($digest -cmatch '\A[0-9a-f]{64}\z') { $record.target=$digest }
     if ($Outcome -eq 'failed') { $record.reason=$record.phase }
+    # Pending contract upgrades read by this poll: kind, approval program hash and ready time.
+    $pending=@(foreach ($row in $pollUpgrades) {
+        if (!$row) { continue }
+        $kind,$program,$ready=$row -split "`t"
+        $item=[ordered]@{kind=$kind;program=$program}
+        if ($ready -cne 'never') { $item.ready=[uint64]$ready }
+        $item
+    })
+    if ($pending.Count) { $record.pending_upgrades=$pending }
     Write-AtomicJson (Join-Path $state 'last-poll.json') $record
     return $record
 }
@@ -115,4 +124,32 @@ function Send-DueHeartbeat {
         }
         if (Send-UpgradeEvent Heartbeat) { Write-AtomicJson $path ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) }
     } catch { } # Optional delivery must never block an update or recovery.
+}
+
+# Send one UpgradePending event per newly seen pending contract upgrade decision. The marker
+# keeps only the decisions still pending, so each is reported once. Only the locked apply path
+# calls this; delivery is optional and never stops a poll.
+function Send-UpgradePendingEvents($Rows) {
+    try {
+        if ($Action -ne 'apply' -or !$reportBuild -or !(Get-UpdaterEventsNetwork)) { return }
+        if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*') { return }
+        $path=Join-Path $state 'last-reported-upgrades'
+        $known=@()
+        if ([IO.File]::Exists($path)) {
+            $entry=Get-Item -LiteralPath $path
+            if ($entry.Length -le 4096 -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $known=@((Read-JsonFile $path).reported | Where-Object { $_ -is [string] })
+            }
+        }
+        $reported=@()
+        foreach ($row in $Rows) {
+            if (!$row) { continue }
+            $kind,$program,$ready=$row -split "`t"
+            $line="$kind $program $ready"
+            if ($known -ccontains $line) { $reported+=$line; continue }
+            $reportTarget=$program
+            if (Send-UpgradeEvent UpgradePending $kind) { $reported+=$line }
+        }
+        Write-AtomicJson $path @{reported=$reported}
+    } catch { } # Telemetry bookkeeping is optional.
 }

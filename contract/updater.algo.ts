@@ -1,9 +1,10 @@
 import {
   arc4, abimethod, contract, Contract, Global, GlobalState, Txn, gtxn,
-  Bytes, bytes, uint64, urange, op, assert, emit, Account, BigUint, itxn,
+  Bytes, bytes, uint64, urange, op, assert, emit, Account, BigUint, itxn, OnCompleteAction,
 } from '@algorandfoundation/algorand-typescript'
 
 import { allocate, allocateSmall, budget, refund, smallMarker, stakeUnits } from './calendar.algo'
+import { requireProgram, requireReady, upgradeWaitCeiling, upgradeWaitFloor } from './upgrade.algo'
 
 type Roster = arc4.DynamicArray<arc4.Address>
 
@@ -11,7 +12,12 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 41, globalUints: 11, localBytes: 0, localUints: 0 } })
+// Pending upgrade decisions: upg0 the gate, upg1 its registry, upg2 renounce.
+function upgradeKey(target: uint64): bytes {
+  return Bytes('upg').concat(op.extract(Bytes('012'), target, 1))
+}
+
+@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 44, globalUints: 15, localBytes: 0, localUints: 0 } })
 export class Updater extends Contract {
   ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
   priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
@@ -30,6 +36,13 @@ export class Updater extends Contract {
   // Last active round of each seat, 8 bytes per seat index.
   seen = GlobalState<bytes>({ key: 'seen' })
   holdRounds = GlobalState<uint64>({ key: 'holdRounds' })
+  // The interface number clients check; an executed upgrade sets it.
+  format = GlobalState<uint64>({ key: 'format' })
+  // Seconds between an approved upgrade and its earliest execution.
+  wait = GlobalState<uint64>({ key: 'wait' })
+  // Advances when the keys change; decisions made under earlier keys lapse.
+  epoch = GlobalState<uint64>({ key: 'epoch' })
+  renounced = GlobalState<uint64>({ key: 'renounced' })
 
   approvalProgram(): boolean {
     assert(Txn.rekeyTo === Global.zeroAddress, 'unexpected rekey')
@@ -37,7 +50,7 @@ export class Updater extends Contract {
     const n = Txn.numAppArgs
     if (n > 0) {
       const selector = Txn.applicationArgs(0)
-      // removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve, setHoldRounds, setAutoAttesters
+      // removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve, setHoldRounds, setAutoAttesters, cancelUpgrade
       let expected: uint64 = 3
       if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease)) ||
           selector.equals(arc4.methodSelector(Updater.prototype.reject))) expected = 4
@@ -46,23 +59,31 @@ export class Updater extends Contract {
                selector.equals(arc4.methodSelector(Updater.prototype.abstain)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.hold))) expected = 2
       else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
-               selector.equals(arc4.methodSelector(Updater.prototype.checkIn))) expected = 1
+               selector.equals(arc4.methodSelector(Updater.prototype.checkIn)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.upgrade)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.renounce))) expected = 1
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 8
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 10
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
-               selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy)) ||
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.attestRelease))) expected = 5
       else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.proposeRelease))) expected = 6
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.proposeRelease)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.create))) expected = 6
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.approveUpgrade))) expected = 10
       assert(n === expected, 'wrong argument count')
+    } else {
+      // A bare call of any kind but NoOp (delete, opt-in, close-out, update) stops here.
+      assert(Txn.onCompletion === OnCompleteAction.NoOp)
     }
     return super.approvalProgram()
   }
 
   @abimethod({ onCreate: 'require' })
-  create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64): void {
+  create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64, wait: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 41 && Txn.globalNumUint === 11 &&
+    assert(wait >= upgradeWaitFloor, 'upgrade wait below 3 days')
+    assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
+    assert(Txn.globalNumByteSlice === 44 && Txn.globalNumUint === 15 && Txn.extraProgramPages === 3 &&
       Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
@@ -70,7 +91,7 @@ export class Updater extends Contract {
     const [approval, exists] = op.AppParams.appApprovalProgram(delegation)
     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
     assert(delegation !== 0 && exists && hasClear &&
-      Bytes(op.sha256(approval)).equals(Bytes.fromHex('5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d')) &&
+      Bytes(op.sha256(approval)).equals(Bytes.fromHex('1b7df5474a43baa1621da1b7dd564be6119d7fc5ab27686ed7ff5a7b31aa19fa')) &&
       Bytes(op.sha256(clear)).equals(Bytes.fromHex('ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33')), 'unrecognized delegation registry')
     this.delegationRegistry.value = delegation
     this.registry.value = registry
@@ -85,7 +106,13 @@ export class Updater extends Contract {
     this.cycle.value = 0
     this.releases.value = 0
     this.holdRounds.value = 30900
+    this.format.value = 1
+    this.wait.value = wait
+    this.epoch.value = 0
+    this.renounced.value = 0
     this.setRoster(admins)
+    // The registry accepts one gate, once: the one whose creation binds it.
+    itxn.applicationCall({ appId: this.delegationRegistry.value, appArgs: [Bytes('bind')], fee: 0 }).submit()
   }
 
   private setRoster(admins: Roster): void {
@@ -369,6 +396,7 @@ export class Updater extends Contract {
   replaceAdmins(sequence: uint64, admins: Roster): void {
     if (this.majority(sequence, admins.bytes)) {
       this.setRoster(admins)
+      this.epoch.value++
       emit('RosterChanged', sequence, op.sha256(admins.bytes))
     }
   }
@@ -378,8 +406,64 @@ export class Updater extends Contract {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     if (this.majority(sequence, guardian.bytes)) {
       this.guardian.value = guardian.bytes
+      this.epoch.value++
       emit('GuardianChanged', sequence, guardian)
     }
+  }
+
+  // Target 0 replaces the gate's programs, 1 its registry's, 2 gives up upgrades
+  // for good (hashes, sizes and format zero). The deciding vote starts the wait
+  // and replaces an earlier pending decision for the same target.
+  @abimethod()
+  approveUpgrade(sequence: uint64, target: uint64, approval: bytes<32>, clear: bytes<32>, commit: bytes<32>,
+    pages: arc4.Uint8, uints: arc4.Uint8, slices: arc4.Uint8, format: arc4.Uint8): void {
+    assert(this.renounced.value === 0, 'upgrades were given up')
+    assert(target <= 2, 'invalid upgrade target')
+    const decision = approval.concat(clear).concat(commit).concat(pages.bytes).concat(uints.bytes).concat(slices.bytes).concat(format.bytes)
+    if (target === 2) assert(decision.equals(op.bzero(100)), 'renounce takes no program')
+    // The protocol bounds the pages; global state has at most 64 entries.
+    else assert(format.asUint64() !== 0 && uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
+    if (this.majority(sequence, op.itob(target).concat(decision))) {
+      const ready: uint64 = Global.latestTimestamp + this.wait.value
+      op.AppGlobal.put(upgradeKey(target), decision.concat(op.itob(ready)).concat(op.itob(this.epoch.value)))
+      emit('UpgradeApproved', sequence, target, approval, clear, commit, pages, uints, slices, format, ready, this.epoch.value)
+    }
+  }
+
+  @abimethod()
+  cancelUpgrade(sequence: uint64, target: uint64): void {
+    assert(target <= 2, 'invalid upgrade target')
+    const [, exists] = op.AppGlobal.getExBytes(0, upgradeKey(target))
+    assert(exists, 'no pending upgrade')
+    if (this.majority(sequence, op.itob(target))) {
+      op.AppGlobal.delete(upgradeKey(target))
+      emit('UpgradeCancelled', sequence, target)
+    }
+  }
+
+  // Anyone may carry out an approved upgrade of the gate once it is ready,
+  // also while paused. The old program decides.
+  @abimethod({ allowActions: 'UpdateApplication' })
+  upgrade(): void {
+    this.format.value = requireProgram(this.pending(0))
+    op.AppGlobal.delete(upgradeKey(0))
+  }
+
+  // Anyone may carry out an approved renounce once it is ready.
+  @abimethod()
+  renounce(): void {
+    this.pending(2)
+    this.renounced.value = 1
+    for (const i of urange(3)) op.AppGlobal.delete(upgradeKey(i))
+    emit('Renounced', Global.latestTimestamp)
+  }
+
+  private pending(target: uint64): bytes {
+    assert(this.renounced.value === 0, 'upgrades were given up')
+    const [record, exists] = op.AppGlobal.getExBytes(0, upgradeKey(target))
+    assert(exists, 'no approved upgrade')
+    requireReady(record, this.epoch.value)
+    return record
   }
 
   @abimethod()

@@ -52,6 +52,11 @@ function Show-Decision($Gate) {
     if ($Gate.target) {
         foreach ($receipt in ($Gate.receipts.TrimEnd() -split "`n")) { Write-Result 0x2705 "Consent     $(($receipt -split ' ')[0])" }
     }
+    Show-Upgrades $Gate
+}
+# One line per pending contract upgrade decision read by the last decision.
+function Show-Upgrades($Gate) {
+    foreach ($line in @(Format-UpgradeLines $Gate.upgrades)) { Write-Result 0x23F3 $line }
 }
 function Open-UpdateLock([string]$State) {
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
@@ -237,7 +242,7 @@ function Invoke-Update {
     $heartbeatAfterLayout=$false
     $reportBuild=$null
     $reportTarget=''
-    $pollTime=$null; $pollTarget=''; $pollPhase='layout'; $outcome='succeeded'
+    $pollTime=$null; $pollTarget=''; $pollUpgrades=@(); $pollPhase='layout'; $outcome='succeeded'
     $lock=Open-UpdateLock $state
     try {
         foreach ($f in Get-ChildItem -LiteralPath $cfg.binary_dir -Filter 'nodely-*.part*' -File -Force) {
@@ -276,7 +281,9 @@ function Invoke-Update {
         $installation=Get-InstallationIdentity
         $gate=Get-Decision
         $pollTarget=$gate.target
-        if ($terminal) { Show-Decision $gate }
+        $pollUpgrades=@($gate.upgrades)
+        if ($terminal) { Show-Decision $gate } else { Show-Upgrades $gate }
+        Send-UpgradePendingEvents $gate.upgrades
         if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }

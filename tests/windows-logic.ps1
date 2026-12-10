@@ -256,6 +256,7 @@ public class RangeFixture : HttpMessageHandler {
     $fixtureBalance=500000
     $fixtureTime=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
+        $script:requests+=$Route
         $r=$script:fixtureRound; $age=$script:blockAge; $catchup=$script:catchupTime; $g='test'; $stopped=$script:unsupported
         if ($PublicEndpoint) {
             $script:publicCalls+="$PublicEndpoint$Route"
@@ -290,7 +291,16 @@ public class RangeFixture : HttpMessageHandler {
             '/versions' {return @{genesis_hash_b64=$g;build=@{major=5;minor=1;build_number=1;channel='stable'}}}
             '/v2/status' {return @{'stopped-at-unsupported-round'=$stopped;'last-round'=$r;'catchup-time'=$catchup;'time-since-last-round'=10}}
             '/v2/blocks/*' {return @{block=@{rnd=$r;ts=$fixtureTime-$age}}}
-            '/v2/applications/1' { return @{id=1;params=@{creator='fixture';'approval-program'=$programs.'approval-program';'clear-state-program'=$programs.'clear-state-program';'global-state'=$view.approved}} }
+            '/v2/applications/1' {
+                $served=$programs
+                if ($secondPrograms -and $PublicEndpoint -eq $policy.mainnet_recovery.algod_urls[1]) { $served=$secondPrograms }
+                return @{id=1;params=@{creator='fixture';'approval-program'=$served.'approval-program';'clear-state-program'=$served.'clear-state-program';'global-state'=$view.approved}}
+            }
+            '/v2/applications/2' {
+                $registryPrograms=$vectors.upgrades.registry_programs
+                if ($view.registry_programs) { $registryPrograms=$view.registry_programs }
+                return @{id=2;params=@{'approval-program'=$registryPrograms.'approval-program';'clear-state-program'=$registryPrograms.'clear-state-program';'global-state'=$view.registry}}
+            }
             '/v2/participation' { return ,$vector.keys }
             '/v2/accounts/*' {
                 $addr=$Route.Split('/')[3].Split('?')[0]
@@ -313,6 +323,23 @@ public class RangeFixture : HttpMessageHandler {
         }
     }
     . (Join-Path $root 'lib/discovery.ps1')
+    $script:requests=@(); $secondPrograms=$null
+    # Replace, add or (with a null value) remove global-state entries.
+    function Set-StateEntries($Entries,$Patch) {
+        $list=@($Entries | Where-Object { $null -ne $_ })
+        if ($Patch) {
+            foreach ($p in @($Patch.PSObject.Properties)) {
+                $list=@($list | Where-Object { $_.key -cne $p.Name })
+                if ($null -ne $p.Value) { $list+=[pscustomobject]@{key=$p.Name;value=$p.Value} }
+            }
+        }
+        return ,$list
+    }
+    # The current program is upgradable: it reports interface 1 and is bound to its registry.
+    function Add-FollowChain($Vector,$Case) {
+        $Vector.approved=Set-StateEntries (Set-StateEntries $Vector.approved $vectors.upgrades.state) $Case.state
+        $Vector | Add-Member -Force -NotePropertyName registry -NotePropertyValue (Set-StateEntries (Set-StateEntries @() $vectors.upgrades.registry) $Case.registry)
+    }
     $vector=$vectors.base
     Assert-That ((Get-DiscoveryAccounts).active) 'Registered online key must be active in discovery'
     $accountStatus='Offline'
@@ -343,6 +370,7 @@ public class RangeFixture : HttpMessageHandler {
     foreach ($fixture in 'programs.json','v052-programs.json') { & {
         $programs=Read-JsonFile (Join-Path $PSScriptRoot "fixtures/$fixture")
         $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        Add-FollowChain $vector
         $permit=$vector.boxes | Where-Object role -eq 'permit'
         $data=[Convert]::FromBase64String($permit.value)
         $start=$fixtureTime-($fixtureTime%3600)+3600
@@ -363,6 +391,7 @@ public class RangeFixture : HttpMessageHandler {
     foreach ($case in $vectors.proposals.cases) { & {
         $programs=Read-JsonFile (Join-Path $PSScriptRoot "fixtures/$($case.programs)")
         $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        Add-FollowChain $vector
         ($vector.boxes | Where-Object role -eq 'permit').value=$vectors.proposals.permit
         if ($case.PSObject.Properties.Name -ccontains 'proposal') {
             if ($null -eq $case.proposal) { $vector.boxes=@($vector.boxes | Where-Object role -ne 'proposal') }
@@ -404,8 +433,8 @@ public class RangeFixture : HttpMessageHandler {
         $updaterText=$updaterText.Replace($drivePaths,'$true')
     }
     $updaterAst=[Management.Automation.Language.Parser]::ParseInput($updaterText,$updaterPath,[ref]$null,[ref]$null)
-    $updaterFunctions=@($updaterAst.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -cin 'Write-Step','Write-Result','Invoke-Update'},$false))
-    Assert-That ($updaterFunctions.Count -eq 3) 'Missing updater functions'
+    $updaterFunctions=@($updaterAst.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -cin 'Write-Step','Write-Result','Show-Upgrades','Invoke-Update'},$false))
+    Assert-That ($updaterFunctions.Count -eq 4) 'Missing updater functions'
     $updateArch=switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' {'arm64'} default {'amd64'} }
     $setArch=!$env:PROCESSOR_ARCHITECTURE
     if ($setArch) { $env:PROCESSOR_ARCHITECTURE='AMD64' }
@@ -427,6 +456,8 @@ public class RangeFixture : HttpMessageHandler {
             $binding=[byte[]]((New-Object byte[] 32)+$digestBytes)
             $record=[Convert]::FromBase64String($vectors.proposals.permit)
             $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            # The check prints every pending decision of a followed gate.
+            Add-FollowChain $vector ($vectors.upgrades.cases | Where-Object name -ceq 'pending_all')
             ($vector.boxes | Where-Object role -eq 'permit').value=[Convert]::ToBase64String([byte[]]((New-Object byte[] 32)+$binding+$record[96..($record.Length-1)]))
             ($vector.boxes | Where-Object role -eq 'release').value=[Convert]::ToBase64String($binding)
             ($vector.boxes | Where-Object role -eq 'proposal').name=[Convert]::ToBase64String([byte[]](@([byte]0x70)+$digestBytes))
@@ -437,7 +468,12 @@ public class RangeFixture : HttpMessageHandler {
             Write-AtomicJson $profilePath @{adapter='func';controller='windows';creator=('A'*58);app_id=1;genesis_hash=('A'*43+'=')
                 data_dir=(Join-Path $node 'data');binary_dir=$binDir;state_dir=$stateDir;token_file=(Join-Path (Join-Path $node 'data') 'algod.admin.token')
                 manifest_mirrors=@('https://fixture.invalid')}
-            foreach ($f in $updaterFunctions) { Set-Item -Path "function:$($f.Name)" -Value $f.Body.GetScriptBlock() }
+            . (Join-Path $root 'lib/upgrader-events.ps1')
+            # The helpers keep their parameters; Invoke-Update keeps the updater's script root.
+            foreach ($f in $updaterFunctions) {
+                if ($f.Name -ceq 'Invoke-Update') { Set-Item -Path "function:$($f.Name)" -Value $f.Body.GetScriptBlock() }
+                else { . ([ScriptBlock]::Create($f.Extent.Text)) }
+            }
             function Open-UpdateLock([string]$State) { return [IO.File]::Open((Join-Path $State 'lock'),'OpenOrCreate','ReadWrite','None') }
             function Test-DockerDataDirectory { }
             function Test-Layout { }
@@ -446,13 +482,179 @@ public class RangeFixture : HttpMessageHandler {
             function Get-Decision { $decided }
             $Action='check'; $Config=$profilePath; $privileged=$false; $terminal=$false
             $message=''
-            try { $null=Invoke-Update 2>$null } catch { $message=$_.Exception.Message }
+            $printed=[Collections.Generic.List[string]]::new()
+            try { Invoke-Update 2>$null | ForEach-Object { $printed.Add([string]$_) } } catch { $message=$_.Exception.Message }
             Assert-That ($message -ceq $release.error) "Invoke-Update $($release.version): $message"
+            $pendingLines=@(($vectors.upgrades.cases | Where-Object name -ceq 'pending_all').lines)
+            Assert-That ((@($printed | Where-Object { $pendingLines -ccontains $_ }) -join "`n") -ceq ($pendingLines -join "`n")) "Invoke-Update $($release.version) printed: $($printed -join ' | ')"
             Assert-That ((Get-Sha $binary) -ceq $installed -and !(Test-Path -LiteralPath (Join-Path $stateDir 'work')) -and !(Test-Path -LiteralPath (Join-Path $stateDir 'transaction.json'))) "Invoke-Update $($release.version) changed the installation"
             Assert-That (@(Get-ChildItem -LiteralPath $cacheDir).Count -eq 1) "Invoke-Update $($release.version) downloaded a release"
+            # The same pass under apply sends one UpgradePending event per decision and lists them in the poll status.
+            $Action='apply'
+            $events=[Collections.Generic.List[string]]::new()
+            function Get-UpdaterEventsNetwork { 'testnet-v1.0' }
+            function Get-UpdaterBuild { @{tag='fixture';git_hash=('a'*40)} }
+            function Send-DueHeartbeat { }
+            function Get-NodelyTelemetry { 'Nodely enabled (anon)' }
+            function Send-UpgradeEvent([string]$Phase,[string]$Code) { $events.Add("$Phase $Code $reportTarget"); return $true }
+            $message=''
+            try { $null=Invoke-Update 2>$null } catch { $message=$_.Exception.Message }
+            Assert-That ($message -ceq $release.error) "Invoke-Update apply $($release.version): $message"
+            $rows=@($decided.upgrades)
+            $sent=@($events | Where-Object { $_ -clike 'UpgradePending *' })
+            $wanted=@(foreach ($row in $rows) { $kind,$program,$null=$row -split "`t"; "UpgradePending $kind $program" })
+            Assert-That ($rows.Count -eq 3 -and ($sent -join "`n") -ceq ($wanted -join "`n")) "Invoke-Update apply $($release.version) sent: $($events -join ' | ')"
+            $poll=Read-JsonFile (Join-Path $stateDir 'last-poll.json')
+            $listed=@($poll.pending_upgrades | ForEach-Object { "$($_.kind)`t$($_.program)`t$($_.ready)" })
+            Assert-That ($poll.outcome -ceq 'failed' -and ($listed -join "`n") -ceq ($rows -join "`n")) "Invoke-Update apply $($release.version) poll status: $($listed -join ' | ')"
+            $Action='check'
         } }
     } finally { if ($setArch) { Remove-Item Env:PROCESSOR_ARCHITECTURE } }
     'Release proposal checks passed'
+    # Follow the chain: a gate outside the legacy pins is read by its interface
+    # number ("format"), and its pending upgrade decisions are reported.
+    function New-UpgradeVector($Case) {
+        $v=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        ($v.boxes | Where-Object role -eq 'permit').value=$vectors.proposals.permit
+        Add-FollowChain $v $Case
+        return $v
+    }
+    # The Windows client keeps its own wording for the shared error cases.
+    function Get-WindowsError([string]$Text) {
+        if ($Text -ceq 'unrecognized contract') { return 'Unrecognized application code' }
+        return $Text.Substring(0,1).ToUpperInvariant()+$Text.Substring(1)
+    }
+    foreach ($case in $vectors.upgrades.cases) { & {
+        $programs=$vectors.upgrades.programs
+        if ($case.programs) { $programs=Read-JsonFile (Join-Path $PSScriptRoot "fixtures/$($case.programs)") }
+        $vector=New-UpgradeVector $case
+        foreach ($stalled in $false,$true) {
+            $script:unsupported=$stalled; $cfg.mainnet_recovery=$stalled
+            $script:fixtureRound=if ($stalled) {5} else {10}
+            $script:requests=@(); $script:boxRequests=@()
+            switch ($case.expect) {
+                'pass' {
+                    $gate=Get-Decision
+                    Assert-That ($gate.target -ceq ('0'*64)) "Upgrade case $($case.name) lost the target"
+                    Test-ReleaseProposal $gate
+                    $lines=@(Format-UpgradeLines $gate.upgrades)
+                    Assert-That (($lines -join "`n") -ceq (@($case.lines) -join "`n")) "Upgrade case $($case.name) printed: $($lines -join ' | ')"
+                    if (!$stalled) {
+                        Assert-That (($gate.gateFormat -ge 3) -eq $case.calendar -and $gate.proposals -eq $case.proposals) "Upgrade case $($case.name) modes: $($gate.gateFormat) $($gate.proposals)"
+                    }
+                    $registryRead=@($script:requests | Where-Object { $_ -ceq '/v2/applications/2' }).Count -gt 0
+                    if ($case.proposals) {
+                        Assert-That ($script:boxRequests -ccontains $proposalName) "Upgrade case $($case.name) skipped the proposal box"
+                        Assert-That $registryRead "Upgrade case $($case.name) skipped the registry binding"
+                    } else { Assert-That (!$registryRead) "Legacy case $($case.name) read the registry" }
+                }
+                'error' {
+                    Expect-Failure { Get-Decision } "\A$([regex]::Escape((Get-WindowsError $case.error)))\z"
+                    # An unknown interface stops before any other gate or account state is read.
+                    if ($case.error -ceq 'unrecognized contract') {
+                        Assert-That (!@($script:requests | Where-Object { $_ -cmatch '^/v2/accounts/|/box|^/v2/applications/2$' }).Count) "Upgrade case $($case.name) read state after an unknown interface"
+                    }
+                }
+                default { throw "Unknown upgrade case $($case.name)" }
+            }
+        }
+    } }
+    Assert-That (@($vectors.upgrades.cases).Count -ge 19) 'Missing upgrade cases'
+    $script:unsupported=$false; $script:fixtureRound=10; $cfg.mainnet_recovery=$false
+    # Both recovery endpoints must report the same program and the same pending decisions.
+    & {
+        $programs=$vectors.upgrades.programs
+        $vector=New-UpgradeVector $null
+        $script:unsupported=$true; $cfg.mainnet_recovery=$true; $script:fixtureRound=5
+        $secondPrograms=$vectors.upgrades.changed_programs
+        Expect-Failure { Get-Decision } '\AMainnet recovery endpoints disagree on the gate program at round 10\z'
+        $secondPrograms=$null
+        $secondView=New-UpgradeVector ($vectors.upgrades.cases | Where-Object name -ceq 'pending_gate')
+        Expect-Failure { Get-Decision } '\AMainnet recovery endpoints disagree on pending upgrades at round 10\z'
+        $secondView=$null
+        Assert-That ((Get-Decision).program -ceq "$(Get-ProgramDigest $programs.'approval-program') 1 $(Get-ProgramDigest $vectors.upgrades.registry_programs.'approval-program') 1") 'Agreeing recovery endpoints refused'
+    }
+    $script:unsupported=$false; $script:fixtureRound=10; $cfg.mainnet_recovery=$false
+    # The program seen at the first decision must hold for every staging re-read.
+    & {
+        $programs=$vectors.upgrades.programs
+        $vector=New-UpgradeVector $null
+        $staged=Get-Decision
+        Assert-That ($staged.target -ceq ('0'*64)) 'Staging fixture lost the target'
+        $null=Wait-StagedBooking $staged
+        # A registry upgrade between the first decision and the stop also ends the pass.
+        $vector | Add-Member -Force -NotePropertyName registry_programs -NotePropertyValue $vectors.upgrades.changed_registry_programs
+        Expect-Failure { Wait-StagedBooking $staged } '\AGate program changed during this pass; the next pass starts fresh\z'
+        $vector.PSObject.Properties.Remove('registry_programs')
+        $null=Wait-StagedBooking $staged
+        $programs=$vectors.upgrades.changed_programs
+        Expect-Failure { Wait-StagedBooking $staged } '\AGate program changed during this pass; the next pass starts fresh\z'
+    }
+    'PASS Follow-the-chain gate checks'
+    # Enrollment and revocation accept pinned registries, or an upgraded registry
+    # bound to the profile's gate with a known interface number.
+    & {
+        . (Join-Path $root 'lib/delegation.ps1')
+        function Get-Encoded([string]$Name) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$Name registry")) }
+        $pins=@{'approval-program'=(Get-ProgramDigest (Get-Encoded pinned));'immutable-approval-program'=(Get-ProgramDigest (Get-Encoded immutable))
+            'v0.5.0-approval-program'=(Get-ProgramDigest (Get-Encoded v050));'clear-state-program'=(Get-ProgramDigest (Get-Encoded clear))}
+        function New-Bound([uint64]$Gate,[uint64]$Format,[string[]]$Drop) {
+            $entries=@(@{key='Z2F0ZQ==';value=@{type=2;uint=$Gate}},@{key='Zm9ybWF0';value=@{type=2;uint=$Format}},@{key='ZG9uZQ==';value=@{type=2;uint=0}})
+            return ,@($entries | Where-Object { $Drop -cnotcontains $_.key })
+        }
+        $rows=@(
+            @('pinned','clear',@(),2),@('immutable','clear',@(),2),@('v050','clear',@(),1),
+            @('v050','other-clear',@(),0),@('pinned','other-clear',@(),0),
+            @('upgraded','other-clear',(New-Bound 1 1),2),@('upgraded','clear',(New-Bound 7 1),0),
+            @('upgraded','clear',(New-Bound 1 2),0),@('upgraded','clear',(New-Bound 1 1 'Zm9ybWF0'),0),
+            @('upgraded','clear',(New-Bound 1 1 'Z2F0ZQ=='),0))
+        foreach ($row in $rows) {
+            $info=@{id=2;params=@{'approval-program'=(Get-Encoded $row[0]);'clear-state-program'=(Get-Encoded $row[1]);'global-state'=$row[2]}}
+            $version=Get-RegistryVersion $info $pins
+            Assert-That ($version -eq $row[3]) "Registry $($row[0]) $($row[1]) $(@($row[2]).Count) gave version $version"
+        }
+        $cfg.app_id=$null
+        $info=@{id=2;params=@{'approval-program'=(Get-Encoded upgraded);'clear-state-program'=(Get-Encoded clear);'global-state'=(New-Bound 1 1)}}
+        Assert-That ((Get-RegistryVersion $info $pins) -eq 0) 'Accepted an upgraded registry without a profile gate'
+        $cfg.app_id=1
+    }
+    'PASS Delegation registry program checks'
+    # Pending decisions reach the poll status and one telemetry event each.
+    & {
+        . (Join-Path $root 'lib/upgrader-events.ps1')
+        $state=Join-Path $tmp 'telemetry-state'; $null=[IO.Directory]::CreateDirectory($state)
+        $Action='apply'; $reportBuild=@{tag='fixture';git_hash=('a'*40)}; $pollTime=1; $pollPhase='authorization'; $pollTarget=''; $journal=$null
+        function Get-UpdaterEventsNetwork { 'testnet-v1.0' }
+        function Get-NodelyTelemetry { 'Nodely enabled (anon)' }
+        $events=[Collections.Generic.List[string]]::new()
+        $failingKind=''
+        function Send-UpgradeEvent([string]$Phase,[string]$Code) {
+            if ($Code -ceq $failingKind) { return $false }
+            $events.Add("$Phase $Code $reportTarget"); return $true
+        }
+        $gateHash='1'*64; $registryHash='2'*64; $zeroHash='0'*64
+        $rows=@("gate`t$gateHash`t4102444800","renounce`t$zeroHash`t4102444800")
+        Send-UpgradePendingEvents $rows; Send-UpgradePendingEvents $rows
+        Assert-That ($events.Count -eq 2 -and $events -ccontains "UpgradePending gate $gateHash" -and $events -ccontains "UpgradePending renounce $zeroHash") "Pending upgrade events: $($events -join ' | ')"
+        $rows+="registry`t$registryHash`t4102444800"
+        # A delivery that fails is not marked, so the next poll sends it again.
+        $failingKind='registry'; Send-UpgradePendingEvents $rows; $failingKind=''
+        $marked=@((Read-JsonFile (Join-Path $state 'last-reported-upgrades')).reported)
+        Assert-That ($events.Count -eq 2 -and $marked -cnotcontains "registry $registryHash 4102444800") "Failed delivery marked: $($marked -join ' | ')"
+        Send-UpgradePendingEvents $rows
+        Assert-That ($events.Count -eq 3 -and $events[2] -ceq "UpgradePending registry $registryHash") "New decision event: $($events -join ' | ')"
+        $Action='check'; Send-UpgradePendingEvents @("gate`t$('3'*64)`t4102444800"); $Action='apply'
+        Assert-That ($events.Count -eq 3) 'Check reported a pending upgrade'
+        $pollUpgrades=$rows
+        $null=Write-PollStatus succeeded
+        $poll=Read-JsonFile (Join-Path $state 'last-poll.json')
+        $listed=@($poll.pending_upgrades | ForEach-Object { "$($_.kind) $($_.program) $($_.ready)" }) -join "`n"
+        Assert-That ($listed -ceq "gate $gateHash 4102444800`nrenounce $zeroHash 4102444800`nregistry $registryHash 4102444800") "Poll status: $listed"
+        $pollUpgrades=@()
+        $null=Write-PollStatus succeeded
+        Assert-That ($null -eq (Read-JsonFile (Join-Path $state 'last-poll.json')).pending_upgrades) 'Poll status kept old upgrades'
+    }
+    'PASS Pending upgrade reporting checks'
     foreach ($case in $vectors.cases) {
         $vector=@{}
         foreach ($obj in @($vectors.base,$case)) {
