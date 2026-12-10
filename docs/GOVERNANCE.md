@@ -758,7 +758,7 @@ A wrong proposal:
 - It cannot be changed or deleted. Do not approve it. It makes nothing installable on its own.
 - It still takes its manifest digest: that manifest cannot be proposed again. Publish a manifest with different bytes (for example another `--extend` order or URL list), and propose that one.
 
-Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). Planned, not built yet: a pipeline that runs it and proposes each new upstream release as the automated attester, a manifest mirror, and a nup.run governance page that groups voting sessions by version.
+Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). The autoattest service runs it and proposes each new upstream release as the automated attester ([Automated proposals](#automated-proposals)); it is not deployed. Planned, not built yet: a manifest mirror, and a nup.run governance page that groups voting sessions by version.
 
 `release-version.sh` prints `manifest`, `digests` and `deposit`, and writes them to `<manifest-sha256>.proposal.json`. Use them to cross-check, not instead of steps 1-2: steps 1-2 set the variables step 3 needs. Run them with `MANIFEST_FILE` set to the manifest `release-version.sh` wrote (`<output>/<manifest-sha256>.json`). `MANIFEST_B64`, the base64 string inside `DIGESTS` and `DEPOSIT` must equal the `b64:` value of its `manifest` line, the `b64:` value of its `digests` line and its `deposit` line.
 
@@ -801,6 +801,23 @@ Built: `release-version.sh` builds the manifest and the proposal arguments of a 
    With a Falcon-1024 key, split and sign each part as in [Sign with Falcon-1024](#sign-with-falcon-1024).
 
 4. Read the proposal back ([Check a release before you vote](#check-a-release-before-you-vote), step 11).
+
+### Automated proposals
+
+The [autoattest service](../autoattest/README.md) does steps 1-3 for each new upstream release, so the version on-chain comes from the release tag, not from a person.
+
+| Step | What it does |
+|---|---|
+| Find | Reads the latest stable `vX.Y.Z-stable` release of each set on GitHub (ETag reused) |
+| Wait | For `algorand`, waits up to 6 hours for the Homebrew tap to name the version; then builds without the `-brew` keys |
+| Build | `release-version.sh VERSION --set SET --download`, the same command admins run. The deb and rpm versions inside the signed packages must equal the tag; every `algorand` entry must carry its `.sig` |
+| Publish | Copies the manifest to the mirror and fetches it back; no proposal unless the mirror serves the exact bytes |
+| Propose | `[payment, proposeRelease]` built with `goal` as in step 3, signed with `algokey` by a key in an automated attester slot (automated = 1) |
+| Record | Reads the box back; records version, manifest and transaction id. A second pass does nothing. A send is noted as pending first, so a crash after the send does not lead to a second paid proposal of the same version |
+
+- It never votes, never attests and calls no other method. Admins still approve each digest ([Approve a release](#approve-a-release)).
+- It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
+- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077) and a manifest mirror (B080).
 
 ## Check a release before you vote
 

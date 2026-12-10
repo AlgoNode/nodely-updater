@@ -1,0 +1,7 @@
+*
+!release.sh
+!release-version.sh
+!release-sources.json
+!lib/terminal.sh
+!lib/sources.sh
+!autoattest/autoattest.sh

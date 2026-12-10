@@ -150,6 +150,7 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 bash tests/failures.sh
 bash tests/sources.sh
 bash tests/release-version.sh
+bash tests/autoattest.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 goal clerk compile -n contract/approval.teal
 goal clerk compile -n contract/clear.teal
@@ -174,6 +175,16 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 - `NODEUP_RELEASE_STATE`: refused when missing, a link, or group or world writable. Unset, `release.sh` prints the same bytes as the recorded output of the script before the change (`tests/fixtures/release-version/`, fixed tarball).
 - A failed build prints the collected `release.sh` diagnostics.
 - Real 5.1.1 run: [release-version-2026-12-10](../tests/results/release-version-2026-12-10.md).
+
+**Autoattest service** ([autoattest/README.md](../autoattest/README.md)):
+
+| Command | Time | What it checks |
+|---|---|---|
+| `bash tests/autoattest.sh` | about 8 s, offline | <ul><li>An exported `curl` answers GitHub, the mirror and algod; a fake builder (`AUTOATTEST_BUILDER`, tests only) writes the manifest.</li><li>Missing or invalid configuration names each variable and calls nothing. A plain HTTP mirror needs the test switch and loopback. A key file readable by group or others is refused.</li><li>Latest release: drafts, prereleases and other tag shapes ignored; the highest `vX.Y.Z-stable` wins.</li><li>The stored ETag is sent; HTTP 304 builds nothing. HTTP 403 and 429 skip the set without failing the pass, but leave the last success unchanged, so `health` fails. `AUTOATTEST_SETS` takes commas.</li><li>A version lower than one already done is refused.</li><li>Homebrew: waits while the tap names another version, builds with `--tap` once it names this one, and without it after `AUTOATTEST_BREW_WAIT`.</li><li>A mirror that does not serve the exact bytes stops the set before the gate is read.</li><li>A different proposal already on the gate is reported and not recorded; the next pass fails again without building. A failed build records nothing.</li><li>A deb version other than the tag, or an `algorand` entry without a signature, stops the set before publishing.</li><li>`AUTOATTEST_PUBLISH_CMD` gets the manifest path as its only argument; when it fails, nothing is checked or recorded.</li><li>The algod token never appears in the log. When the service shells are killed during a build, the builder does not keep the state lock.</li><li>A second instance on the same state directory exits. `loop` goes on after a failed pass; `health` fails after three intervals.</li></ul> |
+| `bash tests/autoattest.sh ledger` | about 20 s, private ledger | <ul><li>The gate from `contract/approval.teal` with three seats; two of them make a fresh `algokey` key the automated attester.</li><li>The service gets a read-only folder with only `algod.net` and `algod.token`, and runs with `ALGORAND_DATA` removed.</li><li>Unfunded attester: refused before signing or sending.</li><li>A send that never confirms, and a send that fails, are not recorded; the next pass logs `pending` and neither builds nor sends until the last valid round passes.</li><li>Funded: one pass proposes 5.1.1 as automated = 1; the box and the `ReleaseProposed` event equal the expected bytes; the attester paid the deposit and two 1,000 fees; neither the algod token nor the attester mnemonic is in the log.</li><li>A second pass sends nothing. A seat's earlier proposal of the same manifest with other digests is reported and not recorded.</li><li>Two of three seats approve a digest from the automated proposal.</li><li>A send that reached the chain but was not recorded: the next pass, whose build would give another manifest, records the sent one without building or paying again.</li></ul> |
+| `bash tests/autoattest.sh container IMAGE` | about 2 min | One real pass in the image on a private ledger. Needs `AUTOATTEST_RUN_VERSION`, `AUTOATTEST_RUN_FILES`, `AUTOATTEST_RUN_KEYRING`, `AUTOATTEST_RUN_TAP`. Record: [autoattest-2026-12-10](../tests/results/autoattest-2026-12-10.md). |
+
+Mutation check: single changes to `autoattest.sh`, one at a time in scratch copies, each make the suite fail. Offline: no draft filter, no `If-None-Match`, no mirror comparison, no lower-version refusal, no lock, no Homebrew wait, no key file mode check, commas not split, rate limit counted as success, no known-conflict check, lock open in the builder, no package version check, no signature check, publish command failure ignored, algod token logged. Ledger: no balance check, record before confirmation, no pending record, no pending wait, no `ALGORAND_DATA` for `goal`. Not covered: the box read-back after a confirmed send (a confirmed send always writes the expected box on a private ledger).
 
 **PowerShell suite** checks bounded downloads, HTTPS policy, cached content, journal writes, and expired and revoked gates. Pass `-Archive PATH` to include the GalaxyPay 5.1.1 archive check.
 
@@ -588,6 +599,7 @@ Console evidence distinguishes real service, package and ledger operations from 
 | 2026-12-07 | Delegated enrollment on private ledgers | [Delegated onboarding](../tests/results/delegated-onboarding-2026-12-07.md) |
 | 2026-12-07 | Delegated authorization readers, Ed25519 and Falcon-1024 | [Delegated readers](../tests/results/delegated-readers-2026-12-07.txt) |
 | 2026-12-10 | One-command release manifests for 5.1.1 (`release-version.sh`) | [Release manifests](../tests/results/release-version-2026-12-10.md) |
+| 2026-12-10 | Autoattest service: one pass in its image proposes both 5.1.1 sets on a private ledger | [Autoattest](../tests/results/autoattest-2026-12-10.md) |
 
 ## Contract and decision tests
 
