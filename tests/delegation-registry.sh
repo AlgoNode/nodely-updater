@@ -195,10 +195,12 @@ create_gate() {
     goal clerk send -f "$owner" -t "$second" -a 200000 >/dev/null
     target=$(printf 'private binary' | openssl dgst -sha256 -binary | openssl base64 -A)
     if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then target=$(openssl dgst -sha256 -binary < "$lab/bin/algod" | openssl base64 -A); fi
+    # The manifest digest is the target digest itself; a seat proposes it first.
+    propose_app=$gate propose_release "$owner" 5.1.1 "$target" "$target"
     for voter in "$owner" "$second"; do
         goal app method --app-id "$gate" --from "$voter" --method "$approve_abi" --arg 1 \
             --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --box "b64:$(hold_box "$target")" \
-            --fee 10000 >/dev/null
+            --box "b64:$(proposal_box "$target")" --fee 10000 >/dev/null
     done
     members=$(printf '%s\n' "$owner" | address_hex)
     nodekey="6e$(unhex "$members" | openssl dgst -sha256 -r | cut -d' ' -f1)"

@@ -217,6 +217,7 @@ function Invoke-Update {
         elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { Write-Result 0x2705 'Approved daemon already installed.' }
         elseif (Test-DeclinedBooking $cfg.state_dir $g.target (Get-BookingDigest $g)) { Write-Result 0x23F8 'Operator rolled back this booking; waiting for fresh authorization' }
         else {
+            Test-ReleaseProposal $g
             Write-Result 0x1F4E6 "Target SHA-256  $($g.target)"
             $window=if (Test-BookingWindow $g ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())) { 'open' } else { 'waiting' }
             Write-Result 0x1F552 "Booking     $window"
@@ -299,6 +300,7 @@ function Invoke-Update {
         $manifest=Read-JsonFile (Get-VerifiedFile $cache $digest $urls 1MB)
         $item=$manifest.artifacts."windows-$arch-func"
         Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
+        Test-ReleaseProposal $gate $item.version
         $rules=Get-SourceRules $policy "windows-$arch-func" $item.version
         Confirm-OfficialRelease $state $rules $item
         $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn

@@ -57,6 +57,12 @@
         "role": "grant",
         "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
         "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+      },
+      {
+        "app": 1,
+        "role": "proposal",
+        "name": "cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "value": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       }
     ],
     "faultBoxes": {
@@ -702,5 +708,99 @@
         }
       ]
     }
-  ]
+  ],
+  "proposals": {
+    "comment": "Run with this permit (a window in 2100 valid under every pinned program). proposal: absent keeps the base proposal box, null removes it, a string replaces its value. Check the version against the decided target.",
+    "permit": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAGZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAPSGVwAAAAAA9IZYLAAAAAAAAYagwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA==",
+    "cases": [
+      {
+        "name": "listed",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "expect": "pass"
+      },
+      {
+        "name": "listed_after_other_binary",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACEREREREREREREREREREREREREREREREREREREREREREAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+        "expect": "pass"
+      },
+      {
+        "name": "eight_digests",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACEREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+        "expect": "pass"
+      },
+      {
+        "name": "missing",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": null,
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "target_not_listed",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACERERERERERERERERERERERERERERERERERERERERERE=",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "other_version",
+        "programs": "programs.json",
+        "version": "5.1.3",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "other_major",
+        "programs": "programs.json",
+        "version": "6.1.2",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "no_digests",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAAC",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "partial_digest",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "nine_digests",
+        "programs": "programs.json",
+        "version": "5.1.2",
+        "proposal": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACEREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expect": "error",
+        "error": "release proposal mismatch"
+      },
+      {
+        "name": "older_pin_v052_without_proposal",
+        "programs": "v052-programs.json",
+        "version": "5.1.3",
+        "proposal": null,
+        "expect": "pass"
+      },
+      {
+        "name": "older_pin_v051_without_proposal",
+        "programs": "v051-programs.json",
+        "version": "5.1.3",
+        "proposal": null,
+        "expect": "pass"
+      }
+    ]
+  }
 }

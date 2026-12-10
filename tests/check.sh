@@ -18,6 +18,7 @@ bash tests/configure.sh
 bash tests/install-macos.sh
 bash tests/install-linux.sh
 bash tests/gates.sh
+bash tests/scheduled-ledger.sh proposals
 bash tests/enrollment-scope.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT

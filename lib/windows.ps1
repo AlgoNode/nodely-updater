@@ -560,13 +560,15 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
     $tip.gateFormat=Get-PinnedProgramVersion $app.params $pins
     Assert-That ($tip.gateFormat -gt 0) 'Unrecognized application code'
+    # Only the current program lists approvable binaries in proposal boxes; older pins have none.
+    $proposals=(Get-ProgramDigest $app.params.'approval-program') -ceq $pins.'approval-program'
     $approved = Get-StateMap $app.params.'global-state'
     $generation = $approved['Y3ljbGU=']
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
     $cycle = Get-UInt $generation.uint
     Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
     $accounts=Get-InRangeParticipation $keys $tip.round
-    $tip.target=''; $tip.binding=''; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
+    $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
     $tip.matchingAccounts=@()
     $tip.matchingRegistrations=@{}
@@ -642,15 +644,31 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             if ((Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint) -cne $g.binding) { continue }
             if ($end -and $end -le $tip.time) { continue }
             if ($tip.target -and ($tip.target -cne $g.target -or $tip.binding -cne $g.binding)) { throw 'Conflicting validator gates' }
-            $tip.target=$g.target; $tip.binding=$g.binding; $tip.windows+=@{start=$start;end=$end}
+            $proposal='-'
+            if ($proposals) { $proposal=Get-BookingBox $cfg.app_id ('70'+$g.binding.Substring(64)) $tip $PublicEndpoint }
+            $tip.target=$g.target; $tip.binding=$g.binding; $tip.proposal=$proposal; $tip.windows+=@{start=$start;end=$end}
             $tip.receipts+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit)`n"
-            $gates+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit) $balance/$supply"
+            $gates+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit) $balance/$supply $proposal"
         }
     }
     if ($tip.retry) { return }
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
     return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n")}
+}
+# The proposal box p||manifest holds itob(major) itob(minor) itob(patch) and 1 to 8 algod digests.
+# '-' marks an older pinned program without proposals. Without a version only the list is checked.
+function Test-ReleaseProposal($Gate,[string]$Version) {
+    $value=[string]$Gate.proposal
+    if ($value -ceq '-') { return }
+    $ok=$value -cmatch '\A[0-9a-f]+\z' -and $value.Length -ge 112 -and $value.Length -le 560 -and ($value.Length-48)%64 -eq 0
+    if ($ok) {
+        $listed=$false
+        for ($i=48; $i -lt $value.Length; $i+=64) { if ($value.Substring($i,64) -ceq $Gate.target) { $listed=$true } }
+        $words=foreach ($i in 0,16,32) { [Convert]::ToUInt64($value.Substring($i,16),16).ToString([Globalization.CultureInfo]::InvariantCulture) }
+        $ok=$listed -and (!$Version -or $Version -ceq ($words -join '.'))
+    }
+    Assert-That $ok 'release proposal mismatch'
 }
 function Get-Decision {
     $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')

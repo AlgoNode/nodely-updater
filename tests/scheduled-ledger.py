@@ -12,12 +12,11 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 root = Path(__file__).resolve().parents[1]
 lab = Path(sys.argv[2])
 vectors = json.loads((root / "tests/fixtures/gates.json").read_text())
-programs = json.loads((root / "tests/fixtures/v051-programs.json").read_text())
 policy = json.loads((root / "release-sources.json").read_text())["mainnet_recovery"]
 creator = "A" * 58
 
@@ -73,6 +72,7 @@ def serve():
                 elif path.startswith("/v2/blocks/"):
                     payload = {"block": {"rnd": r, "ts": None if fault == "invalid-header" else h}}
                 elif path == "/v2/applications/1":
+                    programs = json.loads((root / "tests/fixtures" / case.get("programs", "v051-programs.json")).read_text())
                     payload = {"id": 2 if fault == "app-id" else 1, "params": {
                         **programs, "creator": "B" * 58 if fault == "creator" else creator, "global-state": a}}
                     if fault == "program":
@@ -134,17 +134,25 @@ def serve():
         threading.Event().wait()
 
 
-def suite():
+def platform_key():
+    return "linux-" + {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()] + "-archive"
+
+
+def suite(action="apply"):
     key = base64.b64encode(hashlib.sha256((lab / "bin/algod").read_bytes()).digest()).decode()
     zero = base64.b64encode(bytes(32)).decode()
 
-    def apply(name, vec, fault="", stalled=False, recovery=False, expect="target", message="", overrides=None, manifest=None):
+    def apply(name, vec, fault="", stalled=False, recovery=False, expect="target", message="", overrides=None, manifest=None,
+              action="apply", programs="v051-programs.json"):
         changed = json.loads(json.dumps(vec))
         target = base64.b64decode(key)
         binding = bytes(64)
+        digest = bytes(32)
         if manifest is not None:
             raw = json.dumps(manifest).encode()
             digest = hashlib.sha256(raw).digest()
+            for path in (lab / "state", lab / "state/cache"):
+                path.mkdir(mode=0o700, exist_ok=True)
             (lab / "state/cache" / digest.hex()).write_bytes(raw)
             binding = bytes(32) + digest
             target = bytes(32)
@@ -157,15 +165,20 @@ def suite():
                     box["name"] = base64.b64encode(b"t" + target).decode()
                     box["value"] = base64.b64encode(binding).decode()
                 elif box["role"] == "permit":
-                    record = base64.b64decode(box["value"])
+                    # The current program reads the permit layout of the proposal vectors.
+                    record = base64.b64decode(vectors["proposals"]["permit"] if programs == "programs.json" else box["value"])
                     box["value"] = base64.b64encode(target + binding + record[96:]).decode()
-        (lab / "case").write_text(json.dumps({"vector": changed, "fault": fault, "stalled": stalled, "time": int(time.time())}))
+                elif box["role"] == "proposal":
+                    box["name"] = base64.b64encode(b"p" + digest).decode()
+        (lab / "case").write_text(json.dumps({"vector": changed, "fault": fault, "stalled": stalled, "time": int(time.time()),
+                                              "programs": programs}))
         (lab / "requests").write_text("")
         config = json.loads((lab / "base.json").read_text())
         config["mainnet_recovery"] = recovery
         config.update(overrides or {})
         (lab / "node.json").write_text(json.dumps(config))
-        result = subprocess.run([root / "updater.sh", "apply", lab / "node.json"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+        installed = (lab / "bin/algod").read_bytes()
+        result = subprocess.run([root / "updater.sh", action, lab / "node.json"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
         msg = {"target": "Approved daemon already installed", "closed": "No currently authorized release", "error": message}[expect]
         assert (result.returncode != 0) == (expect == "error") and msg.lower() in result.stdout.lower(), (name, result.stdout)
         requests = (lab / "requests").read_text()
@@ -175,8 +188,29 @@ def suite():
         else:
             assert "first " not in requests and "second " not in requests, name
         assert not (lab / "state/transaction.json").exists(), name
+        assert (lab / "bin/algod").read_bytes() == installed, name
         print("PASS", name, "-", msg, flush=True)
+        return result.stdout
 
+    # The current program installs only a binary listed in the proposal p||manifest for the manifest's version.
+    # The base proposal names 5.1.2 and the zero digest that every manifest case approves.
+    def proposals():
+        for version, message in (("5.1.3", "release proposal mismatch"),
+                                 ("5.1.2", "asset or signature URL is outside the local release whitelist")):
+            item = {"version": version, "channel": "stable", "algod_sha256": "0" * 64, "sha256": "1" * 64}
+            manifest = {"schema": 1, "artifacts": {platform_key(): item}}
+            out = apply("proposal-" + version + "/" + action, vectors["base"], manifest=manifest,
+                        action=action, programs="programs.json", expect="error", message=message)
+            box = base64.b64encode(b"p" + hashlib.sha256(json.dumps(manifest).encode()).digest()).decode()
+            assert "local /v2/applications/1/box?name=b64:" + quote(box, safe="") in (lab / "requests").read_text(), version
+            assert any(line.endswith("Stopped: " + message) for line in out.splitlines()), out
+            assert (version == "5.1.2") != ("release proposal mismatch" in out), out
+            assert not (lab / "state/work").exists(), version
+
+    if action == "check":
+        proposals()
+        print("RELEASE PROPOSAL CHECKS PASSED", flush=True)
+        return
     for vector in vectors["cases"]:
         v = vectors["base"] | vector
         for stalled in (False, True):
@@ -220,9 +254,9 @@ def suite():
         ("unstable-channel", "5.1.1", "beta", "0" * 64), ("wrong-daemon", "5.1.1", "stable", "f" * 64),
     ):
         item = {"version": version, "channel": channel, "algod_sha256": target}
-        arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
-        apply(name, base, manifest={"schema": 1, "artifacts": {f"linux-{arch}-archive": item}},
+        apply(name, base, manifest={"schema": 1, "artifacts": {platform_key(): item}},
               expect="error", message="release mismatch or downgrade")
+    proposals()
     if (lab / "artifact-path").exists():
         manifest = json.loads(next((lab / "catalog").glob("*.json")).read_text())
         item = next(iter(manifest["artifacts"].values()))
@@ -235,5 +269,7 @@ def suite():
 if __name__ == "__main__":
     if sys.argv[1] == "serve":
         serve()
+    elif sys.argv[1] == "proposals":
+        suite("check")
     else:
         suite()

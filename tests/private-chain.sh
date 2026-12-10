@@ -150,13 +150,21 @@ gate() {
 }
 native_members=("$creator" "$val" "$val2")
 poll apply | grep 'No currently'
-if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\""; then exit 1; fi
 expiry=$(goal node status | awk '/Last committed block/{print $NF+2500}')
 # A genuine validator gate and cached official package cannot authorize a different origin.
 jq --arg k "$platform-$arch-$adapter" '.artifacts[$k].urls+=["https://unlisted.invalid/node"]' "$lab"/catalog/*.json > "$lab/other-origin.json"
 bad=$(sha256sum "$lab/other-origin.json" | cut -d' ' -f1)
 cp "$lab/other-origin.json" "$lab/state/cache/$bad"
 badarg=b64:$(openssl dgst -sha256 -binary < "$lab/other-origin.json" | openssl base64 -A)
+# B078: approvals name a daemon listed in its manifest's proposal, with the
+# manifest's version on chain. The release manifest also lists the subset release.
+other=b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+propose_release "$creator" "$release_version" "$manifest" "$target" "$other"
+propose_release "$creator" "$release_version" "$badarg" "$target"
+[[ $(proposal_version "$manifest") == "$release_version" ]]
+# A validator without an admin seat cannot approve a proposed release.
+if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\"" > "$lab/non-admin-approval" 2>&1; then exit 1; fi
+PATH=$bin:$PATH python3 "$src/tests/avm-refusal.py" "$lab/non-admin-approval" 'not a current admin' "$app=$src/contract/approval.teal"
 release_vote "$approve_abi" "$target" "$badarg"
 gate "$target" "${native_members[@]}"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
@@ -169,7 +177,6 @@ poll apply | grep 'No currently'
 release_vote "$approve_abi" "$target" "$manifest"
 poll apply | grep 'No currently'
 gate "$target" "${native_members[@]}"
-other=b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
 # A conflicting booking for a subset cannot replace the booking for this daemon.
 release_vote "$approve_abi" "$other" "$manifest"; gate "$other" "$val2"
 poll check | grep 'ready to apply'

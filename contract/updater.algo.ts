@@ -53,6 +53,7 @@ export class Updater extends Contract {
                selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy)) ||
                selector.equals(arc4.methodSelector(Updater.prototype.attestRelease))) expected = 5
       else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.proposeRelease))) expected = 6
       assert(n === expected, 'wrong argument count')
     }
     return super.approvalProgram()
@@ -296,11 +297,9 @@ export class Updater extends Contract {
     }
   }
 
-  // Verdicts are advisory events: 0 reproduced, 1 tested, 2 concern.
-  @abimethod()
-  attestRelease(target: bytes<32>, manifest: bytes<32>, verdict: arc4.Uint8, report: bytes<32>): void {
-    assert(verdict.asUint64() <= 2, 'invalid verdict')
-    // A seat always attests as itself; only a non-seat is looked up in the slots.
+  // A seat always acts as itself (0); only a non-seat is looked up in the
+  // automated attester slots (1).
+  private attester(): uint64 {
     let automated: uint64 = 0
     if (this.seatOf() === this.seats.value) {
       for (const i of urange(5)) {
@@ -309,11 +308,39 @@ export class Updater extends Contract {
       }
       assert(automated === 1, 'not a current admin')
     }
-    emit('Attested', Txn.sender, automated, target, manifest, verdict, report)
+    return automated
+  }
+
+  // Verdicts are advisory events: 0 reproduced, 1 tested, 2 concern.
+  @abimethod()
+  attestRelease(target: bytes<32>, manifest: bytes<32>, verdict: arc4.Uint8, report: bytes<32>): void {
+    assert(verdict.asUint64() <= 2, 'invalid verdict')
+    emit('Attested', Txn.sender, this.attester(), target, manifest, verdict, report)
+  }
+
+  // A proposal names the version and the daemon digests of one manifest. It is
+  // written once, paid by the proposer, and never changed or deleted.
+  @abimethod()
+  proposeRelease(major: uint64, minor: uint64, patch: uint64, manifest: bytes<32>, digests: bytes): void {
+    const automated = this.attester()
+    assert(digests.length !== 0 && digests.length <= 256 && digests.length % 32 === 0, 'expected 1 to 8 digests')
+    const key = Bytes('p').concat(manifest)
+    const [, exists] = op.Box.length(key)
+    assert(!exists, 'manifest already proposed')
+    this.deposit(2500 + 400 * (57 + digests.length))
+    op.Box.put(key, op.itob(major).concat(op.itob(minor)).concat(op.itob(patch)).concat(digests))
+    emit('ReleaseProposed', Txn.sender, automated, major, minor, patch, manifest, digests)
   }
 
   @abimethod()
   approveRelease(sequence: uint64, target: bytes<32>, manifest: bytes<32>): void {
+    // Only a daemon digest listed in the manifest's proposal can be approved.
+    const [proposal, ] = op.Box.get(Bytes('p').concat(manifest))
+    let listed = false
+    for (let at: uint64 = 24; at < proposal.length; at += 32) {
+      if (op.extract(proposal, at, 32).equals(target)) listed = true
+    }
+    assert(listed, 'release not proposed')
     this.endHold()
     assert(!this.held(target), 'release on hold')
     if (this.majority(sequence, target.concat(manifest))) {

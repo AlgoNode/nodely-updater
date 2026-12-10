@@ -38,7 +38,7 @@ flowchart TD
     ledger --> part["Participation keys per account"]
     part --> gov["Governance: approval and pause"]
     gov --> grant["Grant and booking"]
-    grant --> release["Release: platform, version, digest"]
+    grant --> release["Release: platform, version, digest, proposal"]
     release --> delivery["Delivery from permitted sources"]
     delivery --> signing["Signature check"]
     signing --> window["Start window (more than 5 minutes away: keep the verified download and wait)"]
@@ -87,7 +87,8 @@ flowchart TD
 | Participation | Same registered key copied to two hosts, valid on both | Both can count its booking | — | Both can count its booking |
 | Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval, plus one per reject with five or more seats (current program) | No new approval | — | No new approval |
 | Governance | Another seat holds the release digest (current program) | No new approval until the hold ends; an approval already in place still counts | — | Same |
-| Governance | Seats abstain, check in or attest | No change | — | No change |
+| Governance | Seats abstain, check in or attest; a seat or automated attester proposes a release | No change | — | No change |
+| Governance | Admins vote to approve a daemon digest that the manifest's proposal does not list (current program) | Contract refuses the vote (`release not proposed`); no new approval | — | Same |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | No new install |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
 | Governance | Signed booking arrives after its release approval or resume transaction changed | Reject booking transaction | — | Reject booking transaction |
@@ -116,6 +117,9 @@ flowchart TD
 | Start window | Booked start missed | Delegate (B) must book again | — | Same |
 | Release | Newer stable target, correct platform/architecture/adapter, manifest and daemon digest match | Stage release | — | Stage release |
 | Release | Missing platform, wrong digest or channel, downgrade, or same version with different bytes | Refuse before stop | — | Refuse before stop |
+| Release proposal | Gate runs the current program; the manifest's proposal lists the booked daemon digest and its version equals this platform's manifest entry | Continue | — | Continue |
+| Release proposal | Gate runs the current program; proposal missing, of the wrong length, not listing the booked digest, or naming another version | Refuse before stop (`release proposal mismatch`). `check` stops the same way. The preview stops on a missing, malformed or unlisted proposal; on another version only where it has the manifest (Bash with a cached manifest, never on Windows) | — | Refuse before stop |
+| Release proposal | Gate runs an older pinned program (the testnet gate runs 0.5.2) | No proposal check | — | Same |
 | Native Windows FUNC | GalaxyPay stable release reports `dev`; installed build provenance and exact candidate digest/build verify | Continue | — | Continue |
 | Delivery | Primary unavailable or cache partial/corrupt; another permitted source or retry yields verified bytes and provenance | Continue | — | Continue |
 | Delivery | All required bytes and verifiable release provenance available from permitted cache/source paths | Continue | — | Continue; RPC agreement still required |

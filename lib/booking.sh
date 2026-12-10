@@ -105,7 +105,7 @@ delegated_candidate() {
         "$(unhex "${state:224:112}" | openssl base64 -A)" >> "$tmp/pending"
 }
 verify_bookings() {
-    local reader=$1 t b owner expiry encoded digest release scope permit_scope permit_start permit_end permit_weight
+    local reader=$1 t b owner expiry encoded digest release proposal scope permit_scope permit_start permit_end permit_weight
     local key total=0 balance supply
     : > "$tmp/gates"
     [[ -s $tmp/pending && -s $tmp/members ]] || return 0
@@ -137,7 +137,12 @@ verify_bookings() {
         fi
         box_read "$reader" "$app" "74$digest" "$tmp/approval-box" || return 2
         release=$(cat "$tmp/approval-box"); [[ $release == "$(hex_b64 "$b")" && ${#release} -eq 128 ]] || continue
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$b" "$owner" "$expiry" "$permit_start" "$permit_end" "$encoded" "$total/$supply" >> "$tmp/gates"
+        proposal=-
+        if [[ ${proposals:-false} == true ]]; then
+            box_read "$reader" "$app" "70${release:64:64}" "$tmp/proposal-box" || return 2
+            proposal=$(cat "$tmp/proposal-box")
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$b" "$owner" "$expiry" "$permit_start" "$permit_end" "$encoded" "$total/$supply" "$proposal" >> "$tmp/gates"
     done < "$tmp/pending"
 }
 # The final stop must lie inside one individual permit, using both the checked

@@ -10,7 +10,8 @@ This guide is for validators who run NodeUp 0.5.6 or plan to install it. The [RE
 | gate | The on-chain application that records approved releases and bookings. It cannot be changed or deleted. |
 | admins | The holders of the gate's seats. A majority of them approves a release; in the current contract, rejects can raise that majority and one admin can hold a release for a while ([voting](GOVERNANCE.md#voting)). Also called governors. |
 | guardian | A key that can only pause new installations. |
-| approval | The admins' vote for one exact release: the SHA-256 of `algod` and of the release manifest. |
+| proposal | An on-chain record of one release manifest: its version and the SHA-256 of each `algod` it lists. On the next gate, only a proposed `algod` can be approved. |
+| approval | The admins' vote for one exact release: the SHA-256 of `algod` and of the release manifest. One approval covers one `algod`. |
 | owner wallet (A) | The wallet of your validator account. For setup it only sends ordinary payments. |
 | delegate (B) | A separate, low-value account that books upgrades for your node. |
 | escrow (D) | A one-time payment address that NodeUp shows during setup. Nobody holds a key for it. |
@@ -25,7 +26,8 @@ This guide is for validators who run NodeUp 0.5.6 or plan to install it. The [RE
 ```mermaid
 flowchart TD
     U["Upstream publishes a stable algod release"] --> M["Publisher writes a manifest of file hashes"]
-    M --> V["Admin majority approves the algod and manifest hashes"]
+    M --> Q["One admin or the automated attester proposes it: version and algod hashes on-chain"]
+    Q --> V["Admin majority approves the algod and manifest hashes"]
     V --> K["Your delegate B books a start window for your node"]
     K --> P["Your node polls every five minutes"]
     P --> C{"Files match the approval and the local whitelist?"}
@@ -51,6 +53,7 @@ flowchart LR
 
 | Action | Admins | Guardian | Owner wallet (A) | Delegate (B) | Your node |
 |---|---|---|---|---|---|
+| Propose a release (version and `algod` hashes) | Any one admin, or the automated attester | No | No | No | Checks the version against it |
 | Approve or withdraw a release | Majority vote | No | No | No | No |
 | Pause new installations | Any one admin | Yes | No | No | No |
 | Resume after a pause | Majority vote | No | No | No | No |
@@ -65,6 +68,7 @@ What the gate can and cannot do:
 - Binaries always come from the official upstream releases: `algorand/go-algorand`, or `GalaxyPay/go-algo-win` for Windows FUNC. NodeUp ships no binaries.
 - The gate never sends ALGO and never rekeys an account.
 - A release must be stable and newer than the one you run. NodeUp never downgrades on its own.
+- On a gate running the current program, the version is also on-chain in the release proposal. Your node refuses a manifest whose version differs (`release proposal mismatch`). The testnet gate runs the older program, without proposals.
 
 You still trust the upstream maintainers, GitHub's release records, and whoever installs NodeUp on your node. All checks are listed in [verification steps](REFERENCE.md#verification-steps).
 
@@ -489,6 +493,7 @@ ALGO left in the old B can only be spent with the old B's key.
 | `all mirrors failed verification or download` or `rate limit (HTTP 403/429)` | Network trouble, a corrupt download, or GitHub refused the lookup | Nothing. The next poll retries. |
 | `asset or signature URL is outside the local release whitelist` | The approved manifest points somewhere not allowed | Nothing on your side. The node stays as it is. |
 | `release mismatch or downgrade` | The release is not for your platform, or not newer | Nothing |
+| `release proposal mismatch` | The gate's proposal for this manifest is missing or malformed, does not list the booked `algod`, or names another version than the manifest. `check` shows it too. The preview shows it too, except a version difference when it has not read the manifest (always on Windows). | Nothing on your side. The node stays as it is. Tell the admins. |
 | `insufficient staging space` or `insufficient installation space` | Not enough free disk | Free six times the package size plus 128 MiB for the state directory, and twice plus 128 MiB where `algod` lives |
 | `exclude algorand in Unattended-Upgrade::Package-Blacklist` or `disable automatic FUNC node updates` | Something else could upgrade `algod` | Add the exclusion ([Ubuntu or Debian](install/ubuntu-debian.md)), or set FUNC updates to manual |
 | `node stalled or catching up` or `stale ledger` | The local node is not in sync | Fix sync. Mainnet: see recovery mode below. |
@@ -591,6 +596,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 ## What NodeUp never does
 
 - Never installs a release that the admin majority did not approve, or that your delegate did not book for this node.
+- Never installs a manifest whose version differs from the on-chain proposal, on a gate running the current program.
 - Never downloads release files or signatures from a place that is not in the local whitelist. Manifests come from your profile's mirrors and must match the hash approved on chain.
 - Never downgrades `algod` on its own.
 - Never stops the node outside the booked window.

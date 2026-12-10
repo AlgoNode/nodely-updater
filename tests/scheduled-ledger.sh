@@ -1,19 +1,25 @@
 #!/bin/bash
+# Without arguments, a systemd user timer runs the whole suite through updater.sh apply.
+# With "proposals", the release proposal cases run through updater.sh check without systemd.
 set -Eeuo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+mode=${1:-suite}
+[[ $mode == suite || $mode == proposals ]] || exit 2
 lab=$(mktemp -d)
-dir=${XDG_RUNTIME_DIR:?}/systemd/user
+if [[ $mode == suite ]]; then dir=${XDG_RUNTIME_DIR:?}/systemd/user; fi
 name=nodeup-ledger-${lab##*.}
 cleanup() {
-    systemctl --user stop "$name.timer" "$name.service" >/dev/null 2>&1 || :
-    rm -f "$dir/$name.timer" "$dir/$name.service" "$dir/$name.service.d/goal.conf"
-    rmdir "$dir/$name.service.d" 2>/dev/null || :
-    systemctl --user daemon-reload
+    if [[ $mode == suite ]]; then
+        systemctl --user stop "$name.timer" "$name.service" >/dev/null 2>&1 || :
+        rm -f "$dir/$name.timer" "$dir/$name.service" "$dir/$name.service.d/goal.conf"
+        rmdir "$dir/$name.service.d" 2>/dev/null || :
+        systemctl --user daemon-reload
+    fi
     if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || :; fi
     rm -rf "$lab"
 }
 trap cleanup EXIT
-mkdir -p "$lab/bin" "$lab/data" "$dir/$name.service.d"
+mkdir -p "$lab/bin" "$lab/data"
 cp "$(command -v python3)" "$lab/bin/algod"
 mapfile -t hosts < <(jq -r '.mainnet_recovery.algod_urls[]|sub("^https://";"")' "$root/release-sources.json")
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=nodeup-test' -addext "subjectAltName=DNS:${hosts[0]},DNS:${hosts[1]}" -keyout "$lab/key.pem" -out "$lab/cert.pem" 2>/dev/null
@@ -48,6 +54,8 @@ SH
 fi
 jq -n --slurpfile cases "$root/tests/fixtures/gates.json" --argjson ts "$(date +%s)" '{vector:$cases[0].base,fault:"",time:$ts,stalled:false}' > "$lab/case"
 "$root/updater.sh" configure --controller goal --data-dir "$lab/data" --state-dir "$lab/state" --creator "$(printf 'A%.0s' {1..58})" --app-id 1 --genesis-hash "$(jq -r .mainnet_recovery.genesis_hash "$root/release-sources.json")" --mirror https://fixture.invalid > "$lab/base.json"
+if [[ $mode == proposals ]]; then PATH=$lab/bin:$PATH python3 "$root/tests/scheduled-ledger.py" proposals "$lab"; exit 0; fi
+mkdir -p "$dir/$name.service.d"
 sed -e "s|^ExecStart=.*|ExecStart=/usr/bin/python3 $root/tests/scheduled-ledger.py suite $lab|" -e "s|^Environment=PATH=|Environment=PATH=$lab/bin:|" "$root/examples/systemd/nodely-updater.service" > "$dir/$name.service"
 cp "$root/examples/systemd/goal-controller.conf" "$dir/$name.service.d/goal.conf"
 cp "$root/examples/systemd/nodely-updater.timer" "$dir/$name.timer"

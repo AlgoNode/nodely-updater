@@ -97,6 +97,9 @@ if [[ -n ${NODEUP_TEST_RELEASE_RECORD:-} ]]; then
 fi
 for f in "$lab"/catalog/*.json "$new"; do cp "$f" "$lab/state/cache/$(sha256sum "$f" | cut -d' ' -f1)"; done
 t=$(awk '/^algod /{print $3}' "$lab/args"); m=$(awk '/^manifest /{print $3}' "$lab/args")
+# B078: the manifest's version and daemon digest are proposed on chain before the vote.
+propose_release "$owner" 5.1.1 "$m" "$t"
+[[ $(proposal_version "$m") == 5.1.1 ]]
 args=(--arg 1 --arg "\"${t#b64:}\"" --arg "\"${m#b64:}\"")
 for a in "$owner" "$admin"; do
     method_refs "$a" "$approve_abi" "${args[@]}"

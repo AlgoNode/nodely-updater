@@ -133,6 +133,42 @@ PYCASE
     grep -Fq 'reaches or exceeds the small-validator threshold' "$tmp/error"
 ); done
 
+# The current program installs only a binary listed in the proposal for the manifest version.
+proposal_name=$(jq -r '.base.boxes[]|select(.role=="proposal").name|@uri' "$root/tests/fixtures/gates.json")
+while IFS= read -r item; do
+    jq --argjson c "$item" '.proposals.permit as $permit | .base | (.boxes[]|select(.role=="permit")).value=$permit |
+      if ($c|has("proposal")|not) then . elif $c.proposal==null then .boxes|=map(select(.role!="proposal"))
+      else (.boxes[]|select(.role=="proposal")).value=$c.proposal end' "$root/tests/fixtures/gates.json" > "$tmp/case"
+    for local_stalled in false true; do
+        mainnet_recovery=$local_stalled; : > "$tmp/requests"
+        set +e
+        ( set -e; fixture_programs=$root/tests/fixtures/$(jq -r .programs <<< "$item")
+          decision; [[ $target == "$(printf '%064d' 0)" ]]; check_proposal "$(jq -r .version <<< "$item")" ) > "$tmp/result" 2> "$tmp/error"
+        rc=$?
+        set -e
+        case $(jq -r .expect <<< "$item") in
+            pass) (( rc == 0 )) || die "rejected proposal case $(jq -r .name <<< "$item"): $(cat "$tmp/error")";;
+            error) if (( rc == 0 )) || ! grep -Fxq "$(jq -er .error <<< "$item")" "$tmp/error"; then
+                die "accepted proposal case $(jq -r .name <<< "$item")"; fi;;
+            *) exit 1;;
+        esac
+        if [[ $(jq -r .programs <<< "$item") != programs.json ]] && grep -Fq "b64:$proposal_name" "$tmp/requests"; then
+            die "older program read a proposal box"
+        fi
+    done
+    # Both recovery endpoints must agree on the proposal.
+    if [[ $(jq -r .name <<< "$item") == listed ]]; then
+        jq --slurpfile v "$root/tests/fixtures/gates.json" '(.boxes[]|select(.role=="proposal")).value=
+          ($v[0].proposals.cases[]|select(.name=="listed_after_other_binary").proposal)' "$tmp/case" > "$tmp/second-view"
+        local_stalled=true; mainnet_recovery=true
+        if ( fixture_programs=$root/tests/fixtures/programs.json; decision ) > "$tmp/result" 2>&1; then die 'accepted disagreement on the proposal'; fi
+        grep -Fq 'disagree on validator authorization' "$tmp/result" || die "proposal disagreement: $(cat "$tmp/result")"
+        rm "$tmp/second-view"
+    fi
+done < <(jq -c '.proposals.cases[]' "$root/tests/fixtures/gates.json")
+local_stalled=false; mainnet_recovery=false
+echo 'Release proposal checks passed'
+
 jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 : > "$tmp/requests"
 mainnet_recovery=true; decision

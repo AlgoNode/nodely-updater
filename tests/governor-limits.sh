@@ -100,6 +100,16 @@ pass() {
     for ((i=first; i<first+6; i++)); do gov "$i" "$sig" --arg "$s" "$@"; done
     [[ $(sequence) == $((s + 1)) ]]
 }
+# "consumed added inner" opcode budget of a call simulated against the current
+# ledger; the contract raises its budget with zero-fee inner calls paid by the fee.
+budget() {
+    local i=$1 sig=$2; shift 2
+    method_refs "${A[i]}" "$sig" "$@"; pointer_ref "$i"
+    goal app method --app-id "$app" --from "${A[i]}" --method "$sig" "${refs[@]}" --fee 20000 "$@" --out "$lab/simulate.txn" >/dev/null
+    goal clerk simulate --allow-empty-signatures -t "$lab/simulate.txn" > "$lab/simulate.json"
+    jq -er '."txn-groups"[0] | select(."failure-message" == null) |
+        "\(."app-budget-consumed") \(."app-budget-added") \(."txn-results"[0]."txn-result"."inner-txns" // [] | length)"' "$lab/simulate.json"
+}
 # A [pay, hold] group. With a reason, the group must be refused with it.
 hold_group() {
     local i=$1 held=$2 amount=$3 reason=${4:-} id
@@ -174,6 +184,11 @@ read -r free min <<< "$(app_funds)"
 echo "PASS 32 distinct holders through two roster changes fill a hold table; the 33rd is refused; each deposit is exact and only covers its rent"
 
 # (b) Heaviest calls at eleven seats, each ending a live hold on the full table P.
+# T is the last of the eight digests in its manifest's proposal: the deciding
+# approval scans the longest proposal next to both full hold tables.
+eight=(); for k in 1 2 3 4 5 6 7; do eight+=("$(tgt "digest $k")"); done; eight+=("$T")
+propose_release "${A[32]}" 5.1.1 "$manifest" "${eight[@]}"
+assert_event "$proposed_event"
 s=$(sequence)
 gov 22 "$rej" --arg "$s" --arg "$X" --arg "$manifest"
 assert_event 'HoldEnded(address,byte[32])'
@@ -183,6 +198,12 @@ assert_event 'HoldEnded(address,byte[32])'
 [[ -z $(hold_pointer "${A[23]}") && $(hold_until "$P" "${A[23]}") == "$(confirmed_round)" ]]
 # Approvals of T scan its 32 ended entries and the caller's 32-entry P table. The sixth decides.
 for i in {24..29}; do
+    if ((i == 29)); then
+        simulated=$(budget "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest")
+        read -r consumed added inner <<< "$simulated"
+        echo "Deciding approveRelease: $consumed opcodes with $inner budget calls ($added available); fee needed $((1000 * (inner + 1))) of 20000"
+        ((consumed < added && 1000 * (inner + 1) <= 20000))
+    fi
     gov "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest"
     assert_event 'HoldEnded(address,byte[32])'
     [[ -z $(hold_pointer "${A[i]}") && $(hold_until "$P" "${A[i]}") == "$(confirmed_round)" ]]
@@ -190,7 +211,7 @@ done
 assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'
 [[ $(sequence) == $((s + 1)) ]]
 approval_arg "$(jq -r . <<< "$T")" >/dev/null
-echo "PASS with 11 seats and 32-entry tables, reject, withdrawVote and the deciding approveRelease end a hold at fee 20000"
+echo "PASS with 11 seats, 32-entry tables and an 8-digest proposal, reject, withdrawVote and the deciding approveRelease end a hold at fee 20000"
 
 # (c) Fullest global state: 11 'a', 11 'h', 5 'u' and 11 'v' slots.
 for i in {22..29} 32; do
@@ -231,6 +252,79 @@ deny "$array" raw "$auto" "$word" "$(unhex "0001${keys:0:128}" | openssl base64 
 deny 'expected at most 5 automated attesters' gov 32 "$auto" --arg "$s" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}" "${A[0]}")"
 [[ $(census) == "$full" && $(sequence) == "$s" ]]
 echo "PASS the fullest global state is 41 byte slices and 11 uints, and malformed arguments are refused"
+
+# (e) Release proposals (B078): "The version should be on chain to avoid any human errors."
+# Seats A22-A32 and automated attesters U0-U4 are current; A0 and the guardian are neither.
+for k in 0 1; do goal clerk send -f "$parent" -t "${U[k]}" -a 1000000 >/dev/null; done
+# A proposal group signed by kmd that must be refused with the reason.
+propose_denied() { local reason=$1; shift; propose_group "$@"; propose_sign; deny "$reason" goal clerk rawsend -f "$lab/propose.stxn"; }
+M1=$(tgt 'manifest one'); M2=$(tgt 'manifest two'); M3=$(tgt 'manifest three'); M9=$(tgt 'manifest never proposed')
+D1=$(tgt 'daemon one'); D2=$(tgt 'daemon two'); D3=$(tgt 'daemon three'); D9=$(tgt 'daemon unlisted')
+s=$(sequence)
+# (1) The automated attester proposes as automated = 1, paying exactly the box rent.
+read -r free0 min0 <<< "$(app_funds)"
+propose_release "${U[0]}" 5.2.0 "$M1" "$D1" "$D2"
+[[ $(event_hex "$proposed_event") == "$(proposed_hex "${U[0]}" 1 5.2.0 "$M1" "$D1" "$D2")" ]]
+read -r free min <<< "$(app_funds)"
+((free - free0 == 2500 + 400 * (57 + 64) && min - min0 == 2500 + 400 * (57 + 64)))
+# (3) The box is itob(major) || itob(minor) || itob(patch) || digests; the version reads back.
+[[ $(proposal_hex "$M1") == "$(word_hex 5)$(word_hex 2)$(word_hex 0)$(arg_hex "$D1")$(arg_hex "$D2")" ]]
+[[ $(proposal_version "$M1") == 5.2.0 ]]
+echo "PASS an automated attester proposes 5.2.0 with automated = 1; the box holds the version and digests and reads back as 5.2.0"
+# A seat proposes as automated = 0.
+propose_release "${A[22]}" 5.1.2 "$M2" "$D3"
+[[ $(event_hex "$proposed_event") == "$(proposed_hex "${A[22]}" 0 5.1.2 "$M2" "$D3")" ]]
+[[ $(proposal_version "$M2") == 5.1.2 && $(proposal_hex "$M2") == "$(word_hex 5)$(word_hex 1)$(word_hex 2)$(arg_hex "$D3")" ]]
+echo "PASS a seat proposes 5.1.2 with automated = 0"
+# (2) A former seat and the guardian are neither seats nor attesters.
+for who in "${A[0]}" "$parent"; do propose_denied 'not a current admin' "$who" 5.3.0 "$M3" "$(digests_b64 "$D1")"; done
+# (4) A manifest is proposed once, by anyone.
+propose_denied 'manifest already proposed' "${A[23]}" 5.2.0 "$M1" "$(digests_b64 "$D9")"
+propose_denied 'manifest already proposed' "${U[1]}" 5.9.9 "$M2" "$(digests_b64 "$D3")"
+[[ $(proposal_version "$M1") == 5.2.0 && $(proposal_version "$M2") == 5.1.2 ]]
+echo "PASS non-admins are refused and a second proposal of the same manifest is refused"
+# (5) 1 to 8 whole digests: none, nine, and 33 or 257 bytes are refused (8 passed in (b)).
+nine=("${eight[@]}" "$D9")
+for list in '' "$(digests_b64 "${nine[@]}")" "$(head -c 33 /dev/zero | openssl base64 -A)" "$(head -c 257 /dev/zero | openssl base64 -A)"; do
+    propose_denied 'expected 1 to 8 digests' "${A[23]}" 5.3.0 "$M3" "$list"
+done
+# (6) The deposit: one microAlgo short or over, no payment, or paid by another account.
+deposit=$(proposal_deposit 32)
+propose_pay=$((deposit - 1)) propose_denied 'missing permit storage deposit' "${A[23]}" 5.3.0 "$M3" "$(digests_b64 "$D1")"
+propose_pay=$((deposit + 1)) propose_denied 'missing permit storage deposit' "${A[23]}" 5.3.0 "$M3" "$(digests_b64 "$D1")"
+propose_pay=none propose_denied 'Txn.groupIndex > 0' "${A[23]}" 5.3.0 "$M3" "$(digests_b64 "$D1")"
+propose_payer=${A[24]} propose_denied 'missing permit storage deposit' "${A[23]}" 5.3.0 "$M3" "$(digests_b64 "$D1")"
+[[ -z $(proposal_hex "$M3") ]]
+echo "PASS 0 digests, 9 digests, partial digests and every wrong deposit are refused and leave no proposal"
+# (7) "approval is possible only for a binary listed in a proposal".
+gov_denied() { local reason=$1; shift; deny "$reason" gov "$@"; }
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M9"
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M1"
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D1" --arg "$M2"
+gov 30 "$approve_abi" --arg "$s" --arg "$D2" --arg "$M1"
+# The vote ends A30's live hold on P (decision 10), so one pointer fewer below.
+assert_event 'HoldEnded(address,byte[32])'
+ballot=$({ printf '%s' "$approve_abi" | openssl dgst -sha512-256 -binary | head -c 4; unhex "$(word_hex "$s")"
+    for a in "$D2" "$M1"; do plain_b64 "$a" | openssl base64 -A -d; done; } | openssl dgst -sha256 -r | cut -c1-64)
+[[ $(seat_slot 8) == "$ballot" ]]
+echo "PASS no bare hash: approveRelease of a digest with no proposal, or not listed in its manifest's proposal, is refused with 'release not proposed'; a listed digest is approved"
+# (8) proposeRelease takes exactly five arguments.
+deny 'wrong argument count' raw "$propose_abi" "$word" "$word" "$word" "$(zeros 32)"
+deny 'wrong argument count' raw "$propose_abi" "$word" "$word" "$word" "$(zeros 32)" "$(zeros 34)" AA==
+# (9) The automated attester proposes and attests but still casts no vote of any kind.
+as_attester() {
+    local sig=$1; shift
+    method_refs "${U[0]}" "$sig" "$@"
+    goal app method --app-id "$app" --from "${U[0]}" --method "$sig" "${refs[@]}" --fee 20000 "$@"
+}
+deny 'not a current admin' as_attester "$approve_abi" --arg "$s" --arg "$D1" --arg "$M1"
+deny 'not a current admin' as_attester "$rej" --arg "$s" --arg "$D1" --arg "$M1"
+deny 'not a current admin' as_attester 'abstain(uint64)void' --arg "$s"
+deny 'not a current admin' as_attester 'withdrawVote(uint64)void' --arg "$s"
+deny 'not a current admin' as_attester 'checkIn()void'
+deny 'not a current admin' as_attester "$gr" --arg "$s" --arg 100
+[[ $(census) == "${full/h=11/h=10}" && $(sequence) == "$s" ]]
+echo "PASS proposeRelease refuses a wrong argument count; the automated attester cannot approve its own proposal or cast any other vote"
 
 # (b) replaceAdmins from the fullest state to eleven different addresses: the deciding vote at fee 20000.
 pass 22 "$gov_abi" --arg "$(roster_of {0..10})"

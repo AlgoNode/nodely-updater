@@ -267,7 +267,8 @@ Refused or unsupported:
 |---|---|
 | Approve one exact `algod` SHA-256 and one manifest hash | Add a repository, host, redirect target or file name |
 | Choose among whitelisted URLs inside the manifest | Point a node at a fork, even with the right hash |
-| Set the version and package version in the manifest | Approve a prerelease, a draft, a non-stable build or a downgrade |
+| Set the version and package version in the manifest. Current program: the version is also on-chain in the release proposal, and the two must match | Approve a prerelease, a draft, a non-stable build or a downgrade |
+| Current program: approve only an `algod` SHA-256 listed in the manifest's proposal | Change or delete a proposal |
 | Pause new installations | Change recovery endpoints, key URLs or the Homebrew tap |
 
 To change the whitelist, install a new NodeUp release. Each node trusts the upstream maintainers, GitHub's release records, and the administrator who protects the local file.
@@ -286,6 +287,7 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 6 | No-op | Approved daemon already installed, or this booking declined after a rollback | No | Exit 0 |
 | 7 | Manifest | Downloaded from your mirrors, SHA-256 equals the on-chain manifest hash, at most 1 MiB | No | Exit 1 |
 | 8 | Release rules | Entry for this platform, daemon hash equals the approved hash, channel `stable`, version strictly newer | No | Exit 1 `release mismatch or downgrade` |
+| 8a | Proposal | Gate running the current `approval-program` pin only: box `p` + manifest hash read under the same round rules as the other gate reads; value 24 + 32n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
 | 9 | Source | Every URL in the local whitelist. Official GitHub record or direct channel download confirms the hash | No | Exit 1 |
 | 10 | Download | Artifact at most 512 MiB, SHA-256 equals the manifest | No | Each listed URL is tried in turn. Exit 1 `all mirrors failed verification or download` only when all fail. A partial download is kept and resumed next poll |
 | 11 | Window | Next booked start more than 300 s away: keep the file in cache | Before stop | Exit 0 `Release cached; outside booking window` |
@@ -294,6 +296,9 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 14 | Stop | Journal written, service stopped within 60 s | — | Old build restarted |
 | 15 | Install | Files swapped or package installed, installed hash equals the approved hash | — | Archive and FUNC: old executables restored and restarted. DEB, RPM, Homebrew: old build restarted only if the package manager left it intact. Otherwise exit 1 (for example `incomplete installation; inspect package and journal`), journal kept, node stopped |
 | 16 | Health | See the health table below | — | Journal kept, no automatic downgrade |
+
+- Step 8a works the same on Linux, macOS and Windows. Where the preview (`apply --dry`, Windows `preview`) or `check` shows the release version from the manifest, it stops with the same `release proposal mismatch`.
+- The testnet gate runs the `v0.5.2-approval-program` pin, which has no proposals, so step 8a is skipped there. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
 
 ```mermaid
 flowchart TD
@@ -324,6 +329,7 @@ Version rules:
 | Manifest version | `X.Y.Z`, strictly higher than the running build | Same |
 | Channel | Manifest and running node `stable` | Running node `stable`, or `dev` with a verified hash |
 | GitHub tag | `vX.Y.Z-stable`, not draft, not prerelease | Same |
+| Release proposal (current program only) | Lists the approved daemon hash, and its version equals the manifest version | Same |
 | Staged daemon reports | `X.Y.Z.stable` | `X.Y.Z.stable` or `X.Y.Z.dev` |
 | DEB | Package version higher, installed with `--refuse-downgrade` | n/a |
 

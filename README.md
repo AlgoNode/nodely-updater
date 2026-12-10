@@ -7,6 +7,7 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 ## Key features
 
 - **Official releases, approved by the community.** Binaries come only from the official upstream releases (`algorand/go-algorand`, and `GalaxyPay/go-algo-win` for Windows FUNC). NodeUp ships no binaries. Each build must be approved on-chain by a majority of the admin seats; in the current contract, with five or more seats each reject raises that majority by one, and any single admin can hold a release once, for about a day by default ([voting](docs/GOVERNANCE.md#voting)).
+- **Version on-chain.** On the next gate, each release is first proposed on-chain with its version and `algod` hashes. Admins can approve only a proposed `algod`, and your node refuses a manifest whose version differs. The testnet gate runs the older program, without proposals ([propose a release](docs/GOVERNANCE.md#propose-a-release)).
 - **Nothing installs until you book it.** An approval alone upgrades no node. Your own delegate books each approved release for your node. Admins cannot book for you.
 - **Separate approval account.** A separate low-value account, the delegate, approves each upgrade for your node by booking it. Your validator's owner wallet stays off the node.
 - **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this.
@@ -24,7 +25,8 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 
 ```mermaid
 flowchart LR
-    U["Algorand publishes<br/>a release"] --> V["Admins vote:<br/>majority approves<br/>its hashes"]
+    U["Algorand publishes<br/>a release"] --> Q["One admin or the<br/>automated attester<br/>proposes it on-chain:<br/>version and hashes"]
+    Q --> V["Admins vote:<br/>majority approves<br/>each proposed hash"]
     V --> B["Your delegate<br/>books it for<br/>your node"]
     B --> P["Your node checks<br/>every 5 minutes"]
     P --> C["Download from the<br/>official source<br/>and verify"]
@@ -48,6 +50,8 @@ flowchart LR
 | Name | What it is |
 |---|---|
 | Admins | The seat holders who vote on releases. A gate has 3, 5, 7, 9 or 11 seats. |
+| Automated attester | A key the admins name that can only publish verdicts and propose releases. |
+| Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once, never changed. |
 | Guardian | One key that can only pause new upgrades. |
 | Gate | The on-chain application that stores approvals and bookings. It cannot be changed or deleted. |
 | Owner wallet (A) | Your validator account, in Pera Wallet on your phone. |
@@ -163,6 +167,7 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 | Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and never rekeys an account. |
 | Can the gate be changed later? | No. It cannot be updated or deleted. |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
+| Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
 | What if the upgrade fails? | Standalone and FUNC installs: if the swap fails before the new `algod` runs, NodeUp puts the old files back. DEB, RPM and Homebrew: NodeUp restarts the old version when the package manager left it intact, otherwise it stops and asks you to repair the package. If the new `algod` starts but fails the health check, NodeUp keeps it, logs why and waits for you. See [roll back](docs/USER-GUIDE.md#roll-back). |
 | What if a release turns out bad? | The guardian or any single admin can pause the gate. Resuming needs a majority, and you book again. |
@@ -173,8 +178,9 @@ What a stolen key can do:
 | Key | Can | Cannot |
 |---|---|---|
 | Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
-| One admin seat | Cast one vote. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node. |
-| Admin majority | Approve a build hash. Replace the admins or the guardian. | Upgrade your node without your booking. Point your node at another download site. |
+| One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node. |
+| Automated attester | Publish verdicts. Propose releases, paying a deposit each time. | Vote, approve, pause or book. |
+| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. | Upgrade your node without your booking. Point your node at another download site. |
 | Guardian | Pause the gate, with the same effect. | Vote, approve or resume. |
 
 The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Windows: `%ProgramData%\Nodely Updater\delegate.mnemonic`). NodeUp never reads that file again. Anyone who can read it can book for your node, so delete it once your own copy is safe. If you lose the words, the ALGO in B is lost and you need a new grant.

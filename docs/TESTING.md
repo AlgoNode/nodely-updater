@@ -37,6 +37,7 @@ Continuous integration runs on every push and pull request: offline suites, priv
 
 - Any upgrade on mainnet. No mainnet gate is deployed.
 - An algod upgrade on the public testnet. The testnet run installed NodeUp and a grant only.
+- Release proposals on a public network. No deployed gate runs the current program yet.
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.
 - Real ARM64 Linux hardware.
 - A physical Intel Mac.
@@ -600,8 +601,17 @@ The same test covers the governor methods, signed with F1 keys:
 - `hold already used`: a second hold on the same digest is refused after expiry, after a vote ended it, after holding another release in between, after eviction and readmission, and when the seat's entry is not the first in the table.
 - Check-in and attestation leave votes and the sequence unchanged, and the test decodes every `Attested` field.
 - Last active round: reject, withdrawal and a seat's pause stamp it, also when the pausing seat is the guardian; a guardian without a seat stamps nothing.
-- Automated attesters: the key in each of the five slots attests with automated = 1 and stamps nothing. The pipeline key is refused on every other method listed in the contract's ARC-56 interface. A seat that is also in a slot attests with automated = 0 and is stamped.
+- Automated attesters: the key in each of the five slots attests with automated = 1 and stamps nothing. The pipeline key is refused on every method listed in the contract's ARC-56 interface except `attestRelease` and `proposeRelease`. A seat that is also in a slot attests with automated = 0 and is stamped.
 - Refusals also cover stale sequences, wrong argument counts, wrong hold deposits, `invalid verdict`, six automated attesters and the previous schema.
+
+Release proposals (current program only; the testnet gate runs the 0.5.2 program and has none). They are tested only on private test ledgers:
+
+- Contract: a seat proposes with automated = 0 and an automated attester with automated = 1; any other address gets `not a current admin`. No digests, nine digests, or a length that is not a multiple of 32 bytes get `expected 1 to 8 digests`, a second proposal of the same manifest gets `manifest already proposed`, a deposit (2,500 + 400 × (57 + 32n) microAlgo, 38,100 for one digest) that is one microAlgo short, one over, or paid by another account gets `missing permit storage deposit`, and a call with no payment before it fails the `Txn.groupIndex > 0` assert. The box value and every `ReleaseProposed` field are decoded.
+- Approval: `approveRelease` of a digest that the manifest's proposal does not list, or of a manifest without a proposal, gets `release not proposed`. One vote still approves one digest and raises the sequence.
+- Node check, Bash and PowerShell alike (`tests/gates.sh`, `tests/windows-logic.ps1`; healthy and stalled ledgers): on a gate running the current program, a missing or malformed proposal, a proposal without the booked digest, or a version that differs from the manifest entry fails with `release proposal mismatch`. Two recovery endpoints that disagree on the proposal are refused. On the 0.5.2 program the proposal box is not read.
+- Node entry points (`tests/scheduled-ledger.sh proposals` for `updater.sh check`, the systemd suite for `apply`, and `Invoke-Update` from `updater.ps1` in `tests/windows-logic.ps1`): a manifest that says 5.1.3 under a 5.1.2 proposal stops with `release proposal mismatch` and leaves the daemon, work folder and journal untouched; with 5.1.2 the run passes that check.
+- Real upgrade (`tests/booked-upgrade.sh`, Linux amd64, private two-node network): 5.1.1 is proposed on-chain, read back, approved and booked, and the five-minute timer upgrades 5.0.5 to 5.1.1. Result: [release-proposals-2026-12-10.md](../tests/results/release-proposals-2026-12-10.md).
+- Not tested: the preview paths with a bad proposal, and `tests/private-chain.sh` after its change (it needs a guest VM).
 
 `bash tests/governor-limits.sh` covers the limits the F1 suite does not reach, with Ed25519 accounts on a private ledger. It fills one release's hold table to 32 entries through admin-list changes, expects `hold table full` for the 33rd, and runs the heaviest governor calls at the documented fee of 20,000 with 11 seats. It also checks that the fullest reachable state fits the schema, and that malformed arguments to the new methods are refused. [Limits test](../tests/governor-limits.sh)
 

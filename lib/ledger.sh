@@ -96,7 +96,7 @@ read_gates() {
     done < "$tmp/accounts"
     "$ledger_reader" /v2/status "$tmp/end"
     jq -e --argjson a "$app" --arg cr "$creator" '.id==$a and .params.creator==$cr' "$tmp/app" >/dev/null || die "unexpected application"
-    count_calendar=false
+    count_calendar=false; proposals=false
     for field in approval-program clear-state-program; do
         encoded=$(jq -er --arg k "$field" '.params[$k]' "$tmp/app")
         printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
@@ -105,6 +105,7 @@ read_gates() {
             ."approval-program"==$digest or ."v0.5.2-approval-program"==$digest or
             ."fixed-reserve-calendar-approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then
             count_calendar=true
+            if jq -e --arg digest "$code" '."approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then proposals=true; fi
         else
             jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and
                 (."v0.5.0-approval-program"==$digest or ."v0.5.1-approval-program"==$digest))' "$root/lib/contract-pins.json" >/dev/null || die "unrecognized contract"
@@ -207,6 +208,17 @@ decision() {
         return 0
     done
     die "could not read a consistent ledger round"
+}
+
+# The current program lists each approvable binary in a proposal box p||manifest
+# that names one version. Older pinned programs have no proposals.
+check_proposal() {
+    local value i listed=false
+    value=$(cut -f9 "$tmp/gates" | sort -u)
+    [[ $value != - ]] || return 0
+    [[ $value =~ ^[0-9a-f]+$ && ${#value} -ge 112 && ${#value} -le 560 && $(((${#value}-48)%64)) == 0 ]] || die 'release proposal mismatch'
+    for ((i=48;i<${#value};i+=64)); do [[ ${value:i:64} != "$target" ]] || listed=true; done
+    [[ $listed == true && ( $# == 0 || $1 == "$((16#${value:0:16})).$((16#${value:16:16})).$((16#${value:32:16}))" ) ]] || die 'release proposal mismatch'
 }
 
 booking_declined() {

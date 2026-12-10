@@ -648,6 +648,7 @@ jq -e --arg t "$target" --arg c "$channel" --arg old "$version" '
   .algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")) and
   ((.version|split(".")|map(tonumber))>($old|split(".")|map(tonumber)))' "$tmp/item" >/dev/null || die "release mismatch or downgrade"
 newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
+check_proposal "$newver"
 source_paths "$platform-$arch-$adapter" "$newver"
 official_record
 fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum

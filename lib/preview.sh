@@ -71,8 +71,9 @@ preview_upgrade() {
     manifest=${binding:64}; file=$state/cache/$manifest
     if [[ -f $file && ! -L $file && $(wc -c < "$file") -le 1048576 && $(hash_file "$file") == "$manifest" ]]; then
         next_version=$(jq -er --arg k "$platform-$arch-$adapter" --arg t "$target" '.artifacts[$k] | select(.algod_sha256==$t) | .version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z"))' "$file") || die 'cached manifest does not describe the approved target'
+        check_proposal "$next_version"
         report_line '📦' "Target      $version → $next_version"
-    fi
+    else check_proposal; fi
     report_line '  ' "SHA-256     $target"
     if booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then window=open; else window=waiting; fi
     report_line '🕒' "Booking     $window"

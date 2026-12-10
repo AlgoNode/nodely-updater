@@ -4,6 +4,8 @@ This document is for admins (governors), the guardian, release publishers and an
 
 - Upgrades come only from official upstream releases. A majority of admin seats must approve the exact build (two SHA-256 digests) on-chain.
 - In the current program, with 5 or more seats each reject raises that majority by one, and any single admin can hold a release once, for about 24 hours by default ([Voting](#voting)). The testnet gate runs the previous program, which has neither.
+- In the current program, a binary can be approved only if a release proposal lists it. A proposal puts the version and the `algod` digests of one manifest on-chain, and nodes refuse a manifest whose version differs (`release proposal mismatch`). See [Propose a release](#propose-a-release).
+- The testnet gate (application 781261064) runs the 0.5.2 program: no proposals, rejects or holds. The proposal flow applies from the next gate, once one is deployed.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
 - The gate cannot be updated or deleted, never sends ALGO, never rekeys and stores no download locations.
@@ -15,21 +17,24 @@ Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md)
 
 | Role | How many | What it holds | What it can do | What it cannot do |
 |---|---|---|---|---|
-| Admin seat (governor) | 3, 5, 7, 9 or 11 | One account key per seat | Vote to approve or remove a release, replace the admins, rotate the guardian, set the calendar policy, the hold length and the automated attesters, resume. Alone: pause, reject a release, hold a release, abstain, check in, attest. Withdraw its own vote. | Book or cancel for a validator, install anything, move funds, change the code or the registry IDs, end another seat's hold |
-| Guardian | 1 | One account key | Pause alone | Resume, vote, approve releases (unless it also holds a seat) |
-| Automated attester | 0 to 5 | One account key per slot, named by a majority | Publish a verdict on a release (`attestRelease`), marked as automated | Vote, reject, hold, abstain, check in, pause or anything else |
+| Admin seat (governor) | 3, 5, 7, 9 or 11 | One account key per seat | Vote to approve or remove a release, replace the admins, rotate the guardian, set the calendar policy, the hold length and the automated attesters, resume. Alone: pause, propose a release, reject a release, hold a release, abstain, check in, attest. Withdraw its own vote. | Book or cancel for a validator, install anything, move funds, change the code or the registry IDs, end another seat's hold, change or delete a proposal |
+| Guardian | 1 | One account key | Pause alone | Resume, vote, propose or approve releases (unless it also holds a seat) |
+| Automated attester | 0 to 5 | One funded account key per slot, named by a majority | Exactly two methods, each marked as automated: publish a verdict (`attestRelease`) and propose a release (`proposeRelease`). Pays the proposal deposit and its own fees. | Vote, approve, reject, hold, abstain, check in, pause or anything else |
 | Creator | 1 | The account that created the gate | Choose the first admins, the guardian, the Réti registry and the delegation registry at creation | Anything after creation. Nodes still check the creator address as part of the gate's identity. |
-| Release publisher | Any number | Nothing on-chain | Build a manifest with `release.sh` and publish it on HTTPS mirrors | Approve anything, or change a published manifest: nodes accept a manifest only if its SHA-256 matches the approved digest |
+| Release publisher | Any number | Nothing on-chain, unless it also holds a seat or an automated attester key | Build a manifest with `release.sh` and publish it on HTTPS mirrors. With a seat or attester key: propose it. | Approve anything, or change a published manifest: nodes accept a manifest only if its SHA-256 matches the approved digest |
 | Validator owner wallet (A) | One per participating account | The validator's funds | Grant or revoke B with one ordinary PAY transaction each. Optionally cancel its node's booking: a native node with `cancel` and empty grants, a Réti owner with `cancelReti`. | Book. Its key never has to be on the node. |
 | Delegate (B) | One per grant | A separate low-value account | Book or cancel an approved, newer release for the granted node | Book an unapproved release, book without a live grant, move A's funds |
 | NodeUp maintainer | 1 | The NodeUp release key | Publish signed NodeUp releases, including the release whitelist `release-sources.json` | Approve releases or pause, unless it also holds a seat or the guardian key |
 
 - Who holds the seats and the guardian key is defined by each deployment. The repository does not name them.
 - The code does not forbid the guardian from also holding a seat.
-- The code does not forbid an automated attester address from also holding a seat. Its attestations then count as the seat's ([Attest a release](#attest-a-release)).
+- The code does not forbid an automated attester address from also holding a seat. Its attestations and proposals then count as the seat's ([Attest a release](#attest-a-release)).
 
 ```mermaid
 flowchart LR
+    proposer["One seat or automated attester"] -->|"propose: version, digests"| proposals["Release proposals"]
+    proposals -->|"only listed digests"| admins
+    proposals -->|"version check"| node
     admins["Admins (majority)"] -->|"approve, remove"| releases["Approved releases"]
     admins -->|"policy, admins, guardian, resume"| gate["Gate settings"]
     guardian["Guardian or one admin"] -->|pause| gate
@@ -54,7 +59,7 @@ flowchart LR
 
 The complete list of settings a majority controls:
 
-- Approved releases: add, replace or remove a daemon digest and its manifest digest (`approveRelease`, `removeRelease`).
+- Approved releases: add, replace or remove a daemon digest and its manifest digest (`approveRelease`, `removeRelease`). In the current program, only a daemon digest listed in that manifest's proposal can be approved.
 - The admin list and the number of seats (`replaceAdmins`).
 - The guardian address (`rotateGuardian`).
 - The small-validator calendar: starts per hour, maximum starts per hour, small-validator threshold (`setSmallPolicy`).
@@ -63,7 +68,7 @@ The complete list of settings a majority controls:
 - Up to five automated attester addresses (`setAutoAttesters`).
 - Ending a pause (`resume`). Any single admin can start one (`pause`).
 
-Any single admin, alone: pause, reject a release, hold a release, abstain, check in and attest ([Voting](#voting)).
+Any single admin, alone: pause, propose a release ([Propose a release](#propose-a-release)), reject a release, hold a release, abstain, check in and attest ([Voting](#voting)).
 
 Fixed in the code, for everyone, forever:
 
@@ -71,7 +76,8 @@ Fixed in the code, for everyone, forever:
 - The delegation registry ID and the Réti registry ID (on mainnet the gate requires Réti registry 2714516089).
 - Seat counts (odd, 3 to 11), the majority rule, the reject rule and the 64-release limit.
 - The hold rules: the length bounds, one hold per address per release, at most 32 holds per release, and that only the holder can end a running hold early. No majority, guardian or setting can end or shorten it.
-- Five automated attester slots, which can only attest.
+- Five automated attester slots, which can only attest and propose.
+- Release proposals: 1 to 8 daemon digests each, one proposal per manifest digest, written once and never changed or deleted.
 - The 10% hourly cap of the stake-weighted calendar, the 24-hour calendar horizon, five-minute start windows and the 60,000-round booking expiry bound.
 - No payments, asset transfers or rekeys from the gate. ALGO sent to the gate account stays there.
 - Hashes only: the gate cannot name a download location.
@@ -82,7 +88,7 @@ Controlled only by each validator:
 - Whether, which approved release and when to book.
 - The release whitelist on the node, the manifest mirrors in the [profile](REFERENCE.md#profile-nodejson) and the scheduled job.
 - Rollback on the node ([Roll back](USER-GUIDE.md#roll-back)) and telemetry ([Telemetry](USER-GUIDE.md#telemetry)).
-- The node refuses any approved build that is not an official upstream file in its local whitelist or is not newer than the running version ([Verification steps](REFERENCE.md#verification-steps)).
+- The node refuses any approved build that is not an official upstream file in its local whitelist or is not newer than the running version ([Verification steps](REFERENCE.md#verification-steps)). On a gate running the current program it also refuses a manifest whose version differs from the proposal (`release proposal mismatch`).
 
 ## Voting
 
@@ -191,7 +197,7 @@ If your own hold is still running, add `--box "b64:$PREVIOUS_HOLD_BOX"` ([Hold a
 
 - `abstain(sequence)` marks the seat active during the vote at the current sequence and emits `Abstained`. It changes no rule and writes no vote. An earlier approve or reject by the same seat keeps counting. An abstaining seat otherwise counts like a silent one. It does not end a hold.
 - `checkIn()` only records that the seat's key is live and emits `CheckedIn`.
-- Every call a seat signs as a seat stamps its last active round in `seen`: votes, `reject`, `abstain`, `hold`, `withdrawVote`, `checkIn`, `attestRelease` and a seat's `pause`. A pause by a guardian that holds no seat stamps nothing; a guardian that also holds a seat is stamped as that seat. Bookings and cancels stamp nothing.
+- Every call a seat signs as a seat stamps its last active round in `seen`: votes, `reject`, `abstain`, `hold`, `withdrawVote`, `checkIn`, `attestRelease`, `proposeRelease` and a seat's `pause`. A pause by a guardian that holds no seat stamps nothing; a guardian that also holds a seat is stamped as that seat. Bookings and cancels stamp nothing.
 - The stamp shows that the key signed an accepted call. It says nothing about how the seat voted.
 
 Commands. Linux or macOS:
@@ -216,7 +222,7 @@ Ending a hold early:
 
 - Only the holding seat can, and only with a vote about releases: `approveRelease` of any release, `reject`, `withdrawVote`, or `hold` on another release. Each emits `HoldEnded`. An expired hold emits nothing.
 - The holder's own approval of the held release ends the hold and counts at once.
-- `abstain`, `checkIn`, `attestRelease`, `pause` and votes on other decisions leave it running.
+- `abstain`, `checkIn`, `attestRelease`, `proposeRelease`, `pause` and votes on other decisions leave it running.
 - No majority, guardian or setting can end or shorten a running hold.
 
 Other rules:
@@ -281,7 +287,8 @@ Automated attesters, for example a pipeline that reproduces and tests builds:
 
 - A majority names up to five with `setAutoAttesters(sequence, addresses)`. The list replaces all five slots. An empty list clears them. Six or more fail with `expected at most 5 automated attesters`.
 - The contract does not check the list for duplicates, the zero address or seat addresses.
-- An automated attester can call `attestRelease` only. Every vote, `withdrawVote`, `reject`, `abstain`, `hold`, `checkIn` and `pause` refuses it.
+- An automated attester can call `attestRelease` and `proposeRelease` only ([Propose a release](#propose-a-release)). Every vote, `withdrawVote`, `reject`, `abstain`, `hold`, `checkIn` and `pause` refuses it with `not a current admin`.
+- Fund each automated attester account: its minimum balance, its fees, and the deposit for every proposal it sends. An attester that only attests needs its fees.
 
 1. Each voting admin submits the same list, as a JSON array in the same order. Linux or macOS:
 
@@ -353,6 +360,10 @@ Save the gate state first ([Voting](#voting), step 1). Integers are 8-byte big-e
 
 ## Approve a release
 
+- One admin vote approves one `algod` binary. A manifest with three daemon digests needs three approvals, each by a majority.
+- Each executed approval raises the sequence by one. Read the sequence again before the next vote.
+- In the current program, the target must be listed in the proposal for the same manifest ([Propose a release](#propose-a-release)). Otherwise the call fails with `release not proposed` and nothing is recorded. This check comes first, before the hold, sender and sequence checks.
+
 An approval stores one box per daemon digest:
 
 | Part | Content |
@@ -361,30 +372,33 @@ An approval stores one box per daemon digest:
 | Box value | 32-byte ID of the vote transaction that executed the approval (the approval ID), then the 32-byte manifest digest |
 | Limit | 64 boxes at once, shared by all platforms |
 
-1. Get the two `b64:` values from the publisher's `release.sh` output (lines `algod` and `manifest`). Check them first: [Check a release before you vote](#check-a-release-before-you-vote).
+1. Get the two `b64:` values from the publisher's `release.sh` output (lines `algod` and `manifest`). Check them and the proposal first: [Check a release before you vote](#check-a-release-before-you-vote).
 
    ```sh
    TARGET_ARG=b64:...      # from the "algod" line
    MANIFEST_ARG=b64:...    # from the "manifest" line
    ```
 
-2. Build the arguments and the box references: the release box and the release's hold table. Linux or macOS:
+2. Build the arguments and the box references: the release box, the release's hold table and the manifest's proposal. Linux or macOS:
 
    ```sh
    TARGET=$(jq -Rn --arg x "${TARGET_ARG#b64:}" '$x')
    MANIFEST=$(jq -Rn --arg x "${MANIFEST_ARG#b64:}" '$x')
    RELEASE_BOX=$({ printf t; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
    HOLD_BOX=$({ printf H; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
+   PROPOSAL_BOX=$({ printf p; printf '%s' "${MANIFEST_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
    ```
 
 3. Read the sequence ([Voting](#voting), step 1), then vote. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$HOLD_BOX" --fee 20000 \
+   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$HOLD_BOX" \
+     --box "b64:$PROPOSAL_BOX" --fee 20000 \
      --method 'approveRelease(uint64,byte[32],byte[32])void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST"
    ```
 
    - Every approval references the release's hold table, even when nobody ever held the release.
+   - Every approval references the proposal box `p` + manifest digest. On a gate running the current program, a call without it fails. The 0.5.2 program (testnet today) has no proposals and does not read that box.
    - While another address holds the release, the call fails with `release on hold` and nothing is recorded. Send it again after the hold ends ([Hold a release](#hold-a-release)).
    - If your own hold on another release is still running, add `--box "b64:$PREVIOUS_HOLD_BOX"` ([Hold a release](#hold-a-release), step 2). The approval ends that hold.
 
@@ -408,7 +422,7 @@ What happens to existing bookings:
 
 | Action | On-chain | On the node |
 |---|---|---|
-| Reapprove the same digest | Uses no new slot. The value gets the new approval ID (and the new manifest, if changed). New bookings must quote the new approval ID (`release approval changed`). Old bookings stay in their boxes with their calendar charge. | The node compares each booking with the current release box and ignores the old one. The delegate must book again. |
+| Reapprove the same digest | Uses no new slot. The value gets the new approval ID (and the new manifest, if changed; a changed manifest needs its own proposal listing the digest). New bookings must quote the new approval ID (`release approval changed`). Old bookings stay in their boxes with their calendar charge. | The node compares each booking with the current release box and ignores the old one. The delegate must book again. |
 | Remove a release | Deletes the box. New bookings fail with `unknown release`. Old bookings and their calendar charge stay until rebooked or cancelled. | The node no longer finds the release and does not use the booking. |
 
 - How the approved digests reach delegates is defined by the deployment. NodeUp has no command that lists or announces approvals.
@@ -570,7 +584,8 @@ Tools on the publishing machine: `bash`, `jq`, `openssl`, `curl`, `tar`, `gpgv`;
    ```
 
 4. Publish only the final file on every HTTPS mirror as `<manifest-sha256>.json`. Every byte, including the final newline, is part of its digest.
-5. Give the admins the last two output lines:
+5. Propose it on-chain, or ask a seat or the automated attester to: [Propose a release](#propose-a-release).
+6. Give the admins the last two output lines and the `algod_sha256` of every platform:
 
    ```text
    algod <64 hex> b64:<base64>
@@ -583,7 +598,10 @@ Rules:
 - Homebrew needs `--formula /path/to/clean/homebrew-node/Formula/algorand.rb`, committed in its checkout. Generate RPM entries on a machine with `rpm`.
 - `--url` and `--signature-url` can repeat. Allowed URLs: the GitHub asset URL `https://github.com/<repo>/releases/download/v<version>-stable/<file>`, or `https://releases.algorand.com/channel/.../<file>` with an allowed file name.
 - With `--extend`, the printed `algod` line belongs to this run's file only. Read the other digests from the `algod_sha256` fields of the final manifest. Each distinct daemon digest needs its own approval; all can point at the same final manifest.
+- Keep one version per manifest. A proposal names one version, and a node refuses its platform's entry if the `version` differs. `release.sh --extend` does not check this.
+- A proposal lists 1 to 8 daemon digests. Keep the distinct `algod_sha256` values of one manifest at 8 or fewer.
 - The manifest bytes depend on the order of `--extend` runs.
+- Windows FUNC builds come later, from GalaxyPay. Build a separate manifest with only `windows-amd64-func` for the same version, and propose it on its own.
 - Windows FUNC archives have no upstream detached signature. The approval vouches for their exact digest.
 
 Manifest format (one entry shown):
@@ -607,6 +625,90 @@ Platform keys are `<os>-<arch>-<format>`. The node accepts the 15 keys listed in
 
 Mirror layout: each node fetches `<mirror>/<manifest-sha256>.json` from 1-8 mirrors in its profile and accepts a file only if its SHA-256 matches the name. The nup.run mirror is `https://nup.run/m`; its files live in the `m/` folder of the site repository, which refuses a file not named by its own SHA-256.
 
+## Propose a release
+
+A proposal is the only way to make a binary approvable. It puts the version and the daemon digests of one manifest on-chain. Current program only: the testnet gate (0.5.2 program) has no `proposeRelease`. This flow applies from the next gate.
+
+```mermaid
+flowchart LR
+    M["Manifest on mirrors"] --> P["proposeRelease<br/>one seat or automated attester"]
+    P --> B["Box p + manifest digest:<br/>version, 1 to 8 digests"]
+    B --> V["approveRelease<br/>one majority vote per digest"]
+    V --> N["Node: proposal version<br/>equals manifest version?"]
+```
+
+| Item | Rule |
+|---|---|
+| Method | `proposeRelease(uint64,uint64,uint64,byte[32],byte[])void`: major, minor, patch, manifest digest, digests |
+| Caller | Any current seat (event marks automated = 0) or an address in an automated attester slot (automated = 1). Anyone else: `not a current admin` |
+| Digests | The raw 32-byte `algod` digests, joined: 1 to 8 of them (32 to 256 bytes). Otherwise `expected 1 to 8 digests` |
+| Once per manifest | A second proposal for the same manifest digest fails with `manifest already proposed` |
+| Deposit | The transaction directly before the call, in the same group: a payment from the caller to the gate account, no rekey or close, of exactly 2,500 + 400 × (57 + 32 × digests) microAlgo. A wrong amount, payer, receiver, rekey or close fails with `missing permit storage deposit`. A call with no transaction before it, or with something other than a payment before it, fails on an assert without a message. Not refunded |
+| Box name | ASCII `p` followed by the raw 32-byte manifest digest (33 bytes). The call must reference it |
+| Box value | itob(major), itob(minor), itob(patch), then the digests: 24 + 32 × digests bytes |
+| Event | `ReleaseProposed(sender, automated, major, minor, patch, manifest, digests)` |
+| Lifetime | Never changed, never deleted. Not tied to the sequence; touches no vote or hold |
+
+| Digests | Deposit (microAlgo) |
+|---|---|
+| 1 | 38,100 |
+| 2 | 50,900 |
+| 4 | 76,500 |
+| 8 | 127,700 |
+
+What the proposal changes:
+
+- Approval: `approveRelease` accepts only a target listed in the proposal of the same manifest (`release not proposed`). One admin vote still approves one binary.
+- Nodes: on a gate running the current program, a node reads the proposal before it installs. It refuses with `release proposal mismatch` unless the box value is 24 + 32n bytes with n from 1 to 8, the booked digest is in the list, and `major.minor.patch` equals the `version` of its platform's entry in the manifest ([Verification steps](REFERENCE.md#verification-steps)).
+- Windows: GalaxyPay publishes the Windows FUNC build later. It gets its own manifest and its own proposal, for the same version.
+
+A wrong proposal:
+
+- It cannot be changed or deleted. Do not approve it. It makes nothing installable on its own.
+- It still takes its manifest digest: that manifest cannot be proposed again. Publish a manifest with different bytes (for example another `--extend` order or URL list), and propose that one.
+
+Planned, not built yet: a pipeline that builds the manifest and proposes each new upstream release as the automated attester, a manifest mirror, and a nup.run governance page that groups voting sessions by version.
+
+1. Set the manifest file and read the version and the distinct daemon digests. Linux or macOS:
+
+   ```sh
+   MANIFEST_FILE=catalog/<manifest-sha256>.json
+   VERSION=$(jq -er '[.artifacts[].version] | unique | if length == 1 then .[0] else error("mixed versions") end' "$MANIFEST_FILE")
+   IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+   DIGESTS_HEX=$(jq -er '[.artifacts[].algod_sha256] | unique | join("")' "$MANIFEST_FILE")
+   COUNT=$(( ${#DIGESTS_HEX} / 64 ))
+   echo "$VERSION, $COUNT digests"   # COUNT must be 1 to 8
+   ```
+
+2. Build the arguments, the box reference and the deposit. Linux or macOS:
+
+   ```sh
+   hex() { printf '%s' "$1" | sed 's/../\\x&/g'; }
+   MANIFEST_B64=$(openssl dgst -sha256 -binary "$MANIFEST_FILE" | openssl base64 -A)
+   MANIFEST=$(jq -Rn --arg x "$MANIFEST_B64" '$x')
+   DIGESTS=$(jq -Rn --arg x "$(printf "$(hex "$DIGESTS_HEX")" | openssl base64 -A)" '$x')
+   PROPOSAL_BOX=$({ printf p; printf '%s' "$MANIFEST_B64" | openssl base64 -A -d; } | openssl base64 -A)
+   DEPOSIT=$(( 2500 + 400 * (57 + 32 * COUNT) ))
+   ```
+
+3. Group the deposit payment directly before the call, sign and send. `PROPOSER` is a seat or automated attester address. Linux or macOS:
+
+   ```sh
+   GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
+   goal clerk send -f "$PROPOSER" -t "$GATE_ACCOUNT" -a "$DEPOSIT" --out propose-pay.txn
+   goal app method --app-id "$APP_ID" --from "$PROPOSER" --box "b64:$PROPOSAL_BOX" \
+     --method 'proposeRelease(uint64,uint64,uint64,byte[32],byte[])void' \
+     --arg "$MAJOR" --arg "$MINOR" --arg "$PATCH" --arg "$MANIFEST" --arg "$DIGESTS" --out propose-call.txn
+   cat propose-pay.txn propose-call.txn > propose.txn
+   goal clerk group -i propose.txn -o propose.grouped
+   goal clerk sign -i propose.grouped -o propose.signed
+   goal clerk rawsend --filename propose.signed
+   ```
+
+   With a Falcon-1024 key, split and sign each part as in [Sign with Falcon-1024](#sign-with-falcon-1024).
+
+4. Read the proposal back ([Check a release before you vote](#check-a-release-before-you-vote), step 11).
+
 ## Check a release before you vote
 
 Recompute everything yourself. Do not rely on the publisher's output.
@@ -628,7 +730,21 @@ Recompute everything yourself. Do not rely on the publisher's output.
     done
     ```
 
-11. Vote with the `algod_sha256` of the platform you intend to enable and the final manifest digest.
+11. Current program: read the proposal for the manifest and compare it with the manifest. Build `PROPOSAL_BOX` as in [Approve a release](#approve-a-release), step 2. Linux or macOS:
+
+    ```sh
+    printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- \
+      "$ALGOD_URL/v2/applications/$APP_ID/box?name=b64:$(jq -rn --arg b "$PROPOSAL_BOX" '$b|@uri')" |
+      jq -er .value | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n' |
+      { read -r p || true; printf '%d.%d.%d\n' "$((16#${p:0:16}))" "$((16#${p:16:16}))" "$((16#${p:32:16}))"; printf '%s\n' "${p:48}" | fold -w 64; }
+    ```
+
+    - The first line is the proposed version. It must equal the `version` of every entry in the manifest.
+    - Each later line is one proposed daemon digest in hex. The `algod_sha256` you vote for must be one of them.
+    - `curl` failing with `404` means no proposal: the approval would fail with `release not proposed`.
+    - A wrong proposal cannot be fixed or deleted. Do not approve its digests ([Propose a release](#propose-a-release)).
+
+12. Vote with the `algod_sha256` of the platform you intend to enable and the final manifest digest. One vote approves one binary: repeat for each platform's digest at the next sequence.
 
 ## Sign with Falcon-1024
 
@@ -707,7 +823,7 @@ The gate requires the pinned delegation registry. Do every step on the same netw
 
 - `create` fails with `unrecognized delegation registry` if the registry is not the pinned program, `wrong mainnet registry` for another Réti ID on mainnet, and `invalid schema` for other state sizes.
 - A gate with another program needs a new NodeUp release with new pins. Grants name the gate's application ID, so every new gate needs new grants from every validator.
-- The pin `approval-program` is the current program, with reject, abstain, hold, check-in and attestation. The pin `v0.5.2-approval-program` is the previous program, which the testnet gate runs. Clients built from this source accept both. NodeUp 0.5.6 and older refuse gates running the current program. A gate keeps the governance rules of the program it was created with. Moving a gate to the current program means creating a new gate.
+- The pin `approval-program` is the current program, with reject, abstain, hold, check-in, attestation and release proposals. The pin `v0.5.2-approval-program` is the previous program, which the testnet gate runs. Clients built from this source accept both, and check proposals only on a gate running the current program. NodeUp 0.5.6 and older refuse gates running the current program. A gate keeps the governance rules of the program it was created with. Moving a gate to the current program means creating a new gate.
 - The `--fee 20000` was tested on a private ledger at a 1,000 microAlgo base fee. Simulate on the target network.
 - Check a deployed gate: the SHA-256 of its approval program must be one of the pins in [lib/contract-pins.json](../lib/contract-pins.json), its clear-state program must match `clear-state-program`, and `.params.creator` must be the published creator. Save the application first ([Voting](#voting), step 1), then hash each program. Linux or macOS:
 
@@ -732,6 +848,7 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 | Booking permit, Réti node | 17 + 288 bytes | 124,500 | Delegate (B) |
 | Hold table, first hold on a digest | 33 + 40 bytes | 31,700 | The holding admin, in a payment right before the hold |
 | Each later hold on the same digest | 40 more bytes | 16,000 | The holding admin, in a payment right before the hold |
+| Release proposal, one per manifest (current program) | 33 + 24 + 32 × digests bytes | 2,500 + 400 × (57 + 32 × digests): 38,100 for one digest, 76,500 for four, 127,700 for eight | The proposer (seat or automated attester), in a payment right before the proposal |
 | Transaction fees, including inner calls | - | Caller pays. Tests use 20,000 for create and votes. The booking generator sets 257 minimum fees for a booking call. | Each signer |
 | Gate creation minimum | Schema 11 numbers, 41 byte slices, 2 extra pages | 2,663,500 (100,000 per page, 28,500 per number, 50,000 per byte slice) | Creator |
 
@@ -739,6 +856,8 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 - The gate does not check who funds it. Who keeps the gate account topped up is defined by the deployment.
 - Nothing ever leaves the gate account. A deleted box frees minimum balance for later boxes. Permit deposits are not refunded on cancel; the next booking pays again.
 - A hold deposit covers exactly the minimum balance its hold table entry adds. Hold tables are never deleted, so the deposits stay in the gate account: up to 527,700 microAlgo per held digest (32 entries).
+- A proposal deposit covers exactly its box. Proposals are never deleted, so the deposit stays in the gate account.
+- The automated attester is a funded account: keep its minimum balance plus the deposits and fees of the proposals it will send.
 - Validator costs (grant, revoke, booking) are in [What it costs](USER-GUIDE.md#what-it-costs).
 
 ## Publish a NodeUp release
@@ -801,17 +920,19 @@ Daily source check:
 | Stolen delegate (B) key | B can book or cancel approved, newer releases for that node | Until the grant expires or the owner revokes it. B cannot move A's funds. |
 | Gate account underfunded | Approvals or bookings fail on minimum balance | Fund ahead ([Costs and funding](#costs-and-funding)). |
 | Contract bug | Cannot be fixed in place | Audits in [audits/](../audits/). A fix means a new gate. |
-| The current program is not audited | The audits in [audits/](../audits/) cover the previous program (`675dc67…`) only. Reject, abstain, hold, check-in, attestation and the changed majority rule for release approval have had no audit. | Tests on private ledgers ([TESTING.md](TESTING.md#contract-and-decision-tests)). |
+| The current program is not audited | The audits in [audits/](../audits/) cover the previous program (`675dc67…`) only. Reject, abstain, hold, check-in, attestation, release proposals and the changed majority rule for release approval have had no audit. | Tests on private ledgers ([TESTING.md](TESTING.md#contract-and-decision-tests)). |
 | A minority rejects | 2 of 5, 2 of 7, 3 of 9 or 3 of 11 seats can stop new approvals of a release for as long as they reject at each sequence | The majority can replace them with `replaceAdmins`, which rejects cannot block. |
 | Holds one after another | Each address delays a release by at most one hold length. Several seats holding in turn delay it by one hold length each: with roster changes, up to 32 holders × 216,000 rounds. | The majority can lower the hold length for later holds (not below 1,300 rounds) and replace holders. It cannot end a running hold. A seat holds one release at a time, so a lone holder cannot block two releases. |
 | Evicted or readmitted holder | An evicted holder's hold runs to expiry, and nobody can end it early. Readmitted while it runs, the holder ends it only by approving that release, and can meanwhile hold a second release. | Expiry. |
 | Hold limit is per address | A seat whose address is replaced by a new key can hold the same release again | The majority decides which addresses hold seats. |
 | A hold deletes the holder's vote | Placing a hold removes the seat's current vote on any decision, not only on the held release | The seat votes again after placing the hold. |
 | "Once per digest" lasts forever | A seat that held a digest cannot hold a later reapproval of it with another manifest | - |
-| Missing box reference | `approveRelease` without the release's hold table, or a running holder's next vote about releases without the table of the release it holds, fails | The commands in [Approve a release](#approve-a-release) and [Hold a release](#hold-a-release) include them. |
+| Missing box reference | `approveRelease` without the release's hold table or the manifest's proposal box, or a running holder's next vote about releases without the table of the release it holds, fails | The commands in [Approve a release](#approve-a-release) and [Hold a release](#hold-a-release) include them. |
+| Wrong proposal | A proposal with a wrong version or digest stays on-chain forever and takes its manifest digest | Admins do not approve it. A manifest with different bytes gets a new proposal. Nodes refuse a manifest whose version differs from its proposal. |
+| Proposal spam | Any seat or automated attester can write proposals | Each costs its deposit, which is never refunded. A proposal approves nothing. The majority replaces the key with `replaceAdmins` or `setAutoAttesters`. |
 | Last active round is a weak signal | Any accepted call a seat signs as a seat stamps it, including a pause. Automated attesters never stamp. | Read it as "this key signed a call", not as how the seat voted. |
-| Compromised automated attester key | False verdicts in `Attested` events | Verdicts gate nothing on-chain. Treat automated = 1 as pipeline output. The majority replaces the key with `setAutoAttesters`. |
-| Test status | Only testnet has a gate (781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run covered installation and delegation only. Reject, abstain, hold, check-in and attestation ran only on private test ledgers. | See [TESTING.md](TESTING.md). |
+| Compromised automated attester key | False verdicts in `Attested` events, wrong proposals, and the key's funds spent on deposits | Verdicts gate nothing on-chain, and a proposal only makes digests approvable: a majority still votes on each one. Treat automated = 1 as pipeline output. The majority replaces the key with `setAutoAttesters`. |
+| Test status | Only testnet has a gate (781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run covered installation and delegation only. Reject, abstain, hold, check-in, attestation and release proposals ran only on private test ledgers. The testnet gate runs the 0.5.2 program, without proposals. | See [TESTING.md](TESTING.md). |
 
 ## Method reference
 
@@ -823,7 +944,7 @@ All methods are plain application calls. A call must have exactly the method's a
 | `setSmallPolicy(uint64,uint64,uint64,uint64)void` | Admin vote | Sets ordinary starts, maximum starts, threshold | `Vote`, `SmallPolicyChanged` |
 | `setGrowthReserve(uint64,uint64)void` | Admin vote | Sets the growth reserve in basis points | `Vote`, `GrowthReserveChanged` |
 | `withdrawVote(uint64)void` | Admin | Deletes the sender's vote, ends its running hold | `HoldEnded`, `VoteWithdrawn` |
-| `approveRelease(uint64,byte[32],byte[32])void` | Admin vote | Ends the sender's running hold, refuses while another address holds the release, writes the release box | `HoldEnded`, `Vote`, `ReleaseApproved` |
+| `approveRelease(uint64,byte[32],byte[32])void` | Admin vote | Refuses a target not listed in the manifest's proposal, ends the sender's running hold, refuses while another address holds the release, writes the release box | `HoldEnded`, `Vote`, `ReleaseApproved` |
 | `reject(uint64,byte[32],byte[32])void` | Admin | Votes against one release approval, ends the sender's running hold | `HoldEnded`, `Rejected` |
 | `abstain(uint64)void` | Admin | Stamps the seat active, nothing else | `Abstained` |
 | `hold(byte[32])void` | Admin, after a deposit payment | Ends the sender's previous hold, holds the release, deletes the sender's vote | `HoldEnded`, `Held` |
@@ -831,6 +952,7 @@ All methods are plain application calls. A call must have exactly the method's a
 | `checkIn()void` | Admin | Stamps the seat active | `CheckedIn` |
 | `setAutoAttesters(uint64,address[])void` | Admin vote | Replaces the five automated attester slots | `Vote`, `AutoAttestersChanged` |
 | `attestRelease(byte[32],byte[32],uint8,byte[32])void` | Admin or automated attester | Publishes a verdict | `Attested` |
+| `proposeRelease(uint64,uint64,uint64,byte[32],byte[])void` | Admin or automated attester, after a deposit payment | Writes the proposal box `p` + manifest digest: version and 1 to 8 daemon digests, once | `ReleaseProposed` |
 | `removeRelease(uint64,byte[32])void` | Admin vote | Deletes the release box | `Vote`, `ReleaseRemoved` |
 | `replaceAdmins(uint64,address[])void` | Admin vote | Replaces the admin list and seat count | `Vote`, `RosterChanged` (with the list's SHA-256) |
 | `rotateGuardian(uint64,address)void` | Admin vote | Sets the guardian | `Vote`, `GuardianChanged` |
@@ -853,5 +975,6 @@ Governor events (ARC-28):
 | `CheckedIn(uint64)` | seat |
 | `Attested(address,uint64,byte[32],byte[32],uint8,byte[32])` | attester, automated (0 seat, 1 automated attester), daemon digest, manifest digest, verdict, report SHA-256 |
 | `AutoAttestersChanged(uint64,byte[32])` | sequence, SHA-256 of the ABI-encoded address list including its 2-byte length prefix |
+| `ReleaseProposed(address,uint64,uint64,uint64,uint64,byte[32],byte[])` | proposer, automated (0 seat, 1 automated attester), major, minor, patch, manifest digest, the joined daemon digests |
 
 An expired hold emits nothing. `Vote` and `VoteWithdrawn` are unchanged.

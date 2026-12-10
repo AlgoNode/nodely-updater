@@ -53,6 +53,8 @@ delegate=$(goal account new | awk '{print $NF}')
 target=$(printf 'calendar test' | openssl dgst -sha256 -binary | openssl base64 -A)
 targ="\"$target\""
 call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goal app method --from "$sender" --app-id "$app" --method "$sig" --fee 100000 "${refs[@]}" "$@" > "$lab/result"; }
+# The manifest (here the target digest itself) lists this release and the second one approved below.
+propose_release "$tiny" 5.1.1 "$targ" "$targ" "$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)"
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ"; done
 approval=$(approval_arg "$target"); consent=$(consent_arg)
 deny() {

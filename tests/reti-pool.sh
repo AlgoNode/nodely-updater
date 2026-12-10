@@ -20,6 +20,7 @@ done
 while IFS= read -r part; do goal account deletepartkey --partkeyid "$part" >/dev/null; done < <(inventory | jq -r --arg p "$pool" '.[]|select(.address!=$p)|.id')
 nodehash=$(openssl dgst -sha256 -binary "$(command -v algod)" | openssl base64 -A)
 targ="\"$nodehash\""
+propose_release "$tiny" 5.1.1 "$targ" "$targ"
 for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 3 --arg "$targ" --arg "$targ"; done
 approval=$(approval_arg "$nodehash")
 reti_grant=$(private_grant "$tiny" "$delegate" "$reti_scope")
