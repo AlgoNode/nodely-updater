@@ -16,4 +16,4 @@ Host `testbox`, Ubuntu 24.04.5 LTS, x86-64, systemd 255. Tests used disposable p
 
 The large-node run reproduced a refusal when rewards pushed the account above its original reservation. The final contract charges a balance-growth allowance against hourly capacity. An early two-node fixture also lost its peer when its relay selected a new port after restart. The final fixture pins the private relay address across the swap.
 
-The final approval bytecode has SHA-256 `d8fdb3aa9d0c034755f5547412e1d889b084c8bd6d16d5a01be9a3b075e738c1`. Archive SHA-256 values were `312ce90bc4b1f5ded20b005ea8173209c2740f4ea84cfe14f79c050a874bc8b1` for 5.0.5 and `d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5` for 5.1.1. [Reproduction commands](../../TESTING.md#five-minute-scheduling-on-linux)
+The final approval bytecode has SHA-256 `d8fdb3aa9d0c034755f5547412e1d889b084c8bd6d16d5a01be9a3b075e738c1`. Archive SHA-256 values were `312ce90bc4b1f5ded20b005ea8173209c2740f4ea84cfe14f79c050a874bc8b1` for 5.0.5 and `d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5` for 5.1.1. [Reproduction commands](../../docs/TESTING.md#five-minute-scheduling-on-linux)

@@ -1,0 +1,445 @@
+# NodeUp reference
+
+Lookup tables for NodeUp 0.5.6. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+
+Paths in the examples are the ones the one-line installers create:
+
+| Item | Linux and macOS | Windows FUNC |
+|---|---|---|
+| Scripts | `/opt/nodely-updater` | `C:\Program Files\Nodely Updater` |
+| Profile | `/etc/nodely-updater/node.json` | `%ProgramData%\Nodely Updater\node.json` |
+| State directory | `/var/lib/nodely-updater` | `%ProgramData%\Nodely Updater\state` |
+
+## Commands
+
+Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows PowerShell 5.1 or newer. Where `node.json` is optional, NodeUp finds the profile of the running node and asks you to choose when more than one matches.
+
+| Unix | Windows | What it does | Changes the node? |
+|---|---|---|---|
+| `updater.sh help` | none | Prints usage | No |
+| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.6`) | No |
+| `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
+| `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
+| `updater.sh preview [node.json]` (also `apply --dry`, `upgrade --dry`, `--dry`) | `updater.ps1 preview [Config]` (also `apply -Dry`, `upgrade -Dry`) | Dry upgrade report. Same as `dry-upgrade.sh` | No |
+| `updater.sh check node.json [--log-file LOG]` | `updater.ps1 check Config [-LogFile LOG]` | Downloads and verifies the approved release, ignores the booking window, prints `Verified X.Y.Z; ready to apply` | No. Writes the state directory |
+| `updater.sh apply node.json [--splay SECONDS] [--log-file LOG]` | `updater.ps1 apply Config [-LogFile LOG]` | One poll. This is what the scheduled job runs. `upgrade` is an alias | Yes, inside a booked window |
+| `updater.sh rollback node.json [--log-file LOG]` | `updater.ps1 rollback Config [-LogFile LOG]` | Restores the previous executables (archive and FUNC only) and declines that booking | Yes |
+| `updater.sh telemetry [node.json] [--public-name NAME]` | `updater.ps1 telemetry [Config] [-PublicName NAME]` | Points algod telemetry at Nodely as `anon` or `@NAME`. Takes effect at the next algod restart | Yes, `logging.config` |
+| `updater.sh enroll node.json --delegate ed25519\|falcon\|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out FILE]` | `updater.ps1 enroll Config -Delegate ... -ExpiryRound N [-AssumeYes] [-MnemonicOut FILE]` | Creates the grant: delegate key, escrow (D) and the owner's payment request. Needs an interactive terminal and a synchronized node | Chain, plus the profile (`delegation_grants`) and the saved grant request next to it |
+| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign | No. Writes one file |
+| `updater.sh revoke-delegation node.json request.json` | `updater.ps1 revoke-delegation Config -Request FILE` | Revokes a grant. Needs an interactive terminal | Chain only |
+| `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
+| `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
+| `updater.sh scheduler-preflight [--onboard] node.json [--force]` | `updater.ps1 scheduler-preflight Config [-Onboard]` | Checks tools, layout, package update policy and the grant. `--onboard` adds enrollment and the telemetry choice | Only with `--onboard` |
+| `updater.sh scheduler-installed node.json` | `updater.ps1 scheduler-installed Config` | Internal. Sends the `Installed` event after scheduler registration | No |
+
+- Unix paths for `node.json`, `--log-file` and `--out` must be absolute.
+- `--splay` accepts 1 to 3600 seconds. `--log-file` rotates the log to `LOG.1` at 1 MiB.
+- `UNIX_HOUR` is a Unix time in seconds on a whole UTC hour (a multiple of 3600). 0 asks for the earliest start.
+
+Helper scripts:
+
+| Script | Usage | What it does |
+|---|---|---|
+| `dry-upgrade.sh` | `dry-upgrade.sh [node.json]` | Runs `updater.sh preview`. On Git Bash, MSYS or Cygwin it runs `updater.ps1 preview` |
+| `enable-nodely-telemery.sh` (the file name is spelled this way) | `enable-nodely-telemery.sh [node.json] [--public-name NAME]` | Runs `updater.sh telemetry`, or `updater.ps1 telemetry` on Windows shells |
+| `install-scheduler.sh` | `install-scheduler.sh [--refresh] [node.json] [--force]` or `install-scheduler.sh --uninstall` | Installs, refreshes or removes the Linux systemd timer. Run as root |
+| `examples/launchd/register.sh` | `register.sh [--refresh] [prepared.plist] [--force]` or `register.sh --uninstall` | Installs, refreshes or removes the macOS LaunchDaemon. Run as root |
+| `examples/windows/register.ps1` | `register.ps1 [-Updater PATH] [-Config PATH] [-Refresh] [-Uninstall] [-RemoteSigned]` | Installs, refreshes or removes the Windows task. Run elevated |
+| `examples/windows/register-wsl.ps1` | `register-wsl.ps1 -Distribution NAME -LinuxUser USER -Updater PATH -LogFile PATH [-Config PATH] [-Refresh] [-Uninstall] [-Force]` | Installs, refreshes or removes the two WSL tasks. Run as the Windows user that owns the distro |
+| `release.sh` | see [Prepare and publish a release](GOVERNANCE.md#prepare-and-publish-a-release) | Builds a release manifest. Used by publishers, not on nodes |
+
+`--force` only turns a package auto-update conflict into a warning at registration. `apply` still refuses that conflict.
+
+## Installer options
+
+The nup.run one-liners already pass the testnet gate (app `781261064`), its creator, the mirror `https://nup.run/m`, `--version 0.5.6` and a release base pinned to v0.5.6. Options you add override these defaults.
+
+| Unix | Windows | Default | Effect |
+|---|---|---|---|
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Does not install NodeUp. On Linux and macOS it may first install missing `jq`, `curl` or `openssl@3` with APT or Homebrew. Add `--yes` to skip the setup prompt |
+| `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
+| `--custom` | `-Custom` | off | Asks about telemetry, delegate type and expiry |
+| `--telemetry on\|off` | `-Telemetry on\|off` | `on` | `off` skips enabling Nodely telemetry. It does not turn off telemetry that is already on |
+| `--public-name NAME` | `-PublicName NAME` | `anon` | Telemetry name `@NAME`, up to 254 characters |
+| `--delegate ed25519\|falcon\|ADDRESS` | `-Delegate ...` | `ed25519` | New Ed25519 key (25 words for Pera), new Falcon-1024 key, or an existing delegate address |
+| `--expiry ROUND\|90d\|1y\|2y` | `-Expiry ...` | `1y` | Last round of the grant. See the preset table below |
+| `--app-id ID` | `-AppId ID` | nup.run: `781261064` | Gate application ID |
+| `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
+| `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
+| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.6` | Refuses any other NodeUp release |
+| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.6 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
+| `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
+| `-h`, `--help` | none | | Prints usage |
+
+Expiry presets count rounds from the node's current round, at one round per second. When rounds take longer than one second, the grant lasts longer in calendar time.
+
+| Preset | Rounds added |
+|---|---|
+| `90d` | 7,776,000 |
+| `1y` | 31,536,000 |
+| `2y` | 63,072,000 |
+
+How to pass options through a one-liner:
+
+| Platform | Command |
+|---|---|
+| Linux and macOS | `curl -fsSL https://nup.run/install.sh \| sudo bash -s -- --plan` |
+| Windows FUNC | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
+
+- The plain Windows form `irm https://nup.run/install.ps1 | iex` cannot take options.
+- `--version` with another value fails through nup.run (`latest release is 0.5.6, not X`) unless you also change `--release-base`.
+
+## Profile (node.json)
+
+`updater.sh configure` and `updater.ps1 configure` generate the profile. Required flags: data directory, state directory, app ID, creator, genesis hash and at least one mirror. Save the output with mode 0600 as the account that runs the scheduled job.
+
+| Key | Meaning | Default or rule | Unix flag | Windows flag |
+|---|---|---|---|---|
+| `data_dir` | Data directory of the running node | Absolute. Must hold a live `algod.pid` | `--data-dir` | `-DataDir` |
+| `state_dir` | Private NodeUp state | Absolute, mode 0700, outside the data and binary directories | `--state-dir` | `-StateDir` |
+| `binary_dir` | Directory of the running `algod` | Detected. Homebrew uses the formula's `opt` path | `--binary-dir` | derived from `FUNC_DATA_DIR` or `%ProgramData%\func` |
+| `adapter` | Installation type: `func`, `archive`, `deb`, `rpm`, `brew` | Detected, rechecked every poll | none | `func` |
+| `controller` | How NodeUp stops and starts the node: `goal`, `systemd`, `launchd`, `nodekit`, `windows` | Detected for FUNC and for DEB/RPM under systemd. Otherwise required | `--controller` or `--nodekit` | `windows` |
+| `nodekit` | NodeKit executable | Only with DEB, RPM or Homebrew | `--nodekit PATH` | none |
+| `app_id` | Gate application ID | Positive integer | `--app-id` | `-AppId` |
+| `creator` | Gate creator address | 58 characters | `--creator` | `-Creator` |
+| `genesis_hash` | Network genesis hash | 44-character base64 | `--genesis-hash` | `-GenesisHash` |
+| `manifest_mirrors` | HTTPS manifest mirrors | 1 to 8 URLs | `--mirror` (repeat) | `-Mirror url1,url2` |
+| `algod_url` | Local node API | `http://127.0.0.1:PORT` from `algod.net`. Numeric loopback only | `--algod-url` | `-AlgodUrl` |
+| `follow_algod_port` | Follow port changes in `algod.net` | `true`. `false` when you give `--algod-url` | via `--algod-url` | via `-AlgodUrl` |
+| `token_file` | Admin API token | Always `DATA_DIR/algod.admin.token` | none | none |
+| `unit` | systemd unit | `algorand.service` | `--unit` | none |
+| `label` | launchd label | `func.algorand`. Required for non-FUNC launchd nodes | `--label` | none |
+| `installation_inventory` | List of all installations on the host | Absent. See [Advanced setups](USER-GUIDE.md#advanced-setups) | `--installation-inventory FILE` | none |
+| `release_keyring` | Keyring for detached signatures | Absent. See [Signing keys](#signing-keys) | `--keyring PATH` | `-Keyring PATH` |
+| `require_signature` | Always demand a detached signature | `true` when a keyring is given | via `--keyring` | via `-Keyring` |
+| `mainnet_recovery` | Cross-check two public mainnet endpoints when the local node is not synced | `false` | `--mainnet-recovery` | `-MainnetRecovery` |
+| `reti_validator`, `reti_node` | Réti pool validator ID and node slot 1 to 8 | Absent. Give both or neither | `--reti-validator`, `--reti-node` | `-RetiValidator`, `-RetiNode` |
+| `delegation_grants` | Grant IDs recorded by enrollment | Written by `enroll` and `scheduler-preflight --onboard`. Do not edit | none | none |
+| `health_timeout` | Seconds to wait for a healthy node after an upgrade | 600, range 1 to 86400. Not generated: add it by hand | none | none |
+
+## State directory
+
+The state directory must be owned by the account that runs the job and have mode 0700. On Windows only SYSTEM, Administrators and the current user may have access. On first use it must be empty, apart from a preseeded `cache/` directory and the `lock`, `native.lock` or `updater-events.token` files.
+
+| Path | Meaning | Safe to delete? |
+|---|---|---|
+| `nodely-state-v1` | Format marker | No |
+| `lock` (Linux, Windows), `native.lock` (macOS) | One poll at a time | Not needed. Recreated |
+| `transaction.json` | Journal of an upgrade or rollback in progress | No. Run `apply` to finish recovery |
+| `work/` | Staging area. Removed at the end of a run | Not while `transaction.json` exists |
+| `previous/` | Executables kept for `rollback` after an archive or FUNC upgrade | Yes, but you lose the rollback |
+| `declined/SHA256` | Receipt of an operator rollback. The same booking is skipped | Only to allow that booking again |
+| `cache/SHA256` | Verified manifests and release files. Pruned after 30 days unused | Yes, when no poll runs |
+| `official-records-v1/` | Saved GitHub release records that prove a release is official | Yes. Needs network to rebuild |
+| `official-channel-v1/` | Receipts of direct downloads from the Algorand release channel | Yes. Needs network to rebuild |
+| `vendor-keys/` | Cached Algorand package signing keys (Unix) | Yes. Fetched again |
+| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target` | Yes. Rewritten next poll |
+| `last-reported-heartbeat` | Time of the last accepted heartbeat | Yes. Sends a heartbeat next poll |
+| `last-reported-intent` | Approval already reported as `Intent` | Yes. Reports it again |
+| `updater-events.token` | Left by older releases. Ignored | Yes |
+
+Files next to the profile:
+
+| File | Meaning |
+|---|---|
+| `delegate.mnemonic` | Delegate (B) recovery words, when the installer created the key. Nothing deletes it |
+| `node.json.delegation-DIGEST.json` | Saved grant request. Keep it: revoke and refund need it |
+| `revoke-KEY.json` | Revoke request written next to the grant request |
+| `updater.log`, `updater.log.1` | Windows scheduled log |
+
+## Scheduler jobs and logs
+
+Every job runs one poll every five minutes with a fixed per-host delay, so nodes do not all poll at the same second. Manual registration and refresh details are in [SCHEDULING.md](SCHEDULING.md).
+
+| | Linux systemd | macOS launchd | Windows FUNC | WSL |
+|---|---|---|---|---|
+| Job | `nodely-updater.timer` and `nodely-updater.service` | `org.nodely.updater` | task `Nodely Algorand Updater` | tasks `Nodely Algorand Updater - DISTRO` and `... - Keep running` |
+| Schedule | `*:0/5`, catches up missed runs | minutes 0, 5, ... 55 and at load | every 5 minutes | every 5 minutes, plus keep-running at startup |
+| Per-host delay | 0 to 290 s, fixed per host | 0 to 289 s (`--splay 290`) | 1 to 290 s, picked at registration | 1 to 5 min, picked at registration |
+| Timeout | max(2700 s, `health_timeout` + 2100 s) | none | max(2700 s, `health_timeout` + 2100 s) | same as Windows |
+| Runs as | root; the data directory owner for standalone archive nodes with the `goal` controller | root for FUNC; the node owner for Homebrew and standalone nodes | SYSTEM | the Windows owner of the distro, then `-LinuxUser` |
+| Log | `sudo journalctl -u nodely-updater.service -n 40` | `sudo tail -n 40 /var/log/nodely-updater.log` | `Get-Content "$env:ProgramData\Nodely Updater\updater.log" -Tail 40` | the `-LogFile` path inside the distro |
+| Status | `systemctl list-timers nodely-updater.timer` | `sudo launchctl print system/org.nodely.updater` | `Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater'` | `Get-ScheduledTaskInfo -TaskName 'Nodely Algorand Updater - DISTRO'`, and the same for `'... - Keep running'` |
+| Refresh | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` | `sudo /opt/nodely-updater/examples/launchd/register.sh --refresh '/Library/Application Support/Nodely Updater/prepared.plist'` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Refresh -RemoteSigned` | `register-wsl.ps1 ... -Refresh` |
+| Remove | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` | `register-wsl.ps1 -Uninstall -Distribution DISTRO` |
+
+- Removing the job leaves the scripts, profile, state and logs in place. NodeUp has no full uninstall command.
+- Removal refuses while a poll is running. On Linux the timer is disabled before that check: after `timer disabled; retry after the current apply finishes`, run `--uninstall` again when the poll ends, or keep the job with `sudo systemctl enable --now nodely-updater.timer`.
+- Linux and macOS save job files you edited. Windows saves the task definition under `scheduler-backups` (WSL: `%LOCALAPPDATA%\Nodely Updater\Scheduler Backups`).
+- macOS one-liner installs keep their prepared plist at the path in the Refresh row. Refreshing without it rebuilds the job from the template and can change the job account and `PATH`.
+- On Windows, pass `-RemoteSigned` on refresh when the installer created the task. The refresh must reproduce the same task action.
+- Log files written with `--log-file` or `-LogFile` rotate to `LOG.1` at 1 MiB. The macOS log does not rotate.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success or nothing to do: no approved release, already installed, release cached outside the booking window, booking declined after a rollback |
+| 1 | Refusal, failure or a bad option value. The log shows `Stopped: <reason>` |
+| 2 | Unknown command or wrong number of arguments (Unix scripts print usage) |
+| 130 | Interrupted with Ctrl-C (Unix) |
+| 143 | Terminated (Unix) |
+| other | An unexpected command failure (Unix). The log shows `Command failed at FILE:LINE` |
+
+Installers stop with exit code 1 and the line `Stopped: <reason>`.
+
+On unattended nodes, alert on:
+
+- several consecutive polls that exit with a nonzero code;
+- a `last-poll.json` `time` older than about 15 minutes (no poll ran);
+- `outcome` `running` with an old `time` while `transaction.json` exists (an interrupted upgrade).
+
+## Supported installations
+
+| OS | Installation | How NodeUp updates it | Controller | One-liner | Tested |
+|---|---|---|---|---|---|
+| Ubuntu, Debian | DEB package `algorand` | Verifies the signed DEB and the daemon inside it, simulates APT, installs with dpkg | systemd, NodeKit, `goal` | Yes, systemd only | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
+| Fedora, RHEL family | RPM package | Verifies the detached and embedded signatures and the daemon digest, runs an RPM test transaction, upgrades | systemd, NodeKit, `goal` | No | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
+| Linux | Standalone archive or Algorand `update.sh` layout | Replaces the existing executables from the approved archive | `goal`, systemd | Yes | Real host, VM, WSL: [linux-booking](../tests/results/linux-booking-2026-12-05.md), [native-installer](../tests/results/native-installer-2026-12-06.md) |
+| Linux | FUNC (`/usr/share/func/bin`) | Replaces executables, controls `algorand.service` | systemd | Yes, not yet tested | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
+| macOS | Standalone archive or `update.sh` layout | Replaces the existing executables | `goal`, launchd | Yes | Real Apple Silicon: [macos-arm64](../tests/results/macos-arm64-2026-12-06.md), [macos-26.7.3](../tests/results/macos-26.7.3-2026-12-08.md) |
+| macOS | FUNC (`/usr/local/share/func/bin`) | Replaces executables, controls `func.algorand` | launchd | Yes | Real Apple Silicon: [macos-installer](../tests/results/macos-installer-2026-12-09.md) |
+| macOS | Homebrew, Foundation tap | Pins source tarball, formula and tap commit, then `brew upgrade` | launchd, NodeKit, `goal` | Yes | Real Apple Silicon: [macos-installer](../tests/results/macos-installer-2026-12-09.md) |
+| Windows x64 | FUNC, `Algorand Node` service, GalaxyPay build | Replaces executables, controls the service | Windows service | Yes | Real Windows 11: [windows-installer](../tests/results/windows-installer-2026-12-09.md), [TESTING.md](TESTING.md) |
+| Windows WSL2 | DEB, RPM, archive or Linux FUNC layout in a distro | As on Linux | Task Scheduler wakes the distro | No | 2026-12-04/05, before v0.5.0: [TESTING.md](TESTING.md) |
+
+- NodeKit is used only to stop and start the node. NodeUp never runs `nodekit upgrade`, and upgrading `algod` does not upgrade NodeKit.
+- Windows FUNC builds that report `dev` are accepted only when the daemon's SHA-256 equals the one in the published stable archive or in NodeUp's own install record.
+- The only real-network run so far (testnet, 2026-12-09) installed NodeUp and a grant, with no node upgrade: [testnet](../tests/results/testnet-2026-12-09.md).
+- Every node upgrade in the test record ran on a private test ledger. Intel Macs were tested only under Rosetta. ARM64 Linux was tested only under emulation.
+
+Refused or unsupported:
+
+| Setup | What happens |
+|---|---|
+| Docker or other containers, or a data directory mounted into one | Refused: `unsupported install method: Docker/container` |
+| Arch or other pacman-owned `algod` | Refused: `unsupported package manager` |
+| FUNC with automatic updates on | Refused until you set FUNC updates to manual or notify |
+| Adopted FUNC or FUNC shared with Voi | Refused. Use the original manager or separate binaries |
+| Windows on ARM64 | Refused: no whitelist entry for `windows-arm64-func` |
+| 32-bit PowerShell | Refused: `Use native 64-bit PowerShell` |
+| Linux one-liner on a non-Debian distro or without systemd 247+ | Refused. Use the manual guide for RPM hosts |
+| Source builds, shared multi-service prefixes | Not supported |
+| Node of another network than the one-liner's gate | Refused before any change: `this installer targets another network` |
+
+### Required host tools
+
+| Platform | Tools |
+|---|---|
+| Linux, macOS | Bash 3.2+, `jq` 1.6+, `curl` 7.55+, `openssl`, `tar`, `gzip` |
+| Linux only | `flock` |
+| macOS only | `shlock`, `lsof` |
+| DEB, RPM, or any signature check | `gpgv` or `gpgv2`. DEB and RPM also need `gpg` |
+| Grant enrollment | The node's own AVM 13 `goal`, and `contract/delegation/escrow.teal` next to the scripts |
+| Windows | 64-bit Windows PowerShell 5.1+, `tar.exe`. `gpgv.exe` only when signatures are required |
+
+- Interactive setup offers to install missing `jq`, `curl`, `gpg` and `gpgv` through APT, DNF or an existing Homebrew. On Windows it offers GnuPG through WinGet.
+- If any other tool is missing, no offer is made and the run stops. Scheduled runs and dry runs never install packages.
+- NodeUp ships no binaries and needs no Python.
+
+## Release sources
+
+`release-sources.json` sits next to the scripts on your node. It lists every place a release file may come from. The gate cannot change it.
+
+| Platform key | Repository | Allowed file names |
+|---|---|---|
+| `linux-amd64-deb`, `linux-arm64-deb` | `algorand/go-algorand` | `algorand_stable_linux-ARCH_VERSION.deb` |
+| `linux-amd64-rpm`, `linux-arm64-rpm` | `algorand/go-algorand` | `algorand-VERSION-1.x86_64.rpm`, `algorand-VERSION-1.aarch64.rpm` |
+| `linux-ARCH-archive`, `linux-ARCH-func` | `algorand/go-algorand` | `node_stable_linux-ARCH_VERSION.tar.gz` |
+| `darwin-ARCH-archive`, `darwin-ARCH-func` | `algorand/go-algorand` | `node_stable_darwin-universal_VERSION.tar.gz` or `node_stable_darwin-ARCH_VERSION.tar.gz` |
+| `darwin-ARCH-brew` | `algorand/go-algorand` | `node_stable_darwin-universal_VERSION.tar.gz` |
+| `windows-amd64-func` | `GalaxyPay/go-algo-win` | `node.tar.gz` |
+
+| Origin | Rule |
+|---|---|
+| GitHub asset | `https://github.com/REPO/releases/download/vVERSION-stable/FILE`, signature at `FILE.sig` |
+| GitHub redirect | One hop to `release-assets.githubusercontent.com` under the repository's numeric ID |
+| GitHub release record | `api.github.com` record for tag `vVERSION-stable`: not draft, not prerelease, asset digest equal to the manifest |
+| Algorand release channel | `https://releases.algorand.com/channel/...` with an allowed file name. No redirects. Hash checked on download |
+| Package signing keys | `https://releases.algorand.com/key.pub` (DEB), `https://releases.algorand.com/rpm/rpm_algorand.pub` (RPM) |
+| Homebrew tap | `algorandfoundation/homebrew-node`, branch `main`, `Formula/algorand.rb` |
+| Mainnet recovery endpoints | `https://mainnet-api.4160.nodely.dev`, `https://algorand.drpc.org` (only with `mainnet_recovery`) |
+| Manifest mirrors | From your profile, not from this file. Trust comes from the on-chain manifest hash |
+
+| The gate can | The gate cannot |
+|---|---|
+| Approve one exact `algod` SHA-256 and one manifest hash | Add a repository, host, redirect target or file name |
+| Choose among whitelisted URLs inside the manifest | Point a node at a fork, even with the right hash |
+| Set the version and package version in the manifest | Approve a prerelease, a draft, a non-stable build or a downgrade |
+| Pause new installations | Change recovery endpoints, key URLs or the Homebrew tap |
+
+To change the whitelist, install a new NodeUp release. Each node trusts the upstream maintainers, GitHub's release records, and the administrator who protects the local file.
+
+## Verification steps
+
+Each poll runs these checks in order. The node keeps running until the stop step. Rows marked "before stop" run again right before the node is stopped.
+
+| # | Stage | Check | Repeated | On failure |
+|---|---|---|---|---|
+| 1 | Start | Script files root-owned when run as root, tools present, profile valid, no container, platform key in the whitelist | No | Exit 1 |
+| 2 | Lock | State directory private, one poll at a time | No | Exit 1 `another poll is running` |
+| 3 | Recovery | An unfinished journal is recovered and the run ends | No | Exit 1 if recovery fails |
+| 4 | Layout | `algod.pid`, executable, data lock, API port and service match the profile. No other unknown `algod`. Installation owner unchanged. No package auto-update or FUNC auto-update for algorand | Before stop, twice | Exit 1 |
+| 5 | Decision | Network and build, node synced, gate ID and creator, contract program hashes match the pins, gate open, local keys match on-chain registration, live grant from each owner, booking for this node | Before stop | Exit 1, or exit 0 `No currently authorized release` |
+| 6 | No-op | Approved daemon already installed, or this booking declined after a rollback | No | Exit 0 |
+| 7 | Manifest | Downloaded from your mirrors, SHA-256 equals the on-chain manifest hash, at most 1 MiB | No | Exit 1 |
+| 8 | Release rules | Entry for this platform, daemon hash equals the approved hash, channel `stable`, version strictly newer | No | Exit 1 `release mismatch or downgrade` |
+| 9 | Source | Every URL in the local whitelist. Official GitHub record or direct channel download confirms the hash | No | Exit 1 |
+| 10 | Download | Artifact at most 512 MiB, SHA-256 equals the manifest | No | Each listed URL is tried in turn. Exit 1 `all mirrors failed verification or download` only when all fail. A partial download is kept and resumed next poll |
+| 11 | Window | Next booked start more than 300 s away: keep the file in cache | Before stop | Exit 0 `Release cached; outside booking window` |
+| 12 | Prepare | Free space, signature as in [Signing keys](#signing-keys), package or archive contents. `check` ends here | No | Exit 1 |
+| 13 | Final | Staged build reports `X.Y.Z.stable`, installed hash still the old one, booking unchanged, window open on local clock and ledger time | — | Exit 1, or exit 0 `Outside authorized start window` |
+| 14 | Stop | Journal written, service stopped within 60 s | — | Old build restarted |
+| 15 | Install | Files swapped or package installed, installed hash equals the approved hash | — | Archive and FUNC: old executables restored and restarted. DEB, RPM, Homebrew: old build restarted only if the package manager left it intact. Otherwise exit 1 (for example `incomplete installation; inspect package and journal`), journal kept, node stopped |
+| 16 | Health | See the health table below | — | Journal kept, no automatic downgrade |
+
+```mermaid
+flowchart TD
+    A["Poll starts"] --> B{"Journal left over?"}
+    B -- yes --> R["Recover it, end run"]
+    B -- no --> C{"Layout and decision OK?"}
+    C -- no --> X["Exit 1, node untouched"]
+    C -- "no release or already installed" --> Z["Exit 0"]
+    C -- yes --> D["Download and hash-check release"]
+    D -- fails --> X
+    D --> E{"Booked start within 300 s?"}
+    E -- no --> Y["Keep in cache, exit 0"]
+    E -- yes --> P["Check signature and package contents"]
+    P -- fails --> X
+    P --> F["Recheck everything"]
+    F -- changed --> X
+    F -- "window closed" --> Z
+    F --> G["Stop, install, start"]
+    G --> H{"Healthy in time?"}
+    H -- yes --> S["Upgrade verified"]
+    H -- no --> J["Journal kept, exit 1"]
+```
+
+Version rules:
+
+| Rule | Unix | Windows |
+|---|---|---|
+| Manifest version | `X.Y.Z`, strictly higher than the running build | Same |
+| Channel | Manifest and running node `stable` | Running node `stable`, or `dev` with a verified hash |
+| GitHub tag | `vX.Y.Z-stable`, not draft, not prerelease | Same |
+| Staged daemon reports | `X.Y.Z.stable` | `X.Y.Z.stable` or `X.Y.Z.dev` |
+| DEB | Package version higher, installed with `--refuse-downgrade` | n/a |
+
+Health check after an upgrade:
+
+| Item | Value |
+|---|---|
+| Source | The local node only |
+| Probe | Every 2 s |
+| Pass | Expected build and network, node synced, one fresh round above the pre-upgrade round, then a higher one, installed hash unchanged |
+| Timeout | `health_timeout`, default 600 s |
+| On timeout | `Could not confirm post-upgrade sync ... Journal retained.`, with a link to https://g.nodely.io, when the node started but did not sync. `node health check failed; journal retained` when the expected build never answered |
+
+Other time limits:
+
+| Wait | Limit |
+|---|---|
+| Sleep until a booked start | Up to 300 s |
+| Re-read the chain while staged | Up to 60 s |
+| Service stop | 60 s |
+| Download | 3600 s total. Linux and macOS also: 12 s to connect, abort below 1024 B/s for 90 s |
+| GitHub release record | 30 s |
+
+For every scenario and its outcome, see [SCENARIOS.md](SCENARIOS.md).
+
+## Signing keys
+
+Every mode checks the release origin, the manifest hash and the file hash. Detached signatures depend on the installation type and the profile.
+
+| Installation | Detached signature | Keys used |
+|---|---|---|
+| DEB | Always required | Your keyring if `release_keyring` is set. Otherwise a cached Algorand key, fetched from `key.pub` when the signer is unknown |
+| RPM | Always required, plus the embedded RPM signature | Detached: as DEB with `rpm_algorand.pub`. Embedded: your keyring in a temporary RPM database, or a system-trusted or fetched Algorand key. If the system RPM database does not already trust the signer, `apply` imports that key (from your keyring or the fetched Algorand key) with `rpmkeys --import` before the stop |
+| Archive, Homebrew, Linux and macOS FUNC | Only when `release_keyring` or `require_signature` is set | Your keyring only. No fetched key |
+| Windows FUNC | Not available: GalaxyPay publishes no detached signature. Leave `release_keyring` and `require_signature` unset, or every upgrade stops with `Signature and trusted keyring required` | None. The approved hash and the GitHub release record are the checks |
+
+- Expired, revoked or bad signatures stop the poll: `expired or invalid signing key` (Linux and macOS detached signature), `RPM signature invalid` (embedded RPM signature), `Release signature invalid` (Windows).
+- `configure --keyring` sets both `release_keyring` and `require_signature`. A keyring pins the allowed signers. When the vendor rotates its key, verify the new fingerprint yourself and replace the keyring file.
+- Algorand primary key fingerprints seen in testing: `611DE94A396F01359C72AF56EDACD29DA10A4EA6` (developers' key) and `1393C1B569ED363091FDBB6622999ED991A8BA41` (RPM). Compare with your own trusted records.
+
+### NodeUp release key
+
+| Item | Value |
+|---|---|
+| User ID | `security@nodely.io` |
+| Fingerprint | `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63` |
+| Type, expiry | ed25519, expires 2028-01-12 |
+| Release files | `nodely-updater-X.Y.Z.tar.gz`, `SHA256SUMS`, `SHA256SUMS.asc` at `https://github.com/AlgoNode/nodely-updater/releases/download/vX.Y.Z/` |
+| Public key | Embedded in `install-linux.sh`, `install-macos.sh` and `install-windows.ps1`. The fingerprint is also shown on https://nup.run |
+
+The installers check the archive against `SHA256SUMS`. They check the signature only when `gpg` is installed and `SHA256SUMS.asc` exists. Otherwise they warn `verified the archive digest only`.
+
+To verify a release yourself:
+
+1. Download the release files and the installer of the same tag into one directory, then save the key from the installer as a keyring (Linux shown; on macOS use `shasum -a 256 -c` in step 4).
+
+   ```sh
+   base=https://github.com/AlgoNode/nodely-updater/releases/download/vX.Y.Z
+   for f in nodely-updater-X.Y.Z.tar.gz SHA256SUMS SHA256SUMS.asc; do curl -fsSLO "$base/$f"; done
+   curl -fsSLO https://raw.githubusercontent.com/AlgoNode/nodely-updater/vX.Y.Z/install-linux.sh
+   sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' install-linux.sh > updater-release.asc
+   gpg --show-keys --with-fingerprint updater-release.asc
+   gpg --dearmor -o updater-release.gpg updater-release.asc
+   ```
+
+2. Check that the fingerprint matches `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63` from a second source.
+3. Verify the checksum list.
+
+   ```sh
+   gpgv --keyring "$PWD/updater-release.gpg" SHA256SUMS.asc SHA256SUMS
+   ```
+
+4. Verify the archive.
+
+   ```sh
+   sha256sum -c SHA256SUMS
+   ```
+
+5. For a Git checkout, import the key once with `gpg --import updater-release.asc`. Then run `git verify-tag vX.Y.Z` and check that the signer fingerprint is `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63`.
+
+To replace NodeUp by hand, see [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup). Cutting and signing a release is in [Publish a NodeUp release](GOVERNANCE.md#publish-a-nodeup-release).
+
+## Telemetry events
+
+NodeUp reports upgrade progress only when the node's algod telemetry points at Nodely (`https://tel.4160.nodely.io`) with a valid GUID, on mainnet or testnet. No separate switch or token is needed. See [Telemetry](USER-GUIDE.md#telemetry) to turn it on.
+
+| Network | Endpoint |
+|---|---|
+| Mainnet | `https://tel.4160.nodely.io/v1/mainnet-v1.0/upgrader` |
+| Testnet | `https://tel.4160.nodely.io/v1/testnet-v1.0/upgrader` |
+| Any other | Never reports |
+
+| Phase | When |
+|---|---|
+| `Installed` | Once, after a new scheduler registration. Not on refresh or removal |
+| `Heartbeat` | On an `apply` when the last accepted heartbeat is 24 hours old or missing |
+| `Intent` | A new approved release is found, once per approval |
+| `Started` | The release file is downloaded and hash-checked, and the booked start is within 300 s. Signature and content checks follow. If the window closes before the stop, no further event is sent |
+| `Succeeded` | The health check passed |
+| `Failed` | An `apply` ended with an error. `code` is `layout`, `authorization`, `recovery`, `preparation`, `apply` or `restart` |
+
+| Field | Value |
+|---|---|
+| `uuid` | The node's telemetry GUID, the same one algod telemetry uses |
+| `phase` | One of the phases above |
+| `tag`, `git_hash` | NodeUp release tag and full commit hash |
+| `target` | Approved `algod` SHA-256, on upgrade events |
+| `code` | Failure stage, on `Failed` only |
+| `os`, `arch`, `subsystem` | `linux`, `macos` or `windows`; `amd64` or `arm64`; `native` or `wsl` |
+| `install_type` | `deb`, `rpm`, `archive`, `update-script`, `homebrew`, `func` or `nodekit` |
+| `algod_version`, `nodekit_version`, `func_version` | When they can be read locally |
+
+- Sending is best effort: 2 s timeout, only HTTP 202 counts, a failure never blocks an upgrade.
+- Missed days produce one heartbeat, not several. A failed heartbeat is retried on the next poll.
+- `preview`, `check` and `rollback` send nothing.
+- A copy without a release archive or Git history has no build identity and sends nothing. The log says `Updater telemetry pending`.
+- Upgrade events read `logging.config` on each send, so a change applies from the next poll. algod's own telemetry changes at its next restart.
+
+Never sent by NodeUp: the telemetry name, account addresses, participation keys, the API token, recovery words, file paths, host names, error text and URLs.

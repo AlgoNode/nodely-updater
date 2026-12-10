@@ -1,68 +1,262 @@
 # Install NodeUp on Ubuntu or Debian
 
-## One-line installer
+> **Use this guide if** your validator runs on Ubuntu, Debian or a distribution based on them, with systemd 247 or newer.
+> **Use another guide** for [macOS](macos.md), [Windows FUNC](windows-func.md) or [Linux inside WSL](wsl.md).
 
-The installer handles a host that already runs a synchronized validator with an active participation key. It shows every step, offers the automated setup or a custom one, and then installs the verified release, excludes algod from unattended upgrades, enables Nodely telemetry, creates the upgrade delegate with its words and QR for Pera Wallet, prints the owner's payment QR and waits for the grant, registers the five-minute systemd timer and removes its scratch files. It refuses before downloading when no running node is synced with an active key registered for its account, and on hosts that are neither Ubuntu nor Debian or lack systemd 247 or newer.
+## Quick install (one line)
 
-```sh
+### Before you run it
+
+- Your node is running, synchronized, and has an active participation key registered on chain.
+- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.6. No mainnet gate is deployed yet.
+- You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
+- You run the command in a terminal you can type into. The install shows secret words and QR codes and waits for your payment.
+
+### Run it
+
+1. Check the node without installing NodeUp (Linux):
+
+   ```bash
+   curl -fsSL https://nup.run/install.sh | sudo bash -s -- --plan
+   ```
+
+2. Install (Linux):
+
+   ```bash
+   curl -fsSL https://nup.run/install.sh | sudo bash
+   ```
+
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.6 is installed.`
+
+On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
+
+### Two forms of the one-liner
+
+| | nup.run (use this) | Direct from GitHub |
+|---|---|---|
+| Command | `curl -fsSL https://nup.run/install.sh \| sudo bash` | see below |
+| Gate | testnet gate 781261064 built in | you pass `--app-id`, `--creator` and `--mirror` |
+| Installer script | copied from the signed v0.5.6 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
+| NodeUp release installed | v0.5.6 | the latest GitHub release |
+| Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
+
+Direct form with the testnet gate values (Linux):
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
-  sudo bash -s -- --app-id "$APP_ID" --creator "$CREATOR" --mirror "$MANIFEST_BASE_URL"
+  sudo bash -s -- --app-id 781261064 \
+    --creator COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E \
+    --mirror https://nup.run/m
 ```
 
-The gate identity comes from the deployment operator. Remote upgrade monitoring follows the node’s Nodely telemetry setting. Useful options: `--telemetry off`, `--delegate falcon`, `--expiry 90d|1y|2y`, `--public-name NAME`, `--version X.Y.Z`, `--release-base URL` (mirror), `--plan` (checks the node and prints the plan without changing anything), and `--yes` (automated setup without prompting). A DEB installation keeps the profile in `/etc/nodely-updater`; a standalone node owned by an account runs the job as that account with the profile and state private to it.
+### Common options
 
-The delegate signs bookings later, so fund it with a few ALGO after importing it into Pera Wallet.
-The installer needs a NodeUp release that includes the `enroll` action. Releases before it, including v0.5.1, are refused with a message; point `--release-base` at a newer mirror until the next release is published. The owner wallet approves the first payment and every upgrade window.
-
-## Prepare the host
-
-Use this guide for a running, synchronized Algorand validator installed from a DEB package. The standard timer runs as root every five minutes. It requires systemd 247 or newer. For a Windows-hosted distro, follow the [WSL guide](wsl.md).
-
-Start in a trusted NodeUp Git checkout at the release you intend to install. Confirm that `algorand.service` owns the expected daemon. The example uses its default data directory. Replace it if the service uses a different one.
+Options go after `bash -s --`. Example (Linux):
 
 ```bash
-systemctl status algorand.service
-dpkg-query -W algorand
-sudo install -d -m 755 /opt/nodely-updater
-git archive HEAD updater.sh dry-upgrade.sh enable-nodely-telemery.sh install-scheduler.sh examples lib release-sources.json contract/delegation/escrow.teal |
-  sudo tar --no-same-owner --no-same-permissions -x -C /opt/nodely-updater
-sudo install -d -m 700 /etc/nodely-updater /var/lib/nodely-updater
+curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry 2y
 ```
 
-Exclude algod from unattended APT upgrades. Add the following entry to `/etc/apt/apt.conf.d/99-nodely-updater` and remove overlapping jobs that update the node. Leave security updates for other packages enabled.
+| Option | Effect |
+|---|---|
+| `--plan` | Checks the node and prints the plan. Does not install NodeUp. It can still install missing `jq` and `curl`. |
+| `--yes` | Skips the setup questions. You still need a terminal for the words, the QR codes and the payment. |
+| `--custom` | Asks three questions: telemetry, delegate key type, authority length. |
+| `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
+| `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
+| `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
+| `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
+| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both, for example `--version 0.5.7 --release-base https://github.com/AlgoNode/nodely-updater/releases/download/v0.5.7`. `--version` alone stops with `latest release is 0.5.6, not X.Y.Z`. |
 
-```text
-Unattended-Upgrade::Package-Blacklist { "^algorand$"; };
+The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
+
+All options: [installer options](../REFERENCE.md#installer-options).
+
+## What the installer does
+
+1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
+2. Installs `jq` and `curl` with APT if they are missing. It does not run `apt-get update`.
+3. Finds the running `algod` and checks that it is synced and has an active participation key registered on chain. It stops if not, or if it finds more than one such node.
+4. Detects the installation: DEB package, Linux FUNC, or standalone archive. The job runs as root, except for a standalone node started by `goal`, where it runs as the node owner.
+5. Checks that the gate exists on this node's network. `--plan` stops after this step.
+6. Downloads NodeUp from GitHub and checks its SHA-256 against `SHA256SUMS`. If `gpg` is installed it also checks the signature; without `gpg` it prints `verified the archive digest only` and continues.
+7. Replaces `/opt/nodely-updater` with the new scripts.
+8. Writes the profile `/etc/nodely-updater/node.json`. State goes to `/var/lib/nodely-updater`.
+9. DEB only: adds `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` to `/etc/apt/apt.conf.d/99-nodely-updater`, so unattended upgrades never touch algod.
+10. Turns on Nodely telemetry, unless you chose off. It takes effect at the next algod restart; the installer does not restart algod.
+11. Creates the delegate (B). It shows B's 25 words and a QR code for Pera, and saves the words to `/etc/nodely-updater/delegate.mnemonic`.
+12. Shows the payment from your owner wallet (A) to a one-time escrow (D) as a QR code. You send it in Pera with an empty note. The installer waits, then settles the grant.
+13. Installs and starts `nodely-updater.timer` (every five minutes).
+14. Prints a summary and removes its temporary files.
+
+```mermaid
+sequenceDiagram
+    participant You
+    participant I as Installer
+    participant P as Pera Wallet
+    participant C as Algorand
+    I->>You: 25 words and QR for delegate B
+    You->>P: Import B
+    I->>You: Payment QR from owner A to escrow D
+    You->>P: Send PAY from A, empty note
+    P->>C: PAY A to D
+    I->>C: Finds the payment and settles the grant
+    C-->>I: Grant live, rest of D goes to B
+    I->>I: Starts the five-minute timer
 ```
 
-## Generate and check the profile
+Keep these files:
 
-Set `APP_ID`, `CREATOR`, `GENESIS_HASH`, and `MANIFEST_BASE_URL` to the gate application ID, creator address, base64 network genesis hash, and HTTPS manifest mirror supplied by your deployment operator. For NodeKit, replace `--controller systemd` with `--nodekit /absolute/path/to/nodekit` using an administrator-owned binary. For a Réti node, also pass `--reti-validator ID --reti-node SLOT`.
+| File | Why |
+|---|---|
+| `/etc/nodely-updater/delegate.mnemonic` | B's 25 words. Anyone who can read them can sign as B. NodeUp never deletes this file. |
+| `/etc/nodely-updater/node.json.delegation-*.json` | The public grant request. You need it to [revoke or refund the grant](../USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
 
-```bash
-umask 077
-profile=$(mktemp)
-sudo /opt/nodely-updater/updater.sh configure \
-  --data-dir /var/lib/algorand --state-dir /var/lib/nodely-updater \
-  --controller systemd --app-id "$APP_ID" --creator "$CREATOR" \
-  --genesis-hash "$GENESIS_HASH" --mirror "$MANIFEST_BASE_URL" > "$profile" &&
-  sudo install -m 600 "$profile" /etc/nodely-updater/node.json
-rm -f "$profile"
-sudo /opt/nodely-updater/updater.sh preview /etc/nodely-updater/node.json
-```
+The summary ends with `Fund the delegate with a few ALGO` and `Approve the upgrade window in Pera`. Both lines are out of date in v0.5.6:
 
-Confirm the adapter is `deb` and that the displayed node and participation accounts are yours. If preview reports an error, resolve it before registering.
+- Settlement already sends 3.208 ALGO to B, enough for about twelve bookings.
+- Booking a release is a command-line flow, not a Pera screen. See [booking](../USER-GUIDE.md#when-a-new-release-is-approved-booking).
 
-## Register and verify
+Send the payment before the `Last settlement round` the installer prints, about 1,200 rounds after the request starts. If you miss it, wait until that round has passed and [refund the escrow](../USER-GUIDE.md#renew-revoke-or-refund-a-grant).
 
-Run registration in an interactive terminal. If a delegation is needed, follow the wallet prompts and keep the public request alongside the profile.
+## Manual installation
 
-```bash
-sudo /opt/nodely-updater/install-scheduler.sh /etc/nodely-updater/node.json
-systemctl list-timers --all nodely-updater.timer
-sudo journalctl -u nodely-updater.service -n 40
-```
+Use this for a DEB node when you want to run every step yourself. You need a trusted `jq` 1.6 or newer. Every directory on the root job's PATH must be writable only by administrators.
 
-Look for the next timer trigger and, after it fires, a poll result in the journal. Use the same installer with `--refresh` after changing the job or `--uninstall` to remove it.
+1. Check the node service and package (Linux):
 
-**Remote monitoring.** Without Nodely telemetry, you cannot monitor this node’s upgrade progress through Nodely. Mainnet and testnet nodes report with the updater’s built-in public token; other networks never report. Reporting also needs a valid algod telemetry GUID. Local progress remains available in the journal. [Telemetry setup](../../OPERATIONS.md#upgrader-events-at-the-telemetry-proxy)
+   ```bash
+   systemctl status algorand.service
+   dpkg-query -W algorand
+   ```
+
+2. Get the NodeUp release and check its signed tag. Import the NodeUp release key first ([signing keys](../REFERENCE.md#signing-keys)) (Linux):
+
+   ```bash
+   git clone https://github.com/AlgoNode/nodely-updater.git
+   cd nodely-updater
+   git checkout v0.5.6
+   git verify-tag v0.5.6
+   ```
+
+3. Copy the scripts and create the private directories (Linux):
+
+   ```bash
+   sudo install -d -m 755 /opt/nodely-updater
+   git archive HEAD updater.sh dry-upgrade.sh enable-nodely-telemery.sh install-scheduler.sh examples lib release-sources.json contract/delegation/escrow.teal |
+     sudo tar --no-same-owner --no-same-permissions -x -C /opt/nodely-updater
+   sudo install -d -m 700 /etc/nodely-updater /var/lib/nodely-updater
+   ```
+
+4. Keep unattended upgrades away from algod (Linux). Also remove any other job of yours that updates the node. Security updates for other packages stay on.
+
+   ```bash
+   echo 'Unattended-Upgrade::Package-Blacklist { "^algorand$"; };' | sudo tee -a /etc/apt/apt.conf.d/99-nodely-updater
+   ```
+   If you hold the package with `apt-mark hold algorand`, add this exclusion first and then remove the hold (`sudo apt-mark unhold algorand`). NodeUp refuses a held package.
+
+
+5. Set the gate values. These are the testnet values the one-liner uses (Linux):
+
+   ```bash
+   APP_ID=781261064
+   CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E
+   GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+   MANIFEST_BASE_URL=https://nup.run/m
+   ```
+
+6. Write the profile. `/var/lib/algorand` is the DEB default; use your node's data directory if it differs (Linux):
+
+   ```bash
+   umask 077
+   profile=$(mktemp)
+   sudo /opt/nodely-updater/updater.sh configure \
+     --data-dir /var/lib/algorand --state-dir /var/lib/nodely-updater \
+     --controller systemd --app-id "$APP_ID" --creator "$CREATOR" \
+     --genesis-hash "$GENESIS_HASH" --mirror "$MANIFEST_BASE_URL" > "$profile" &&
+     sudo install -m 600 "$profile" /etc/nodely-updater/node.json
+   rm -f "$profile"
+   ```
+
+   | Your node | Change to the command |
+   |---|---|
+   | Managed by NodeKit | Replace `--controller systemd` with `--nodekit /absolute/path/to/nodekit` (an administrator-owned binary) |
+   | Réti pool node | Add `--reti-validator ID --reti-node SLOT` |
+
+7. Check the profile (Linux). The adapter must be `deb`, and the node and participation accounts must be yours. Fix any error before you go on.
+
+   ```bash
+   sudo /opt/nodely-updater/updater.sh preview /etc/nodely-updater/node.json
+   ```
+
+8. Register the timer in an interactive terminal (Linux):
+
+   ```bash
+   sudo /opt/nodely-updater/install-scheduler.sh /etc/nodely-updater/node.json
+   ```
+
+   If the node has no grant yet, registration runs the grant setup:
+
+   | Prompt | Your answer |
+   |---|---|
+   | `Choose 1, 2 or 3` | `1` new Falcon-1024 delegate, `2` new Ed25519 delegate (Pera Algo25), `3` an existing address |
+   | `... enter the address shown in Pera to confirm the backup` | B's address, after you import the words into Pera |
+   | `Enter the last round of delegated authority` | A round number above the current round shown |
+   | `Type yes to continue` | `yes`, after you check the amount |
+   | Payment QR | Send the PAY from A in Pera, empty note |
+
+   A checkbox screen then sets Nodely telemetry. Use the arrow keys or Tab to move, Space to toggle, and Enter on **Apply choices**.
+
+More on manual registration: [SCHEDULING.md](../SCHEDULING.md).
+
+## Check that it runs
+
+1. See the timer and its next run (Linux):
+
+   ```bash
+   systemctl list-timers --all nodely-updater.timer
+   ```
+
+2. Read the last polls, after the first one has run (Linux):
+
+   ```bash
+   sudo journalctl -u nodely-updater.service -n 40
+   ```
+
+3. Read the result of the last poll (Linux):
+
+   ```bash
+   sudo jq . /var/lib/nodely-updater/last-poll.json
+   ```
+
+A healthy node looks like this:
+
+| Check | Healthy result |
+|---|---|
+| Timer | `nodely-updater.timer` has a time in the `NEXT` column |
+| Journal | `No currently authorized release`, `Approved daemon already installed`, or `Release cached; outside booking window` |
+| `last-poll.json` | `"outcome": "succeeded"` |
+
+Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid telemetry GUID. Without it you see progress only in the journal. See [telemetry](../USER-GUIDE.md#telemetry).
+
+## Change or remove the job
+
+| Task | Command (Linux) |
+|---|---|
+| Reinstall or update NodeUp | Run the one-liner again. It replaces `/opt/nodely-updater`. |
+| Refresh the timer after a script or profile change | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` |
+| Register the timer while an APT auto-install policy still covers algorand | Add `--force` to the registration command. Every poll still refuses to upgrade until you add the `Package-Blacklist` entry from step 4. |
+| Remove the timer and service | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` |
+
+If an upgrade is running, `--uninstall` disables the timer and stops with `timer disabled; retry after the current apply finishes`. Run it again after the upgrade ends.
+
+There is no full uninstall command. `--uninstall` removes only the timer and service. `/opt/nodely-updater`, `/etc/nodely-updater`, `/var/lib/nodely-updater` and the APT policy file stay.
+
+Removing the job does not end the grant: [revoke it](../USER-GUIDE.md#renew-revoke-or-refund-a-grant) separately.
+
+## Next steps
+
+- [Authorize upgrades (the grant)](../USER-GUIDE.md#authorize-upgrades-the-grant)
+- [When a new release is approved (booking)](../USER-GUIDE.md#when-a-new-release-is-approved-booking)
+- [Watch an upgrade](../USER-GUIDE.md#watch-an-upgrade)
+- [Installer options](../REFERENCE.md#installer-options)

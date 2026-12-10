@@ -1,6 +1,6 @@
 # Linux five-minute scheduling acceptance, 2026-12-05
 
-The test host was `testbox`, Ubuntu 24.04.5 LTS on x86-64. The user and system timers used the shipped five-minute calendar, fixed per-host delay of up to 290 seconds, one-second accuracy and persistence. All upgrade authorizations, keys and node restarts belonged to disposable private networks. The sleep and reboot affected guests on the host. Cleanup removed the test container, guest disks and temporary testbox directory. [Reproduction](../../TESTING.md#reproduce-the-extended-linux-tests) · [Selected test output](linux-full-2026-12-05.txt)
+The test host was `testbox`, Ubuntu 24.04.5 LTS on x86-64. The user and system timers used the shipped five-minute calendar, fixed per-host delay of up to 290 seconds, one-second accuracy and persistence. All upgrade authorizations, keys and node restarts belonged to disposable private networks. The sleep and reboot affected guests on the host. Cleanup removed the test container, guest disks and temporary testbox directory. [Reproduction](../../docs/TESTING.md#reproduce-the-extended-linux-tests) · [Selected test output](linux-full-2026-12-05.txt)
 
 ## Installation results
 
@@ -53,7 +53,7 @@ The historical 5.0.5 ARM64 DEB signature used a retired signing subkey that the 
 
 ## Decision matrix coverage
 
-Row numbers below count data rows in the canonical matrix from the top. Each entry identifies the test level that supports the result. A timer batch runs the production CLI for each vector within one activation. Private-ledger cases submit signed transactions on a real private chain. Install cases replace official release binaries and check process identity and local health. [Canonical decision matrix](../../SCENARIOS.md)
+Row numbers below count data rows in the canonical matrix from the top. Each entry identifies the test level that supports the result. A timer batch runs the production CLI for each vector within one activation. Private-ledger cases submit signed transactions on a real private chain. Install cases replace official release binaries and check process identity and local health. [Canonical decision matrix](../../docs/SCENARIOS.md#decision-table)
 
 | Matrix rows | Decision being exercised | Evidence in this run |
 |---|---|---|

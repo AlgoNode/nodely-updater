@@ -1,10 +1,59 @@
 # Node upgrade decision matrix
 
-A validator can authorize an exact release from another machine. The node acts on that authorization when its updater next runs. To determine what happens, pick the column for the node’s **initial sync state and configured mode**, then follow the applicable rows. A healthy node uses its local ledger in either mode, so those two combinations share a column.
+This page lists what one poll does in every situation the updater knows about. It is a reference for reviewers, contributors and curious validators. For day-to-day use, read the [user guide](USER-GUIDE.md).
 
-**Sync impaired** means the local API still answers but reports unsupported consensus, round zero, active catchup or a catchpoint, at least 120 seconds since the last round, or a block header more than 120 seconds old. **RPCs** means the two mainnet sources in the installed whitelist, Nodely and dRPC. **Decision round** means the local round for a healthy node or the fresh common round verified by both RPCs for recovery. Local participation-key inventory is required in both cases.
+## How to read this
 
-**How to read the outcomes.** *Continue* means the next check still applies. *Skip account* means that validator contributes no authorization; another eligible validator on the same host can still authorize. *No change* means a successful poll with no install. *Refuse* ends this poll with an error. A dash means a new upgrade already stopped at the sync check. An existing journal or explicit rollback takes its own path before new authorization is evaluated.
+- A validator authorizes an exact release from another machine. The node acts on it at its next poll.
+- Pick the column for the node's **sync state at the start of the poll** and its **configured mode**. A healthy node uses its local ledger in either mode, so those two cases share one column.
+- Follow every row that applies. The rows are grouped by topic and are only roughly in the order the poll checks them.
+- An existing journal or an explicit rollback takes its own path (the "Journal recovery" and "Operator rollback" rows) before any new authorization is looked at.
+
+| Term | Meaning |
+|---|---|
+| Sync impaired | The local API answers, but reports an unsupported consensus round, round zero, an active catchup or catchpoint, at least 120 seconds since the last round, or a latest block header more than 120 seconds old. |
+| Standard mode | The default. A sync-impaired node refuses every new upgrade. |
+| Mainnet recovery mode | Opt-in for mainnet nodes (`"mainnet_recovery": true` in the [profile](REFERENCE.md#profile-nodejson)). When the node is sync impaired, the ledger decision is read from the two RPCs instead of the local ledger. |
+| RPCs | The two mainnet sources in the installed whitelist ([release-sources.json](../release-sources.json)): Nodely and dRPC. |
+| Decision round | The local round for a healthy node. In recovery, the fresh common round that both RPCs verify. |
+| Local participation-key inventory | The list of participation keys on this node. It is read from the local node in every column. |
+| Continue | The next check still applies. |
+| Skip account | This validator account contributes no authorization. Another eligible validator on the same host can still authorize. |
+| No change | The poll succeeds and installs nothing. |
+| Refuse | The poll ends with an error. |
+| Refuse before stop | The poll ends with an error before the running node is stopped. |
+| — (dash) | Not reached: in standard mode a new upgrade already stopped at the sync check. |
+| Same | Same outcome as the nearest column to the left that is not a dash (in practice the Healthy column). |
+
+## Order of the checks
+
+```mermaid
+flowchart TD
+    poll["Poll (every five minutes)"] --> host["Host and configuration"]
+    host --> journal{"Journal or rollback in progress?"}
+    journal -- yes --> recover["Journal recovery or rollback"]
+    recover --> health
+    journal -- no --> identity["Local identity and endpoint"]
+    identity --> ledger["Ledger selection (local or RPCs)"]
+    ledger --> part["Participation keys per account"]
+    part --> gov["Governance: approval and pause"]
+    gov --> grant["Grant and booking"]
+    grant --> release["Release: platform, version, digest"]
+    release --> delivery["Delivery from permitted sources"]
+    delivery --> signing["Signature check"]
+    signing --> window["Start window (more than 5 minutes away: keep the verified download and wait)"]
+    window --> preflight["Install preflight"]
+    preflight --> final["Final check of the authorization"]
+    final --> apply["Apply: stop, install, start"]
+    apply --> health["Local health"]
+    health --> done(["Upgrade verified, journal cleared"])
+```
+
+- In general, a failed host, identity, ledger or release check refuses the poll.
+- A failed participation, grant or booking check skips that account. With no account left, the result is *No change*.
+- Every check up to the final check runs while the old node keeps running.
+
+## Decision table
 
 | Decision point | Observed state | Healthy · either mode | Sync impaired · standard | Sync impaired · mainnet recovery |
 |---|---|---|---|---|
@@ -25,44 +74,44 @@ A validator can authorize an exact release from another machine. The node acts o
 | Snapshot | Decision reads cross a round boundary, or the two RPC rounds differ | Retry local snapshot; refuse if exhausted | — | Retry paired snapshot; refuse if exhausted |
 | RPCs | Same round, different block hash, registration, or active authorization (account, digest, binding or expiry) | Use local ledger | — | Refuse |
 | Contract | Wrong application ID, creator or pinned program, or invalid required state | Refuse | — | Refuse |
-| Participation | No local key for this account, even though its on-chain gate is open | Skip account | — | Skip account |
-| Participation | Account online; both registered public keys match one in-range local record | Count its gate | — | Count its gate |
-| Participation | Account suspended and offline; ledger retains the matching, in-range vote and selection keys | Count its gate | — | Count its gate |
+| Participation | No local key for this account, even though it has a current on-chain booking | Skip account | — | Skip account |
+| Participation | Account online; both registered public keys match one in-range local record | Count its booking | — | Count its booking |
+| Participation | Account suspended and offline; ledger retains the matching, in-range vote and selection keys | Count its booking | — | Count its booking |
 | Participation | Registration cleared after going offline, or locally generated key never registered | Skip account | — | Skip account |
 | Participation | Old key left behind after rotation; only vote or selection key matches, or the two matches belong to different local records | Skip account | — | Skip account |
 | Participation | Duplicate or overlapping local keys, including an old key; one record matches the complete current pair and is in range | Count account once | — | Count account once |
 | Participation | Decision round is before the first or after the last local voting, on-chain voting, or reported effective round | Skip account | — | Skip account at common round |
 | Participation | Key was valid at the stalled node’s last round but expired before the common round | Evaluate at current local round | — | **Skip account** |
-| Participation | Decision round equals the first or last valid round of a key; all other applicable intervals cover that round | Count its gate | — | Count its gate |
-| Participation | Local effective bounds absent; registered pair matches and both voting intervals cover the decision round | Count its gate | — | Count its gate |
-| Participation | Same registered key copied to two hosts, valid on both | Both can count its gate | — | Both can count its gate |
-| Governance | A release has fewer than half plus one of the current admin seats voting for that approval | No new approval | — | No new approval |
+| Participation | Decision round equals the first or last valid round of a key; all other applicable intervals cover that round | Count its booking | — | Count its booking |
+| Participation | Local effective bounds absent; registered pair matches and both voting intervals cover the decision round | Count its booking | — | Count its booking |
+| Participation | Same registered key copied to two hosts, valid on both | Both can count its booking | — | Both can count its booking |
+| Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval | No new approval | — | No new approval |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | No new install |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
-| Governance | Signed gate arrives after its release approval or resume transaction changed | Reject gate transaction | — | Reject gate transaction |
+| Governance | Signed booking arrives after its release approval or resume transaction changed | Reject booking transaction | — | Reject booking transaction |
 | Governance | Recovery sources disagree on the pause generation | Use local ledger | — | Refuse |
-| Validator gate | A native F1 delegate signs a booking under live grants for all matched parents | Count its gate | — | Count its gate |
-| Validator gate | Missing, expired or revoked grant, missing booking, or canceled booking | Skip account | — | Skip account |
-| Validator gate | Exact approval selected; gate unexpired or decision round equals its expiry | Count authorization | — | Count authorization |
-| Validator gate | Decision round exceeds gate expiry, even though key is still valid | Skip account | — | Skip account |
-| Gate submission | Validator’s transaction is unconfirmed or rejected (for example, expiry at submission is not 1–60,000 rounds ahead, or target is unapproved) | Use existing confirmed gate, if any | — | Use existing confirmed gate, if any |
-| Release authority | Release has no current approval, was withdrawn, or was reapproved and the gate still names the previous approval | Skip account | — | Skip account |
-| Release authority | Same daemon digest reapproved; validator opens a fresh gate bound to that approval transaction and manifest | Count new authorization | — | Count new authorization |
-| Gate data | Eligible account has malformed gate values or an ambiguous account response | Refuse | — | Refuse |
-| Shared node | Zero eligible accounts with a current gate, including a node whose validators never subscribed | **No change** | — | **No change** |
+| Validator booking | A native F1 delegate signs a booking under live grants for all matched parents | Count its booking | — | Count its booking |
+| Validator booking | Missing, expired or revoked grant, missing booking, or canceled booking | Skip account | — | Skip account |
+| Validator booking | Exact approval selected; booking unexpired or decision round equals its expiry | Count authorization | — | Count authorization |
+| Validator booking | Decision round exceeds booking expiry, even though key is still valid | Skip account | — | Skip account |
+| Booking submission | Validator’s transaction is unconfirmed or rejected (for example, expiry at submission is not 1–60,000 rounds ahead, or target is unapproved) | Use existing confirmed booking, if any | — | Use existing confirmed booking, if any |
+| Release authority | Release has no current approval, was withdrawn, or was reapproved and the booking still names the previous approval | Skip account | — | Skip account |
+| Release authority | Same daemon digest reapproved; delegate makes a fresh booking bound to that approval transaction and manifest | Count new authorization | — | Count new authorization |
+| Booking data | Eligible account has malformed booking values or an ambiguous account response | Refuse | — | Refuse |
+| Shared node | Zero eligible accounts with a current booking, including a node whose validators never subscribed | **No change** | — | **No change** |
 | Shared node | Only some of the participating accounts grant authority over the complete membership | Keep node running | — | Keep node running |
 | Shared node | All participating parents grant the same delegate authority over this membership and its booking selects an approved release | Evaluate booking | — | Evaluate agreed booking |
-| Command | `configure` passes layout and decision checks, with an open or closed gate | Emit configuration | — | Emit configuration |
+| Command | `configure` passes layout and decision checks, with or without a current booking | Emit configuration | — | Emit configuration |
 | Installed digest | `check` or `apply` finds the authorized daemon digest already installed | No change | — | No change |
-| Booking | Native node below the governed small threshold, delegate holds a live grant from each matched parent | Stage for its counted UTC window | — | Same after RPC agreement |
-| Booking | Native node at or above the governed threshold, signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
+| Booking | Native or Réti node below the governed small threshold; the delegate holds a live grant from each matched parent (native) or from the current Réti validator owner (Réti) | Stage for its booked UTC window | — | Same after RPC agreement |
+| Booking | Native or Réti node at or above the governed threshold; the delegate holds a live grant from each matched parent (native) or from the current Réti validator owner (Réti); signed membership covers all local participants and live weight fits | Stage for its booked window | — | Same after RPC agreement |
 | Booking | Missing delegation at consent, requested UTC hour full, more than 24h ahead, or node above 10% | Contract rejects the new request | — | Same contract rule |
 | Booking | Live stake exceeds allowance or large-node membership differs | Skip grant | — | Skip grant |
 | Réti | Current registry owner granted authority to the signer, and node assignment and local pools match | Evaluate booking | — | Evaluate agreed booking |
 | Réti | Manager without an owner grant, transferred ownership, changed pool assignment, or mismatched local pools | No usable grant | — | No usable grant |
 | Start window | Future start more than five minutes away | Cache verified release and wait for next poll | — | Same |
 | Start window | Either ledger time or host time is outside the individual start window at final check | Keep daemon running | — | Same |
-| Start window | Booked start missed | Owner must rebook | — | Same |
+| Start window | Booked start missed | Delegate (B) must book again | — | Same |
 | Release | Newer stable target, correct platform/architecture/adapter, manifest and daemon digest match | Stage release | — | Stage release |
 | Release | Missing platform, wrong digest or channel, downgrade, or same version with different bytes | Refuse before stop | — | Refuse before stop |
 | Native Windows FUNC | GalaxyPay stable release reports `dev`; installed build provenance and exact candidate digest/build verify | Continue | — | Continue |
@@ -78,11 +127,11 @@ A validator can authorize an exact release from another machine. The node acts o
 | Final check | Effective booking set changes during staging, including a co-hosted signer dropping out | Refuse this attempt and reevaluate at the next poll | — | Same |
 | Apply | Verified new release; final checks pass, install succeeds and local health passes | **Upgrade verified** | — | **Upgrade verified** |
 | Journal recovery | `check` encounters an existing journal | Refuse; use `apply` | Refuse; use `apply` | Refuse; use `apply` |
-| Journal recovery | `apply` finds stopping phase with original digest, or a recoverable partial archive/FUNC swap with daemon stopped | Recover original; verify locally | Same | Same |
+| Journal recovery | `apply` finds stopping phase with original digest, or a recoverable partial archive/FUNC swap with daemon stopped, or a host reboot during the swap (the restarted old or target daemon is stopped first) | Recover original; verify locally | Same | Same |
 | Journal recovery | Interrupted package install; previous installation is verified intact, or exact target package and binary are installed | Start verified version; verify locally | Same | Same |
-| Journal recovery | Gate expires or publisher withdraws approval after shutdown has begun | Finish or recover recorded operation | Same | Same |
+| Journal recovery | Booking expires or the admin majority withdraws the approval after shutdown has begun | Finish or recover recorded operation | Same | Same |
 | Journal recovery | Starting phase with expected target digest, including after process interruption or reboot | Start if needed; verify locally | Same | Same |
-| Journal recovery | Journal/config mismatch, unexpected installed hash, inconsistent package database, or daemon restarted during partial swap | Refuse; retain journal | Same | Same |
+| Journal recovery | Journal/config mismatch, unexpected installed hash, inconsistent package database, or daemon running again during a partial swap without a host reboot | Refuse; retain journal | Same | Same |
 | Final health | Expected digest, running build and genesis; two fresh, advancing local rounds above the pre-stop local round | Clear journal | Clear journal on recovery | Clear journal |
 | Final health | Start fails, digest/build/genesis differs, or local ledger cannot demonstrate fresh progress within health window | Retain journal | Retain journal on recovery | Retain journal even if RPCs are healthy |
 | Operator rollback | Explicit archive/FUNC rollback with matching config, verified backups and compatible previous build | Restore previous; verify locally | Same | Same |
@@ -90,14 +139,15 @@ A validator can authorize an exact release from another machine. The node acts o
 | Operator rollback | Restoration interrupted with a rollback journal | Resume rollback on `apply` or `rollback` | Same | Same |
 | Operator rollback | Previous binaries restored but incompatible with the current ledger or participation database | Health fails; retain journal | Same | Same |
 
-For example, a node stalled at round 100 with key expiry 105, gate expiry 150, and both RPCs at round 110 gets **No change** in recovery mode if that is its only validator. The gate is still open, but that account’s key has expired. If another validator on the host has a matching registered key through round 120 and a current gate for the release, the same poll can proceed. In standard mode the sync check refuses either poll.
+For example, a node stalled at round 100 with key expiry 105, booking expiry 150, and both RPCs at round 110 gets **No change** in recovery mode if that is its only validator. The booking is still valid, but that account’s key has expired. If another validator on the host has a matching registered key through round 120 and a current booking for the release, the same poll can proceed. In standard mode the sync check refuses either poll.
 
 An ordinary new installation requires every applicable check through final health. Public recovery changes where the ledger decision is read. It still requires a working local API, local participation inventory and local post-install progress. A journal resumes the recorded transaction, and operator rollback uses the recorded backup. Neither starts a new remotely authorized upgrade.
 
-Maintain this table with changes to the decision rules. The shared vectors exercise authorization; the platform suites cover source verification, installation and recovery. Host acceptance results are recorded separately. [Shared gate cases](tests/fixtures/gates.json) · [Bash decisions](lib/ledger.sh) · [Windows decisions and recovery](lib/windows.ps1) · [Package and archive recovery](lib/recovery.sh) · [Acceptance results](TESTING.md)
+- Maintain this table with changes to the decision rules.
+- The shared vectors exercise authorization: [Shared authorization cases](../tests/fixtures/gates.json).
+- The platform suites cover source verification, installation and recovery: [Bash decisions](../lib/ledger.sh) · [Windows decisions and recovery](../lib/windows.ps1) · [Package and archive recovery](../lib/recovery.sh).
+- Host acceptance results are recorded separately: [Acceptance results](TESTING.md).
 
-## Aggregate stake in a small-validator batch
+## How many nodes can start at once
 
-Consider 100 distinct native validators, each with 0.5% of online stake, granting the same delegate authority for the same release. Each booking weighs 5,000 millionths, below the 10,000-millionth threshold. The v0.5.0 small-node path assigns a deterministic opening delay of 0–299 seconds and no closing timestamp. Once the last delay has elapsed, all 100 bookings can be open at once until their expiry rounds. If their polls coincide then, 50% of online stake can start an upgrade together. The example uses 100 disjoint account sets and one booking per scope. The 10% hourly calendar reserves zero capacity for these bookings.
-
-On the new gate, the same 100 validators initially fill six ordinary hours with 15 bookings each and a seventh with 10. A full ordinary hour covers 7.5% of stake in this example. Five additional priority bookings in that hour bring the total to 20 starts and 10% of stake. The separate large-validator calendar can independently reserve 10% of stake in the same hour. At the default small threshold, 20 validators each just under 1% can collectively account for almost 20% of stake. These limits apply to starts. The length of an outage can extend beyond its start window.
+The booking calendars limit how many validators and how much stake can start an upgrade in the same hour. The limits and their reasoning are in [Upgrade calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
