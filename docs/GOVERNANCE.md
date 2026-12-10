@@ -758,7 +758,7 @@ A wrong proposal:
 - It cannot be changed or deleted. Do not approve it. It makes nothing installable on its own.
 - It still takes its manifest digest: that manifest cannot be proposed again. Publish a manifest with different bytes (for example another `--extend` order or URL list), and propose that one.
 
-Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). The autoattest service runs it and proposes each new upstream release as the automated attester ([Automated proposals](#automated-proposals)); it is not deployed. Planned, not built yet: a manifest mirror, and a nup.run governance page that groups voting sessions by version.
+Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). The autoattest service runs it and proposes each new upstream release as the automated attester ([Automated proposals](#automated-proposals)); it is not deployed. The manifest mirror `https://nup.run/m` is served from a storage bucket; it is empty until the first proposal. Planned, not built yet: a nup.run governance page that groups voting sessions by version.
 
 `release-version.sh` prints `manifest`, `digests` and `deposit`, and writes them to `<manifest-sha256>.proposal.json`. Use them to cross-check, not instead of steps 1-2: steps 1-2 set the variables step 3 needs. Run them with `MANIFEST_FILE` set to the manifest `release-version.sh` wrote (`<output>/<manifest-sha256>.json`). `MANIFEST_B64`, the base64 string inside `DIGESTS` and `DEPOSIT` must equal the `b64:` value of its `manifest` line, the `b64:` value of its `digests` line and its `deposit` line.
 
@@ -817,7 +817,7 @@ The [autoattest service](../autoattest/README.md) does steps 1-3 for each new up
 
 - It never votes, never attests and calls no other method. Admins still approve each digest ([Approve a release](#approve-a-release)).
 - It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
-- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077) and a manifest mirror (B080).
+- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077). The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
 
 ## Check a release before you vote
 

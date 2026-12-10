@@ -91,4 +91,17 @@ Second pass: `already-done` for both sets, no build, no transaction. `health`: h
 | The same script inside the image (read-only root, curl 8.14.1) | Stored, then `is already stored` |
 | The token on another bucket, on the bucket list, on the account's token list and Pages project | HTTP 403 each |
 
-The test objects were deleted afterwards. The bucket is not served on any public address yet.
+The test objects were deleted afterwards.
+
+## Mirror address
+
+Since 2026-12-10 `https://nup.run/m/<sha256>.json` is served from that bucket (objects are stored under the key prefix `m/`).
+
+| Check from outside | Result |
+|---|---|
+| A test manifest uploaded with `publish-s3.sh`, read on `https://nup.run/m/` and `https://www.nup.run/m/` | HTTP 200, same bytes, `Content-Type: application/json`, `Access-Control-Allow-Origin: *` |
+| An unknown digest; `/m/`; `/m` | HTTP 404 |
+| `/install.sh`, `/install.ps1`, `/SHA256SUMS` before and after the change | Same bytes |
+| The test manifest after deletion | HTTP 404 |
+
+The bucket holds no manifest yet.

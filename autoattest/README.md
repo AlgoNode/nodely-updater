@@ -5,7 +5,7 @@ The service that proposes each new upstream release on the gate, so the version 
 - It reads the latest stable release on GitHub, builds the manifest with [release-version.sh](../release-version.sh), publishes it, and checks the mirror serves the exact bytes.
 - Then it calls `proposeRelease` as an automated attester: the version and the `algod` digests go on-chain. Admins still vote on each digest.
 - It never votes, never attests and calls no other gate method.
-- Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077) and a manifest mirror (B080).
+- Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077). The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and [`publish-s3.sh`](publish-s3.sh) uploads to it.
 
 ## One pass
 
