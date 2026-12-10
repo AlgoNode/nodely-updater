@@ -11,7 +11,7 @@
 - Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.6. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - Homebrew is installed if your Mac lacks `jq`, `curl` or an OpenSSL with SHA-512/256. The installer adds them with Homebrew.
-- Intel Mac only: the installer finds `openssl@3` only under the Apple Silicon Homebrew path. Install `openssl@3` first and make sure an OpenSSL with SHA-512/256 is the first `openssl` on root's PATH.
+- Intel Mac with the v0.5.6 installer only: it finds `openssl@3` only under the Apple Silicon Homebrew path. Install `openssl@3` first and make sure an OpenSSL with SHA-512/256 is the first `openssl` on root's PATH. Installers after v0.5.6 also look under `/usr/local/opt/openssl@3`.
 - FUNC only: FUNC node updates are set to manual or notify.
 - You run the command in Terminal. The install shows secret words and QR codes and waits for your payment.
 
@@ -193,7 +193,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/examples/launchd/register.sh
    ```
 
-   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), start its `EnvironmentVariables.PATH` with `/opt/homebrew/opt/openssl@3/bin` and add `jq`'s folder, then pass its absolute path to `register.sh`. Or use the one-liner, which does this for you.
+   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), start its `EnvironmentVariables.PATH` with `/opt/homebrew/opt/openssl@3/bin` (`/usr/local/opt/openssl@3/bin` on an Intel Mac) and add `jq`'s folder, then pass its absolute path to `register.sh`. Or use the one-liner, which does this for you.
 
 ### Homebrew or NodeKit node
 

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Exercise the macOS one-line installer. Argument handling and the platform
 # refusal run everywhere; the adapter and telemetry scenarios need macOS.
+# Stub functions below are called by installer functions pulled in with eval.
+# shellcheck disable=SC2329
 set -euo pipefail
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
 installer=$root/install-macos.sh
@@ -43,6 +45,154 @@ grep -qF "A copy is in $scratch/delegate.mnemonic" <<< "$out" ||
     { echo 'FAIL closing lines do not say to remove the stored delegate words'; exit 1; }
 rm -f "$scratch/delegate.mnemonic"
 echo 'PASS installer closing lines'
+
+# Pull named installer functions into the current shell; the tests below stub what they call.
+installer_functions() { # names...
+    local name
+    for name in "$@"; do awk -v n="$name" 'index($0, n "() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$installer"; done
+}
+
+# The plan states what this run will do: the digest check always, the signature only with gpg, and telemetry as chosen.
+plan_text() ( # $1 telemetry, $2 setup
+    eval "$(installer_functions show_plan)"
+    # shellcheck disable=SC2034 # read by show_plan
+    telemetry=$1 setup=$2
+    show_plan 2>&1
+)
+out=$(plan_text on auto)
+grep -qF 'check its SHA-256 digest, and the maintainer signature when gpg is installed' <<< "$out" ||
+    { echo 'FAIL plan promises a signature check that needs gpg'; printf '%s\n' "$out" >&2; exit 1; }
+grep -qF ' 5  Enable Nodely telemetry for remote upgrade monitoring' <<< "$out" ||
+    { echo 'FAIL plan with telemetry on'; printf '%s\n' "$out" >&2; exit 1; }
+grep -qF ' 5  Leave Nodely telemetry off' <<< "$(plan_text off auto)" ||
+    { echo 'FAIL plan with telemetry off still says it enables telemetry'; exit 1; }
+grep -qF 'unless you answer no in the custom setup' <<< "$(plan_text on custom)" ||
+    { echo 'FAIL plan for the custom setup'; exit 1; }
+grep -qF 'a few ALGO, shown first' <<< "$out" || { echo 'FAIL plan hides that the grant costs ALGO'; exit 1; }
+echo 'PASS installer plan text follows the chosen setup'
+
+# Homebrew keeps openssl@3 under /opt/homebrew on Apple silicon and /usr/local on Intel: either is found, and an
+# openssl without sha512-256 is skipped.
+real_openssl=$(command -v openssl || :)
+if [[ -n $real_openssl ]] && printf '' | "$real_openssl" dgst -sha512-256 >/dev/null 2>&1; then
+    mkdir -p "$scratch/arm/bin" "$scratch/intel/bin" "$scratch/weak/bin"
+    ln -s "$real_openssl" "$scratch/intel/bin/openssl"
+    printf '#!/bin/sh\nexit 1\n' > "$scratch/weak/bin/openssl"; chmod +x "$scratch/weak/bin/openssl"
+    found=$(
+        eval "$(installer_functions homebrew_openssl)"
+        # shellcheck disable=SC2034 # read by homebrew_openssl
+        openssl_candidates=("$scratch/arm/bin/openssl" "$scratch/weak/bin/openssl" "$scratch/intel/bin/openssl")
+        homebrew_openssl
+    ) || { echo 'FAIL openssl@3 under the Intel Homebrew prefix was not found'; exit 1; }
+    [[ $found == "$scratch/intel/bin/openssl" ]] || { echo "FAIL wrong openssl chosen: $found"; exit 1; }
+    if (
+        eval "$(installer_functions homebrew_openssl)"
+        # shellcheck disable=SC2034 # read by homebrew_openssl
+        openssl_candidates=("$scratch/arm/bin/openssl" "$scratch/weak/bin/openssl")
+        homebrew_openssl
+    ) >/dev/null; then echo 'FAIL an openssl without sha512-256 was accepted'; exit 1; fi
+    grep -qF '/usr/local/opt/openssl@3/bin/openssl' "$installer" || { echo 'FAIL Intel openssl@3 path missing'; exit 1; }
+    echo 'PASS installer finds openssl@3 on Apple silicon and Intel Homebrew'
+else
+    echo 'SKIP openssl candidate check needs an openssl with sha512-256'
+fi
+
+# With both jq and curl missing, setup installs both before checking again.
+tools_farm=$scratch/tools; mkdir "$tools_farm"
+for tool in tar shasum; do
+    command -v "$tool" >/dev/null 2>&1 || continue
+    ln -s "$(command -v "$tool")" "$tools_farm/$tool"
+done
+if [[ -e $tools_farm/tar && -e $tools_farm/shasum ]] && command -v jq >/dev/null && command -v curl >/dev/null; then
+    real_jq=$(command -v jq) real_curl=$(command -v curl) real_ln=$(command -v ln)
+    out=$(
+        eval "$(installer_functions ensure_tools)"
+        step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }; find_brew() { :; }; ensure_openssl() { :; }
+        brew_as_owner() { # install TOOL
+            printf 'brew %s\n' "$*"
+            case $2 in jq) "$real_ln" -s "$real_jq" "$tools_farm/jq";; curl) "$real_ln" -s "$real_curl" "$tools_farm/curl";; esac
+        }
+        # shellcheck disable=SC2034 # read by ensure_tools
+        plan_only=false PATH=$tools_farm
+        ensure_tools && echo READY
+    ) || :
+    for expected_line in 'brew install jq' 'brew install curl' READY; do
+        grep -qx "$expected_line" <<< "$out" ||
+            { echo "FAIL missing jq and curl: no '$expected_line'"; printf '%s\n' "$out" >&2; exit 1; }
+    done
+    echo 'PASS installer installs both jq and curl when both are missing'
+else
+    echo 'SKIP missing-tools check needs tar, shasum, jq and curl'
+fi
+
+# The installer gives up unless the node answers as synced with an active participation key that is registered on
+# chain. probe_node runs against canned algod answers; every refusal and the one accepted node are checked.
+if command -v python3 >/dev/null && command -v jq >/dev/null && command -v curl >/dev/null; then
+    api=$scratch/api data=$scratch/node; mkdir -p "$api" "$data"
+    token=$(printf 'a%.0s' $(seq 64))
+    printf '%s' "$token" > "$data/algod.admin.token"
+    python3 -I "$root/tests/fake-algod-api.py" "$token" "$api" > "$scratch/port" &
+    api_pid=$!
+    trap 'kill "$api_pid" 2>/dev/null || :; rm -rf "$scratch"' EXIT
+    for _ in $(seq 50); do [[ -s $scratch/port ]] && break; sleep 0.1; done
+    port=$(cat "$scratch/port")
+    [[ $port =~ ^[0-9]+$ ]] || { echo 'FAIL fake algod did not start'; exit 1; }
+    printf '%s\n' "$$" > "$data/algod.pid"
+    printf '127.0.0.1:%s\n' "$port" > "$data/algod.net"
+    acct=$(printf 'B%.0s' $(seq 58)) round=1000
+    node_case() { # status-patch block-age-seconds participation-json account-participation-json
+        local now; now=$(date +%s)
+        jq -n --argjson r "$round" "{\"last-round\":\$r,\"catchup-time\":0,\"time-since-last-round\":2000000000} | $1" > "$api/status.json"
+        jq -n --argjson r "$round" --argjson ts "$((now - $2))" '{block:{rnd:$r,ts:$ts}}' > "$api/block.json"
+        printf '%s\n' "$3" > "$api/participation.json"
+        jq -n --arg a "$acct" --argjson p "$4" '{address:$a,participation:$p}' > "$api/account-$acct.json"
+        (
+            eval "$(installer_functions api_get probe_node)"
+            tmp=$scratch/probe; rm -rf "$tmp"; mkdir "$tmp"
+            # shellcheck disable=SC2154 # set by probe_node
+            probe_node "$$" "$data" /nowhere && printf 'ACCEPTED %s %s\n' "$node_round" "$node_user"
+        ) 2>&1 || :
+    }
+    key='{"vote-participation-key":"dm90ZQ==","selection-participation-key":"c2Vs"}'
+    keys() { # first last
+        jq -nc --arg a "$acct" --argjson k "$key" --argjson f "$1" --argjson l "$2" \
+            '[{address:$a,key:($k+{"vote-first-valid":$f,"vote-last-valid":$l})}]'
+    }
+    onchain() { # first last [vote key]
+        jq -nc --argjson k "$key" --argjson f "$1" --argjson l "$2" --arg v "${3:-dm90ZQ==}" \
+            '$k+{"vote-first-valid":$f,"vote-last-valid":$l,"vote-participation-key":$v}'
+    }
+    out=$(node_case . 3 "$(keys 1 2000)" "$(onchain 1 2000)")
+    grep -qx "ACCEPTED $round $(id -un)" <<< "$out" ||
+        { echo 'FAIL a synced node with a registered active key was refused'; printf '%s\n' "$out" >&2; exit 1; }
+    refuse_node() { # label, node_case arguments...
+        local label=$1; shift
+        out=$(node_case "$@")
+        if grep -q ACCEPTED <<< "$out"; then echo "FAIL installer accepted a node with $label"; exit 1; fi
+    }
+    refuse_node 'catchup in progress' '."catchup-time"=5000000000' 3 "$(keys 1 2000)" "$(onchain 1 2000)"
+    refuse_node 'no round for two minutes' '."time-since-last-round"=130000000000' 3 "$(keys 1 2000)" "$(onchain 1 2000)"
+    refuse_node 'an unsupported protocol' '."stopped-at-unsupported-round"=true' 3 "$(keys 1 2000)" "$(onchain 1 2000)"
+    refuse_node 'a ten-minute-old last block' . 600 "$(keys 1 2000)" "$(onchain 1 2000)"
+    refuse_node 'no participation key' . 3 '[]' "$(onchain 1 2000)"
+    refuse_node 'an expired participation key' . 3 "$(keys 1 900)" "$(onchain 1 900)"
+    refuse_node 'a participation key not yet valid' . 3 "$(keys 1500 3000)" "$(onchain 1500 3000)"
+    refuse_node 'an account that is offline on chain' . 3 "$(keys 1 2000)" null
+    refuse_node 'another key registered on chain' . 3 "$(keys 1 2000)" "$(onchain 1 2000 b3RoZXI=)"
+    printf '%s\n' 999999 > "$data/algod.pid"
+    refuse_node 'algod.pid naming another process' . 3 "$(keys 1 2000)" "$(onchain 1 2000)"
+    printf '%s\n' "$$" > "$data/algod.pid"
+    out=$(
+        eval "$(installer_functions discover_node)"
+        step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+        tmp=$scratch/probe; find_running_nodes() { : > "$tmp/candidates"; }
+        discover_node
+    ) || :
+    grep -qF 'DIE no running algod' <<< "$out" || { echo 'FAIL installer went on without a running algod'; exit 1; }
+    echo 'PASS installer refuses a node that is not running, not synced or without a registered active key'
+else
+    echo 'SKIP node refusal checks need python3, jq and curl'
+fi
 
 if [[ $(uname -s) != Darwin ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
