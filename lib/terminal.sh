@@ -31,7 +31,7 @@ onboarding_menu() (
             '    request, then rerun setup to authorize a new B.' >&2
         printf '%s\n' '' 'Algod telemetry' >&2
         printf '%s [%s] Nodely telemetry (anonymous when newly enabled)\n' "${pointers[1]}" "$mark" >&2
-        printf '%s\n' '    Remote upgrade monitoring requires Nodely telemetry and an updater token.' >&2
+        printf '%s\n' '    Remote upgrade monitoring requires Nodely telemetry.' >&2
         printf '    Current: %s\n\n' "$status" >&2
         printf '%s [ Apply choices ]    %s [ Cancel ]\n' "${pointers[2]}" "${pointers[3]}" >&2
         printf 'Arrows/Tab: move  Space: select  Enter: confirm  q: cancel' >&2

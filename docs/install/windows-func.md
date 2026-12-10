@@ -78,7 +78,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 2. Checks for `tar.exe`, `powershell.exe` and the **Algorand Node** service.
 3. Finds the running `algod.exe` and checks that it is synced and has an active participation key registered on chain. It uses the first `algod.exe` it finds; the data directory comes from its `-d` argument, else `%ProgramData%\func\algorand`.
 4. Checks that the gate exists on this node's network. `-Plan` stops after this step.
-5. Downloads NodeUp from GitHub and checks its SHA-256 against `SHA256SUMS`. If `gpg.exe` is installed it also checks the signature; without it the installer prints `verified the archive digest only` and continues.
+5. Downloads NodeUp from GitHub and checks its SHA-256 against `SHA256SUMS`. If `gpg.exe` is installed it also checks the signature; without it the installer prints `verified the archive digest only` and continues. In 0.5.6 and older the installer stops at this step when `gpg.exe` is installed, see [troubleshooting](../USER-GUIDE.md#troubleshooting).
 6. Replaces `C:\Program Files\Nodely Updater` with the new scripts, owned by Administrators.
 7. Creates `%ProgramData%\Nodely Updater`, readable only by SYSTEM and Administrators, and writes the profile `node.json` there. State goes to its `state` folder.
 8. Turns on Nodely telemetry, unless you chose off. It takes effect at the next node restart; the installer does not restart the node.
@@ -103,17 +103,17 @@ sequenceDiagram
     I->>I: Registers the five-minute task
 ```
 
-Keep these files:
+Files the installer leaves:
 
 | File | Why |
 |---|---|
-| `%ProgramData%\Nodely Updater\delegate.mnemonic` | B's 25 words. Anyone who can read them can sign as B. NodeUp never deletes this file. |
+| `%ProgramData%\Nodely Updater\delegate.mnemonic` | B's 25 words. Anyone who can read them can sign as B. NodeUp never reads or deletes this file: delete it yourself once your own copy is safe. |
 | `%ProgramData%\Nodely Updater\node.json.delegation-*.json` | The public grant request. You need it to [revoke or refund the grant](../USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
 
-The summary ends with `Fund the delegate with a few ALGO` and `Approve the upgrade window in Pera`. Both lines are out of date in v0.5.6:
+The summary ends with what to do next: keep B's words safe, and book each approved release ([booking](../USER-GUIDE.md#when-a-new-release-is-approved-booking)). In 0.5.6 and older it ends instead with `Fund the delegate with a few ALGO` and `Approve the upgrade window in Pera`. Neither applies:
 
-- Settlement already sends 3.208 ALGO to B, enough for about twelve bookings.
-- Booking a release is a command-line flow, not a Pera screen. See [booking](../USER-GUIDE.md#when-a-new-release-is-approved-booking).
+- Settlement already sends 3.208 ALGO to B, enough for about 11 bookings.
+- Booking a release is a command-line flow, not a Pera screen.
 
 Send the payment before the `Last settlement round` the installer prints, about 1,200 rounds after the request starts. If you miss it, wait until that round has passed and [refund the escrow](../USER-GUIDE.md#renew-revoke-or-refund-a-grant).
 

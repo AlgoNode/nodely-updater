@@ -67,7 +67,7 @@ Run the command on the computer that runs your validator node.
 | Windows with FUNC | `irm https://nup.run/install.ps1 \| iex` | Windows PowerShell, opened with **Run as administrator** |
 | WSL, Fedora or RHEL (RPM), other layouts | No one-line installer | [WSL guide](docs/install/wsl.md) · [supported installations](docs/REFERENCE.md#supported-installations) |
 
-Want to look first? This checks your node, prints the plan and exits. It does not install NodeUp. On Linux and macOS it installs `jq` or `curl` if they are missing.
+Want to look first? This checks your node, prints the plan and exits. It installs nothing. In 0.5.6 and older it installs `jq` or `curl` on Linux and macOS if they are missing.
 
 ```bash
 # Linux and macOS
@@ -104,7 +104,7 @@ On a node of another network the installer stops with `this installer targets an
 | 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. In Pera choose *Recover an account → Algo25*, then *Scan QR Code*. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
 | 6 | `Last settlement round`, then waiting for the payment, then `Delegated authority is live for this node` | Keep the window open and pay before that round. If the window closes, paste the install command again: it resumes the saved request. Paid too late? See [refund](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
-| 7 | The five-minute job is registered and a summary is printed | Done. NodeUp now checks every five minutes. Ignore the last two `Next:` lines of the summary (fund the delegate, approve in Pera): the grant already funded B, and booking is the [command-line step below](#when-a-new-release-is-approved). |
+| 7 | The five-minute job is registered and a summary is printed | Done. NodeUp now checks every five minutes. The summary ends with what to do next. In 0.5.6 and older, ignore its lines about funding the delegate and approving in Pera: the grant already funded B, and booking is the [command-line step below](#when-a-new-release-is-approved). |
 
 More detail: [user guide: install](docs/USER-GUIDE.md#install) · [all installer options](docs/REFERENCE.md#installer-options) · manual installation for [Ubuntu/Debian](docs/install/ubuntu-debian.md), [macOS](docs/install/macos.md), [Windows FUNC](docs/install/windows-func.md), [WSL](docs/install/wsl.md).
 
@@ -185,7 +185,7 @@ At the 0.001 ALGO minimum network fee:
 
 | Action | Who pays | Amount |
 |---|---|---|
-| Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 12 bookings. |
+| Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 11 bookings. |
 | Each booking | Delegate (B) | 0.257 ALGO. The first booking for a node also needs a deposit of about 0.11 ALGO. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 

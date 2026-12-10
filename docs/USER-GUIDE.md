@@ -90,12 +90,12 @@ Current status:
 | Ubuntu or Debian, macOS | `curl -fsSL https://nup.run/install.sh \| sudo bash` | `curl -fsSL https://nup.run/install.sh \| sudo bash -s -- --plan` |
 | Windows with FUNC, elevated Windows PowerShell | `irm https://nup.run/install.ps1 \| iex` | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
 
-Other options go after `bash -s --` on Linux and macOS, or after the scriptblock on Windows. All of them are in [installer options](REFERENCE.md#installer-options). On Linux and macOS the dry run can still install missing `jq` and `curl`.
+Other options go after `bash -s --` on Linux and macOS, or after the scriptblock on Windows. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
 
 What the installer does, in order:
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
-2. Checks its tools. It installs missing `jq` and `curl` with APT on Ubuntu and Debian, or with Homebrew on macOS.
+2. Checks its tools. It installs missing `jq` and `curl` with APT on Ubuntu and Debian, or with Homebrew on macOS (there also `openssl@3`). A dry run installs nothing and stops here if one is missing.
 3. Finds the running `algod` and checks that it is in sync with an active registered key.
 4. Detects the installation type (package, FUNC, Homebrew or standalone) and how to stop and start it.
 5. Checks that the gate exists on your node's network. A dry run stops here.
@@ -136,7 +136,7 @@ What the installer leaves on disk:
 
 **The job's account.** The installer prints `Adapter … · job runs as USER` (macOS also shows it on the summary's `Job` line). It is root, except on a Linux standalone node without a systemd unit and on a macOS Homebrew, NodeKit or archive node, where it is the account that runs `algod`. The `updater.sh` commands in this guide use `sudo`; when the job runs as another user, use `sudo -u USER` instead.
 
-The installer's last lines say to fund the delegate and to approve windows in Pera. Neither applies to 0.5.6: the grant already funds B, and bookings are signed as described in [booking](#when-a-new-release-is-approved-booking).
+The installer ends with what to do next: keep the delegate words safe, and book each approved release as described in [booking](#when-a-new-release-is-approved-booking). In 0.5.6 and older its last lines say to fund the delegate and to approve windows in Pera. Neither applies: the grant already funds B, and Pera Wallet cannot sign bookings.
 
 ## Authorize upgrades (the grant)
 
@@ -175,7 +175,7 @@ Steps you perform:
 | New Falcon-1024 | You want a post-quantum key and have your own tool that turns the 25 words into an `algokey` Falcon key file | `algokey pq sign` with that key file. NodeUp keeps only the words and cannot create the key file. |
 | Existing address | You already run a booking account, for example a Réti manager | Wherever that key lives. NodeUp prints no words. |
 
-The delegate words file (`delegate.mnemonic`) holds B's words, readable only by administrators and by [the job's account](#install) when that is the node owner. NodeUp never reads it again, but anyone who can read it can book or cancel upgrades for this node until the grant ends. Once you have a safe offline copy, keep or remove the file as your own security policy says.
+The delegate words file (`delegate.mnemonic`) holds B's words, readable only by administrators and by [the job's account](#install) when that is the node owner. NodeUp never reads it again, but anyone who can read it can book or cancel upgrades for this node until the grant ends. Once you have a safe offline copy, delete the file.
 
 | | Native node | Réti node |
 |---|---|---|
@@ -185,7 +185,7 @@ The delegate words file (`delegate.mnemonic`) holds B's words, readable only by 
 
 Expiry presets add a fixed number of rounds to the current round: `90d` 7,776,000, `1y` (default) 31,536,000, `2y` 63,072,000. They count one round per second, so the real time is longer when rounds take longer than one second. You can also give an exact round with `--expiry ROUND` (Windows `-Expiry ROUND`).
 
-The payment of 3.2813 ALGO per grant gives B 3.208 ALGO (its minimum balance plus a budget for about twelve bookings), locks 0.0573 ALGO in the registry and pays 0.016 ALGO in fees. None of it returns to A. See [What it costs](#what-it-costs).
+The payment of 3.2813 ALGO per grant gives B 3.208 ALGO (its minimum balance plus a budget for about 11 bookings, the first of which also pays the permit deposit), locks 0.0573 ALGO in the registry and pays 0.016 ALGO in fees. None of it returns to A. See [What it costs](#what-it-costs).
 
 If you close the terminal during setup:
 
@@ -475,6 +475,8 @@ ALGO left in the old B can only be spent with the old B's key.
 | What you see | What it means | What to do |
 |---|---|---|
 | `this installer targets another network` | The gate does not exist on your node's network. Nothing changed. | nup.run targets testnet today |
+| `missing jq: --plan installs nothing` (or another tool), on macOS also `openssl lacks sha512-256: --plan installs nothing` | The dry run found a tool missing and installed nothing | Run the installer without `--plan`; it installs the tool and goes on |
+| Windows installer stops with `Cannot overwrite variable HOME` | The installers of 0.5.6 and older cannot check the signature when `gpg.exe` is installed. They stop before changing anything. | In the same PowerShell window run `$env:Path=(($env:Path -split ';') -notlike ((Split-Path (Get-Command gpg.exe).Source)+'*')) -join ';'`, then the one-liner again. It then checks the SHA-256 only. |
 | `the running node is not synced with an active participation key` | Catchup is running, or no local key matches your on-chain registration | Wait for sync, register your key online, run the installer again |
 | `no running algod` | The node is stopped | Start it, wait for sync, try again |
 | `supported distributions are Ubuntu and Debian` | The Linux installer refuses other distributions | See [supported installations](REFERENCE.md#supported-installations) |
@@ -516,7 +518,7 @@ The health check waits up to 600 seconds by default. Change it with `health_time
 **Update** by running the one-line installer again. It replaces the scripts with the version nup.run serves and keeps a live grant.
 
 1. Check that no upgrade is in progress: `transaction.json` must not exist in the state directory (`/var/lib/nodely-updater` or `%ProgramData%\Nodely Updater\state`).
-2. Install `gpg` first so the installer also checks the signature: `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows).
+2. Install `gpg` first so the installer also checks the signature: `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows, only for installers newer than 0.5.6, see [troubleshooting](#troubleshooting)).
 3. Run the one-liner from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
 4. Check the version: `sudo /opt/nodely-updater/updater.sh version`, or on Windows `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' version`.
 

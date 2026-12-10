@@ -1,7 +1,7 @@
 # NodeUp one-line installer for native Windows FUNC.
 #
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-windows.ps1))) `
-#       -AppId APP_ID -Creator CREATOR_ADDRESS -Mirror HTTPS_MANIFEST_MIRROR [-Token HEX]
+#       -AppId APP_ID -Creator CREATOR_ADDRESS -Mirror HTTPS_MANIFEST_MIRROR
 #
 # Run from an elevated, native 64-bit Windows PowerShell 5.1 or newer session.
 # It refuses before downloading unless a running, synchronized FUNC node holds
@@ -203,8 +203,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $tmp 'SHA256SUMS'),$sumsText)
     $gpg=Get-Command gpg.exe -ErrorAction SilentlyContinue
     if ($signature -and $gpg) {
-        $home=Join-Path $tmp 'gnupg'; $null=[IO.Directory]::CreateDirectory($home)
-        $env:GNUPGHOME=$home
+        # $HOME is a read-only automatic variable: a variable of that name cannot be assigned.
+        $gnupgHome=Join-Path $tmp 'gnupg'; $null=[IO.Directory]::CreateDirectory($gnupgHome)
         $key=@'
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
@@ -221,12 +221,21 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
 =n1zm
 -----END PGP PUBLIC KEY BLOCK-----
 '@
-        $key | & $gpg.Source --batch --quiet --import
-        if ($LASTEXITCODE -ne 0) { Stop-With 'could not import the NodeUp release key' }
-        & $gpg.Source --batch --verify $ascPath (Join-Path $tmp 'SHA256SUMS') 2>$null
-        if ($LASTEXITCODE -ne 0) { Stop-With 'release signature does not verify against the NodeUp release key' }
+        # The key goes to gpg as a file: once the console input code page is UTF-8, which gpg itself sets,
+        # Windows PowerShell 5.1 puts a byte-order mark in front of anything piped to a program.
+        $keyPath=Join-Path $tmp 'release-key.asc'; [IO.File]::WriteAllText($keyPath,$key,[Text.Encoding]::ASCII)
+        # Windows PowerShell 5.1 turns gpg's stderr, written even for a good signature, into a terminating error.
+        $preference=$ErrorActionPreference
+        try {
+            $ErrorActionPreference='Continue'
+            & $gpg.Source --homedir $gnupgHome --batch --quiet --no-autostart --import $keyPath 2>$null
+            $imported=$LASTEXITCODE
+            & $gpg.Source --homedir $gnupgHome --batch --no-autostart --verify $ascPath (Join-Path $tmp 'SHA256SUMS') 2>$null
+            $verified=$LASTEXITCODE
+        } finally { $ErrorActionPreference=$preference }
+        if ($imported -ne 0) { Stop-With 'could not import the NodeUp release key' }
+        if ($verified -ne 0) { Stop-With 'release signature does not verify against the NodeUp release key' }
         Write-Line ([char]::ConvertFromUtf32(0x1F50F)) "Signature verified for $fingerprint"
-        Remove-Item Env:\GNUPGHOME -ErrorAction SilentlyContinue
     } elseif ($signature) {
         Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'gpg.exe is unavailable: verified the archive digest only'
     } else {
@@ -326,9 +335,14 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     if (Test-Path -LiteralPath $mnemonicOut) { Write-Line '' "  Delegate words $mnemonicOut" }
     Write-Line '' ''
     Write-Line '' 'Next:'
-    Write-Line '' '  - Import the delegate words into Pera Wallet and keep them safe.'
-    Write-Line '' '  - Fund the delegate with a few ALGO so it can sign bookings.'
-    Write-Line '' '  - Approve the upgrade window in Pera when a release is published.'
+    if (Test-Path -LiteralPath $mnemonicOut) {
+        Write-Line '' "  - Keep the delegate words safe. A copy is in $mnemonicOut;"
+        Write-Line '' '    delete it once your own copy is safe.'
+    }
+    Write-Line '' '  - The grant payment already funded the delegate for about 11 bookings.'
+    Write-Line '' '  - When a release is approved, book it for this node: "updater.ps1 booking-request" writes the'
+    Write-Line '' '    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:'
+    Write-Line '' '    https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

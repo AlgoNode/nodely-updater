@@ -57,7 +57,7 @@ The nup.run one-liners already pass the testnet gate (app `781261064`), its crea
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
-| `--plan` | `-Plan` | off | Checks the node and prints the plan. Does not install NodeUp. On Linux and macOS it may first install missing `jq`, `curl` or `openssl@3` with APT or Homebrew. Add `--yes` to skip the setup prompt |
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq`, `curl` or (macOS) `openssl@3` is missing it stops with `--plan installs nothing`. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
 | `--custom` | `-Custom` | off | Asks about telemetry, delegate type and expiry |
 | `--telemetry on\|off` | `-Telemetry on\|off` | `on` | `off` skips enabling Nodely telemetry. It does not turn off telemetry that is already on |
@@ -374,7 +374,7 @@ Every mode checks the release origin, the manifest hash and the file hash. Detac
 | Release files | `nodely-updater-X.Y.Z.tar.gz`, `SHA256SUMS`, `SHA256SUMS.asc` at `https://github.com/AlgoNode/nodely-updater/releases/download/vX.Y.Z/` |
 | Public key | Embedded in `install-linux.sh`, `install-macos.sh` and `install-windows.ps1`. The fingerprint is also shown on https://nup.run |
 
-The installers check the archive against `SHA256SUMS`. They check the signature only when `gpg` is installed and `SHA256SUMS.asc` exists. Otherwise they warn `verified the archive digest only`.
+The installers check the archive against `SHA256SUMS`. They check the signature only when `gpg` is installed and `SHA256SUMS.asc` exists. Otherwise they warn `verified the archive digest only`. The Windows installer of 0.5.6 and older stops at this step when `gpg.exe` is installed, see [troubleshooting](USER-GUIDE.md#troubleshooting).
 
 To verify a release yourself:
 

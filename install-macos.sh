@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-macos.sh |
 #     sudo bash -s -- --app-id APP_ID --creator CREATOR_ADDRESS --mirror HTTPS_MANIFEST_MIRROR \
-#                      [--token HEX] [--public-name NAME]
+#                      [--public-name NAME]
 #
 # It refuses before downloading unless a running, synchronized node holds an
 # active participation key registered for its account. One prompt offers the
@@ -46,7 +46,7 @@ Usage: install-macos.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --release-base URL     Fetch the release from a mirror instead of GitHub
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
-  --plan                 Show the plan and the verified node, then exit
+  --plan                 Show the plan and the verified node, then exit; installs nothing
 EOF
 }
 
@@ -116,7 +116,7 @@ show_plan() {
     cat >&2 <<'EOF'
 NodeUp · macOS setup
 
- 1  Check jq, curl and the release tools, installing jq with Homebrew when missing
+ 1  Check jq, curl and the release tools; setup installs missing ones with Homebrew, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
  3  Download NodeUp from GitHub and verify the signed release archive
  4  Replace any previous installation and write the node profile
@@ -157,6 +157,8 @@ ensure_openssl() {
     local candidate=/opt/homebrew/opt/openssl@3/bin/openssl
     if [[ ! -x $candidate ]]; then
         find_brew || die 'openssl lacks sha512-256 and Homebrew is not installed'
+        [[ $plan_only == false ]] ||
+            die 'openssl lacks sha512-256: --plan installs nothing; setup would install openssl@3 with Homebrew'
         brew_as_owner install openssl@3 || die 'could not install openssl@3'
     fi
     [[ -x $candidate ]] || die 'no openssl with sha512-256 found'
@@ -172,6 +174,8 @@ ensure_tools() {
     done
     if [[ -n $missing ]]; then
         find_brew || die "missing$missing; install Homebrew or install the tools with your package manager"
+        [[ $plan_only == false ]] ||
+            die "missing$missing: --plan installs nothing; setup would install the missing tools with Homebrew"
         case " $missing " in
             *' jq '*) brew_as_owner install jq || die 'could not install jq';;
             *' curl '*) brew_as_owner install curl || die 'could not install curl';;
@@ -563,12 +567,16 @@ NodeUp $version is installed.
 EOF
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
     [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2
+    printf '\nNext:\n' >&2
+    [[ ! -f $config_dir/delegate.mnemonic ]] || cat >&2 <<EOF
+  - Keep the delegate words safe. A copy is in $config_dir/delegate.mnemonic;
+    delete it once your own copy is safe.
+EOF
     cat >&2 <<'EOF'
-
-Next:
-  - Import the delegate words into Pera Wallet and keep them safe.
-  - Fund the delegate with a few ALGO so it can sign bookings.
-  - Approve the upgrade window in Pera when a release is published.
+  - The grant payment already funded the delegate for about 11 bookings.
+  - When a release is approved, book it for this node: "updater.sh booking-request" writes the
+    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:
+    https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking
 EOF
 }
 
@@ -588,19 +596,20 @@ check_gate
 job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
 [[ -z ${openssl_bin:-} ]] || job_path="$openssl_bin:$job_path"
-if [[ $scheduled_uid == 0 ]]; then
-    jq_path=$(command -v jq) || die 'jq is missing'
-    case $jq_path in
-        /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) ;;
-        *) install -m 755 -o root -g wheel "$jq_path" /usr/local/bin/jq || die 'cannot place jq on the root job PATH';;
-    esac
-fi
 job_home=$(dscacheutil -q user -a uid "$scheduled_uid" | awk '/^dir: /{sub(/^dir: /,""); print; exit}')
 [[ $job_home == /* ]] || die "cannot read the home directory of $scheduled_user"
 
 if [[ $plan_only == true ]]; then
     say '🧭' "Plan only: $adapter / $controller, telemetry $telemetry, delegate $delegate, expiry $(expiry_round)"
     exit 0
+fi
+
+if [[ $scheduled_uid == 0 ]]; then
+    jq_path=$(command -v jq) || die 'jq is missing'
+    case $jq_path in
+        /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) ;;
+        *) install -m 755 -o root -g wheel "$jq_path" /usr/local/bin/jq || die 'cannot place jq on the root job PATH';;
+    esac
 fi
 
 [[ $app_id =~ ^[1-9][0-9]*$ ]] || die 'supply --app-id from the deployment operator'

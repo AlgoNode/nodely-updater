@@ -62,7 +62,7 @@ curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry
 
 | Option | Effect |
 |---|---|
-| `--plan` | Checks the node and prints the plan. Does not install NodeUp. It can still install missing tools with Homebrew. |
+| `--plan` | Checks the node and prints the plan. Installs nothing: if a tool is missing it stops and names it. In 0.5.6 and older it installs missing tools with Homebrew. |
 | `--yes` | Skips the setup questions. You still need a terminal for the words, the QR codes and the payment. |
 | `--custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
@@ -115,17 +115,17 @@ sequenceDiagram
     I->>I: Registers the five-minute LaunchDaemon
 ```
 
-Keep these files:
+Files the installer leaves:
 
 | File | Why |
 |---|---|
-| `/etc/nodely-updater/delegate.mnemonic` | B's 25 words. Anyone who can read them can sign as B. NodeUp never deletes this file. |
+| `/etc/nodely-updater/delegate.mnemonic` | B's 25 words. Anyone who can read them can sign as B. NodeUp never reads or deletes this file: delete it yourself once your own copy is safe. |
 | `/etc/nodely-updater/node.json.delegation-*.json` | The public grant request. You need it to [revoke or refund the grant](../USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
 
-The summary ends with `Fund the delegate with a few ALGO` and `Approve the upgrade window in Pera`. Both lines are out of date in v0.5.6:
+The summary ends with what to do next: keep B's words safe, and book each approved release ([booking](../USER-GUIDE.md#when-a-new-release-is-approved-booking)). In 0.5.6 and older it ends instead with `Fund the delegate with a few ALGO` and `Approve the upgrade window in Pera`. Neither applies:
 
-- Settlement already sends 3.208 ALGO to B, enough for about twelve bookings.
-- Booking a release is a command-line flow, not a Pera screen. See [booking](../USER-GUIDE.md#when-a-new-release-is-approved-booking).
+- Settlement already sends 3.208 ALGO to B, enough for about 11 bookings.
+- Booking a release is a command-line flow, not a Pera screen.
 
 Send the payment before the `Last settlement round` the installer prints, about 1,200 rounds after the request starts. If you miss it, wait until that round has passed and [refund the escrow](../USER-GUIDE.md#renew-revoke-or-refund-a-grant).
 

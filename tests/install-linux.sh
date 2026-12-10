@@ -16,6 +16,38 @@ if bash "$installer" --telemetry maybe >/dev/null 2>&1; then
 fi
 echo 'PASS installer argument handling'
 
+# The closing lines name only steps that exist: the grant funds the delegate, and a booking is written by
+# booking-request and signed by the delegate, not approved in Pera Wallet.
+scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
+closing_lines() { # $1 config directory
+    (
+        eval "$(awk '/^summary\(\) \{$/,/^}$/' "$installer")"
+        # shellcheck disable=SC2034
+        version=9.9.9 install_dir=/opt/x config_file=$1/node.json state_dir=/var/x telemetry=on \
+            delegate_address=DELEGATE config_dir=$1 job_label=job scheduled_user=nobody log_file=/var/x/log
+        summary
+    ) 2>&1
+}
+out=$(closing_lines "$scratch")
+if grep -qi 'approve the upgrade window\|fund the delegate\|delegate\.mnemonic' <<< "$out"; then
+    echo 'FAIL closing lines name a step that does not exist'; printf '%s\n' "$out" >&2; exit 1
+fi
+for expected_line in 'already funded the delegate' 'booking-request' 'Pera Wallet cannot sign bookings' \
+    'for about 11 bookings' 'blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'; do
+    grep -qF -- "$expected_line" <<< "$out" || { echo "FAIL closing lines lack: $expected_line"; printf '%s\n' "$out" >&2; exit 1; }
+done
+grep -qx '## When a new release is approved (booking)' "$root/docs/USER-GUIDE.md" ||
+    { echo 'FAIL the closing lines link to a guide section that does not exist'; exit 1; }
+: > "$scratch/delegate.mnemonic"
+out=$(closing_lines "$scratch")
+grep -qF "A copy is in $scratch/delegate.mnemonic" <<< "$out" ||
+    { echo 'FAIL closing lines do not say to remove the stored delegate words'; exit 1; }
+rm -f "$scratch/delegate.mnemonic"
+if grep -qF 'an updater token' "$root/lib/terminal.sh"; then
+    echo 'FAIL the setup menu still asks for an updater token'; exit 1
+fi
+echo 'PASS installer closing lines'
+
 if [[ $(uname -s) != Linux ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-Linux host'; exit 1
@@ -34,7 +66,41 @@ plan() {
     "${runner[@]}" --yes --plan --telemetry "$1" --delegate ed25519 \
         --mirror https://mirror.invalid "${@:2}" 2>&1
 }
+# A PATH with every system tool except jq, so the installer sees jq as missing.
+farm=$scratch/bin; mkdir "$farm"
+for dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+    for tool in "$dir"/*; do
+        name=${tool##*/}
+        [[ -f $tool && -x $tool && $name != jq && $name != apt-get ]] || continue
+        [[ -e $farm/$name || -L $farm/$name ]] || ln -s "$tool" "$farm/$name"
+    done
+done
+without_jq() {
+    if (( EUID != 0 )); then sudo -n env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1
+    else env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1; fi
+}
+# --plan installs nothing: with jq missing it stops and names what setup would install. The same run without
+# --plan reaches the package manager, which shows the stub would have recorded a call.
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexit 1\n' "$scratch/apt-calls" > "$farm/apt-get"
+chmod 755 "$farm/apt-get"
+if out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
+    echo 'FAIL plan passed without jq'; printf '%s\n' "$out" >&2; exit 1
+fi
+grep -qE 'missing jq( [a-z0-9]+)*: --plan installs nothing; setup would install jq.* with APT' <<< "$out" ||
+    { echo 'FAIL plan without jq stopped for another reason'; printf '%s\n' "$out" >&2; exit 1; }
+[[ ! -e $scratch/apt-calls ]] || { echo 'FAIL plan called the package manager'; cat "$scratch/apt-calls" >&2; exit 1; }
+if out=$(without_jq --yes --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
+    echo 'FAIL setup passed without jq'; printf '%s\n' "$out" >&2; exit 1
+fi
+grep -q 'install .*jq' "$scratch/apt-calls" 2>/dev/null || grep -q 'could not install jq' <<< "$out" ||
+    { echo 'FAIL setup without jq did not reach the package manager'; printf '%s\n' "$out" >&2; exit 1; }
+echo 'PASS installer plan installs nothing'
+
 out=$(plan on) || true
+if grep -q -- '--plan installs nothing' <<< "$out"; then
+    echo 'SKIP plan scenarios need the tools that setup installs; --plan installs nothing'
+    exit 0
+fi
 if grep -q 'no running algod' <<< "$out"; then
     echo 'SKIP no running node; start one and rerun for the adapter scenarios'
     exit 0

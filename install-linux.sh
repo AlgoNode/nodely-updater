@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
 #     sudo bash -s -- --app-id APP_ID --creator CREATOR_ADDRESS --mirror HTTPS_MANIFEST_MIRROR \
-#                      [--token HEX] [--public-name NAME]
+#                      [--public-name NAME]
 #
 # It refuses before downloading unless a running, synchronized node holds an
 # active participation key registered for its account. One prompt offers the
@@ -42,7 +42,7 @@ Usage: install-linux.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --release-base URL     Fetch the release from a mirror instead of GitHub
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
-  --plan                 Show the plan and the verified node, then exit
+  --plan                 Show the plan and the verified node, then exit; installs nothing
 EOF
 }
 
@@ -120,7 +120,7 @@ show_plan() {
     cat >&2 <<'EOF'
 NodeUp · Ubuntu/Debian setup
 
- 1  Check jq, curl and the release tools, installing jq with APT when missing
+ 1  Check jq, curl and the release tools; setup installs missing ones with APT, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
  3  Download NodeUp from GitHub and verify the signed release archive
  4  Replace any previous installation and write the node profile
@@ -144,6 +144,8 @@ ensure_tools() {
         case " $missing " in *' jq '*) packages+=(jq);; esac
         case " $missing " in *' curl '*) packages+=(curl);; esac
         (( ${#packages[@]} )) || die "missing$missing and APT cannot supply it"
+        [[ $plan_only == false ]] ||
+            die "missing$missing: --plan installs nothing; setup would install ${packages[*]} with APT"
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}" ||
             die "could not install ${packages[*]}"
         hash -r
@@ -513,12 +515,16 @@ NodeUp $version is installed.
 EOF
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
     [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2
+    printf '\nNext:\n' >&2
+    [[ ! -f $config_dir/delegate.mnemonic ]] || cat >&2 <<EOF
+  - Keep the delegate words safe. A copy is in $config_dir/delegate.mnemonic;
+    delete it once your own copy is safe.
+EOF
     cat >&2 <<'EOF'
-
-Next:
-  - Import the delegate words into Pera Wallet and keep them safe.
-  - Fund the delegate with a few ALGO so it can sign bookings.
-  - Approve the upgrade window in Pera when a release is published.
+  - The grant payment already funded the delegate for about 11 bookings.
+  - When a release is approved, book it for this node: "updater.sh booking-request" writes the
+    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:
+    https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking
 EOF
 }
 

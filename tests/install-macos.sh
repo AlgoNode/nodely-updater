@@ -15,6 +15,35 @@ if bash "$installer" --telemetry maybe >/dev/null 2>&1; then
 fi
 echo 'PASS installer argument handling'
 
+# The closing lines name only steps that exist: the grant funds the delegate, and a booking is written by
+# booking-request and signed by the delegate, not approved in Pera Wallet.
+scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
+closing_lines() { # $1 config directory
+    (
+        eval "$(awk '/^summary\(\) \{$/,/^}$/' "$installer")"
+        # shellcheck disable=SC2034
+        version=9.9.9 install_dir=/opt/x config_file=$1/node.json state_dir=/var/x telemetry=on \
+            delegate_address=DELEGATE config_dir=$1 job_label=job scheduled_user=nobody log_file=/var/x/log
+        summary
+    ) 2>&1
+}
+out=$(closing_lines "$scratch")
+if grep -qi 'approve the upgrade window\|fund the delegate\|delegate\.mnemonic' <<< "$out"; then
+    echo 'FAIL closing lines name a step that does not exist'; printf '%s\n' "$out" >&2; exit 1
+fi
+for expected_line in 'already funded the delegate' 'booking-request' 'Pera Wallet cannot sign bookings' \
+    'for about 11 bookings' 'blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'; do
+    grep -qF -- "$expected_line" <<< "$out" || { echo "FAIL closing lines lack: $expected_line"; printf '%s\n' "$out" >&2; exit 1; }
+done
+grep -qx '## When a new release is approved (booking)' "$root/docs/USER-GUIDE.md" ||
+    { echo 'FAIL the closing lines link to a guide section that does not exist'; exit 1; }
+: > "$scratch/delegate.mnemonic"
+out=$(closing_lines "$scratch")
+grep -qF "A copy is in $scratch/delegate.mnemonic" <<< "$out" ||
+    { echo 'FAIL closing lines do not say to remove the stored delegate words'; exit 1; }
+rm -f "$scratch/delegate.mnemonic"
+echo 'PASS installer closing lines'
+
 if [[ $(uname -s) != Darwin ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-macOS host'; exit 1
@@ -36,6 +65,46 @@ plan() {
     "${runner[@]}" --yes --plan --telemetry "$1" --delegate ed25519 \
         --mirror https://mirror.invalid "${@:2}" 2>&1
 }
+# A PATH with every system tool except jq, so the installer sees jq as missing.
+farm=$scratch/bin; mkdir "$farm"
+for dir in /usr/local/bin /usr/bin /bin /usr/sbin /sbin; do
+    for tool in "$dir"/*; do
+        name=${tool##*/}
+        [[ -f $tool && -x $tool && $name != jq && $name != apt-get ]] || continue
+        [[ -e $farm/$name || -L $farm/$name ]] || ln -s "$tool" "$farm/$name"
+    done
+done
+without_jq() {
+    if (( EUID != 0 )); then sudo -n env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1
+    else env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1; fi
+}
+# --plan installs nothing: with jq missing it stops and names what setup would do, and no jq appears.
+jq_copies() { ls -l /opt/homebrew/bin/jq /usr/local/bin/jq 2>/dev/null || :; }
+before=$(jq_copies)
+if out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
+    echo 'FAIL plan passed without jq'; printf '%s\n' "$out" >&2; exit 1
+fi
+grep -qF 'missing jq: --plan installs nothing; setup would install the missing tools with Homebrew' <<< "$out" ||
+    grep -qF 'missing jq; install Homebrew' <<< "$out" ||
+    { echo 'FAIL plan without jq stopped for another reason'; printf '%s\n' "$out" >&2; exit 1; }
+[[ $(jq_copies) == "$before" ]] || { echo 'FAIL plan without jq installed jq'; exit 1; }
+echo 'PASS installer plan installs nothing'
+
+out=$(plan on) || true
+if grep -q -- '--plan installs nothing' <<< "$out"; then
+    echo 'SKIP plan scenarios need the tools that setup installs; --plan installs nothing'
+    exit 0
+fi
+# A plan with jq outside the system directories must not copy it onto the root job PATH. Only a job that runs
+# as root (the FUNC layout) gets that copy, so the check counts on that layout only.
+ln -s "$(command -v jq)" "$farm/jq"
+out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid) ||
+    { echo 'FAIL plan with jq outside the system directories'; printf '%s\n' "$out" >&2; exit 1; }
+[[ $(jq_copies) == "$before" ]] || { echo 'FAIL plan placed jq on the root job PATH'; exit 1; }
+unlink "$farm/jq"
+if grep -q 'Plan only: func' <<< "$out"; then echo 'PASS installer plan leaves the root job PATH alone'
+else echo 'SKIP the root job PATH check needs the FUNC layout'; fi
+
 for telemetry in on off; do
     out=$(plan "$telemetry") || { echo "FAIL plan with telemetry $telemetry"; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'Adapter brew\|Adapter func\|Adapter archive' <<< "$out" || { echo 'FAIL no adapter detected'; printf '%s\n' "$out" >&2; exit 1; }

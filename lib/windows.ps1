@@ -941,7 +941,7 @@ $($pointer[0]) $([char]0x25cf) Verified delegation for this node
 
 Algod telemetry
 $($pointer[1]) [$mark] Nodely telemetry (anonymous when newly enabled)
-    Remote upgrade monitoring requires Nodely telemetry and an updater token.
+    Remote upgrade monitoring requires Nodely telemetry.
     Current: $Status
 
 $($pointer[2]) [ Apply choices ]    $($pointer[3]) [ Cancel ]

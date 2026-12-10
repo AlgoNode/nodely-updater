@@ -26,7 +26,7 @@ How tested: **real host** = a physical or rented machine; **VM** = a KVM/QEMU gu
 | macOS Intel (x86-64) | Rosetta on Apple Silicon only | 2026-12-06, 12-08 | Passed under Rosetta. No physical Intel Mac. |
 | macOS one-line installer (Homebrew, FUNC) | Real host, private ledger | 2026-12-09 | Passed with NodeUp 0.5.3 after two installer defects found by the run were fixed in the same session (release-guard SIGPIPE, missing LibreSSL `sha512-256`). The FUNC layout was a `/usr/local/share/func` root with the Homebrew binaries. [macOS installer run](../tests/results/macos-installer-2026-12-09.md) |
 | Windows 11 native FUNC 5.5.4, x64, default and relocated root | Real host | 2026-12-04, 12-05 | Passed after the December 5 retest. [Native host acceptance](#native-host-acceptance) |
-| Windows one-line installer on FUNC, x64 | Real host, private ledger | 2026-12-09 | Passed on a hand-built FUNC layout: no Algorand installation was present, so the GalaxyPay go-algo-win 5.1.1 package was unpacked to `%ProgramData%\func`. gpg was absent, so the release signature was skipped and only the digest was checked. Three installer defects found by the run were fixed in the same session. [Windows installer run](../tests/results/windows-installer-2026-12-09.md) |
+| Windows one-line installer on FUNC, x64 | Real host, private ledger | 2026-12-09 | Passed on a hand-built FUNC layout: no Algorand installation was present, so the GalaxyPay go-algo-win 5.1.1 package was unpacked to `%ProgramData%\func`. gpg was absent, so the release signature was skipped and only the digest was checked. Three installer defects found by the run were fixed in the same session. [Windows installer run](../tests/results/windows-installer-2026-12-09.md). On 2026-12-10 the download-and-verify step alone ran with GnuPG 2.5.19: 0.5.6 stopped there, the fixed installer accepted the good signature and refused an altered checksum list. [Signature check](../tests/results/windows-signature-2026-12-10.md) |
 | Windows Server | CI only (`windows-2022`) | Every push | PowerShell logic suite and installer arguments |
 | WSL2: Ubuntu DEB, AlmaLinux RPM, archive, Linux FUNC layout | WSL2 | 2026-12-04, 12-05 only | Passed then. Not retested since v0.5.0. [WSL2 results](#wsl2-on-the-windows-11-x64-host) |
 | Linux one-line installer on a real testnet node (Ubuntu 26.04) | Real host, Algorand testnet | 2026-12-09 | NodeUp 0.5.3 install and grant passed twice. No node upgrade. [Testnet run](../tests/results/testnet-2026-12-09.md) |
@@ -45,6 +45,7 @@ Continuous integration runs on every push and pull request: offline suites, priv
 - Reboot during an interrupted upgrade on macOS.
 - WSL2 with any release since v0.5.0.
 - The one-line installer on a Linux FUNC host.
+- A full Windows installation with `gpg.exe` installed. Only the download-and-verify step was run that way.
 - Scanning the payment QR code with Pera Wallet on a phone.
 - A real suspended mainnet account (fixture only).
 - An upgrade of an adopted FUNC installation through its original manager.
@@ -131,9 +132,9 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 
 | Command | What it checks |
 |---|---|
-| `bash tests/install-macos.sh` | <ul><li>The one-line installer's argument handling on every platform.</li><li>On macOS, plans both telemetry choices against the running node, verifying the detected adapter, delegate and expiry.</li><li>Run it once per running installation (Homebrew and FUNC).</li></ul> |
-| `bash tests/install-linux.sh` | The same for Ubuntu/Debian: argument handling everywhere, then both telemetry choices against the running node, checking the adapter and controller. |
-| `tests/install-windows.ps1` | The Windows installer's arguments everywhere. Plans both telemetry choices on a host running FUNC. |
+| `bash tests/install-macos.sh` | <ul><li>The one-line installer's argument handling on every platform.</li><li>The closing lines name only steps that exist.</li><li>On macOS, `--plan` with `jq` hidden stops and installs nothing. On the FUNC layout, whose job runs as root, a plan also must not copy `jq` to `/usr/local/bin`.</li><li>On macOS, plans both telemetry choices against the running node, verifying the detected adapter, delegate and expiry.</li><li>Run it once per running installation (Homebrew and FUNC).</li></ul> |
+| `bash tests/install-linux.sh` | <ul><li>The same for Ubuntu/Debian: argument handling and the closing lines everywhere.</li><li>With `jq` hidden, `--plan` stops without calling APT, and a run without `--plan` does call it (a stub records the call).</li><li>Both telemetry choices against the running node, checking the adapter and controller.</li></ul> |
+| `tests/install-windows.ps1` | <ul><li>The Windows installer's arguments and closing lines everywhere.</li><li>No PowerShell script in the repository assigns a read-only automatic variable such as `$HOME`, or names a parameter after one.</li><li>Plans both telemetry choices on a host running FUNC.</li></ul> |
 | `tests/enroll-windows.ps1 -Config PROFILE -LastRound R -MnemonicOut FILE` | Drives the PowerShell non-interactive enrollment against a private ledger with the owner funding the escrow. Any prompt fails the run. |
 | `TEST_AUTO_ENROLL=1 bash tests/delegation-registry.sh` | Drives the installer's non-interactive enrollment on a private ledger: a generated delegate, a fixed expiry, one owner payment and a stored live grant. |
 
@@ -356,6 +357,7 @@ docker run --rm -v "$fixtures:/fixtures:ro" rockylinux/rockylinux:9-minimal sh /
 | 2026-12-09 | Ubuntu 26.04 | Algorand testnet, gate 781261064 | Linux installer twice (telemetry on and off): NodeUp 0.5.3 install, delegate created, owner payment, grant settled, timer active. No node upgrade. | [Testnet run](../tests/results/testnet-2026-12-09.md) |
 | 2026-12-09 | Rented Apple M2 Mac, macOS 26.7.3 | Private ledger | macOS installer, NodeUp 0.5.3, Homebrew and FUNC layouts (FUNC: `/usr/local/share/func` root with the Homebrew binaries); two installer defects fixed in the same session | [macOS installer run](../tests/results/macos-installer-2026-12-09.md) |
 | 2026-12-09 | Windows 11 Home, PowerShell 5.1 | Private ledger | Windows installer on FUNC, default and relocated roots, telemetry on and off; hand-built FUNC layout; signature skipped (no gpg); three installer defects fixed in the same session | [Windows installer run](../tests/results/windows-installer-2026-12-09.md) |
+| 2026-12-10 | Windows 11 Home, PowerShell 5.1, GnuPG 2.5.19 | None (release download only) | The installer's download-and-verify step with `gpg.exe` present: 0.5.6 stops, the fixed installer verifies the signature and refuses an altered checksum list | [Signature check](../tests/results/windows-signature-2026-12-10.md) |
 
 ## Native host acceptance
 

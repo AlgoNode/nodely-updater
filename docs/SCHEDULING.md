@@ -133,7 +133,7 @@ In a terminal, the helper then shows one checkbox: `Nodely telemetry (anonymous 
 - The box starts at the node's current setting.
 - Ticking it turns on Nodely telemetry with an anonymous name. Leaving it unchanged keeps the current provider and name. Unticking it turns telemetry off.
 - The change takes effect when the node next restarts.
-- Upgrade events use a public token built into NodeUp. There is no token to set up. The menu's mention of an updater token is out of date.
+- Upgrade events use a public token built into NodeUp. There is no token to set up. In 0.5.6 the setup menu still mentions an updater token; ignore it.
 - Without Nodely telemetry, preflight warns that remote upgrade monitoring is off. The local log still works. See [Telemetry](USER-GUIDE.md#telemetry).
 
 Unattended registration (no terminal) keeps the existing profile, grant and telemetry setting. It never starts enrollment.
