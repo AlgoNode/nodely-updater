@@ -157,7 +157,19 @@ Environment only. The service refuses to start, naming each missing variable.
 8. Fill `.env`: `AUTOATTEST_IMAGE_TAG`, `AUTOATTEST_APP_ID`, `AUTOATTEST_MIRROR_URL`, and `AUTOATTEST_PUBLISH_DIR` or `AUTOATTEST_PUBLISH_CMD`. The path variables already name the container paths.
 
    - `AUTOATTEST_PUBLISH_DIR`: mount that folder in `compose.yml` (the commented `publish` line).
-   - `AUTOATTEST_PUBLISH_CMD`: mount the script read-only. The image has `bash`, `curl` (with `--aws-sigv4` for S3-style buckets), `jq` and `openssl`, nothing else. Its credential sits on this host: see [Security](#security).
+   - `AUTOATTEST_PUBLISH_CMD=/opt/nodeup/autoattest/publish-s3.sh`: the upload script in the image, for an S3-compatible bucket such as Cloudflare R2. Fill the `PUBLISH_S3_*` variables:
+
+     | Variable | Value |
+     |---|---|
+     | `PUBLISH_S3_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
+     | `PUBLISH_S3_BUCKET` | Bucket name |
+     | `PUBLISH_S3_ACCESS_KEY_ID` | R2: the id of an API token limited to this bucket (permission "Workers R2 Storage Bucket Item Write") |
+     | `PUBLISH_S3_SECRET_ACCESS_KEY` | R2: the SHA-256 (hex) of that token's value |
+     | `PUBLISH_S3_PREFIX` | Optional key prefix ending with `/` |
+
+     It stores the manifest as `<sha256>.json` and never overwrites: an object that already exists must hold the same bytes. The credentials reach `curl` on its standard input, not on a command line.
+   - Your own `AUTOATTEST_PUBLISH_CMD`: mount the script read-only. The image has `bash`, `curl` (with `--aws-sigv4` for S3-style buckets), `jq` and `openssl`, nothing else.
+   - Either way the credential sits on this host: see [Security](#security).
 
 ## Run
 

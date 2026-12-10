@@ -5,3 +5,4 @@
 !lib/terminal.sh
 !lib/sources.sh
 !autoattest/autoattest.sh
+!autoattest/publish-s3.sh

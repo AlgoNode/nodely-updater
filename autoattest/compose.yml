@@ -23,7 +23,8 @@ services:
       - ./algod:/algod:ro
       # With AUTOATTEST_PUBLISH_DIR=/publish:
       # - ./publish:/publish
-      # With AUTOATTEST_PUBLISH_CMD=/publish-cmd/publish.sh:
+      # AUTOATTEST_PUBLISH_CMD=/opt/nodeup/autoattest/publish-s3.sh is in the image and needs no mount.
+      # With your own AUTOATTEST_PUBLISH_CMD=/publish-cmd/publish.sh:
       # - ./publish-cmd:/publish-cmd:ro
     healthcheck:
       # Fails when the last successful pass (or the start) is older than three AUTOATTEST_INTERVAL.

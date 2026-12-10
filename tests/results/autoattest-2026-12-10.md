@@ -78,3 +78,17 @@ Second pass: `already-done` for both sets, no build, no transaction. `health`: h
 - `bash tests/autoattest.sh` (offline, 8 s) and `bash tests/autoattest.sh ledger` (private ledger, 16 s) passed.
 - Twenty mutations of `autoattest.sh`, one at a time in scratch copies, each failed the suite ([list](../../docs/TESTING.md)). Among them: no balance check (the unfunded group reached algod and was rejected there instead), record before confirmation, no pending record, no `ALGORAND_DATA` for `goal`, the lock left open in the builder.
 - `goal` with a data folder holding only `algod.net` and `algod.token`: fails (`goal.cache` needs a writable folder; `clerk send --out` needs `genesis.json` and a kmd folder, and starts kmd). The service therefore copies both files into its own folder, writes `genesis.json` from algod's `/genesis`, and gives `goal` a kmd folder naming the service's own process, so kmd is never started. Tested with a read-only mounted folder.
+
+## Upload script on a real bucket
+
+`autoattest/publish-s3.sh` was run by hand against a Cloudflare R2 bucket with an API token limited to that bucket.
+
+| Check | Result |
+|---|---|
+| New test manifest | Stored as `<prefix><sha256>.json`; read back with the same bytes |
+| Same manifest again | `is already stored`, exit 0 |
+| Object of that name holding other bytes | Refused: `exists with other bytes`, exit 1 |
+| The same script inside the image (read-only root, curl 8.14.1) | Stored, then `is already stored` |
+| The token on another bucket, on the bucket list, on the account's token list and Pages project | HTTP 403 each |
+
+The test objects were deleted afterwards. The bucket is not served on any public address yet.

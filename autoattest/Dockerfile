@@ -19,7 +19,7 @@ RUN apt-get update \
 COPY --from=algorand /out/bin/goal /out/bin/algokey /usr/local/bin/
 COPY release.sh release-version.sh release-sources.json /opt/nodeup/
 COPY lib/terminal.sh lib/sources.sh /opt/nodeup/lib/
-COPY autoattest/autoattest.sh /opt/nodeup/autoattest/
+COPY autoattest/autoattest.sh autoattest/publish-s3.sh /opt/nodeup/autoattest/
 # Writes go only to the mounted state and files volumes; autoattest.sh puts TMPDIR and HOME under AUTOATTEST_STATE.
 RUN useradd --system --uid 10001 --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin autoattest \
  && mkdir -p /state /files \
