@@ -389,10 +389,10 @@ Pending contract upgrades (next gate only; the testnet gate never shows them). T
 |---|---|---|
 | `gate upgrade pending: program <hash> ready <UTC time>` | The admin majority approved a new gate program. It can be installed from that time, for 30 days | Compare the hash with what the admins published. If you agree, nothing. If not, remove the job or revoke the grant before that time |
 | `registry upgrade pending: program <hash> ready <UTC time>` | Same for the delegation registry, which holds your grant | Same. A revocation means nothing to a registry program that ignores it, so removing the job is the safe choice |
-| `upgrades will be given up at <UTC time>` | From that time, the programs can never change again | Nothing |
+| `upgrades will be given up at <UTC time>` | From that time, for 30 days, anyone can end upgrades for good. Until someone does, an approved upgrade can still run, and the admins can still cancel | Nothing |
 
 - `<hash>` is the program hash that `contract/program-hash.sh` prints, not a SHA-256.
-- After the upgrade NodeUp keeps working when it knows the new interface number. Otherwise every poll stops with `unrecognized contract` and leaves the node running as it is. Update NodeUp to a release that knows it.
+- After the upgrade NodeUp keeps working when it knows the new interface number. Otherwise every poll stops, with `unrecognized contract` for the gate (Windows: `Unrecognized application code`) or `unrecognized delegation registry program` for the registry, and leaves the node running as it is. Update NodeUp to a release that knows it.
 
 ## What it costs
 

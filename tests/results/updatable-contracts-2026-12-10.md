@@ -52,6 +52,7 @@ A sender without that balance was refused with `below min`.
 | `tests/scheduled-ledger.py` proposal cases | Offline, `updater.sh check` and `apply` | PASS. All three pending lines printed. Under `apply` with telemetry on: one `UpgradePending` event per decision, none on the second pass, `pending_upgrades` in `last-poll.json`. 2 of 2 Bash mutants failed it |
 | `TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh` | Private ledger, PowerShell 7 in a container for the PowerShell half | PASS. Without the `staged-program` line in `tests/booking-lag.sh` it fails with `gate program changed during this pass` |
 | `tests/native-f1.sh`, `tests/bookings.sh`, `tests/delegation-registry.sh`, `tests/governor-limits.sh` | Private ledgers | PASS |
+| Docs commands: [Deploy a gate](../../docs/GOVERNANCE.md#deploy-a-gate) with its `create` errors and registry check, [Upgrade step by step](../../docs/GOVERNANCE.md#upgrade-step-by-step) steps 2 to 8, the registry pc lookup | Private dev-mode ledger, typed as printed | PASS. Sized upgrade: sender +2,956,000, creator -2,927,500; a later `0 0 0` upgrade moved nothing. A proposal on an unfunded gate fails with `below min 100000` |
 | Contract artifacts | `cd contract && python3 artifacts.py --check`, after the contract stage's `bun install --frozen-lockfile && bun run build` | PASS. The TEAL, ARC-56, pins and fixtures match the build output |
 
 Found by `tests/upgrades.sh`:

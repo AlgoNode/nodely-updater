@@ -22,7 +22,7 @@ Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md)
 | Admin seat (governor) | 3, 5, 7, 9 or 11 | One account key per seat | Vote to approve or remove a release, replace the admins, rotate the guardian, set the calendar policy, the hold length and the automated attesters, resume. Upgradable gate: vote to approve or cancel a program upgrade of the gate or its registry, or to give up upgrades. Alone: pause, propose a release, reject a release, hold a release, abstain, check in, attest. Withdraw its own vote. | Book or cancel for a validator, install anything, change the registry IDs, end another seat's hold, change or delete a proposal. Change the code alone, or before the waiting time ends ([Upgrade the contracts](#upgrade-the-contracts)) |
 | Guardian | 1 | One account key | Pause alone | Resume, vote, propose or approve releases (unless it also holds a seat). Cancel or delay an upgrade: a pause does not stop one |
 | Anyone | Any account | Its own fees | Upgradable gate: carry out an approved upgrade or the approved end of upgrades once the wait is over | Choose the programs or the time: only the exact approved programs pass, and only in their window |
-| Automated attester | 0 to 5 | One funded account key per slot, named by a majority | Exactly two methods, each marked as automated: publish a verdict (`attestRelease`) and propose a release (`proposeRelease`). Pays the proposal deposit and its own fees. | Vote, approve, reject, hold, abstain, check in, pause or anything else |
+| Automated attester | 0 to 5 | One funded account key per slot, named by a majority | Exactly two methods, each marked as automated: publish a verdict (`attestRelease`) and propose a release (`proposeRelease`). Pays the proposal deposit and its own fees. | Vote, approve, reject, hold, abstain, check in, pause, or anything else that needs a seat. Like any account it can carry out an approved upgrade after the wait |
 | Creator | 1 | The account that created the gate | Choose the first admins, the guardian, the Réti registry, the delegation registry and (upgradable gate) the upgrade waiting time at creation | Anything after creation. Nodes still check the creator address as part of the gate's identity. |
 | Release publisher | Any number | Nothing on-chain, unless it also holds a seat or an automated attester key | Build a manifest with `release.sh` and publish it on HTTPS mirrors. With a seat or attester key: propose it. | Approve anything, or change a published manifest: nodes accept a manifest only if its SHA-256 matches the approved digest |
 | Validator owner wallet (A) | One per participating account | The validator's funds | Grant or revoke B with one ordinary PAY transaction each. Optionally cancel its node's booking: a native node with `cancel` and empty grants, a Réti owner with `cancelReti`. | Book. Its key never has to be on the node. |
@@ -570,11 +570,11 @@ The waiting time is the only protection. Use it.
 | Nodely telemetry on | One `UpgradePending` event per new decision ([telemetry events](REFERENCE.md#telemetry-events)) |
 
 - The `<hash>` is the program hash from `contract/program-hash.sh`, not a SHA-256 pin. Compare it with what the admins published.
-- A ready time after the year 9999, which only a program installed by an upgrade could store, shows as `unix time N`.
+- A ready time after the year 9999, which only a program installed by an upgrade could store, shows as `unix time N`, or as `never` when it is 2^56 seconds or more.
 - If you do not accept the upgrade, act before the ready time:
   - Remove the five-minute job ([Stop it](../README.md#stop-it)). This works whatever any contract does.
   - Or revoke the grant ([renew, revoke or refund a grant](USER-GUIDE.md#renew-revoke-or-refund-a-grant)). This holds only while the registry program honours revocations. A registry upgrade shows as `registry upgrade pending`.
-- After an executed upgrade, NodeUp keeps working when the gate's `format` is a number it knows (1 today). Any other number stops every poll with `unrecognized contract` before the node is touched, until a NodeUp release knows that number.
+- After an executed upgrade, NodeUp keeps working when the gate's `format` is a number it knows (1 today). Any other number stops every poll with `unrecognized contract` before the node is touched, until a NodeUp release knows that number. A registry `format` it does not know stops it with `unrecognized delegation registry program`.
 - A gate that runs a legacy pinned program (the testnet gate) has no pending upgrades, and NodeUp shows none.
 
 ### What admins check and the contract checks
@@ -681,7 +681,15 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
    ```
 
    - `nothing pending`: no decision is stored for that target.
-   - The decision can run only while its `epoch` equals the gate's `epoch` and `renounced` is 0.
+   - A ready time of 2^63 seconds or more prints as a negative number here. NodeUp shows it as `never`.
+   - The decision can run only while its `epoch` equals the gate's `epoch`, `renounced` is 0 and the latest block time is between its ready time and 30 days (2,592,000 s) after it.
+   - A registry decision (`dXBnMQ==`) stays in the gate's state after it runs. It is spent when its ready time equals the registry's `done`:
+
+     ```sh
+     printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_URL/v2/applications/$DELEGATION_REGISTRY" |
+       jq -r '.params."global-state"[] | select(.key=="ZG9uZQ==") | .value.uint'
+     ```
+
    - Ready time in UTC: `date -u -d @READY` (Linux) or `date -u -r READY` (macOS).
 
 5. After the ready time, anyone carries out a gate upgrade. Linux or macOS:
@@ -704,22 +712,26 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
      --app-arg str:upgrade --foreign-app "$APP_ID"
    ```
 
-7. Cancel a pending decision: each voting admin, with the target. Linux or macOS:
+7. Read the sequence ([Voting](#voting), step 1). Cancel a pending decision: each voting admin, with the target. Linux or macOS:
 
    ```sh
    goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
      --method 'cancelUpgrade(uint64,uint64)void' --arg "$SEQ" --arg 0
    ```
 
-8. Give up upgrades for good: each voting admin approves target `2` with zeros, then anyone sends `renounce()` after the wait. Linux or macOS:
+8. Read the sequence ([Voting](#voting), step 1). Give up upgrades for good: each voting admin approves target `2` with zeros, then anyone sends `renounce()` after the wait. Linux or macOS:
 
    ```sh
+   UP='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
    ZERO=$(head -c 32 /dev/zero | openssl base64 -A | jq -R .)
    goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 --method "$UP" \
      --arg "$SEQ" --arg 2 --arg "$ZERO" --arg "$ZERO" --arg "$ZERO" --arg 0 --arg 0 --arg 0 --arg 0
    # after the ready time, anyone:
    goal app method --app-id "$APP_ID" --from "$SENDER" --fee 20000 --method 'renounce()void'
    ```
+
+   - Until someone sends `renounce()`, an approved gate or registry upgrade can still run, and the majority can still cancel target `2` (step 7).
+   - `renounce()` must come within 30 days of the ready time, or the decision lapses.
 
 With a Falcon-1024 key, add `--out` and sign as in [Sign with Falcon-1024](#sign-with-falcon-1024).
 
@@ -1011,6 +1023,17 @@ flowchart LR
     G --> P["5. Fund the gate, 6. publish"]
 ```
 
+- Run every step from the source checkout of the release. The commands use relative `contract/` paths.
+- Use a machine whose `goal` reaches the target network: `ALGORAND_DATA` set, or add `-d DIR` to each `goal` command.
+- Set `CREATOR` to an address in that `goal` wallet.
+- `goal` assembles the `.teal` files. Before step 1, check that it assembles the pinned registry, or step 4 fails with `unrecognized delegation registry`. The digest that `openssl` prints must equal the pin that `jq` prints. Linux or macOS:
+
+  ```sh
+  goal clerk compile -o registry.bin contract/delegation/approval.teal
+  openssl dgst -sha256 -r registry.bin
+  jq -r '."approval-program"' lib/delegation-pins.json
+  ```
+
 1. Create the delegation registry. Linux or macOS:
 
    ```sh
@@ -1050,9 +1073,9 @@ flowchart LR
    - Set `APP_ID` to the ID in the line `Created app with app index`.
    - The creator's minimum balance rises by 100,000 microAlgo per program page (4), 28,500 per integer and 50,000 per byte slice: 3,027,500 microAlgo for this gate.
    - The fee also pays the inner `bind` call to the registry.
-   - Check the binding: the registry's global `gate` (key `Z2F0ZQ==`) must equal `APP_ID`.
+   - Check the binding as in *Check a deployed gate* below: the registry's `gate` must equal `APP_ID`.
 
-5. Fund the gate account before the first approval ([Costs and funding](#costs-and-funding)). Linux or macOS:
+5. Fund the gate account before the first proposal or hold, and before the first approval ([Costs and funding](#costs-and-funding)). An unfunded gate refuses the first deposit payment (`below min 100000`). Set `AMOUNT` to at least 100,000 microAlgo (the base minimum) plus the boxes you expect, for example 4,048,700 for the example there. Linux or macOS:
 
    ```sh
    GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
@@ -1061,17 +1084,38 @@ flowchart LR
 
 6. Publish the application ID, the creator address, the manifest mirror URL, the network (genesis hash) and the waiting time. The installers take the first three as `--app-id`, `--creator` and `--mirror` ([Installer options](REFERENCE.md#installer-options)) and read the genesis hash from the local node. `updater.sh configure` takes it as `--genesis-hash`.
 
-- `goal` shows a refusal as `logic eval error: assert failed pc=N. Details: app=ID, pc=N`, not as the texts below. For the gate (`ID` is the new or the gate's ID), look `N` up in the ARC-56 file: `jq --argjson pc N '.sourceInfo.approval.sourceInfo[] | select(.pc|index($pc)) | .errorMessage' contract/Updater.arc56.json`. For the registry (`ID` is `DELEGATION_REGISTRY`), assemble with a source map, `goal clerk compile -m -o registry.bin contract/delegation/approval.teal`, and read the comment above the `assert` on the line that `registry.bin.map` gives for `N`. [tests/avm-refusal.py](../tests/avm-refusal.py) does this mapping for the tests.
+- `goal` shows a refusal as `logic eval error: assert failed pc=N. Details: app=ID, pc=N`, not as the texts below.
+- For the gate (`ID` is the new or the gate's ID), look `N` up in the ARC-56 file: `jq --argjson pc N '.sourceInfo.approval.sourceInfo[] | select(.pc|index($pc)) | .errorMessage' contract/Updater.arc56.json`.
+- For the registry, take the entry `Details: app=ID, pc=N` whose `ID` is `DELEGATION_REGISTRY`. Inside the gate's `create` it is the first of two. Set `N` to its pc, and print the refusing TEAL line from the source checkout. The last line reads `assert // <error text>`. Linux or macOS:
+
+  ```sh
+  N=157
+  goal clerk compile -m -o registry.bin contract/delegation/approval.teal
+  python3 - "$N" <<'PY'
+  import importlib.util, json, sys
+  spec = importlib.util.spec_from_file_location("avm", "tests/avm-refusal.py")
+  avm = importlib.util.module_from_spec(spec); spec.loader.exec_module(avm)
+  line = avm.source_line(json.load(open("registry.bin.map"))["mappings"], int(sys.argv[1]))
+  print(open("contract/delegation/approval.teal").read().splitlines()[line].strip())
+  PY
+  ```
+
+  - `N=157` prints `assert // still waiting`: a registry upgrade sent before its ready time.
+  - [tests/avm-refusal.py](../tests/avm-refusal.py) does the same mapping for the tests.
 
 | `create` error | Cause |
 |---|---|
+| `zero guardian` | `GUARDIAN` is the zero address |
+| `expected 3 to 11 odd seats` | `ADMINS` does not hold 3, 5, 7, 9 or 11 addresses |
+| `duplicate admin` | An address appears twice in `ADMINS` |
+| `zero admin` | `ADMINS` contains the zero address |
 | `upgrade wait below 3 days` | `WAIT` below 259,200 |
 | `upgrade wait above 1 year` | `WAIT` above 31,536,000. A larger wait could overflow the ready time and end upgrades unseen |
-| `unrecognized delegation registry` | The registry's approval SHA-256 is not the `approval-program` pin of [lib/delegation-pins.json](../lib/delegation-pins.json), or its clear program is not `clear-state-program` |
+| `unrecognized delegation registry` | The registry's approval SHA-256 is not the `approval-program` pin of [lib/delegation-pins.json](../lib/delegation-pins.json), or its clear program is not `clear-state-program`. With `DELEGATION_REGISTRY` set to 0 the refusal reads `app_params_get produced a too big (6897) byte-array` instead |
 | `registry already bound` | Another gate of the same creator bound this registry first. Create a new registry |
 | `bind is called by a gate of the same creator` | The gate's creator is not the registry's creator. Create both from the same account |
 | `wrong mainnet registry` | Another Réti ID on mainnet |
-| `invalid schema` | Other state sizes or another number of extra pages |
+| `invalid schema` | Other state sizes, or more than 3 extra pages. With fewer extra pages the node refuses first with `approval program too long` |
 
 - The registry accepts `bind` once, from an application whose creator is the registry's creator. It cannot pin the gate's program, because the gate pins the registry and not the other way round. NodeUp therefore checks both directions: the gate's `delegation` names the registry, and the registry's `gate` names the gate (`delegation registry is bound to another gate`).
 - Grants name the gate's application ID. A new gate needs new grants from every validator. An upgrade of an existing gate keeps them.
@@ -1089,6 +1133,14 @@ flowchart LR
   jq -er '.params."clear-state-program"' app.json | openssl base64 -A -d | openssl dgst -sha256
   jq -r '.params."global-state"[] | select(.key=="Zm9ybWF0" or .key=="d2FpdA==" or .key=="ZXBvY2g=" or .key=="cmVub3VuY2Vk") |
     "\(.key|@base64d) \(.value.uint)"' app.json
+  ```
+
+  Read the registry the gate names. `gate` must equal `APP_ID` and `format` must be 1. Linux or macOS:
+
+  ```sh
+  REGISTRY=$(jq -er '.params."global-state"[] | select(.key=="ZGVsZWdhdGlvbg==") | .value.uint' app.json)
+  printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_URL/v2/applications/$REGISTRY" > registry.json
+  jq -r '.params."global-state"[] | select(.key=="Z2F0ZQ==" or .key=="Zm9ybWF0") | "\(.key|@base64d) \(.value.uint)"' registry.json
   ```
 
   - Approval SHA-256 equal to a legacy pin (`v0.5.2-approval-program` or older): the clear-state SHA-256 must equal `clear-state-program`. No upgrade keys exist.
@@ -1113,7 +1165,7 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 | Transaction fees, including inner calls | - | Caller pays. Tests use 20,000 for create and votes. The booking generator sets 257 minimum fees for a booking call. | Each signer |
 | Gate creation minimum | Schema 15 numbers, 44 byte slices, 3 extra pages | 3,027,500 (100,000 per page, 28,500 per number, 50,000 per byte slice) | Creator |
 | Registry creation minimum | 3 numbers, 1 extra page | 285,500 | Creator |
-| Upgrade with new sizes | The approved pages and global schema | The whole minimum of the pages and global state: 2,956,000 for 3 extra pages, 16 numbers, 44 byte slices | The sender of the update. The creator's minimum falls by the old amount |
+| Upgrade with new sizes | The approved extra pages and global schema | 100,000 per extra page, 28,500 per number, 50,000 per byte slice: 2,956,000 for 3 extra pages, 16 numbers, 44 byte slices | The sender of the update. The creator's minimum falls by the same items at the old sizes (2,927,500 for this gate). The creator keeps the 100,000 application base |
 | Carrying out an upgrade | - | Fee 1,000 (measured), tests use 2,000. `upgrade()` uses 484 of 700 opcodes, the registry upgrade 399 | Anyone |
 
 - Example funding for 10 releases and 100 concurrent native bookings: 100,000 + 10 × 41,300 + 1,285,700 + 100 × 22,500 = 4,048,700 microAlgo.
@@ -1187,7 +1239,7 @@ Daily source check:
 | No veto | Once approved, an upgrade runs after the wait whatever the minority, the guardian or the validators think. A pause does not stop it | The wait. Validators remove the job or revoke their grant before the ready time. The majority itself can cancel. |
 | An upgrade sets the rules for the next one | A program installed by an upgrade can shorten or drop the wait, or keep upgrades forever | Admins approve only programs whose upgrade rules they have read. The majority can give up upgrades for good (`renounce`). |
 | Unknown interface number | An upgrade with a new `format` stops every node that does not know it, with `unrecognized contract` | Intended: nodes stop rather than guess. Ship a NodeUp release that knows the number before the upgrade runs. |
-| Upgrade with new sizes | The sender of the update carries the application's minimum balance from then on | Admins approve sizes only with a funded sender in mind. `0 0 0` keeps the sizes and the creator's minimum. |
+| Upgrade with new sizes | The sender of the update carries the minimum balance of the extra pages and global state from then on | Admins approve sizes only with a funded sender in mind. `0 0 0` keeps the sizes and leaves that minimum with whoever carries it now (the creator until the first upgrade with new sizes). |
 | Registry bound by someone else | Only an application of the registry's own creator can `bind` it, so no one else can take a fresh registry | Create the registry and the gate from the same account. NodeUp also refuses a registry whose `gate` is not its gate. |
 | Same-group calls after an upgrade | A later transaction in the same group as `upgrade()` already runs the new program | Read the new program before it runs. |
 | The current program is not audited | The audits in [audits/](../audits/) cover the previous program (`675dc67…`) only. Reject, abstain, hold, check-in, attestation, release proposals, the changed majority rule for release approval, upgrades and the registry binding have had no audit. | Tests on private ledgers ([TESTING.md](TESTING.md#contract-and-decision-tests)). |

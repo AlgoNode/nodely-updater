@@ -208,7 +208,7 @@ During the wait your node prints one line per pending change in `check`, the pre
 |---|---|
 | `gate upgrade pending: program <hash> ready <time>` | The gate's contract will change at that time or later |
 | `registry upgrade pending: program <hash> ready <time>` | The delegation registry, which keeps your grant, will change |
-| `upgrades will be given up at <time>` | The contract will be fixed for good. Nothing to do |
+| `upgrades will be given up at <time>` | From that time, for 30 days, anyone can end upgrades for good. Until someone does, an approved upgrade can still run, and the admins can still cancel. Nothing to do |
 
 What to do:
 
@@ -216,7 +216,7 @@ What to do:
 2. If you agree, do nothing. Your node keeps working after the upgrade.
 3. If you do not agree, act before the ready time. [Stop it](#stop-it): remove the five-minute job. Or [revoke your grant](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant); this helps only when no registry upgrade is pending too.
 
-After an upgrade that NodeUp does not know yet, every check stops with `unrecognized contract` and leaves your node as it is. Update NodeUp when a new release is out. Details: [governance: upgrade the contracts](docs/GOVERNANCE.md#upgrade-the-contracts).
+After an upgrade that NodeUp does not know yet, every check stops and leaves your node as it is: `unrecognized contract` for the gate (Windows: `Unrecognized application code`), `unrecognized delegation registry program` for the registry. Update NodeUp when a new release is out. Details: [governance: upgrade the contracts](docs/GOVERNANCE.md#upgrade-the-contracts).
 
 ## What it costs
 
