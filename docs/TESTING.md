@@ -149,6 +149,7 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 ```sh
 bash tests/failures.sh
 bash tests/sources.sh
+bash tests/release-version.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 goal clerk compile -n contract/approval.teal
 goal clerk compile -n contract/clear.teal
@@ -161,6 +162,18 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 - insecure URLs, pacman ownership and lock inheritance;
 - an interrupted file replacement and a configuration change during recovery;
 - the expired-key case, which signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier.
+
+**Release manifest builder** (`bash tests/release-version.sh`, offline, about 45 s):
+
+- Fixture DEB, RPM and tarballs signed with a disposable key; an exported `curl` answers the release record and downloads, as in `tests/sources.sh`; an exported `rpm` answers package queries.
+- Keys in byte order; two builds (other file order, fresh work directory) and the manual `release.sh --extend` chain give the same digest.
+- Refusals: missing file (with its URL), DEB or RPM without `.sig`, archive `.sig` without `--keyring`, unknown set, Homebrew tap with another origin, a dirty formula (also hidden by `skip-worktree`, in `release-version.sh` and `release.sh`), a commit outside the official `main` (also with a hand-set `origin/main`), a formula for another version, URL or sha256, one entry of many with another version, 9 digests (8 accepted).
+- Homebrew: the official branch is a local bare repository named in a policy copy; a later tap commit that does not touch the formula gives the same manifest, and `tap_commit` is the commit that changed the formula.
+- `-brew` keys skipped without `--tap`; the summary lines and `proposal.json`; release-record calls per set: 1 without `--download`, 2 with it.
+- `--download` resumes a partial file and never rewrites a complete one; a complete or resumed file that differs from the record's SHA-256 (a `node.tar.gz` of another version) is refused.
+- `NODEUP_RELEASE_STATE`: refused when missing, a link, or group or world writable. Unset, `release.sh` prints the same bytes as the recorded output of the script before the change (`tests/fixtures/release-version/`, fixed tarball).
+- A failed build prints the collected `release.sh` diagnostics.
+- Real 5.1.1 run: [release-version-2026-12-10](../tests/results/release-version-2026-12-10.md).
 
 **PowerShell suite** checks bounded downloads, HTTPS policy, cached content, journal writes, and expired and revoked gates. Pass `-Archive PATH` to include the GalaxyPay 5.1.1 archive check.
 
@@ -574,6 +587,7 @@ Console evidence distinguishes real service, package and ledger operations from 
 | 2026-12-07 | Scheduler dependency preflight on Linux, macOS and Windows | [Scheduler tools](../tests/results/scheduler-tools-2026-12-07.md) |
 | 2026-12-07 | Delegated enrollment on private ledgers | [Delegated onboarding](../tests/results/delegated-onboarding-2026-12-07.md) |
 | 2026-12-07 | Delegated authorization readers, Ed25519 and Falcon-1024 | [Delegated readers](../tests/results/delegated-readers-2026-12-07.txt) |
+| 2026-12-10 | One-command release manifests for 5.1.1 (`release-version.sh`) | [Release manifests](../tests/results/release-version-2026-12-10.md) |
 
 ## Contract and decision tests
 

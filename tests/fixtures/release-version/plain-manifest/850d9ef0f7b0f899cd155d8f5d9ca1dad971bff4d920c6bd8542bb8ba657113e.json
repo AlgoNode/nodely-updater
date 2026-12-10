@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "artifacts": {
+    "linux-amd64-archive": {
+      "version": "5.1.1",
+      "channel": "stable",
+      "algod_sha256": "2f21de98f46628656d221d7b60c930a81bef7f44dabc031f43d9fe7e16fea777",
+      "sha256": "a9fe3219740e37e43eb2e8e203974dadbe0b5fbc7f7be506aeec310e7a859579",
+      "urls": [
+        "https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz"
+      ]
+    }
+  }
+}
