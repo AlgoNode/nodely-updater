@@ -85,7 +85,9 @@ flowchart TD
 | Participation | Decision round equals the first or last valid round of a key; all other applicable intervals cover that round | Count its booking | — | Count its booking |
 | Participation | Local effective bounds absent; registered pair matches and both voting intervals cover the decision round | Count its booking | — | Count its booking |
 | Participation | Same registered key copied to two hosts, valid on both | Both can count its booking | — | Both can count its booking |
-| Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval | No new approval | — | No new approval |
+| Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval, plus one per reject with five or more seats (current program) | No new approval | — | No new approval |
+| Governance | Another seat holds the release digest (current program) | No new approval until the hold ends; an approval already in place still counts | — | Same |
+| Governance | Seats abstain, check in or attest | No change | — | No change |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | No new install |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
 | Governance | Signed booking arrives after its release approval or resume transaction changed | Reject booking transaction | — | Reject booking transaction |

@@ -8,7 +8,7 @@ This guide is for validators who run NodeUp 0.5.6 or plan to install it. The [RE
 |---|---|
 | NodeUp | These scripts. They run on your node every five minutes and install a new `algod` only when every check passes. |
 | gate | The on-chain application that records approved releases and bookings. It cannot be changed or deleted. |
-| admins | The holders of the gate's seats. A majority of them approves a release. Also called governors. |
+| admins | The holders of the gate's seats. A majority of them approves a release; in the current contract, rejects can raise that majority and one admin can hold a release for a while ([voting](GOVERNANCE.md#voting)). Also called governors. |
 | guardian | A key that can only pause new installations. |
 | approval | The admins' vote for one exact release: the SHA-256 of `algod` and of the release manifest. |
 | owner wallet (A) | The wallet of your validator account. For setup it only sends ordinary payments. |

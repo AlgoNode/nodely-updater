@@ -102,7 +102,8 @@ read_gates() {
         printf '%s' "$encoded" | openssl base64 -d -A > "$tmp/program"
         code=$(hash_file "$tmp/program")
         if [[ $field == approval-program ]] && jq -e --arg digest "$code" '
-            ."approval-program"==$digest or ."fixed-reserve-calendar-approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then
+            ."approval-program"==$digest or ."v0.5.2-approval-program"==$digest or
+            ."fixed-reserve-calendar-approval-program"==$digest' "$root/lib/contract-pins.json" >/dev/null; then
             count_calendar=true
         else
             jq -e --arg k "$field" --arg digest "$code" '.[$k]==$digest or ($k=="approval-program" and

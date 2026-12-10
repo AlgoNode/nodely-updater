@@ -47,6 +47,8 @@ jobs:
         run: TEST_UNSIGNED_BOOKING=1 bash tests/delegation-registry.sh
       - name: Confirm native F1 contract transactions on a private ledger
         run: bash tests/native-f1.sh
+      - name: Fill a hold table and run the heaviest governor calls on a private ledger
+        run: bash tests/governor-limits.sh
       - name: Exercise stake bookings and registry consent on a private ledger
         run: bash tests/bookings.sh
       - name: Recheck a reserved window while the latest block catches up

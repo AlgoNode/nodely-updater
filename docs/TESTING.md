@@ -578,7 +578,7 @@ Console evidence distinguishes real service, package and ledger operations from 
 
 ### Native Falcon-1024 contract transactions
 
-Run `bash tests/native-f1.sh` with the Algorand 5.1.1 tools on `PATH`. [Integration test](../tests/native-f1.sh)
+Run `bash tests/native-f1.sh` with the Algorand 5.1.1 tools on `PATH`. It needs `algokey pq`, which earlier releases lack. [Integration test](../tests/native-f1.sh)
 
 Its ephemeral development ledger confirms:
 
@@ -588,6 +588,24 @@ Its ephemeral development ledger confirms:
 - guardian rotation, withdrawal of a release, pause and fresh consent;
 - immutability;
 - the funded application account’s spending authority after the governance operations.
+
+The same test covers the governor methods, signed with F1 keys:
+
+- Abstain: with 5 seats, two abstentions leave the sequence unchanged and stamp the abstainers' last active round. A seat that approved and then abstained still counts.
+- Reject: with 3 seats a reject does not count. At 5, 7, 9 and 11 seats one reject raises the approvals needed by one, and 2, 2, 3 and 3 rejects block a release. A reject of one manifest does not count against another, and rejects do not hold back other decisions.
+- Hold length: it reads 30,900 after creation and a majority lowers it to 1,300. 1,299 and 216,001 are refused.
+- Hold: another seat's approval is refused with `release on hold` through the last held round and accepted from the end round. A pre-signed file of self-payments advances the development ledger.
+- Ending a hold: separate runs end it early by the holder's approval, reject, withdrawal and hold on another release, and by its approval or reject of a different release. Each checks the end round in the hold table, the `HoldEnded` event and the removed pointer. A refused approval leaves the caller's own hold running, and an expired pointer is removed by the seat's next release vote.
+- Holds that keep running: abstain, check-in, attestation and votes on other decisions leave a hold running. No majority, guardian pause, admin change or eviction ends it. Another seat's reject is accepted during a hold and does not end it. A held, approved release can still be removed. A readmitted holder's withdrawal and reject leave its old hold running; its own approval of that release ends it.
+- `hold already used`: a second hold on the same digest is refused after expiry, after a vote ended it, after holding another release in between, after eviction and readmission, and when the seat's entry is not the first in the table.
+- Check-in and attestation leave votes and the sequence unchanged, and the test decodes every `Attested` field.
+- Last active round: reject, withdrawal and a seat's pause stamp it, also when the pausing seat is the guardian; a guardian without a seat stamps nothing.
+- Automated attesters: the key in each of the five slots attests with automated = 1 and stamps nothing. The pipeline key is refused on every other method listed in the contract's ARC-56 interface. A seat that is also in a slot attests with automated = 0 and is stamped.
+- Refusals also cover stale sequences, wrong argument counts, wrong hold deposits, `invalid verdict`, six automated attesters and the previous schema.
+
+`bash tests/governor-limits.sh` covers the limits the F1 suite does not reach, with Ed25519 accounts on a private ledger. It fills one release's hold table to 32 entries through admin-list changes, expects `hold table full` for the 33rd, and runs the heaviest governor calls at the documented fee of 20,000 with 11 seats. It also checks that the fullest reachable state fits the schema, and that malformed arguments to the new methods are refused. [Limits test](../tests/governor-limits.sh)
+
+`tests/check.sh` checks that `tests/fixtures/v052-programs.json` matches the `v0.5.2-approval-program` pin. `tests/gates.sh` and `tests/windows-logic.ps1` run the client decision on that previous program, to confirm that current clients still accept its gates.
 
 To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check`.
 

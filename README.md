@@ -6,7 +6,7 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 
 ## Key features
 
-- **Official releases, approved by the community.** Binaries come only from the official upstream releases (`algorand/go-algorand`, and `GalaxyPay/go-algo-win` for Windows FUNC). NodeUp ships no binaries. Each build must be approved on-chain by a majority of the admin seats.
+- **Official releases, approved by the community.** Binaries come only from the official upstream releases (`algorand/go-algorand`, and `GalaxyPay/go-algo-win` for Windows FUNC). NodeUp ships no binaries. Each build must be approved on-chain by a majority of the admin seats; in the current contract, with five or more seats each reject raises that majority by one, and any single admin can hold a release once, for about a day by default ([voting](docs/GOVERNANCE.md#voting)).
 - **Nothing installs until you book it.** An approval alone upgrades no node. Your own delegate books each approved release for your node. Admins cannot book for you.
 - **Separate approval account.** A separate low-value account, the delegate, approves each upgrade for your node by booking it. Your validator's owner wallet stays off the node.
 - **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this.

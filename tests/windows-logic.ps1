@@ -338,8 +338,9 @@ public class RangeFixture : HttpMessageHandler {
         Assert-That (!(Get-Decision).enrolled.Count) 'Missing participation registration accepted'
         $cfg.Remove('delegation_grants')
     }
-    & {
-        $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/programs.json')
+    # The live v0.5.2 program keeps the calendar format under its legacy pin.
+    foreach ($fixture in 'programs.json','v052-programs.json') { & {
+        $programs=Read-JsonFile (Join-Path $PSScriptRoot "fixtures/$fixture")
         $vector=$vectors.base | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $permit=$vector.boxes | Where-Object role -eq 'permit'
         $data=[Convert]::FromBase64String($permit.value)
@@ -352,10 +353,10 @@ public class RangeFixture : HttpMessageHandler {
         }
         $permit.value=[Convert]::ToBase64String($data)
         $fixtureBalance=499999
-        Assert-That ((Get-Decision).target -ceq ('0'*64)) 'Small validator one microAlgo below threshold was skipped'
+        Assert-That ((Get-Decision).target -ceq ('0'*64)) "Small validator one microAlgo below threshold was skipped ($fixture)"
         $fixtureBalance=500000
-        Assert-That (!(Get-Decision).target) 'Small validator at the exclusive threshold was accepted'
-    }
+        Assert-That (!(Get-Decision).target) "Small validator at the exclusive threshold was accepted ($fixture)"
+    } }
     foreach ($case in $vectors.cases) {
         $vector=@{}
         foreach ($obj in @($vectors.base,$case)) {

@@ -34,3 +34,8 @@ for name in approval clear; do
     field=approval-program; [[ $name == approval ]] || field=clear-state-program
     jq -er --arg k "$field" '.[$k]' tests/fixtures/programs.json | base64 -d | cmp - "$tmp/$name"
 done
+# The live v0.5.2 program stays accepted under its legacy pin.
+for field in approval-program clear-state-program; do
+    pin=$field; [[ $field == clear-state-program ]] || pin=v0.5.2-approval-program
+    [[ $(jq -er --arg k "$field" '.[$k]' tests/fixtures/v052-programs.json | base64 -d | sha256sum | cut -d' ' -f1) == "$(jq -er --arg k "$pin" '.[$k]' lib/contract-pins.json)" ]]
+done

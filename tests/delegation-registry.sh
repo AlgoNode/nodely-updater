@@ -188,7 +188,7 @@ create_gate() {
     goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64)void' \
         --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --foreign-app "$app" --fee 10000 \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-        --extra-pages 2 --global-ints 10 --global-byteslices 24 --local-ints 0 --local-byteslices 0 > created-gate
+        --extra-pages 2 --global-ints 11 --global-byteslices 41 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
     gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-2500000}" >/dev/null
@@ -197,7 +197,8 @@ create_gate() {
     if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then target=$(openssl dgst -sha256 -binary < "$lab/bin/algod" | openssl base64 -A); fi
     for voter in "$owner" "$second"; do
         goal app method --app-id "$gate" --from "$voter" --method "$approve_abi" --arg 1 \
-            --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --fee 10000 >/dev/null
+            --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --box "b64:$(hold_box "$target")" \
+            --fee 10000 >/dev/null
     done
     members=$(printf '%s\n' "$owner" | address_hex)
     nodekey="6e$(unhex "$members" | openssl dgst -sha256 -r | cut -d' ' -f1)"

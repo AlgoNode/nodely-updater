@@ -80,7 +80,8 @@ out = contract / "out"
 outputs = {}
 pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
         "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",
-        "v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4"}
+        "v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4",
+        "v0.5.2-approval-program": "675dc67be92dd264f8b60ed9d91e9ef6a0d5663a69c09b50156f489899e50e1d"}
 fixtures = {}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"Updater.{name}.bin").read_bytes()

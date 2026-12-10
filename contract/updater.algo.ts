@@ -11,7 +11,7 @@ function seatKey(prefix: string, seat: uint64): bytes {
   return Bytes(prefix).concat(op.itob(seat))
 }
 
-@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 24, globalUints: 10, localBytes: 0, localUints: 0 } })
+@contract({ name: 'Updater', avmVersion: 13, stateTotals: { globalBytes: 41, globalUints: 11, localBytes: 0, localUints: 0 } })
 export class Updater extends Contract {
   ordinaryLimit = GlobalState<uint64>({ key: 'ordinary' })
   priorityLimit = GlobalState<uint64>({ key: 'hourLimit' })
@@ -27,6 +27,9 @@ export class Updater extends Contract {
 
   delegationRegistry = GlobalState<uint64>({ key: 'delegation' })
   registry = GlobalState<uint64>({ key: 'registry' })
+  // Last active round of each seat, 8 bytes per seat index.
+  seen = GlobalState<bytes>({ key: 'seen' })
+  holdRounds = GlobalState<uint64>({ key: 'holdRounds' })
 
   approvalProgram(): boolean {
     assert(Txn.rekeyTo === Global.zeroAddress, 'unexpected rekey')
@@ -34,15 +37,21 @@ export class Updater extends Contract {
     const n = Txn.numAppArgs
     if (n > 0) {
       const selector = Txn.applicationArgs(0)
-      let expected: uint64 = 3 // removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve
-      if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease))) expected = 4
+      // removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve, setHoldRounds, setAutoAttesters
+      let expected: uint64 = 3
+      if (selector.equals(arc4.methodSelector(Updater.prototype.approveRelease)) ||
+          selector.equals(arc4.methodSelector(Updater.prototype.reject))) expected = 4
       else if (selector.equals(arc4.methodSelector(Updater.prototype.resume)) ||
-               selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote))) expected = 2
-      else if (selector.equals(arc4.methodSelector(Updater.prototype.pause))) expected = 1
+               selector.equals(arc4.methodSelector(Updater.prototype.withdrawVote)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.abstain)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.hold))) expected = 2
+      else if (selector.equals(arc4.methodSelector(Updater.prototype.pause)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.checkIn))) expected = 1
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookNative))) expected = 8
       else if (selector.equals(arc4.methodSelector(Updater.prototype.bookReti))) expected = 10
       else if (selector.equals(arc4.methodSelector(Updater.prototype.create)) ||
-               selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy))) expected = 5
+               selector.equals(arc4.methodSelector(Updater.prototype.setSmallPolicy)) ||
+               selector.equals(arc4.methodSelector(Updater.prototype.attestRelease))) expected = 5
       else if (selector.equals(arc4.methodSelector(Updater.prototype.cancelReti))) expected = 5
       assert(n === expected, 'wrong argument count')
     }
@@ -52,7 +61,7 @@ export class Updater extends Contract {
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(Txn.globalNumByteSlice === 24 && Txn.globalNumUint === 10 &&
+    assert(Txn.globalNumByteSlice === 41 && Txn.globalNumUint === 11 &&
       Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
@@ -74,12 +83,29 @@ export class Updater extends Contract {
     this.sequence.value = 1
     this.cycle.value = 0
     this.releases.value = 0
+    this.holdRounds.value = 30900
     this.setRoster(admins)
   }
 
   private setRoster(admins: Roster): void {
     const n = admins.length
     assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
+    // Kept addresses carry their last active round to their new seat. A removed
+    // address loses its hold pointer; its hold runs on in the hold table.
+    let seen: bytes = op.bzero(88)
+    for (const j of urange(this.seats.value)) {
+      budget(500)
+      const [old, ] = op.AppGlobal.getExBytes(0, seatKey('a', j))
+      let kept = false
+      for (const i of urange(n)) {
+        if (admins.at(i).bytes.equals(old)) {
+          kept = true
+          seen = op.replace(seen, i * 8, op.extract(this.seen.value, j * 8, 8))
+        }
+      }
+      if (!kept) op.AppGlobal.delete(Bytes('h').concat(old))
+    }
+    this.seen.value = seen
     for (const i of urange(n)) {
       // The deployer or voters can supply the addresses in any order.
       budget(450)
@@ -97,13 +123,23 @@ export class Updater extends Contract {
     this.seats.value = n
   }
 
-  private adminSeat(): uint64 {
+  // Stamps the sender's seat as active; returns seats.value for a non-seat.
+  private seatOf(): uint64 {
     for (const i of urange(this.seats.value)) {
       const [address, present] = op.AppGlobal.getExBytes(0, seatKey('a', i))
       assert(present, 'missing admin seat')
-      if (address.equals(Txn.sender.bytes)) return i
+      if (address.equals(Txn.sender.bytes)) {
+        this.seen.value = op.replace(this.seen.value, i * 8, op.itob(Global.round))
+        return i
+      }
     }
-    assert(false, 'not a current admin')
+    return this.seats.value
+  }
+
+  private adminSeat(): uint64 {
+    const seat = this.seatOf()
+    assert(seat < this.seats.value, 'not a current admin')
+    return seat
   }
 
   // One replaceable vote per seat per sequence. Each ABI action has a unique
@@ -114,14 +150,19 @@ export class Updater extends Contract {
     const seat = this.adminSeat()
     const ballot = op.sha256(Txn.applicationArgs(0).concat(op.itob(sequence)).concat(payload))
     op.AppGlobal.put(seatKey('v', seat), ballot)
+    // Only reject() writes '-' ballots, and only for approveRelease.
+    const against = Bytes('-').concat(ballot)
     let votes: uint64 = 0
+    let rejects: uint64 = 0
     for (const i of urange(this.seats.value)) {
       budget(200)
       const [choice, present] = op.AppGlobal.getExBytes(0, seatKey('v', i))
       if (present && choice.equals(ballot)) votes++
+      else if (present && choice.equals(against)) rejects++
     }
     emit('Vote', sequence, seat, ballot)
-    if (votes <= this.seats.value / 2) return false
+    if (this.seats.value < 5) rejects = 0
+    if (votes <= this.seats.value / 2 + rejects) return false
     this.sequence.value = sequence + 1
     return true
   }
@@ -152,12 +193,129 @@ export class Updater extends Contract {
   withdrawVote(sequence: uint64): void {
     assert(sequence === this.sequence.value, 'stale governance sequence')
     const seat = this.adminSeat()
+    this.endHold()
     op.AppGlobal.delete(seatKey('v', seat))
     emit('VoteWithdrawn', sequence, seat)
   }
 
   @abimethod()
+  abstain(sequence: uint64): void {
+    assert(sequence === this.sequence.value, 'stale governance sequence')
+    emit('Abstained', sequence, this.adminSeat())
+  }
+
+  @abimethod()
+  reject(sequence: uint64, target: bytes<32>, manifest: bytes<32>): void {
+    assert(sequence === this.sequence.value, 'stale governance sequence')
+    const seat = this.adminSeat()
+    this.endHold()
+    op.AppGlobal.put(seatKey('v', seat), Bytes('-').concat(op.sha256(arc4.methodSelector(Updater.prototype.approveRelease)
+      .concat(op.itob(sequence)).concat(target).concat(manifest))))
+    emit('Rejected', sequence, seat, target, manifest)
+  }
+
+  // Ends the caller's running entry in the target's hold table and reports
+  // whether another address still holds the target. Entries are never removed.
+  private held(target: bytes<32>): boolean {
+    const key = Bytes('H').concat(target)
+    const [list, ] = op.Box.get(key)
+    let blocked = false
+    for (let at: uint64 = 0; at < list.length; at += 40) {
+      budget(200)
+      if (op.extractUint64(list, at + 32) > Global.round) {
+        if (op.extract(list, at, 32).equals(Txn.sender.bytes)) {
+          op.Box.replace(key, at + 32, op.itob(Global.round))
+          emit('HoldEnded', Txn.sender, target)
+        } else blocked = true
+      }
+    }
+    return blocked
+  }
+
+  // A seat's vote about releases ends the hold its pointer names; the caller
+  // must reference that target's hold box.
+  private endHold(): void {
+    const key = Bytes('h').concat(Txn.sender.bytes)
+    const [pointer, exists] = op.AppGlobal.getExBytes(0, key)
+    if (exists && op.extractUint64(pointer, 32) > Global.round) {
+      this.held(op.extract(pointer, 0, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }))
+    }
+    op.AppGlobal.delete(key)
+  }
+
+  @abimethod()
+  hold(target: bytes<32>): void {
+    const seat = this.adminSeat()
+    this.endHold()
+    const key = Bytes('H').concat(target)
+    const [list, exists] = op.Box.get(key)
+    for (let at: uint64 = 0; at < list.length; at += 40) {
+      budget(200)
+      assert(!op.extract(list, at, 32).equals(Txn.sender.bytes), 'hold already used')
+    }
+    const until: uint64 = Global.round + this.holdRounds.value
+    const entry = Txn.sender.bytes.concat(op.itob(until))
+    if (exists) {
+      assert(list.length < 1280, 'hold table full')
+      this.deposit(400 * 40)
+      op.Box.resize(key, list.length + 40)
+      op.Box.replace(key, list.length, entry)
+    } else {
+      this.deposit(2500 + 400 * 73)
+      op.Box.put(key, entry)
+    }
+    op.AppGlobal.put(Bytes('h').concat(Txn.sender.bytes), target.concat(op.itob(until)))
+    // A hold replaces the seat's vote in this sequence.
+    op.AppGlobal.delete(seatKey('v', seat))
+    emit('Held', seat, target, until)
+  }
+
+  @abimethod()
+  setHoldRounds(sequence: uint64, rounds: uint64): void {
+    assert(rounds >= 1300 && rounds <= 216000, 'invalid hold length')
+    if (this.majority(sequence, op.itob(rounds))) {
+      this.holdRounds.value = rounds
+      emit('HoldRoundsChanged', sequence, rounds)
+    }
+  }
+
+  @abimethod()
+  checkIn(): void {
+    emit('CheckedIn', this.adminSeat())
+  }
+
+  @abimethod()
+  setAutoAttesters(sequence: uint64, keys: Roster): void {
+    assert(keys.length <= 5, 'expected at most 5 automated attesters')
+    if (this.majority(sequence, keys.bytes)) {
+      for (const i of urange(5)) {
+        if (i < keys.length) op.AppGlobal.put(seatKey('u', i), keys.at(i).bytes)
+        else op.AppGlobal.delete(seatKey('u', i))
+      }
+      emit('AutoAttestersChanged', sequence, op.sha256(keys.bytes))
+    }
+  }
+
+  // Verdicts are advisory events: 0 reproduced, 1 tested, 2 concern.
+  @abimethod()
+  attestRelease(target: bytes<32>, manifest: bytes<32>, verdict: arc4.Uint8, report: bytes<32>): void {
+    assert(verdict.asUint64() <= 2, 'invalid verdict')
+    // A seat always attests as itself; only a non-seat is looked up in the slots.
+    let automated: uint64 = 0
+    if (this.seatOf() === this.seats.value) {
+      for (const i of urange(5)) {
+        const [key, present] = op.AppGlobal.getExBytes(0, seatKey('u', i))
+        if (present && key.equals(Txn.sender.bytes)) automated = 1
+      }
+      assert(automated === 1, 'not a current admin')
+    }
+    emit('Attested', Txn.sender, automated, target, manifest, verdict, report)
+  }
+
+  @abimethod()
   approveRelease(sequence: uint64, target: bytes<32>, manifest: bytes<32>): void {
+    this.endHold()
+    assert(!this.held(target), 'release on hold')
     if (this.majority(sequence, target.concat(manifest))) {
       const [, exists] = op.Box.get(Bytes('t').concat(target))
       if (!exists) {
@@ -199,7 +357,8 @@ export class Updater extends Contract {
 
   @abimethod()
   pause(): void {
-    if (!this.guardian.value.equals(Txn.sender.bytes)) this.adminSeat()
+    // A seat that pauses is marked active, also when it is the guardian.
+    if (this.seatOf() === this.seats.value) assert(this.guardian.value.equals(Txn.sender.bytes), 'not a current admin')
     assert(this.cycle.value % 2 === 0, 'already paused')
     this.cycle.value++
     this.sequence.value++
@@ -272,14 +431,18 @@ export class Updater extends Contract {
   // A new scoped permit pays for its box. Updating the same scope reuses it.
   private writePermit(key: bytes, value: bytes): void {
     const [oldSize, exists] = op.Box.length(key)
-    if (!exists) {
-      assert(Txn.groupIndex > 0)
-      const deposit = gtxn.PaymentTxn(Txn.groupIndex - 1)
-      assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
-        deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
-        deposit.amount === 2500 + 400 * (key.length + value.length), 'missing permit storage deposit')
-    } else assert(oldSize === value.length)
+    if (!exists) this.deposit(2500 + 400 * (key.length + value.length))
+    else assert(oldSize === value.length)
     op.Box.put(key,value)
+  }
+
+  // The preceding group payment covers new box rent exactly.
+  private deposit(amount: uint64): void {
+    assert(Txn.groupIndex > 0)
+    const deposit = gtxn.PaymentTxn(Txn.groupIndex - 1)
+    assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
+      deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
+      deposit.amount === amount, 'missing permit storage deposit')
   }
 
   // The receipt survives close-out/clear. Replacing a future booking returns

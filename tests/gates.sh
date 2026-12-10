@@ -110,9 +110,9 @@ while IFS= read -r item; do
 done < <(jq -c '.base as $b | .cases[] | $b+.' "$root/tests/fixtures/gates.json")
 echo 'Shared gate vectors passed'
 
-# Check the strict activation threshold at single-microAlgo precision.
-(
-    fixture_programs=$root/tests/fixtures/programs.json
+# Check the strict activation threshold at single-microAlgo precision, for the current and the live v0.5.2 program.
+for programs in programs v052-programs; do (
+    fixture_programs=$root/tests/fixtures/$programs.json
     python3 - "$root/tests/fixtures/gates.json" "$fixture_ts" > "$tmp/case" <<'PYCASE'
 import base64, json, struct, sys
 with open(sys.argv[1]) as source:
@@ -131,7 +131,7 @@ PYCASE
     decision 2>"$tmp/error"
     [[ -z $target ]]
     grep -Fq 'reaches or exceeds the small-validator threshold' "$tmp/error"
-)
+); done
 
 jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 : > "$tmp/requests"

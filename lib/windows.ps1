@@ -549,6 +549,7 @@ function Get-PinnedProgramVersion($Params,$Pins) {
         if ($Pins.'v0.5.1-approval-program') { return 3 }
         return 2
     }
+    if ($digest -ceq $Pins.'v0.5.2-approval-program') { return 3 }
     if ($digest -ceq $Pins.'fixed-reserve-calendar-approval-program') { return 3 }
     if ($digest -ceq $Pins.'v0.5.1-approval-program') { return 2 }
     if ($digest -ceq $Pins.'v0.5.0-approval-program') { return 1 }

@@ -3,6 +3,7 @@
 This document is for admins (governors), the guardian, release publishers and anyone deciding whether to trust the gate.
 
 - Upgrades come only from official upstream releases. A majority of admin seats must approve the exact build (two SHA-256 digests) on-chain.
+- In the current program, with 5 or more seats each reject raises that majority by one, and any single admin can hold a release once, for about 24 hours by default ([Voting](#voting)). The testnet gate runs the previous program, which has neither.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
 - The gate cannot be updated or deleted, never sends ALGO, never rekeys and stores no download locations.
@@ -14,8 +15,9 @@ Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md)
 
 | Role | How many | What it holds | What it can do | What it cannot do |
 |---|---|---|---|---|
-| Admin seat (governor) | 3, 5, 7, 9 or 11 | One account key per seat | Vote to approve or remove a release, replace the admins, rotate the guardian, set the calendar policy, resume. Pause alone. Withdraw its own vote. | Book or cancel for a validator, install anything, move funds, change the code or the registry IDs |
+| Admin seat (governor) | 3, 5, 7, 9 or 11 | One account key per seat | Vote to approve or remove a release, replace the admins, rotate the guardian, set the calendar policy, the hold length and the automated attesters, resume. Alone: pause, reject a release, hold a release, abstain, check in, attest. Withdraw its own vote. | Book or cancel for a validator, install anything, move funds, change the code or the registry IDs, end another seat's hold |
 | Guardian | 1 | One account key | Pause alone | Resume, vote, approve releases (unless it also holds a seat) |
+| Automated attester | 0 to 5 | One account key per slot, named by a majority | Publish a verdict on a release (`attestRelease`), marked as automated | Vote, reject, hold, abstain, check in, pause or anything else |
 | Creator | 1 | The account that created the gate | Choose the first admins, the guardian, the Réti registry and the delegation registry at creation | Anything after creation. Nodes still check the creator address as part of the gate's identity. |
 | Release publisher | Any number | Nothing on-chain | Build a manifest with `release.sh` and publish it on HTTPS mirrors | Approve anything, or change a published manifest: nodes accept a manifest only if its SHA-256 matches the approved digest |
 | Validator owner wallet (A) | One per participating account | The validator's funds | Grant or revoke B with one ordinary PAY transaction each. Optionally cancel its node's booking: a native node with `cancel` and empty grants, a Réti owner with `cancelReti`. | Book. Its key never has to be on the node. |
@@ -24,6 +26,7 @@ Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md)
 
 - Who holds the seats and the guardian key is defined by each deployment. The repository does not name them.
 - The code does not forbid the guardian from also holding a seat.
+- The code does not forbid an automated attester address from also holding a seat. Its attestations then count as the seat's ([Attest a release](#attest-a-release)).
 
 ```mermaid
 flowchart LR
@@ -56,13 +59,19 @@ The complete list of settings a majority controls:
 - The guardian address (`rotateGuardian`).
 - The small-validator calendar: starts per hour, maximum starts per hour, small-validator threshold (`setSmallPolicy`).
 - The growth reserve of the stake-weighted calendar (`setGrowthReserve`).
+- The hold length for later holds, 1,300 to 216,000 rounds (`setHoldRounds`).
+- Up to five automated attester addresses (`setAutoAttesters`).
 - Ending a pause (`resume`). Any single admin can start one (`pause`).
+
+Any single admin, alone: pause, reject a release, hold a release, abstain, check in and attest ([Voting](#voting)).
 
 Fixed in the code, for everyone, forever:
 
 - The program itself. The gate accepts only plain application calls. Nobody can update or delete it.
 - The delegation registry ID and the Réti registry ID (on mainnet the gate requires Réti registry 2714516089).
-- Seat counts (odd, 3 to 11), the majority rule and the 64-release limit.
+- Seat counts (odd, 3 to 11), the majority rule, the reject rule and the 64-release limit.
+- The hold rules: the length bounds, one hold per address per release, at most 32 holds per release, and that only the holder can end a running hold early. No majority, guardian or setting can end or shorten it.
+- Five automated attester slots, which can only attest.
 - The 10% hourly cap of the stake-weighted calendar, the 24-hour calendar horizon, five-minute start windows and the 60,000-round booking expiry bound.
 - No payments, asset transfers or rekeys from the gate. ALGO sent to the gate account stays there.
 - Hashes only: the gate cannot name a download location.
@@ -85,10 +94,11 @@ Controlled only by each validator:
 | 9 | 5 |
 | 11 | 6 |
 
+- Release approval also counts rejects, and a hold blocks it: see [Reject](#reject) and [Hold a release](#hold-a-release). Every other decision uses this table as it is.
 - Every vote carries the current governance `sequence`. A vote with another number fails with `stale governance sequence`.
-- A ballot is the SHA-256 of the method, the sequence and the exact arguments. Votes count together only when they are byte-identical. For `replaceAdmins`, all voters must list the addresses in the same order.
-- Each seat holds one vote. A new vote from the same seat replaces its earlier vote, even for another proposal.
-- `withdrawVote(sequence)` deletes your own vote. It does not change the sequence.
+- A ballot is the SHA-256 of the method selector, the sequence and the exact arguments after the sequence (for `resume`, the pause `cycle` instead). Votes count together only when they are byte-identical. For `replaceAdmins`, all voters must list the addresses in the same order.
+- Each seat holds one vote. A new vote from the same seat replaces its earlier vote, even for another proposal. A reject is a vote too. Placing a hold deletes the seat's vote.
+- `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
 - Arguments are checked before the vote is stored: policy ranges, a nonzero guardian, that a release to remove exists, that the gate is paused for `resume`. `release table full` is checked only when the deciding vote executes.
@@ -115,7 +125,7 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
    echo "$SEQ"
    ```
 
-2. Optional: print every number setting (sequence, cycle, seats, releases, policy). Linux or macOS:
+2. Optional: print every number setting (sequence, cycle, seats, releases, policy, hold length). Linux or macOS:
 
    ```sh
    jq -r '.params."global-state"[] | select(.value.type==2) | "\(.key|@base64d) \(.value.uint)"' app.json
@@ -139,9 +149,207 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
 | `guardian` | Guardian address |
 | `delegation` | Delegation registry application ID, fixed at creation |
 | `registry` | Réti registry application ID, fixed at creation (0 = Réti disabled) |
-| `a` + 8-byte seat number, `v` + 8-byte seat number | Seat address and that seat's current ballot |
+| `holdRounds` | Hold length in rounds for new holds (30,900 at creation) |
+| `seen` | Last active round of each seat, 8 bytes per seat number. 0 = never |
+| `a` + 8-byte seat number, `v` + 8-byte seat number | Seat address and that seat's current ballot. A 33-byte ballot is a reject |
+| `h` + 32-byte public key | That seat's current hold: the held daemon digest, then the end round |
+| `u` + 8-byte slot number (0 to 4) | Automated attester address. A missing key is an empty slot |
 
 The full method list is in [Method reference](#method-reference). To sign away from a networked machine, see [Sign with Falcon-1024](#sign-with-falcon-1024).
+
+### Reject
+
+`reject(sequence, target, manifest)` is a vote against `approveRelease` with the same sequence, daemon digest and manifest digest.
+
+- It replaces the seat's earlier vote and never decides anything.
+- With 5 or more seats, each reject raises the approvals needed by one: the release passes when its approvals are more than half the seats plus the rejects.
+- With 3 seats, rejects count 0. A reject only takes back that seat's approval.
+- A reject names one manifest. It does not count against an approval of the same digest with another manifest.
+- Rejects count against release approval only. `removeRelease`, `resume`, `replaceAdmins` and every other decision keep the plain majority.
+- A reject is accepted while the release is held.
+
+| Seats | Approvals needed with R rejects | Rejects that block even if every other seat approves |
+|---|---|---|
+| 3 | 2 | none |
+| 5 | 3 + R | 2 |
+| 7 | 4 + R | 2 |
+| 9 | 5 + R | 3 |
+| 11 | 6 + R | 3 |
+
+A blocking minority stops new approvals of that release for as long as it rejects again at each sequence. The majority's remedy is `replaceAdmins`, which rejects cannot block.
+
+Reject. Set `TARGET` and `MANIFEST` as in [Approve a release](#approve-a-release), step 2. Linux or macOS:
+
+```sh
+goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+  --method 'reject(uint64,byte[32],byte[32])void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST"
+```
+
+If your own hold is still running, add `--box "b64:$PREVIOUS_HOLD_BOX"` ([Hold a release](#hold-a-release)). The reject ends that hold.
+
+### Abstain and check-in
+
+- `abstain(sequence)` marks the seat active during the vote at the current sequence and emits `Abstained`. It changes no rule and writes no vote. An earlier approve or reject by the same seat keeps counting. An abstaining seat otherwise counts like a silent one. It does not end a hold.
+- `checkIn()` only records that the seat's key is live and emits `CheckedIn`.
+- Every call a seat signs as a seat stamps its last active round in `seen`: votes, `reject`, `abstain`, `hold`, `withdrawVote`, `checkIn`, `attestRelease` and a seat's `pause`. A pause by a guardian that holds no seat stamps nothing; a guardian that also holds a seat is stamped as that seat. Bookings and cancels stamp nothing.
+- The stamp shows that the key signed an accepted call. It says nothing about how the seat voted.
+
+Commands. Linux or macOS:
+
+```sh
+goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'abstain(uint64)void' --arg "$SEQ"
+goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'checkIn()void'
+```
+
+### Hold a release
+
+`hold(target)` stops new approvals of one daemon digest by every other address.
+
+- While it runs, their `approveRelease` calls for that digest are refused with `release on hold` and are not recorded. The refusal comes before the sender and sequence checks, so it does not show whether the call was otherwise valid.
+- Approvals recorded before the hold stay. After the hold ends, the next approval at the same sequence counts them.
+- A hold blocks release approval only. Rejects, `removeRelease`, an approval already in place, bookings against it and every other decision are not affected.
+- A hold placed at round r runs while the round is below r + L, where L is the hold length when it was placed. Approval works again from round r + L.
+- L starts at 30,900 rounds, about 24 hours at 2.8 seconds per round. A majority sets it with `setHoldRounds(sequence, rounds)`, from 1,300 to 216,000 rounds (about 1 hour to 7 days). Other values fail with `invalid hold length`. A new length applies to later holds only.
+- A hold is not tied to the sequence. Decisions, pauses and resumes leave it running.
+
+Ending a hold early:
+
+- Only the holding seat can, and only with a vote about releases: `approveRelease` of any release, `reject`, `withdrawVote`, or `hold` on another release. Each emits `HoldEnded`. An expired hold emits nothing.
+- The holder's own approval of the held release ends the hold and counts at once.
+- `abstain`, `checkIn`, `attestRelease`, `pause` and votes on other decisions leave it running.
+- No majority, guardian or setting can end or shorten a running hold.
+
+Other rules:
+
+- Placing a hold deletes the seat's current vote, whatever decision it was for. The seat can vote on other decisions afterwards and keep the hold.
+- A seat holds one release at a time. A new hold ends its previous one.
+- Each address can hold a given digest once, ever. A second attempt fails with `hold already used`: after expiry, after the holder ended it, after holding another release in between, and after eviction and readmission. This also covers a later reapproval of the same digest with another manifest.
+- The rule is per address, not per seat. A seat whose address is replaced by a new key can hold the same release again.
+- A seat removed by `replaceAdmins` keeps its running hold until expiry ([Change the admins or the guardian](#change-the-admins-or-the-guardian)).
+
+Deposit and boxes:
+
+- The hold call must follow, in the same group, a payment from the holder to the gate account with no rekey or close. The first hold on a digest pays exactly 31,700 microAlgo and creates that digest's hold table. Each later hold on it pays exactly 16,000 microAlgo. Any other amount fails with `missing permit storage deposit`. Deposits are not refunded.
+- A digest's hold table holds at most 32 entries (`hold table full`). It is never deleted.
+- The hold table is a box named with the ASCII letter `H` followed by the raw 32-byte daemon digest.
+- While your own hold runs, your next `approveRelease`, `reject`, `withdrawVote` or `hold` must also reference the hold table of the release you hold, or the transaction fails. Other calls need no box.
+
+1. Build the box reference and check whether the hold table exists. Linux or macOS:
+
+   ```sh
+   HOLD_BOX=$({ printf H; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
+   printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -sS -o /dev/null -w '%{http_code}\n' --header @- \
+     "$ALGOD_URL/v2/applications/$APP_ID/box?name=b64:$(jq -rn --arg b "$HOLD_BOX" '$b|@uri')"
+   ```
+
+   `404` means no hold table yet: pay 31,700. `200` means it exists: pay 16,000.
+
+2. If you already hold another release, read your current hold from the gate state ([Voting](#voting), step 1) and build its box reference. Linux or macOS:
+
+   ```sh
+   HOLDER_KEY=$({ printf h; printf '%s======' "$ADMIN" | base32 -d | head -c 32; } | openssl base64 -A)
+   PREVIOUS_HOLD_BOX=$({ printf H; jq -er --arg k "$HOLDER_KEY" '.params."global-state"[] | select(.key==$k) | .value.bytes' app.json |
+     openssl base64 -A -d | head -c 32; } | openssl base64 -A)
+   ```
+
+3. Group the deposit payment directly before the call, sign and send. Add `--box "b64:$PREVIOUS_HOLD_BOX"` to the `hold` line if you set it in step 2. Linux or macOS:
+
+   ```sh
+   GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
+   goal clerk send -f "$ADMIN" -t "$GATE_ACCOUNT" -a 31700 --out hold-pay.txn
+   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$HOLD_BOX" --fee 20000 \
+     --method 'hold(byte[32])void' --arg "$TARGET" --out hold-call.txn
+   cat hold-pay.txn hold-call.txn > hold.txn
+   goal clerk group -i hold.txn -o hold.grouped
+   goal clerk sign -i hold.grouped -o hold.signed
+   goal clerk rawsend --filename hold.signed
+   ```
+
+   With a Falcon-1024 key, split and sign each part as in [Sign with Falcon-1024](#sign-with-falcon-1024).
+
+### Attest a release
+
+`attestRelease(target, manifest, verdict, report)` publishes a verdict on a release as an `Attested` event.
+
+- Verdict 0 means reproduced, 1 tested and 2 concern. Other values fail with `invalid verdict`.
+- `report` is the SHA-256 of the attester's report.
+- Nothing is stored and nothing on-chain reads verdicts. The call is not tied to the sequence and does not touch votes, holds or the sequence.
+- A current seat always attests as itself: the event carries automated = 0 and the seat's last active round is stamped, even when its address is also in an automated attester slot.
+- Any other address in an automated attester slot attests with automated = 1 and stamps nothing. Everyone else fails with `not a current admin`.
+
+Automated attesters, for example a pipeline that reproduces and tests builds:
+
+- A majority names up to five with `setAutoAttesters(sequence, addresses)`. The list replaces all five slots. An empty list clears them. Six or more fail with `expected at most 5 automated attesters`.
+- The contract does not check the list for duplicates, the zero address or seat addresses.
+- An automated attester can call `attestRelease` only. Every vote, `withdrawVote`, `reject`, `abstain`, `hold`, `checkIn` and `pause` refuses it.
+
+1. Each voting admin submits the same list, as a JSON array in the same order. Linux or macOS:
+
+   ```sh
+   ATTESTERS='["ADDRESS1","ADDRESS2"]'
+   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+     --method 'setAutoAttesters(uint64,address[])void' --arg "$SEQ" --arg "$ATTESTERS"
+   ```
+
+2. Attest. Set `ATTESTER` to a seat or automated attester address, `TARGET` and `MANIFEST` as in [Approve a release](#approve-a-release), step 2, and the verdict as a number. Linux or macOS:
+
+   ```sh
+   REPORT=$(jq -Rn --arg x "$(openssl dgst -sha256 -binary report.txt | openssl base64 -A)" '$x')
+   goal app method --app-id "$APP_ID" --from "$ATTESTER" \
+     --method 'attestRelease(byte[32],byte[32],uint8,byte[32])void' --arg "$TARGET" --arg "$MANIFEST" --arg 0 --arg "$REPORT"
+   ```
+
+### Read the governor state
+
+Save the gate state first ([Voting](#voting), step 1). Integers are 8-byte big-endian. Seat i is the address in global key `a` + itob(i); its base64 key is `YQAAAAAAAAA` followed by the letter A + i.
+
+1. Hold length and each seat's last active round. Linux or macOS:
+
+   ```sh
+   state() { jq -er --arg k "$1" '.params."global-state"[] | select(.key==$k) | .value.'"$2" app.json; }
+   state aG9sZFJvdW5kcw== uint
+   # seat number, last active round (0 = never)
+   state c2Vlbg== bytes | openssl base64 -A -d | od -An -v -tu1 |
+     awk '{for(i=1;i<=NF;i++){v=v*256+$i; if(++n%8==0){print n/8-1, v; v=0}}}'
+   ```
+
+2. Who approves or rejects one release at the current sequence. Set `TARGET_ARG` and `MANIFEST_ARG` as in [Approve a release](#approve-a-release), step 1. Linux or macOS:
+
+   ```sh
+   hex() { printf '%s' "$1" | sed 's/../\\x&/g'; }
+   BALLOT=$({ printf "$(hex 36bf935f)$(hex "$(printf '%016x' "$SEQ")")"
+     for a in "$TARGET_ARG" "$MANIFEST_ARG"; do printf '%s' "${a#b64:}" | openssl base64 -A -d; done
+   } | openssl dgst -sha256 -binary | openssl base64 -A)
+   AGAINST=$({ printf '%s' -; printf '%s' "$BALLOT" | openssl base64 -A -d; } | openssl base64 -A)
+   jq -r --arg for "$BALLOT" --arg against "$AGAINST" '.params."global-state"[] | select(.key | startswith("dgAAAAAAAAA")) |
+     "seat \(.key[11:] | explode[0] - 65): \(if .value.bytes == $for then "approve" elif .value.bytes == $against then "reject" else "other" end)"' app.json
+   ```
+
+   A seat's vote is at key `v` + itob(seat). A 32-byte value is an approve or other ballot; `36bf935f` is the `approveRelease` selector. A 33-byte value is a reject: `-` followed by the release ballot it opposes. A missing key means no vote. Votes from an earlier sequence stay until replaced but no longer count.
+
+3. The hold table of one release: every hold ever placed on that digest, in placement order, as the holder's 32-byte public key and the round its hold ends. A hold is running while that round is above the current round. An ended hold keeps its entry with the round it ended. Linux or macOS:
+
+   ```sh
+   printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- \
+     "$ALGOD_URL/v2/applications/$APP_ID/box?name=b64:$(jq -rn --arg b "$HOLD_BOX" '$b|@uri')" |
+     jq -er .value | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n' | fold -w 80 |
+     while read -r e || [[ -n $e ]]; do printf '%s %d\n' "${e:0:64}" "$((16#${e:64:16}))"; done
+   ```
+
+4. One seat's current hold: the held digest followed by the end round, empty if none. Linux or macOS:
+
+   ```sh
+   HOLDER_KEY=$({ printf h; printf '%s======' "$ADMIN" | base32 -d | head -c 32; } | openssl base64 -A)
+   jq -r --arg k "$HOLDER_KEY" '.params."global-state"[] | select(.key==$k) | .value.bytes' app.json
+   ```
+
+   The key is deleted when the seat ends the hold with a vote or leaves the admin list, and replaced when the seat places another hold. After the hold expires, the key stays until the seat's next vote about releases.
+
+5. The automated attester slots are at `u` + itob(k) for k = 0 to 4, base64 `dQAAAAAAAAA` followed by the letter A + k. Each holds a 32-byte public key. This prints the slot number and the key in base64. Linux or macOS:
+
+   ```sh
+   jq -r '.params."global-state"[] | select(.key | startswith("dQAAAAAAAAA")) | "\(.key[11:] | explode[0] - 65) \(.value.bytes)"' app.json
+   ```
 
 ## Approve a release
 
@@ -160,20 +368,25 @@ An approval stores one box per daemon digest:
    MANIFEST_ARG=b64:...    # from the "manifest" line
    ```
 
-2. Build the arguments and the box reference. Linux or macOS:
+2. Build the arguments and the box references: the release box and the release's hold table. Linux or macOS:
 
    ```sh
    TARGET=$(jq -Rn --arg x "${TARGET_ARG#b64:}" '$x')
    MANIFEST=$(jq -Rn --arg x "${MANIFEST_ARG#b64:}" '$x')
    RELEASE_BOX=$({ printf t; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
+   HOLD_BOX=$({ printf H; printf '%s' "${TARGET_ARG#b64:}" | openssl base64 -A -d; } | openssl base64 -A)
    ```
 
 3. Read the sequence ([Voting](#voting), step 1), then vote. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --fee 20000 \
+   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$HOLD_BOX" --fee 20000 \
      --method 'approveRelease(uint64,byte[32],byte[32])void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST"
    ```
+
+   - Every approval references the release's hold table, even when nobody ever held the release.
+   - While another address holds the release, the call fails with `release on hold` and nothing is recorded. Send it again after the hold ends ([Hold a release](#hold-a-release)).
+   - If your own hold on another release is still running, add `--box "b64:$PREVIOUS_HOLD_BOX"` ([Hold a release](#hold-a-release), step 2). The approval ends that hold.
 
 4. To withdraw an approval, a majority votes for removal. Linux or macOS:
 
@@ -244,6 +457,14 @@ goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 --method 'resume(
 - The new list must have 3 to 11 entries, an odd count, no zero address and no duplicates. Errors: `expected 3 to 11 odd seats`, `zero admin`, `duplicate admin`.
 - These checks run when the deciding vote executes. Every voter must submit the same list in the same order.
 - `rotateGuardian(sequence, guardian)` sets a new nonzero guardian.
+- Rejects and holds do not affect either decision: they need the plain majority.
+
+What a new admin list does to activity stamps and holds:
+
+- An address kept in the new list keeps its last active round, at its new seat number. A new address starts at 0.
+- An address that leaves the list loses its hold pointer (`h` key). Its running hold stays in the hold table and blocks approval of that release until it expires.
+- If that address is readmitted while its hold still runs, only its own `approveRelease` of that release ends the hold early. Its `reject`, `withdrawVote` or a hold on another release do not, so it can hold two releases at once.
+- Earlier holds still count after readmission: the address cannot hold those releases again.
 
 1. Each voting admin submits the same new list, as a JSON array in the same order. Linux or macOS:
 
@@ -433,7 +654,7 @@ Admins, the guardian and delegates can sign with a native Falcon-1024 account or
    ```
 
 - Set the fee before signing. A standalone Falcon transaction needs at least three minimum fees (3,000 microAlgo at a 1,000 microAlgo base fee). Gate calls that buy opcode budget need more: the tests use 20,000.
-- A group (such as a first booking with its deposit payment): group it with `goal clerk group`, split it with `goal clerk split`, sign each part, then concatenate the signed parts in the original order. Tested in [tests/native-f1.sh](../tests/native-f1.sh).
+- A group (such as a first booking or a hold with its deposit payment): group it with `goal clerk group`, split it with `goal clerk split`, sign each part, then concatenate the signed parts in the original order. Tested in [tests/native-f1.sh](../tests/native-f1.sh).
 - An Ed25519 key in a `goal` wallet signs with `goal clerk sign`.
 
 ## Deploy a gate
@@ -470,10 +691,10 @@ The gate requires the pinned delegation registry. Do every step on the same netw
      --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
      --arg "$DELEGATION_REGISTRY" --foreign-app "$DELEGATION_REGISTRY" \
      --approval-prog contract/approval.teal --clear-prog contract/clear.teal \
-     --extra-pages 2 --global-ints 10 --global-byteslices 24 --local-ints 0 --local-byteslices 0 --fee 20000
+     --extra-pages 2 --global-ints 11 --global-byteslices 41 --local-ints 0 --local-byteslices 0 --fee 20000
    ```
 
-   Set `APP_ID` to the ID in the line `Created app with app index`.
+   Set `APP_ID` to the ID in the line `Created app with app index`. The creator's minimum balance rises by 100,000 microAlgo per program page, 50,000 per byte slice and 28,500 per integer: 2,663,500 microAlgo for this gate.
 
 5. Fund the gate account before the first approval ([Costs and funding](#costs-and-funding)). Linux or macOS:
 
@@ -486,6 +707,7 @@ The gate requires the pinned delegation registry. Do every step on the same netw
 
 - `create` fails with `unrecognized delegation registry` if the registry is not the pinned program, `wrong mainnet registry` for another Réti ID on mainnet, and `invalid schema` for other state sizes.
 - A gate with another program needs a new NodeUp release with new pins. Grants name the gate's application ID, so every new gate needs new grants from every validator.
+- The pin `approval-program` is the current program, with reject, abstain, hold, check-in and attestation. The pin `v0.5.2-approval-program` is the previous program, which the testnet gate runs. Clients built from this source accept both. NodeUp 0.5.6 and older refuse gates running the current program. A gate keeps the governance rules of the program it was created with. Moving a gate to the current program means creating a new gate.
 - The `--fee 20000` was tested on a private ledger at a 1,000 microAlgo base fee. Simulate on the target network.
 - Check a deployed gate: the SHA-256 of its approval program must be one of the pins in [lib/contract-pins.json](../lib/contract-pins.json), its clear-state program must match `clear-state-program`, and `.params.creator` must be the published creator. Save the application first ([Voting](#voting), step 1), then hash each program. Linux or macOS:
 
@@ -508,12 +730,15 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 | Booking receipt, Réti node | 18 + 16 bytes | 16,100 | Gate funder |
 | Booking permit, native node, first booking | 33 + 200 + 32 × accounts | 2,500 + 400 × (233 + 32 × accounts); 108,500 for one account | Delegate (B), in a payment right before the booking |
 | Booking permit, Réti node | 17 + 288 bytes | 124,500 | Delegate (B) |
+| Hold table, first hold on a digest | 33 + 40 bytes | 31,700 | The holding admin, in a payment right before the hold |
+| Each later hold on the same digest | 40 more bytes | 16,000 | The holding admin, in a payment right before the hold |
 | Transaction fees, including inner calls | - | Caller pays. Tests use 20,000 for create and votes. The booking generator sets 257 minimum fees for a booking call. | Each signer |
-| Gate creation minimum | Schema 10 numbers, 24 byte slices, 2 extra pages | Set by the Algorand protocol | Creator |
+| Gate creation minimum | Schema 11 numbers, 41 byte slices, 2 extra pages | 2,663,500 (100,000 per page, 28,500 per number, 50,000 per byte slice) | Creator |
 
 - Example funding for 10 releases and 100 concurrent native bookings: 100,000 + 10 × 41,300 + 1,285,700 + 100 × 22,500 = 4,048,700 microAlgo.
 - The gate does not check who funds it. Who keeps the gate account topped up is defined by the deployment.
 - Nothing ever leaves the gate account. A deleted box frees minimum balance for later boxes. Permit deposits are not refunded on cancel; the next booking pays again.
+- A hold deposit covers exactly the minimum balance its hold table entry adds. Hold tables are never deleted, so the deposits stay in the gate account: up to 527,700 microAlgo per held digest (32 entries).
 - Validator costs (grant, revoke, booking) are in [What it costs](USER-GUIDE.md#what-it-costs).
 
 ## Publish a NodeUp release
@@ -576,7 +801,17 @@ Daily source check:
 | Stolen delegate (B) key | B can book or cancel approved, newer releases for that node | Until the grant expires or the owner revokes it. B cannot move A's funds. |
 | Gate account underfunded | Approvals or bookings fail on minimum balance | Fund ahead ([Costs and funding](#costs-and-funding)). |
 | Contract bug | Cannot be fixed in place | Audits in [audits/](../audits/). A fix means a new gate. |
-| Test status | Only testnet has a gate (781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run covered installation and delegation only. | See [TESTING.md](TESTING.md). |
+| The current program is not audited | The audits in [audits/](../audits/) cover the previous program (`675dc67…`) only. Reject, abstain, hold, check-in, attestation and the changed majority rule for release approval have had no audit. | Tests on private ledgers ([TESTING.md](TESTING.md#contract-and-decision-tests)). |
+| A minority rejects | 2 of 5, 2 of 7, 3 of 9 or 3 of 11 seats can stop new approvals of a release for as long as they reject at each sequence | The majority can replace them with `replaceAdmins`, which rejects cannot block. |
+| Holds one after another | Each address delays a release by at most one hold length. Several seats holding in turn delay it by one hold length each: with roster changes, up to 32 holders × 216,000 rounds. | The majority can lower the hold length for later holds (not below 1,300 rounds) and replace holders. It cannot end a running hold. A seat holds one release at a time, so a lone holder cannot block two releases. |
+| Evicted or readmitted holder | An evicted holder's hold runs to expiry, and nobody can end it early. Readmitted while it runs, the holder ends it only by approving that release, and can meanwhile hold a second release. | Expiry. |
+| Hold limit is per address | A seat whose address is replaced by a new key can hold the same release again | The majority decides which addresses hold seats. |
+| A hold deletes the holder's vote | Placing a hold removes the seat's current vote on any decision, not only on the held release | The seat votes again after placing the hold. |
+| "Once per digest" lasts forever | A seat that held a digest cannot hold a later reapproval of it with another manifest | - |
+| Missing box reference | `approveRelease` without the release's hold table, or a running holder's next vote about releases without the table of the release it holds, fails | The commands in [Approve a release](#approve-a-release) and [Hold a release](#hold-a-release) include them. |
+| Last active round is a weak signal | Any accepted call a seat signs as a seat stamps it, including a pause. Automated attesters never stamp. | Read it as "this key signed a call", not as how the seat voted. |
+| Compromised automated attester key | False verdicts in `Attested` events | Verdicts gate nothing on-chain. Treat automated = 1 as pipeline output. The majority replaces the key with `setAutoAttesters`. |
+| Test status | Only testnet has a gate (781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run covered installation and delegation only. Reject, abstain, hold, check-in and attestation ran only on private test ledgers. | See [TESTING.md](TESTING.md). |
 
 ## Method reference
 
@@ -587,8 +822,15 @@ All methods are plain application calls. A call must have exactly the method's a
 | `create(address[],address,uint64,uint64)void` | Creator, once | Sets admins, guardian, Réti registry, delegation registry, default policy, `sequence` 1, `cycle` 0 | - |
 | `setSmallPolicy(uint64,uint64,uint64,uint64)void` | Admin vote | Sets ordinary starts, maximum starts, threshold | `Vote`, `SmallPolicyChanged` |
 | `setGrowthReserve(uint64,uint64)void` | Admin vote | Sets the growth reserve in basis points | `Vote`, `GrowthReserveChanged` |
-| `withdrawVote(uint64)void` | Admin | Deletes the sender's vote | `VoteWithdrawn` |
-| `approveRelease(uint64,byte[32],byte[32])void` | Admin vote | Writes the release box | `Vote`, `ReleaseApproved` |
+| `withdrawVote(uint64)void` | Admin | Deletes the sender's vote, ends its running hold | `HoldEnded`, `VoteWithdrawn` |
+| `approveRelease(uint64,byte[32],byte[32])void` | Admin vote | Ends the sender's running hold, refuses while another address holds the release, writes the release box | `HoldEnded`, `Vote`, `ReleaseApproved` |
+| `reject(uint64,byte[32],byte[32])void` | Admin | Votes against one release approval, ends the sender's running hold | `HoldEnded`, `Rejected` |
+| `abstain(uint64)void` | Admin | Stamps the seat active, nothing else | `Abstained` |
+| `hold(byte[32])void` | Admin, after a deposit payment | Ends the sender's previous hold, holds the release, deletes the sender's vote | `HoldEnded`, `Held` |
+| `setHoldRounds(uint64,uint64)void` | Admin vote | Sets the hold length for later holds | `Vote`, `HoldRoundsChanged` |
+| `checkIn()void` | Admin | Stamps the seat active | `CheckedIn` |
+| `setAutoAttesters(uint64,address[])void` | Admin vote | Replaces the five automated attester slots | `Vote`, `AutoAttestersChanged` |
+| `attestRelease(byte[32],byte[32],uint8,byte[32])void` | Admin or automated attester | Publishes a verdict | `Attested` |
 | `removeRelease(uint64,byte[32])void` | Admin vote | Deletes the release box | `Vote`, `ReleaseRemoved` |
 | `replaceAdmins(uint64,address[])void` | Admin vote | Replaces the admin list and seat count | `Vote`, `RosterChanged` (with the list's SHA-256) |
 | `rotateGuardian(uint64,address)void` | Admin vote | Sets the guardian | `Vote`, `GuardianChanged` |
@@ -598,3 +840,18 @@ All methods are plain application calls. A call must have exactly the method's a
 | `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void` | Delegate (B) of the Réti owner | Books a Réti node slot (1-8) | `RetiGateOpened` |
 | `cancel(byte[],byte[])void` | Delegate with live grants, or any account of the booked node with empty grants | Deletes the booking, returns an unstarted reservation | `GateCancelled` |
 | `cancelReti(uint64,uint64,byte[24],byte[32])void` | Current Réti owner, or the delegate with a live grant | Deletes the booking, returns an unstarted reservation | - |
+
+Governor events (ARC-28):
+
+| Event | Fields |
+|---|---|
+| `Rejected(uint64,uint64,byte[32],byte[32])` | sequence, seat, daemon digest, manifest digest |
+| `Abstained(uint64,uint64)` | sequence, seat |
+| `Held(uint64,byte[32],uint64)` | seat, daemon digest, end round |
+| `HoldEnded(address,byte[32])` | holder, daemon digest. Emitted only when the holder ends a running hold early |
+| `HoldRoundsChanged(uint64,uint64)` | sequence, new hold length |
+| `CheckedIn(uint64)` | seat |
+| `Attested(address,uint64,byte[32],byte[32],uint8,byte[32])` | attester, automated (0 seat, 1 automated attester), daemon digest, manifest digest, verdict, report SHA-256 |
+| `AutoAttestersChanged(uint64,byte[32])` | sequence, SHA-256 of the ABI-encoded address list including its 2-byte length prefix |
+
+An expired hold emits nothing. `Vote` and `VoteWithdrawn` are unchanged.

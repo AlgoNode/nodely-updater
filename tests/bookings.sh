@@ -44,7 +44,7 @@ assign() {
 assign "$tiny" "$registry"
 app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64)void' \
     --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 24 --global-ints 10 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -68,6 +68,28 @@ permit() {
       python3 -c 'import base64,struct; print(*struct.unpack(">QQQ",base64.b64decode(input())[144:168]))'
 
 }
+# Tiny's first permit with a faulty storage deposit: none, one microAlgo short, to
+# another receiver, or from another sender. The subshell keeps the shared helper.
+faulty_deposit() (
+    payer=$1 receiver=$2 short=$3
+    # shellcheck disable=SC2329 # book calls it.
+    send_booking() {
+        if [[ $payer == none ]]; then cp "$lab/book" "$lab/group"
+        else
+            goal clerk send -f "$payer" -t "$receiver" -a "$(($2 - short))" --out "$lab/rent" || return 1
+            cat "$lab/rent" "$lab/book" > "$lab/ungrouped"
+            goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
+        fi
+        goal clerk sign -i "$lab/group" -o "$lab/signed" || return 1
+        goal clerk rawsend -f "$lab/signed" > "$lab/result"
+    }
+    book "$tiny" 0
+)
+deny 'Txn.groupIndex > 0' faulty_deposit none '' 0
+deny 'missing permit storage deposit' faulty_deposit "$delegate" "$escrow" 1
+deny 'missing permit storage deposit' faulty_deposit "$delegate" "$tiny" 0
+deny 'missing permit storage deposit' faulty_deposit "$tiny" "$escrow" 0
+echo 'PASS a new permit needs its exact storage deposit, paid by the caller to the app account in the preceding transaction'
 book "$tiny" 0
 read -r start end weight <<< "$(permit "$tiny")"
 ((start%3600==0 && end==start+300 && weight==1010000))
