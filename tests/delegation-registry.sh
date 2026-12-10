@@ -168,7 +168,10 @@ refuse() {
         "${gate:-undeployed}=$root/contract/approval.teal" "lsig=$lab/escrow.teal"
     echo "PASS refused $1"
 }
-balance() { api "/v2/accounts/$1" | jq -er .amount; }
+# Balances leave out participation rewards: a rewards level step pays every
+# account one microAlgo per whole Algo, in a block that depends on how many
+# rounds earlier steps took.
+balance() { api "/v2/accounts/$1" | jq -er '.amount - .rewards'; }
 source "$root/lib/booking.sh"
 source "$root/tests/governance.sh"
 app_state() { api "/v2/applications/$gate"; }
@@ -531,7 +534,9 @@ done
 refund "$((expiry+1))"
 before=$(balance "$owner")
 goal clerk rawsend -f signed >/dev/null
-[[ $(balance "$owner") == "$((before+quote-1000))" ]]
+# The escrow's own few microAlgo of participation rewards close out with it.
+refunded=$(($(balance "$owner")-before-(quote-1000)))
+(( refunded >= 0 && refunded < 100 ))
 echo 'PASS permissionless expiry refund with one minimum fee'
 if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
     (
