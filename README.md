@@ -2,7 +2,7 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.6 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The upgradable contracts for the next gate are built and tested on private networks only; none is deployed.
+> **Status:** v0.5.7 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The upgradable contracts for the next gate are built and tested on private networks only; none is deployed.
 
 ## Key features
 

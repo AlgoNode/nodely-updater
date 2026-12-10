@@ -4,7 +4,7 @@ This file is mainly for contributors and reviewers. If you run a validator and w
 
 ## Status at a glance
 
-- Current NodeUp version: 0.5.6.
+- Current NodeUp version: 0.5.7.
 - Every node upgrade below ran on a **private test ledger**. The only public-network run (Algorand testnet) installed NodeUp and a grant, but did not upgrade the node.
 - The upgrade exercised everywhere is algod 5.0.5 → 5.1.1. Compatible rollback 5.0.5 → 5.0.4 works. Rollback 5.1.1 → 5.0.5 fails because 5.1.1 migrates the participation database. The updater then keeps its journal and the node stays stopped.
 

@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.6. No mainnet gate is deployed yet.
+- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.7. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - Homebrew is installed if your Mac lacks `jq`, `curl` or an OpenSSL with SHA-512/256. The installer adds them with Homebrew.
 - Intel Mac only: the installer finds `openssl@3` only under the Apple Silicon Homebrew path. Install `openssl@3` first and make sure an OpenSSL with SHA-512/256 is the first `openssl` on root's PATH.
@@ -29,7 +29,7 @@
    curl -fsSL https://nup.run/install.sh | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.6 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.7 is installed.`
 
 The same command serves Linux and macOS. On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -39,8 +39,8 @@ The same command serves Linux and macOS. On a node of another network the instal
 |---|---|---|
 | Command | `curl -fsSL https://nup.run/install.sh \| sudo bash` | see below |
 | Gate | testnet gate 781261064 built in | you pass `--app-id`, `--creator` and `--mirror` |
-| Installer script | copied from the signed v0.5.6 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
-| NodeUp release installed | v0.5.6 | the latest GitHub release |
+| Installer script | copied from the signed v0.5.7 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
+| NodeUp release installed | v0.5.7 | the latest GitHub release |
 | Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
 
 Direct form with the testnet gate values (macOS):
@@ -69,7 +69,7 @@ curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
 | `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
-| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both. `--version` alone stops with `latest release is 0.5.6, not X.Y.Z`. |
+| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both. `--version` alone stops with `latest release is 0.5.7, not X.Y.Z`. |
 
 The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
 
@@ -146,8 +146,8 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.6
-   git verify-tag v0.5.6
+   git checkout v0.5.7
+   git verify-tag v0.5.7
    ```
 
 3. Copy the scripts and create the private directories (macOS):

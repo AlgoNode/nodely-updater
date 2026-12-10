@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.6. No mainnet gate is deployed yet.
+- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.7. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - FUNC node updates are set to manual or notify. No **Voi Node** service shares the FUNC installation.
 - You open **Windows PowerShell as Administrator** (version 5.1 or newer). The install shows secret words and QR codes and waits for your payment.
@@ -27,7 +27,7 @@
    irm https://nup.run/install.ps1 | iex
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.6 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.7 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -37,8 +37,8 @@ On a node of another network the installer stops with `this installer targets an
 |---|---|---|
 | Command | `irm https://nup.run/install.ps1 \| iex` | see below |
 | Gate | testnet gate 781261064 built in | you pass `-AppId`, `-Creator` and `-Mirror` |
-| Installer script | copied from the signed v0.5.6 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
-| NodeUp release installed | v0.5.6 | the latest GitHub release |
+| Installer script | copied from the signed v0.5.7 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
+| NodeUp release installed | v0.5.7 | the latest GitHub release |
 | If the installer stops | the window stays open with the message | the installer exits and can close the PowerShell window |
 | Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
 
@@ -66,7 +66,7 @@ Direct form with the testnet gate values (Windows PowerShell, as Administrator):
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `-Delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `-Delegate ADDRESS` uses an account you already have. |
 | `-Expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
-| `-Version X.Y.Z` with `-ReleaseBase URL` | Install another NodeUp release. Through nup.run, pass both. `-Version` alone stops with `latest release is 0.5.6, not X.Y.Z`. |
+| `-Version X.Y.Z` with `-ReleaseBase URL` | Install another NodeUp release. Through nup.run, pass both. `-Version` alone stops with `latest release is 0.5.7, not X.Y.Z`. |
 
 The `-Expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
 
@@ -131,7 +131,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
 2. Download the NodeUp release and compare its SHA-256 with the line in `SHA256SUMS` (Windows PowerShell, as Administrator). If you have `gpg`, also check `SHA256SUMS.asc` with the [NodeUp release key](../REFERENCE.md#signing-keys).
 
    ```powershell
-   $v = '0.5.6'
+   $v = '0.5.7'
    $base = "https://github.com/AlgoNode/nodely-updater/releases/download/v$v"
    Set-Location (New-Item -ItemType Directory -Force -Path (Join-Path $env:TEMP 'nodeup-release'))
    Invoke-WebRequest -UseBasicParsing "$base/nodely-updater-$v.tar.gz" -OutFile "nodely-updater-$v.tar.gz"

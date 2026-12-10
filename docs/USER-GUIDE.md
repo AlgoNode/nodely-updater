@@ -1,6 +1,6 @@
 # NodeUp user guide
 
-This guide is for validators who run NodeUp 0.5.6 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
+This guide is for validators who run NodeUp 0.5.7 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
 
 ## Words used in this guide
 
@@ -98,7 +98,7 @@ You still trust the upstream maintainers, GitHub's release records, and whoever 
 
 Current status:
 
-- The nup.run one-line installers target **Algorand testnet** only (gate application 781261064) and install NodeUp v0.5.6.
+- The nup.run one-line installers target **Algorand testnet** only (gate application 781261064) and install NodeUp v0.5.7.
 - No mainnet gate is deployed yet. On a node of another network the installer stops with `this installer targets another network` and changes nothing.
 
 ## Install
@@ -117,7 +117,7 @@ What the installer does, in order:
 3. Finds the running `algod` and checks that it is in sync with an active registered key.
 4. Detects the installation type (package, FUNC, Homebrew or standalone) and how to stop and start it.
 5. Checks that the gate exists on your node's network. A dry run stops here.
-6. Downloads NodeUp v0.5.6 and checks its SHA-256. It checks the signature only when `gpg` is installed, and otherwise warns `verified the archive digest only`.
+6. Downloads NodeUp v0.5.7 and checks its SHA-256. It checks the signature only when `gpg` is installed, and otherwise warns `verified the archive digest only`.
 7. Copies the scripts and writes the profile.
 8. Debian package only: excludes `algorand` from unattended upgrades.
 9. Turns on Nodely telemetry, unless you chose off.
