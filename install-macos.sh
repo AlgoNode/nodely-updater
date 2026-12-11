@@ -150,20 +150,32 @@ brew_as_owner() {
     sudo -n -u "$brew_owner" -H env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 "$brew_bin" "$@"
 }
 
-# System LibreSSL has no sha512-256, which the delegation proofs need.
-ensure_openssl() {
-    openssl_bin=''
-    printf '' | openssl dgst -sha512-256 >/dev/null 2>&1 && return 0
-    local candidate=/opt/homebrew/opt/openssl@3/bin/openssl
-    if [[ ! -x $candidate ]]; then
-        find_brew || die 'openssl lacks sha512-256 and Homebrew is not installed'
-        [[ $plan_only == false ]] ||
-            die 'openssl lacks sha512-256: --plan installs nothing; setup would install openssl@3 with Homebrew'
-        brew_as_owner install openssl@3 || die 'could not install openssl@3'
-    fi
-    [[ -x $candidate ]] || die 'no openssl with sha512-256 found'
-    openssl_bin=$(dirname "$candidate")
-    PATH="$openssl_bin:$PATH"; export PATH; hash -r
+# System LibreSSL has no SHA-512/256, which the delegation proofs need; the updater takes it from the system
+# shasum (Perl Digest::SHA), so no Homebrew openssl ever runs in the job.
+ensure_sha512_256() {
+    [[ $(printf abc | /usr/bin/shasum -a 512256 2>/dev/null | cut -d' ' -f1) == 53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23 ]] ||
+        die '/usr/bin/shasum has no SHA-512/256'
+}
+
+# A tool a root job may run: its resolved path and every directory above it are root-owned and not writable by
+# others, and so is every library it loads outside /usr/lib and /System.
+root_owned_tool() {
+    local p=$1 dir lib
+    while [[ -L $p ]]; do dir=$(cd -P "$(dirname "$p")" && pwd); p=$(readlink "$p"); [[ $p == /* ]] || p=$dir/$p; done
+    root_owned_chain "$p" || return 1
+    command -v otool >/dev/null 2>&1 || return 1
+    while read -r lib; do
+        case $lib in /usr/lib/*|/System/*) continue;; esac
+        root_owned_chain "$lib" || return 1
+    done < <(otool -L "$p" | awk 'NR>1 {print $1}')
+}
+root_owned_chain() {
+    local p=$1
+    while [[ -n $p && $p != / ]]; do
+        [[ -e $p && ! -L $p && $(stat -f %u "$p" 2>/dev/null) == 0 ]] || return 1
+        (( (8#$(stat -f %Lp "$p") & 022) == 0 )) || [[ -d $p && -k $p ]] || return 1
+        p=${p%/*}
+    done
 }
 
 ensure_tools() {
@@ -186,7 +198,24 @@ ensure_tools() {
         done
     fi
     jq -e . >/dev/null <<<'{}' || die 'jq is unusable'
-    ensure_openssl
+    ensure_sha512_256
+}
+
+# Binary-only releases install only after gpgv verifies Algorand's signature with the keys pinned in NodeUp.
+# Without gpgv the node keeps running and refuses those releases; setup offers Homebrew gnupg, --plan names it.
+binary_only_releases() {
+    step '🔏  Binary-only releases'
+    local answer=Y
+    if ! command -v gpgv >/dev/null 2>&1 && [[ $plan_only == false ]] && find_brew; then
+        [[ $no_prompt == true ]] || ask answer 'Install gnupg with Homebrew to verify binary-only releases? [Y/n]: ' Y
+        case ${answer:0:1} in [nN]) ;; *) brew_as_owner install gnupg >&2 || say '⚠️ ' 'could not install gnupg'; hash -r;; esac
+    fi
+    if command -v gpgv >/dev/null 2>&1; then
+        gpgv_dir=$(dirname "$(command -v gpgv)")
+        say '✅' 'gpgv found: binary-only releases are verified with the pinned Algorand keys'
+    else
+        say '⚠️ ' 'gpgv is missing: this node will refuse binary-only releases; install gnupg (Homebrew) to verify them'
+    fi
 }
 
 # Local algod reads. The token stays on the machine and the API is loopback only.
@@ -589,13 +618,19 @@ customize
 
 ensure_tools
 find_brew || :
+binary_only_releases
 discover_node
 decide_node
 port=$(sed 's/.*://' "$node_data/algod.net")
 check_gate
 job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
-[[ -z ${openssl_bin:-} ]] || job_path="$openssl_bin:$job_path"
+# A root job runs only a root-owned gpgv: Homebrew's belongs to the Homebrew user, who could fake its verdict.
+if [[ -n ${gpgv_dir:-} && $scheduled_uid == 0 ]] && ! root_owned_tool "$gpgv_dir/gpgv"; then
+    say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
+    gpgv_dir=''
+fi
+case ":$job_path:" in *":${gpgv_dir:-/usr/bin}:"*) ;; *) job_path="$job_path:$gpgv_dir";; esac
 job_home=$(dscacheutil -q user -a uid "$scheduled_uid" | awk '/^dir: /{sub(/^dir: /,""); print; exit}')
 [[ $job_home == /* ]] || die "cannot read the home directory of $scheduled_user"
 

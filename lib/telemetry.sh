@@ -72,6 +72,11 @@ read_updater_build() {
     return 1
 }
 
+# The installed daemon is a binary-only build recorded by recover().
+installed_binary_only() {
+    local receipt=$state/installed-release.json
+    [[ -n ${bin:-} && -f $receipt && ! -L $receipt && -r $receipt ]] && jq -e --arg t "$(hash_file "$bin/algod")" '.target==$t and .binary_only==true' "$receipt" >/dev/null 2>&1
+}
 # Record only bounded codes. Never copy shell errors, URLs or response bodies
 # to a durable record. The caller has already locked this private state.
 write_poll_status() (
@@ -94,10 +99,15 @@ write_poll_status() (
         upgrades=$(jq -csR 'split("\n") | map(select(length>0) | split("\t") |
             {kind:.[0], program:.[1]} + (if .[2]=="never" then {} else {ready:(.[2]|tonumber)} end))' "$tmp/poll-upgrades") || upgrades='[]'
     fi
+    # The booking kind and release flags of the first decision, and whether the running build is binary-only.
+    local binary=false
+    if installed_binary_only; then binary=true; fi
     jq -cn --argjson time "$poll_time" --arg phase "$phase" --arg outcome "$outcome" \
-        --arg reason "$reason" --arg target "$target" --argjson upgrades "$upgrades" '{time:$time,outcome:$outcome,phase:$phase}
+        --arg reason "$reason" --arg target "$target" --argjson upgrades "$upgrades" \
+        --arg booking "${poll_booking:-}" --argjson flags "${poll_flags:-0}" --argjson binary "$binary" '{time:$time,outcome:$outcome,phase:$phase}
         + (if $reason!="" then {reason:$reason} else {} end)
         + (if $target!="" then {target:$target} else {} end)
+        + (if $booking!="" then {booking:$booking,flags:$flags} else {} end) + {running_binary_only:$binary}
         + (if $upgrades!=[] then {pending_upgrades:$upgrades} else {} end)' > "$file" && mv -f "$file" "$state/last-poll.json" || return 1
 )
 finish_poll() {

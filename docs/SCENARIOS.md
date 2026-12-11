@@ -97,6 +97,8 @@ flowchart TD
 | Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval, plus one per reject with five or more seats (current program) | No new approval | — | No new approval |
 | Governance | Another seat holds the release digest (current program) | No new approval until the hold ends; an approval already in place still counts | — | Same |
 | Governance | Seats abstain, check in or attest; a seat or automated attester proposes a release | No change | — | No change |
+| Governance | Next gate: an automated attester vouches; a seat or attester raises a concern; a seat holds; a seat proposes a binary-only release; the majority removes a release or changes the attesters | No change by itself. Changes what an early booking may install (Release tier rows) | — | Same |
+| Governance | Next gate: the delegate sets, lowers or clears the automatic level, or declines a binary | A lower level, level 0 or a decline deletes a pending automatic booking it no longer covers: no booking for this node | — | Same |
 | Governance | Admins vote to approve a daemon digest that the manifest's proposal does not list (current program) | Contract refuses the vote (`release not proposed`); no new approval | — | Same |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | No new install |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
@@ -129,6 +131,21 @@ flowchart TD
 | Release proposal | Gate runs the current program; the manifest's proposal lists the booked daemon digest and its version equals this platform's manifest entry | Continue | — | Continue |
 | Release proposal | Gate runs the current program; proposal missing, of the wrong length, not listing the booked digest, or naming another version | Refuse before stop (`release proposal mismatch`). `check` stops the same way. The preview stops on a missing, malformed or unlisted proposal; on another version only where it has the manifest (Bash with a cached manifest, never on Windows) | — | Refuse before stop |
 | Release proposal | Gate runs an older pinned program (the testnet gate runs 0.5.2) | No proposal check | — | Same |
+| Release tier | Next gate. Normal booking (kind 0) of a release without the binary-only flag, or automatic booking (kind 3) of any approved release | Continue | — | Continue |
+| Release tier | Normal booking (kind 0) of a binary-only release | Skip account (`Booking skipped: binary-only release booked without acknowledgement.`) | — | Same |
+| Release tier | Acknowledged booking (kind 2) of a binary-only release, on Linux or macOS with `gpgv` and the pinned keyring | Continue; pinned signature required before staging | — | Same |
+| Release tier | Acknowledged booking (kind 2) of a release that is not binary-only | Skip account | — | Same |
+| Release tier | Binary-only release on Windows | Refuse before download (`Binary-only releases: not verifiable here ...; waiting for the public build`) | — | Same |
+| Release tier | Binary-only release on a host without `gpgv` or the pinned keyring | Refuse before download (`binary-only release needs gpgv and the pinned Algorand keyring (...)`) | — | Same |
+| Release tier | Early booking (kind 1); early record open: no marks, current attester generation, enough vouches, same manifest | Continue; GitHub release record required, pinned signature when the entry is signed | — | Continue when both RPCs agree on the early record |
+| Release tier | Early booking; record blocked, new generation, threshold raised or set to 0, or vouches below it | Skip account (`Booking skipped: the early release is closed ...`) | — | Same |
+| Release tier | Early booking; majority then approved the same manifest without the binary-only flag | Continue | — | Same |
+| Release tier | Early booking; majority approved another manifest of that binary | Skip account (`Booking skipped: the majority approved another manifest of this early release.`) | — | Same |
+| Release tier | Booking kind above 3 | Refuse (`malformed booking`) | — | Same |
+| Release tier | RPCs disagree on the early record or the level record | Use local ledger | — | Refuse (`... disagree on validator authorization at round N`, `... disagree on the level record at round N`) |
+| Same version | Running build installed by NodeUp as binary-only and marked binary-only on-chain; booked release of the same version without the binary-only flag; normal or automatic booking; archive or FUNC install | Stage release | — | Same |
+| Same version | As above on DEB, RPM or Homebrew | Refuse before stop (`same-version replacement needs a newer package version`) | — | Same |
+| Same version | Any other release of the running version (no receipt, a public build, the new release binary-only, an early or acknowledged booking) | Refuse before stop (`release mismatch or downgrade`) | — | Same |
 | Native Windows FUNC | GalaxyPay stable release reports `dev`; installed build provenance and exact candidate digest/build verify | Continue | — | Continue |
 | Delivery | Primary unavailable or cache partial/corrupt; another permitted source or retry yields verified bytes and provenance | Continue | — | Continue |
 | Delivery | All required bytes and verifiable release provenance available from permitted cache/source paths | Continue | — | Continue; RPC agreement still required |

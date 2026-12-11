@@ -73,7 +73,7 @@ if [[ ${3:-} == reti ]]; then
 fi
 app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64,uint64)void' \
    --arg "$roster" --arg "\"$owner\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-   --extra-pages 3 --global-ints 15 --global-byteslices 44 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+   --extra-pages 3 --global-ints 17 --global-byteslices 44 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null
@@ -100,7 +100,7 @@ t=$(awk '/^algod /{print $3}' "$lab/args"); m=$(awk '/^manifest /{print $3}' "$l
 # B078: the manifest's version and daemon digest are proposed on chain before the vote.
 propose_release "$owner" 5.1.1 "$m" "$t"
 [[ $(proposal_version "$m") == 5.1.1 ]]
-args=(--arg 1 --arg "\"${t#b64:}\"" --arg "\"${m#b64:}\"")
+args=(--arg 1 --arg "\"${t#b64:}\"" --arg "\"${m#b64:}\"" --arg 0)
 for a in "$owner" "$admin"; do
     method_refs "$a" "$approve_abi" "${args[@]}"
     goal app method --app-id "$app" --from "$a" --method "$approve_abi" "${args[@]}" "${refs[@]}" --fee 20000 >/dev/null
@@ -135,7 +135,7 @@ else
     fi
     native_requested "$requested"
     box=$(unhex "$node_key" | openssl base64 -A | jq -sRr @uri)
-    receipt=$(api "/v2/applications/$app/box?name=b64:$box" | jq -er .value | python3 -c 'import sys,base64;print(base64.b64encode(base64.b64decode(input())[112:168]).decode())')
+    receipt=$(api "/v2/applications/$app/box?name=b64:$box" | jq -er .value | python3 -c 'import sys,base64;print(base64.b64encode(base64.b64decode(input())[113:169]).decode())')
     if [[ $transition == cohost ]]; then systemctl --user start "$name.timer"; fi
 fi
 read -r start end weight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[32:]))' "$receipt")
@@ -167,6 +167,9 @@ actual=$(journalctl --user -u "$name.service" -o short-unix --no-pager | awk '/S
 ((actual>=start && (end==0 || actual<end)))
 [[ $(cat "$ALGORAND_DATA/algod.pid") != "$pid" ]]
 [[ $(sha256sum "$lab/bin/algod" | cut -d' ' -f1) == "$(awk '/^algod /{print $2}' "$lab/args")" ]]
+# The installed release record that same-version replacement reads.
+jq -e --arg t "$(awk '/^algod /{print $2}' "$lab/args")" --arg m "$(awk '/^manifest /{print $2}' "$lab/args")" \
+    '.target==$t and .version=="5.1.1" and .manifest==$m and .binary_only==false' "$lab/state/installed-release.json" >/dev/null
 if [[ $transition == recovery ]]; then
     for provider in primary secondary; do
         [[ $(grep -c '/hash$' "$lab/$provider.requests") -ge 2 ]]

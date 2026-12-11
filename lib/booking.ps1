@@ -37,6 +37,9 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
     $subjects=$Members
     $suffix=''
     $slots=''
+    # A gate on the format path stores the booking kind at byte 112 (hex 224); later fields move by one byte.
+    $moved=0
+    if ($Tip.tiers) { $moved=2 }
     if ($cfg.reti_validator) {
         $reti=$Globals['cmVnaXN0cnk=']
         Assert-That ($reti.type -eq 2 -and (Get-UInt $reti.uint) -gt 0) 'Invalid Reti registry'
@@ -47,28 +50,31 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $slots=$roles.Substring($roles.Length-384+48*($cfg.reti_node-1),48)
         $subjects=@($roles.Substring(16,64))
         $suffix=$slots+$memberHash
-        $expected=576
-        $offset=448
+        $expected=576+$moved
+        $offset=448+$moved
     } else {
         $key='6e'+$memberHash
-        $expected=400+64*$Members.Count
-        $offset=336
+        $expected=400+$moved+64*$Members.Count
+        $offset=336+$moved
     }
     $raw=Get-BookingBox $cfg.app_id $key $Tip $PublicEndpoint
+    # The level record l||key holds the delegate's automatic level; status shows it.
+    if ($Tip.tiers) { $Tip.level=Get-BookingBox $cfg.app_id ('6c'+$key) $Tip $PublicEndpoint }
     if ($Tip.retry) { return }
-    if ($Action -eq 'booking-request') {
+    $requests='booking-request','set-level','decline-release'
+    if ($Action -in $requests) {
         $Tip.bookingTerms=@{key=$key;slots=$slots;members=($Members -join '');registry=$Registry;reti=$Globals['cmVnaXN0cnk='].uint
-            exists=[bool]$raw;cycle=$Cycle;consent=$Globals['Y29uc2VudA=='].bytes}
+            exists=[bool]$raw;permit=[string]$raw;cycle=$Cycle;consent=$Globals['Y29uc2VudA=='].bytes}
     }
-    if ($Action -in 'scheduler-preflight','booking-request','enroll' -and $cfg.delegation_grants.Count) { $raw='' }
+    if ($Action -in @('scheduler-preflight','enroll')+$requests -and $cfg.delegation_grants.Count) { $raw='' }
     $delegate=''
     if ($raw) {
         Assert-That ($raw.Length -eq $expected) 'Malformed delegated permit'
-        if ($slots -and ($slots -cne $raw.Substring(336,48) -or $subjects[0] -cne $raw.Substring(384,64))) { return }
+        if ($slots -and ($slots -cne $raw.Substring(336+$moved,48) -or $subjects[0] -cne $raw.Substring(384+$moved,64))) { return }
         $delegate=$raw.Substring($offset,64)
         $ids=$raw.Substring($offset+64)
     } else {
-        if ($Action -notin 'scheduler-preflight','booking-request','enroll') { return }
+        if ($Action -notin @('scheduler-preflight','enroll')+$requests) { return }
         $ids=($cfg.delegation_grants -join '')
         if ($ids.Length -ne 64*$subjects.Count -or $ids -cnotmatch '\A[0-9a-f]+\z') { return }
     }
@@ -86,9 +92,13 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
     }
     $Tip.enrolled=@("$key $delegate $summary")
     if (!$raw) { return }
+    if ($Cycle -ne [Convert]::ToUInt64($raw.Substring(208,16),16)) { return }
+    # The kind byte: 0 normal, 1 early, 2 binary-only with acknowledgement, 3 automatic.
+    $kind=0
+    if ($moved) { $kind=[Convert]::ToByte($raw.Substring(224,2),16); Assert-That ($kind -le 3) 'Malformed booking' }
     $expiry=[Convert]::ToUInt64($raw.Substring(192,16),16)
-    if ($expiry -lt $Tip.round -or $Cycle%2 -or $Cycle -ne [Convert]::ToUInt64($raw.Substring(208,16),16)) { return }
-    return @{owner="$key-$delegate-$summary";target=$raw.Substring(0,64);binding=$raw.Substring(64,128);expiry=$expiry;permit=$raw.Substring(224,112)}
+    if ($expiry -lt $Tip.round -or $Cycle%2) { return }
+    return @{owner="$key-$delegate-$summary";target=$raw.Substring(0,64);binding=$raw.Substring(64,128);expiry=$expiry;permit=$raw.Substring(224+$moved,112);kind=$kind}
 }
 function Test-BookingWindow($Gate,[long]$Now,[long]$LedgerTime=$Gate.time) {
     foreach ($w in $Gate.windows) {

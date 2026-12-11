@@ -228,7 +228,7 @@ An approval alone upgrades no node. Your node installs a release only after B bo
 
 - Booking is a command-line flow today: the node writes an unsigned file, B signs it, and you submit it.
 - There is no Pera, Lora or web page flow for booking today.
-- How approvals are announced is defined by the deployment. NodeUp has no command that lists approved releases.
+- How approvals are announced is defined by the deployment. On the next gate, `releases` lists them from your own node ([List releases](#list-releases)). The testnet gate has no command that lists them.
 - To check a release yourself, see [check a release before you vote](GOVERNANCE.md#check-a-release-before-you-vote).
 
 | You need | Where it comes from |
@@ -351,6 +351,205 @@ Cancel or change a booking:
   - Before the start the reservation returns to the calendar. From the start onward the hour keeps its charge.
 - Revoking the grant makes your node ignore the booking, but does not free its calendar seat.
 
+## Release tiers
+
+Next gate only. The testnet gate (`781261064`) runs an older program: these commands stop there (for example `this gate has no automatic upgrades`). Built and tested on private networks; not deployed.
+
+| Path | What your delegate (B) does | When the node upgrades |
+|---|---|---|
+| Normal | Books an approved release: [booking](#when-a-new-release-is-approved-booking) | In the booked window |
+| Early | Books with `--early` before the admins vote | In the booked window, if no admin closed the early path meanwhile |
+| Binary-only | Books with `--binary-only` after the admins approve | In the booked window. Linux and macOS only |
+| Automatic | Sets a level once with `set-level`. Anyone then books covered releases for your node | In the window the booking got |
+
+```mermaid
+flowchart TD
+    P["Release proposed on-chain"] --> V{"Automated attester vouched?"}
+    V -- yes --> E["Early: B books with --early"]
+    P --> A{"Admin majority approved?"}
+    A -- yes --> F{"Binary-only flag?"}
+    F -- no --> N["Normal: B books"]
+    F -- yes --> O["B books with --binary-only<br/>(Windows: never)"]
+    A -- yes --> L{"Your level covers the flags?"}
+    L -- yes --> K["Anyone books it for you"]
+    E --> I["Node checks everything again<br/>at every poll, then installs"]
+    N --> I
+    O --> I
+    K --> I
+```
+
+### List releases
+
+`releases` reads the release proposals from your own node and shows the ones for your platform. Without `--all`, only versions newer than the installed one. It changes nothing.
+
+```sh
+# Linux and macOS
+sudo /opt/nodely-updater/updater.sh releases /etc/nodely-updater/node.json
+```
+
+```powershell
+# Windows, elevated PowerShell
+$nup = 'C:\Program Files\Nodely Updater\updater.ps1'; $cfg = "$env:ProgramData\Nodely Updater\node.json"
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup releases $cfg
+```
+
+Example (private test ledger, shortened):
+
+```text
+Releases for linux-amd64-archive at round 277 (installed 5.1.1)
+8.3.1  7a77dec6…8d38  flags none  blocked  declined no  automatic no  binary-only verifiable -
+  -
+8.3.0  d7fcf32e…8387d  flags none  early 1 of 1  declined no  automatic no  binary-only verifiable -
+  updater.sh booking-request /etc/nodely-updater/node.json --target d7fcf32e… --early --manifest 7469366c… --expiry ROUND --out FILE
+8.2.0  c7bf4bbd…4184  flags critical  approved  declined no  automatic yes  binary-only verifiable -
+  updater.sh booking-request /etc/nodely-updater/node.json --target c7bf4bbd… --expiry ROUND --out FILE
+8.1.0  24349c80…c14c  flags critical,binary-only  approved  declined no  automatic yes  binary-only verifiable yes
+  updater.sh booking-request /etc/nodely-updater/node.json --target 24349c80… --expiry ROUND --binary-only --out FILE
+```
+
+| Column | Meaning |
+|---|---|
+| Version, digest | The release and the `algod` SHA-256 for your platform |
+| `flags` | `critical`, `consensus` (a protocol upgrade), `binary-only`, or `none` |
+| State | `approved` by the admin majority; `early k of N`: open for `--early` with k vouches of the N needed; `blocked`: closed early for good, waiting for the admins; `proposed`: neither |
+| `declined` | Whether your delegate declined this binary. `-`: no level record, or no live grant |
+| `automatic` | Whether your level books it automatically. `-`: no level record, or no live grant |
+| `binary-only verifiable` | For binary-only releases: `yes`, or `no` with the reason (for example `gpgv` missing) |
+| Second line | The booking command to start with: replace `ROUND` and `FILE`, then follow [booking](#when-a-new-release-is-approved-booking). `-`: nothing to book |
+
+- Add `--all` for older versions too, and `--json` for one JSON array with the same fields.
+- Windows: `-All` and `-Json`. Only the local node is read, never the recovery endpoints.
+
+### Book a release early
+
+The early path lets you upgrade before the admins vote, once the automated attester vouched for the release. You skip the community review.
+
+1. Find a row in state `early k of N` with `releases`.
+2. Copy its booking line and replace `ROUND` and `FILE`, as in [booking](#when-a-new-release-is-approved-booking) step 1:
+
+   ```sh
+   # Linux and macOS
+   sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json \
+     --target SHA256 --early --manifest MANIFEST_SHA256 --expiry ROUND --out /var/tmp/booking.txn
+   ```
+
+   ```powershell
+   # Windows, elevated PowerShell
+   powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup booking-request $cfg `
+     -TargetDigest SHA256 -Early -Manifest MANIFEST_SHA256 -ExpiryRound ROUND -OutputFile "$env:ProgramData\Nodely Updater\booking.txn"
+   ```
+
+3. Before it writes the file, NodeUp downloads the manifest, checks the release for your platform (newer version, whitelist, the GitHub release record, and Algorand's signature with the [pinned keys](REFERENCE.md#pinned-algorand-keys) when the entry has one) and prints `Verified early release X.Y.Z for PLATFORM`.
+4. Sign and send it as in [booking](#when-a-new-release-is-approved-booking) steps 2 to 4.
+
+- `--manifest` is optional. With it, NodeUp refuses if the attesters vouched for another manifest.
+- Until it installs, your node checks the early path at every poll. If an admin closes it, the log says `Booking skipped: the early release is closed (blocked, new attester set, too few vouches or another manifest).` Book again after the admins approve, without `--early`.
+- If the admins approve the same manifest, your early booking stays valid. If they approve another manifest of the same binary, it is skipped.
+- Once the admins approved the release, `--early` is refused: book it normally.
+
+### Book a binary-only release
+
+A binary-only release has no public source code yet. Algorand signed the files; the admin majority approved them. NodeUp checks Algorand's signature with keys built into NodeUp before anything is installed.
+
+1. Make sure the host can verify: the `releases` row says `binary-only verifiable yes`. Otherwise install `gpgv` (Debian, Ubuntu: `sudo apt-get install gpgv`; Fedora: `sudo dnf install gnupg2`; macOS: `brew install gnupg`).
+2. Write the booking with `--binary-only`:
+
+   ```sh
+   sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json \
+     --target SHA256 --binary-only --expiry ROUND --out /var/tmp/booking.txn
+   ```
+
+3. NodeUp verifies the release and prints `BINARY ONLY: the source code of this critical release is not public yet; Algorand-signed; approved by the admin majority`. In a terminal, type `yes` to go on.
+4. Sign and send it as in [booking](#when-a-new-release-is-approved-booking) steps 2 to 4.
+
+- Windows never installs binary-only releases: `-BinaryOnly` is refused, and the node waits for the public build.
+- Without `--binary-only` the booking of such a release is refused (`binary-only release needs --binary-only`).
+- When the public build of the same version is approved later, standalone (archive) and FUNC installs replace the binary-only build with it. DEB, RPM and Homebrew installs keep it until the next version.
+- At level critical or higher, binary-only releases are booked automatically. Level manual always needs this step.
+
+### Automatic upgrades
+
+Your delegate (B) stores one level for your node. Anyone can then book each approved release that your level covers: the node installs it like your own booking.
+
+| Level | Name for `--level` | Books automatically |
+|---|---|---|
+| 0 | `manual` | Nothing |
+| 1 | `critical` | Releases flagged critical, including binary-only ones |
+| 2 | `no-consensus` | Critical releases, and releases without a consensus upgrade |
+| 3 | `all` | Every approved release |
+
+- The admin majority must approve every release first. Early releases are never booked automatically.
+- Whoever books chooses nothing: the release must fit your level and platform, the window is the first free one, the expiry is your earliest grant expiry, at most 60,000 rounds ahead.
+- Your own booking always replaces an automatic one.
+- An automatic booking that ended without an upgrade can be booked again, up to 3 times per approval. After that, book by hand.
+- Nodes with more than 5 participation accounts cannot be booked automatically.
+- No service sends automatic bookings yet, and NodeUp has no command for it: any account can send the call ([governance](GOVERNANCE.md#automatic-upgrades)).
+
+Set the level:
+
+1. On the node, write the unsigned group. Replace the level name; the output file must not exist yet.
+
+   ```sh
+   # Linux and macOS
+   sudo /opt/nodely-updater/updater.sh set-level /etc/nodely-updater/node.json --level critical --out /var/tmp/level.txn
+   ```
+
+   ```powershell
+   # Windows, elevated PowerShell
+   powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup set-level $cfg -Level critical -OutputFile "$env:ProgramData\Nodely Updater\level.txn"
+   ```
+
+2. Check what it printed. After the accounts and grants, the last lines read like this (a node with one account that was booked before):
+
+   ```text
+   Gate 1017, delegate ADDRESS, automatic level 1 (critical), platform linux-amd64-archive (bit 4), declined 0000…0000
+   Level record deposit 68500 microAlgos to GATE_ADDRESS, application call fee 20000 microAlgos
+   Unsigned transaction file /var/tmp/level.txn
+   ```
+
+   - The deposit is paid once, the first time: 0.0685 ALGO for a node with one participation account, plus 0.1314 ALGO when the node was never booked before. Later changes pay only the 0.02 ALGO fee. Nothing is refunded.
+3. Sign it as B and send it, exactly like a booking ([booking](#when-a-new-release-is-approved-booking) steps 2 to 4). With a deposit the file is a group of two; without one, a single transaction.
+4. The preview and the log now show `Automatic upgrades: critical`.
+
+Change your mind at any time:
+
+| You want | Command | Effect |
+|---|---|---|
+| A higher level | `set-level --level all` | A pending automatic booking stays |
+| A lower level, or manual | `set-level --level manual` | A pending automatic booking that no longer fits is deleted at once. `manual` with nothing declined deletes the level record (no refund) |
+| Skip one release | `decline-release --target SHA256` | That binary is never booked automatically. A pending automatic booking of it is deleted. Your level stays. One declined binary at a time: a new decline replaces the old one |
+
+```sh
+# Linux and macOS: decline one binary
+sudo /opt/nodely-updater/updater.sh decline-release /etc/nodely-updater/node.json --target SHA256 --out /var/tmp/decline.txn
+```
+
+```powershell
+# Windows, elevated PowerShell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup decline-release $cfg -TargetDigest SHA256 -OutputFile "$env:ProgramData\Nodely Updater\decline.txn"
+```
+
+Sign and send `decline.txn` as B, like the level file.
+
+### What the preview and the log show
+
+| Line | Meaning |
+|---|---|
+| `Booking     normal · flags none` | A normal booking. Flags: `critical`, `consensus`, `binary-only` or `none` |
+| `Booking     early (1 of 1 vouches) · flags none` | An early booking; the early path is open |
+| `Booking     early, approved by the majority · flags none` | An early booking of a release the admins since approved |
+| `Booking     binary-only, acknowledged · flags critical,binary-only` | Your `--binary-only` booking |
+| `Booking     automatic · flags critical` | Booked for you under your level |
+| `Automatic upgrades: critical` | Your level: `manual`, `critical`, `no-consensus` or `all` |
+| `Automatic upgrades: level void: run set-level` | The level record names other grants than this node has now. Run `set-level` again |
+| `Installed build is binary-only` | Linux and macOS: the running `algod` is a binary-only build NodeUp installed |
+| `Binary-only releases: not verifiable here (...)` | This host would refuse binary-only releases, and why |
+| `Booking skipped: the early release is closed (...)` | An admin closed the early path, or the attesters changed |
+| `Booking skipped: the majority approved another manifest of this early release.` | Your early booking no longer matches. Book the approved release |
+| `Booking skipped: binary-only release booked without acknowledgement.` | Book again with `--binary-only` |
+
+`last-poll.json` also has `booking` (`normal`, `early`, `binary-only` or `automatic`) and `flags` when a booking was decided, and `running_binary_only` (`true` or `false`).
+
 ## Watch an upgrade
 
 Preview what the node would do. It changes nothing and downloads nothing. On Linux and macOS run these commands as [the job's account](#install).
@@ -403,7 +602,10 @@ At the 0.001 ALGO minimum fee:
 | Grant, per participating account (native) or per node (Réti) | 3.2813 ALGO | Owner (A) | No. 3.208 goes to B as its booking budget, 0.0573 stays locked in the registry, and 0.016 pays the settlement fees. |
 | Revocation | 0.1317 ALGO | Owner (A) | 0.1 returns to A. Net cost 0.0317. |
 | Booking fee | 0.257 ALGO each | Delegate (B) | No |
-| First booking permit deposit | Native: 0.1085 for one account, plus 0.0128 per extra account. Réti: 0.1245. Plus a 0.001 fee. | Delegate (B) | No. A replacement reuses it. A cancel deletes it without refund. |
+| First booking permit deposit | Testnet gate: native 0.1085 for one account, plus 0.0128 per extra account; Réti 0.1245. Next gate: native 0.1314 for one account, plus 0.0128 per extra account; Réti 0.141. Plus a 0.001 fee. | Delegate (B) | No. Testnet gate: a replacement reuses it, a cancel deletes it. Next gate: paid once per node; later bookings, also after a cancel, pay nothing. |
+| Automatic level, first `set-level` (next gate) | Native: 0.0685 for one account, plus 0.0128 per extra account; Réti 0.0621. Plus the booking deposit above if the node was never booked. Plus a 0.02 fee | Delegate (B) | No, also not after level manual |
+| Later `set-level` or `decline-release` (next gate) | 0.02 fee | Delegate (B) | No |
+| Automatic booking (next gate) | Nothing for you | Whoever books | - |
 | Refund of an unsettled request | 0.001 ALGO fee | Taken from the refund | The rest returns to A |
 
 Pera adds the normal network fee to each payment from A. When B's budget runs out, send B more ALGO with any ordinary payment.
@@ -516,6 +718,17 @@ ALGO left in the old B can only be spent with the old B's key.
 | `No currently authorized release` | No live booking for this node | Normal. Book when a release is approved. |
 | `Release cached; outside booking window` | Release verified, waiting for the window | Normal |
 | `Outside authorized start window` or `Booking skipped: …` | The window closed, or your stake crossed a calendar limit | Book again |
+| `Booking skipped: the early release is closed (blocked, new attester set, too few vouches or another manifest).` | Next gate: an admin closed the early path of your early booking, or the attesters changed | Wait for the admins' approval, then book without `--early` |
+| `Booking skipped: the majority approved another manifest of this early release.` | The admins approved the binary with another manifest | Book the approved release without `--early` |
+| `Booking skipped: binary-only release booked without acknowledgement.` | A normal booking of a binary-only release | Book again with `--binary-only` |
+| `Binary-only releases: not verifiable here (Windows builds carry no Algorand signature); waiting for the public build` | Windows never installs binary-only releases | Nothing. Book the public build when it is approved |
+| `binary-only release needs gpgv and the pinned Algorand keyring (...)` (also `early release needs ...`) | The host lacks `gpgv` or NodeUp's `lib/algorand-keys.gpg` | Install `gpgv` (Debian, Ubuntu), `gnupg2` (Fedora) or `gnupg` (Homebrew). Missing keyring: reinstall NodeUp |
+| `binary-only release needs an Algorand signature` | The approved manifest has no Algorand signature for your file | Nothing on your side. Tell the admins |
+| `binary-only release: signature not verified by the pinned Algorand keys` (also `early release: ...`) | The signature is bad, expired, revoked or from another key | Nothing on your side. The node stays as it is. Tell the admins |
+| `early release needs the GitHub release record` | Early installs need GitHub's record of the release, and it was not found or not reachable | Wait and retry, or book after the admins approve |
+| `same-version replacement needs a newer package version` | DEB, RPM or Homebrew: a public build cannot replace the binary-only build of the same version | Nothing. The next version installs normally |
+| `malformed booking` | The booking box has an unknown kind | Nothing on your side. Tell the admins |
+| `mainnet recovery endpoints disagree on the level record at round N` | Recovery mode: the two public endpoints see different level records | Nothing. The next poll retries |
 | `another poll is running` | Two runs overlapped | Nothing. One job per installation. |
 | `all mirrors failed verification or download` or `rate limit (HTTP 403/429)` | Network trouble, a corrupt download, or GitHub refused the lookup | Nothing. The next poll retries. |
 | `asset or signature URL is outside the local release whitelist` | The approved manifest points somewhere not allowed | Nothing on your side. The node stays as it is. |
@@ -540,6 +753,30 @@ ALGO left in the old B can only be spent with the old B's key.
 | `algorand is held` | `apt-mark hold algorand` blocks NodeUp's exact-package install | First check that `/etc/apt/apt.conf.d/99-nodely-updater` excludes `algorand` (`apt-config dump \| grep -i blacklist`), then `sudo apt-mark unhold algorand` |
 | `hash does not match the official repository release record` | The approved file differs from the GitHub release record saved on this node, or upstream changed the asset | Check the release on GitHub. If upstream re-published the tag and the admins approved the new files, delete the record for that tag from `official-records-v1/` in the state directory. The next poll fetches it again. |
 | `another algod is running; supply a complete installation inventory` | A second `algod` runs on the host and the profile has no inventory | See [Advanced setups](#advanced-setups) |
+
+Refusals of `booking-request`, `set-level`, `decline-release` and `releases` (next gate). Each prints `Stopped: ...` and writes no file.
+
+| Message | What to do |
+|---|---|
+| `choose --early or --binary-only` (Windows: `Choose -Early or -BinaryOnly`) | Use one of them |
+| `--manifest takes the SHA-256 of an early release manifest and needs --early` | Add `--early`, or drop `--manifest` |
+| `this gate has no early releases`, `this gate has no automatic upgrades`, `this gate has no release proposals` | The gate runs an older program (the testnet gate). Book normally |
+| `release approved, book it without --early` | The admins approved it. Drop `--early` |
+| `release not open early` | No vouch yet, too few vouches, or an admin closed it. Wait for the approval |
+| `the attesters vouched for another manifest` | Check the manifest digest, or drop `--manifest` |
+| `early release needs the GitHub release record` | GitHub has no usable record yet. Retry later |
+| `target has no current release approval` | The digest is not approved. Check it with `releases` |
+| `binary-only release needs --binary-only` | Add `--binary-only` after reading [Book a binary-only release](#book-a-binary-only-release) |
+| `release is not binary-only` | Drop `--binary-only` |
+| `booking cancelled` | You did not type `yes` |
+| `supply --level manual\|critical\|no-consensus\|all`, `set-level takes only --level and --out` | Give exactly `--level NAME --out FILE` |
+| `supply --target SHA256`, `decline-release takes only --target and --out` | Give exactly `--target SHA256 --out FILE` |
+| `no automatic level: run set-level first` | Set a level before declining |
+| `this platform has no automatic upgrade index in the local whitelist` | Update NodeUp |
+| `level record changed during preparation, retry` | Run the command again |
+| `booking requires a synchronized local node and live grants for every member` | Also for `set-level` and `decline-release`. Wait for sync, or renew an expired grant ([renew](#renew-revoke-or-refund-a-grant)) |
+| `supply a new absolute output path` | The output file exists or the path is relative |
+| `unknown releases argument: ...` | Use only `--all` and `--json` |
 
 | Event | What NodeUp does on its own |
 |---|---|

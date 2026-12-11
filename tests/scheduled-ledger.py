@@ -76,7 +76,7 @@ def serve():
                     payload = {"id": 2 if fault == "app-id" else 1, "params": {
                         **programs, "creator": "B" * 58 if fault == "creator" else creator, "global-state": a}}
                     if case.get("programs") == "programs.json":
-                        # The current program is upgradable: it reports interface 1 and is bound to its registry.
+                        # The current program is upgradable: it reports interface 2 and is bound to its registry.
                         state = dict(vectors["upgrades"]["state"])
                         if case.get("pending"):
                             state.update(next(c for c in vectors["upgrades"]["cases"] if c["name"] == "pending_all")["state"])
@@ -169,17 +169,25 @@ def suite(action="apply"):
             if fault in ("staging-space", "install-space"):
                 item = next(iter(manifest["artifacts"].values()))
                 target = bytes.fromhex(item["algod_sha256"])
+        # The current program keeps a kind byte at 112 in the permit, flags, version and
+        # platform mask after the binding, and a flags byte and platform masks in the proposal.
+        current = programs == "programs.json"
         for boxes in [changed["boxes"], *changed["faultBoxes"].values()]:
             for box in boxes:
                 if box["role"] == "release":
                     box["name"] = base64.b64encode(b"t" + target).decode()
-                    box["value"] = base64.b64encode(binding).decode()
+                    box["value"] = base64.b64encode(binding + (bytes(25) + (1).to_bytes(8, "big") if current else b"")).decode()
                 elif box["role"] == "permit":
                     # The current program reads the permit layout of the proposal vectors.
-                    record = base64.b64decode(vectors["proposals"]["permit"] if programs == "programs.json" else box["value"])
-                    box["value"] = base64.b64encode(target + binding + record[96:]).decode()
+                    record = base64.b64decode(vectors["proposals"]["permit"] if current else box["value"])
+                    tail = record[96:112] + b"\0" + record[112:] if current else record[96:]
+                    box["value"] = base64.b64encode(target + binding + tail).decode()
                 elif box["role"] == "proposal":
-                    box["name"] = base64.b64encode(b"p" + digest).decode()
+                    box["name"] = base64.b64encode(b"p" + digest + (b"\0" if current else b"")).decode()
+                    if current:
+                        value = base64.b64decode(box["value"])
+                        value += b"".join((1 << i).to_bytes(8, "big") for i in range((len(value) - 24) // 32))
+                        box["value"] = base64.b64encode(value).decode()
         (lab / "case").write_text(json.dumps({"vector": changed, "fault": fault, "stalled": stalled, "time": int(time.time()),
                                               "programs": programs, "pending": pending}))
         (lab / "requests").write_text("")
@@ -215,7 +223,7 @@ def suite(action="apply"):
             expected = next(c for c in vectors["upgrades"]["cases"] if c["name"] == "pending_all")["lines"]
             shown = [line for line in out.splitlines() if "upgrade" in line and ("pending" in line or "given up" in line)]
             assert [line.split(" ", 1)[1] for line in shown] == expected, out
-            box = base64.b64encode(b"p" + hashlib.sha256(json.dumps(manifest).encode()).digest()).decode()
+            box = base64.b64encode(b"p" + hashlib.sha256(json.dumps(manifest).encode()).digest() + b"\0").decode()
             assert "local /v2/applications/1/box?name=b64:" + quote(box, safe="") in (lab / "requests").read_text(), version
             assert any(line.endswith("Stopped: " + message) for line in out.splitlines()), out
             assert (version == "5.1.2") != ("release proposal mismatch" in out), out

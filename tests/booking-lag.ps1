@@ -7,7 +7,10 @@ function Get-Date { return [DateTimeOffset]::FromUnixTimeSeconds($HostTime) }
 function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
     $name=Get-ProgramDigest ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Route)))
     $json=[IO.File]::ReadAllText((Join-Path $fixture "$name.json"))
-    return ,(ConvertFrom-Json ('{"data":'+$json+'}')).data
+    $data=(ConvertFrom-Json ('{"data":'+$json+'}')).data
+    # The capture stores an absent box (404) as {}; the production reader returns nothing for it.
+    if ($Optional -and $Route.Contains('/box?') -and !@($data.PSObject.Properties).Count) { return $null }
+    return ,$data
 }
 function Get-Decision {
     $cfg=Read-JsonFile (Join-Path $fixture 'config.json')

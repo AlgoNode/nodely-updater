@@ -110,4 +110,21 @@ SPEC
     reject_signature 'RPM signature not verified by configured keyring' check_rpm_transaction "$pkg"
     ring=''; check_rpm_transaction "$pkg"
     echo 'Passed embedded RPM pin with empty and pretrusted system databases, wrong pin refusal and default system trust'
+    # The pinned path tries and imports only the algorand_keys.rpm key of the pinned ring: an RPM signed by the
+    # other pinned key (Algorand's deb/tar release key) is refused, and that key never reaches the system database.
+    gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Release <release@example.invalid>' rsa2048 sign 0
+    rpm_fpr=$(gpg --with-colons --list-keys rpm@example.invalid | awk -F: '$1=="fpr"{print $10; exit}')
+    gpg --export release@example.invalid rpm@example.invalid > "$tmp/pinned.gpg"
+    jq --arg f "$rpm_fpr" '.algorand_keys.rpm=[$f]' "$root/release-sources.json" > "$tmp/pinned-policy.json"
+    cp "$pkg" "$tmp/release-signed.rpm"
+    rpmsign --define "__gpg $(command -v gpg)" --define '_gpg_name release@example.invalid' --resign "$tmp/release-signed.rpm"
+    rm -rf "$systemdb"; mkdir "$systemdb"; rm -f "$work/rpm-key.asc"
+    (
+        policy=$tmp/pinned-policy.json; pinned_ring=$tmp/pinned.gpg; ring=''
+        reject_signature 'RPM signature not verified by the pinned Algorand keys' check_rpm_transaction "$tmp/release-signed.rpm"
+        [[ ! -e $work/rpm-key.asc ]] || die 'staged the release key for the RPM database'
+        check_rpm_transaction "$pkg"
+        [[ $(gpg --show-keys --with-colons "$work/rpm-key.asc" | awk -F: '$1=="fpr"{print $10}' | head -1) == "$rpm_fpr" ]] || die 'staged another key than the pinned RPM key'
+    )
+    echo 'Passed pinned RPM path: only the algorand_keys.rpm key is tried and staged for import'
 fi

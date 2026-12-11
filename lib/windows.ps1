@@ -213,7 +213,8 @@ function Request-ReleaseRecord($Rules) {
     } finally { $req.Dispose(); $cancel.Dispose() }
     return $record
 }
-function Get-RepositoryBlob($State,$Rules,$Blob,[long]$Limit) {
+# An early release needs the GitHub release record: -GitHubOnly skips the release channel.
+function Get-RepositoryBlob($State,$Rules,$Blob,[long]$Limit,[switch]$GitHubOnly) {
     Assert-That ($Blob.sha256 -cmatch '\A[a-f0-9]{64}\z') 'Invalid release digest'
     $repositoryUrls=@()
     foreach ($url in $Blob.urls) {
@@ -221,6 +222,7 @@ function Get-RepositoryBlob($State,$Rules,$Blob,[long]$Limit) {
             $repositoryUrls+=$url
             continue
         }
+        if ($GitHubOnly) { continue }
         $dir=Join-Path $State 'official-channel-v1'
         $null=[IO.Directory]::CreateDirectory($dir)
         $key=Get-ProgramDigest ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($url)))
@@ -238,16 +240,17 @@ function Get-RepositoryBlob($State,$Rules,$Blob,[long]$Limit) {
         } catch { Write-Warning "Release channel verification failed: $($_.Exception.Message)" }
         finally { [IO.File]::Delete($part) }
     }
+    Assert-That ($repositoryUrls.Count -gt 0 -or !$GitHubOnly) 'Early release needs the GitHub release record'
     Assert-That ($repositoryUrls.Count -gt 0) 'Release channel could not verify digest'
     return @{sha256=$Blob.sha256;urls=$repositoryUrls}
 }
-function Confirm-OfficialRelease($State,$Rules,$Item) {
+function Confirm-OfficialRelease($State,$Rules,$Item,[switch]$GitHubOnly) {
     $discover=$null -eq $Item
     if (!$discover) {
         Test-SourceList $Item.urls $Rules.assets $Rules.channel
         if ($null -ne $Item.signature) { Test-SourceList $Item.signature.urls $Rules.signatures $Rules.channel }
-        $blobs=@(Get-RepositoryBlob $State $Rules $Item 512MB
-            if ($null -ne $Item.signature) { Get-RepositoryBlob $State $Rules $Item.signature 1MB })
+        $blobs=@(Get-RepositoryBlob $State $Rules $Item 512MB -GitHubOnly:$GitHubOnly
+            if ($null -ne $Item.signature) { Get-RepositoryBlob $State $Rules $Item.signature 1MB -GitHubOnly:$GitHubOnly })
         if (!$blobs.Count) { return }
     }
     $dir=Join-Path $State 'official-records-v1'
@@ -398,19 +401,68 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
         } finally { $res.Dispose() }
     } finally { $req.Dispose(); $cancel.Dispose() }
 }
-function Confirm-ArchiveSignature($Item,[string]$Archive,[string]$Cache,$Rules,$Config) {
-    if (!$Config.require_signature -and !$Config.release_keyring) { return }
-    Assert-That ($Item.signature -and [IO.File]::Exists($Config.release_keyring)) 'Signature and trusted keyring required'
-    $sig=Get-VerifiedFile $Cache $Item.signature.sha256 $Item.signature.urls 1MB $Rules.cdn
+# gpgv status lines for a detached signature checked against one keyring only, or $null when gpgv fails.
+function Invoke-Gpgv([string]$Keyring,[string]$Signature,[string]$File) {
     $verifier=(Get-Command gpgv.exe -CommandType Application -ErrorAction Stop).Source
     # Windows PowerShell 5.1 surfaces even gpgv's success diagnostics as errors.
     $preference=$ErrorActionPreference
     try {
         $ErrorActionPreference='Continue'
-        $status=& $verifier --status-fd 1 --keyring $Config.release_keyring $sig $Archive 2>$null
+        $status=@(& $verifier --status-fd 1 --keyring $Keyring $Signature $File 2>$null)
         $code=$LASTEXITCODE
     } finally { $ErrorActionPreference=$preference }
-    Assert-That ($code -eq 0 -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
+    if ($code -ne 0) { return $null }
+    return ,$status
+}
+function Confirm-ArchiveSignature($Item,[string]$Archive,[string]$Cache,$Rules,$Config) {
+    if (!$Config.require_signature -and !$Config.release_keyring) { return }
+    Assert-That ($Item.signature -and [IO.File]::Exists($Config.release_keyring)) 'Signature and trusted keyring required'
+    $sig=Get-VerifiedFile $Cache $Item.signature.sha256 $Item.signature.urls 1MB $Rules.cdn
+    $status=Invoke-Gpgv $Config.release_keyring $sig $Archive
+    Assert-That ($null -ne $status -and ($status -match '^\[GNUPG:\] VALIDSIG ') -and !($status -match '^\[GNUPG:\] (EXPKEYSIG|EXPSIG|REVKEYSIG|KEYEXPIRED|SIGEXPIRED|BADSIG|ERRSIG) ')) 'Release signature invalid'
+}
+# Release tiers on Windows. Binary-only releases are never installed here: no Algorand-signed Windows build
+# exists, so a Windows node waits for the public build of the same version.
+$BinaryOnlyProblem='Windows builds carry no Algorand signature'
+$BinaryOnlyRefusal="Binary-only releases: not verifiable here ($BinaryOnlyProblem); waiting for the public build"
+# An early release whose manifest entry is signed is verified with gpgv against the Algorand keys pinned in this
+# tree (lib/algorand-keys.gpg and the algorand_keys release fingerprints of the local whitelist). No key is ever
+# fetched and the profile's keyring is not used.
+$PinnedKeyring=Join-Path $PSScriptRoot 'algorand-keys.gpg'
+# Refuse before any download when the release cannot be verified here.
+# The checks a release needs beyond the whitelist, from the booking kind and local policy, the same rule as
+# release_checks in lib/sources.sh: an early release (kind 1) needs the GitHub release record, and the pinned
+# Algorand signature when its platform's repository is marked signed (and the asset is not an unsigned one) or
+# its entry has a signature. Binary-only releases never reach this point on Windows.
+function Get-ReleaseChecks($Policy,[string]$Platform,$Item,[int]$Kind) {
+    $early=$Kind -eq 1
+    $pinned=''
+    if ($early) {
+        $entry=@($Policy.platforms.$Platform)
+        $signed=$entry.Count -ge 2 -and $Policy.repositories.($entry[0]).signed -eq $true
+        if ($signed) {
+            $unsigned=@($Policy.unsigned_assets | Where-Object { $_ } | ForEach-Object { $_.Replace('{version}',[string]$Item.version) })
+            foreach ($url in @($Item.urls)) { if ($unsigned -ccontains ([string]$url).Split('/')[-1]) { $signed=$false } }
+        }
+        if ($signed -or $null -ne $Item.signature) { $pinned='Early release' }
+    }
+    return @{pinned=$pinned;github=$early}
+}
+function Assert-PinnedReady($Item,[string]$What,[string]$Keyring=$PinnedKeyring) {
+    Assert-That ($null -ne $Item.signature) "$What needs an Algorand signature"
+    Assert-That ([IO.File]::Exists($Keyring)) "$What needs gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)"
+    Assert-That ([bool](Get-Command gpgv.exe -CommandType Application -ErrorAction SilentlyContinue)) "$What needs gpgv and the pinned Algorand keyring (gpgv is missing; install GnuPG for Windows)"
+}
+function Confirm-PinnedSignature($Item,[string]$Archive,[string]$Cache,$Rules,[string]$What,
+    [string]$Keyring=$PinnedKeyring,$Keys=$policy.algorand_keys.release) {
+    Assert-PinnedReady $Item $What $Keyring
+    Assert-That (@($Keys).Count -gt 0) 'Missing pinned Algorand key fingerprints'
+    $sig=Get-VerifiedFile $Cache $Item.signature.sha256 $Item.signature.urls 1MB $Rules.cdn
+    $status=Invoke-Gpgv $Keyring $sig $Archive
+    # VALIDSIG <signing key> <date> <time> <expiry> <version> <reserved> <algorithm> <hash> <class> <primary key>
+    $valid=@($status | Where-Object { $_ -cmatch '^\[GNUPG:\] VALIDSIG ' })
+    Assert-That ($null -ne $status -and $valid.Count -eq 1 -and @($Keys) -ccontains ($valid[0] -split ' ')[11] -and
+        !($status -match '^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|NO_PUBKEY) ')) "${What}: signature not verified by the pinned Algorand keys"
 }
 function Test-SchedulerTools($Config, [switch]$OfferInstall) {
     Assert-That ([Environment]::Is64BitProcess) 'Use native 64-bit Windows PowerShell for the scheduler'
@@ -543,7 +595,7 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     return $accounts
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-$KnownGateFormats=@(1)
+$KnownGateFormats=@(2)
 $KnownRegistryFormats=@(1)
 # One unsigned integer global of a raw global-state list, or $null when it is missing, repeated or of another type.
 function Get-GlobalUInt($Entries,[string]$Key) {
@@ -552,6 +604,15 @@ function Get-GlobalUInt($Entries,[string]$Key) {
     $u=$found[0].value.uint
     if (!($u -is [int] -or $u -is [long] -or $u -is [uint64]) -or $u -lt 0) { return $null }
     return [uint64]$u
+}
+# Number of set bits in a vouch byte.
+function Get-PopCount([int]$Value) { $n=0; while ($Value) { $n+=$Value -band 1; $Value=$Value -shr 1 }; return $n }
+# An early record (manifest 32 | flags | vouch | marks | generation 8) is open: no marks, the gate's current
+# attester generation and at least its early threshold of vouches, with the threshold above 0.
+function Test-EarlyOpen($Tip,[string]$Record) {
+    Assert-That ($null -ne $Tip.earlyThreshold -and $null -ne $Tip.attesters) 'Invalid early release state'
+    return $Record.Length -eq 86 -and $Record.Substring(68,2) -ceq '00' -and [Convert]::ToUInt64($Record.Substring(70,16),16) -eq $Tip.attesters -and
+        $Tip.earlyThreshold -gt 0 -and (Get-PopCount ([Convert]::ToByte($Record.Substring(66,2),16))) -ge $Tip.earlyThreshold
 }
 # Classify the gate's programs. A legacy pinned approval program keeps its fixed
 # behaviour and its pinned clear program. Every other program, the current pin
@@ -625,6 +686,19 @@ function Format-UpgradeLines($Rows) {
         }
     }
 }
+# Why an early record does not open the early path for a booking of this manifest, or nothing when it does.
+function Get-EarlyClosedReason($Tip,[string]$Record,[string]$Manifest) {
+    if ($Record.Length -ne 86) { return 'no early record' }
+    if ($Record.Substring(0,64) -cne $Manifest) { return 'the attesters vouched for another manifest' }
+    if ([Convert]::ToByte($Record.Substring(68,2),16)) { return 'blocked' }
+    if ([Convert]::ToUInt64($Record.Substring(70,16),16) -ne $Tip.attesters) { return 'new attester set' }
+    if (!$Tip.earlyThreshold) { return 'the early path is off' }
+    if ((Get-PopCount ([Convert]::ToByte($Record.Substring(66,2),16))) -lt $Tip.earlyThreshold) { return 'too few vouches' }
+    return ''
+}
+# A live booking of this validator that cannot install still stops automatic bookings until it ends (the gate's
+# 'manual booking pending'); status names it. For messages only.
+function Add-Held($Tip,$G,[uint64]$End) { if ($G.kind -ne 3) { $Tip.held=@{kind=$G.kind;end=$End;expiry=$G.expiry} } }
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
@@ -633,11 +707,16 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.proposals=$program.proposals
     $tip.program=$program.identity
     $proposals=$program.proposals
+    # A followed gate (format 2) has release tiers: booking kinds, release flags, early and level records.
+    $tip.tiers=$null -ne $program.format
+    $tip.earlyThreshold=Get-GlobalUInt $app.params.'global-state' 'ZWFybHk='
+    $tip.attesters=Get-GlobalUInt $app.params.'global-state' 'YXR0ZXN0ZXJz'
     $approved = Get-StateMap $app.params.'global-state'
     $generation = $approved['Y3ljbGU=']
     Assert-That ($generation.type -eq 2) 'Invalid governance cycle'
     $cycle = Get-UInt $generation.uint
     Assert-That ($cycle -le 9007199254740991) 'Invalid governance cycle'
+    $tip.cycle=$cycle
     $tip.upgrades=@()
     if ($null -ne $program.format) {
         # A followed gate is bound to its registry. Refuse a registry that names another gate.
@@ -658,7 +737,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $tip.upgrades=Get-PendingUpgrades $app.params.'global-state' $done $tip.time
     }
     $accounts=Get-InRangeParticipation $keys $tip.round
-    $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
+    $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.kind=0; $tip.flags=0; $tip.early='-'; $tip.level=''; $tip.held=$null; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
     $tip.matchingAccounts=@()
     $tip.matchingRegistrations=@{}
@@ -721,6 +800,8 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
                 Assert-That ($start -gt 0 -and (($weight -le 10000 -and !$end) -or ($weight -gt 10000 -and $weight -le 100000 -and $start%300 -eq 0 -and $end -eq $start+300))) 'Invalid booking window'
                 $limit=[Math]::Max([long]10000,[long]$weight)
             }
+            # An ended window is dropped before anything else is read or said about it, as in Bash.
+            if ($end -and $end -le $tip.time) { continue }
             if ($scope -cne $g.permit.Substring(0,64)) { continue }
             $allowed=$supply*[decimal]$limit
             if ($balance*1000000 -gt $allowed -or ($small -and $balance*1000000 -eq $allowed)) {
@@ -731,30 +812,187 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
                 [Console]::Error.WriteLine("Booking skipped: current stake exceeds the authorized share of $limit millionths of online stake.")
                 continue
             }
-            if ((Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint) -cne $g.binding) { continue }
-            if ($end -and $end -le $tip.time) { continue }
+            # The binding is the first 64 bytes; a format gate's release record also holds flags, version and platform mask (97 bytes).
+            $release=Get-BookingBox $cfg.app_id ('74'+$g.target) $tip $PublicEndpoint
+            $flags=0; $early='-'
+            if ($g.kind -eq 1) {
+                # Early (binding zero32||manifest): after a majority approval only that approval of the same manifest
+                # without bit2 counts; before it the early record must be open for the same manifest.
+                if ($g.binding.Substring(0,64) -cne ('0'*64)) { Add-Held $tip $g $end; continue }
+                if ($release) {
+                    if ($release.Length -ne 194 -or $release.Substring(64,64) -cne $g.binding.Substring(64)) {
+                        [Console]::Error.WriteLine('Booking skipped: the majority approved another manifest of this early release.'); Add-Held $tip $g $end; continue
+                    }
+                    $flags=[Convert]::ToByte($release.Substring(128,2),16)
+                } else {
+                    $early=Get-BookingBox $cfg.app_id ('65'+$g.target) $tip $PublicEndpoint
+                    if ($early.Length -ne 86 -or $early.Substring(0,64) -cne $g.binding.Substring(64) -or !(Test-EarlyOpen $tip $early)) {
+                        [Console]::Error.WriteLine("Booking skipped: the early release is closed ($(Get-EarlyClosedReason $tip $early $g.binding.Substring(64))).")
+                        Add-Held $tip $g $end; continue
+                    }
+                    $flags=[Convert]::ToByte($early.Substring(64,2),16)
+                }
+                if ($flags -band 4) { Add-Held $tip $g $end; continue }
+                $proposalKey='70'+$g.binding.Substring(64)+('{0:x2}' -f $flags)
+            } else {
+                $size=128; $named=64
+                if ($tip.tiers) { $size=194; $named=66 }
+                if ($release.Length -ne $size -or $release.Substring(0,128) -cne $g.binding) { Add-Held $tip $g $end; continue }
+                if ($tip.tiers) { $flags=[Convert]::ToByte($release.Substring(128,2),16) }
+                if ($g.kind -eq 0 -and ($flags -band 4)) { [Console]::Error.WriteLine('Booking skipped: binary-only release booked without acknowledgement.'); Add-Held $tip $g $end; continue }
+                if ($g.kind -eq 2 -and !($flags -band 4)) { Add-Held $tip $g $end; continue }
+                $proposalKey='70'+$release.Substring(64,$named)
+            }
             if ($tip.target -and ($tip.target -cne $g.target -or $tip.binding -cne $g.binding)) { throw 'Conflicting validator gates' }
             $proposal='-'
-            if ($proposals) { $proposal=Get-BookingBox $cfg.app_id ('70'+$g.binding.Substring(64)) $tip $PublicEndpoint }
+            if ($proposals) { $proposal=Get-BookingBox $cfg.app_id $proposalKey $tip $PublicEndpoint }
             $tip.target=$g.target; $tip.binding=$g.binding; $tip.proposal=$proposal; $tip.windows+=@{start=$start;end=$end}
+            $tip.kind=$g.kind; $tip.flags=$flags; $tip.early=$early
             $tip.receipts+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit)`n"
-            $gates+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit) $balance/$supply $proposal"
+            $gates+="$($g.owner) $($g.target) $($g.binding) $($g.expiry) $($g.permit) $balance/$supply $proposal $($g.kind) $flags $early"
         }
     }
     if ($tip.retry) { return }
     $last=Get-AlgodJson '/v2/status' -PublicEndpoint $PublicEndpoint
     if ((Get-UInt $last.'last-round') -ne $tip.round) { return }
-    return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n"); program=$tip.program; upgrades=($tip.upgrades -join "`n")}
+    return @{enrolled=($tip.enrolled -join " "); members=($tip.matchingAccounts -join " "); cycle=$cycle; gates=($gates -join "`n"); registrations=($registrations -join "`n"); program=$tip.program; upgrades=($tip.upgrades -join "`n"); level=$tip.level}
 }
-# The proposal box p||manifest holds itob(major) itob(minor) itob(patch) and 1 to 8 algod digests.
-# '-' marks an older pinned program without proposals. Without a version only the list is checked.
+# Release flag names: bit0 critical, bit1 consensus upgrade, bit2 binary-only.
+function Format-ReleaseFlags([int]$Flags) {
+    $names=@()
+    if ($Flags -band 1) { $names+='critical' }
+    if ($Flags -band 2) { $names+='consensus' }
+    if ($Flags -band 4) { $names+='binary-only' }
+    if (!$names.Count) { return 'none' }
+    return $names -join ','
+}
+$AutomaticLevels=@('manual','critical','no-consensus','all')
+# Whether an automatic level takes a release of these flags: 1 critical, 2 critical or no consensus upgrade, 3 all.
+function Test-LevelCovers([int]$Level,[int]$Flags) {
+    switch ($Level) { 1 { return [bool]($Flags -band 1) } 2 { return ($Flags -band 1) -or !($Flags -band 2) } 3 { return $true } }
+    return $false
+}
+# Status lines: the booking's kind and flags, the automatic level (void when its grants are not the configured
+# ones) and the declined binary, shown with or without a booking, a booking that holds the automatic slot, and
+# that binary-only releases cannot be verified on Windows.
+function Format-TierLines($Gate) {
+    if ($Gate.target) {
+        $label=@('normal','early','binary-only','automatic')[$Gate.kind]
+        if ($Gate.kind -eq 1) {
+            if ($Gate.early -ceq '-') { $label+=', approved by the majority' }
+            else {
+                $threshold='?'; if ($null -ne $Gate.earlyThreshold) { $threshold=$Gate.earlyThreshold }
+                $label+=" ($(Get-PopCount ([Convert]::ToByte($Gate.early.Substring(66,2),16))) of $threshold vouches)"
+            }
+        }
+        if ($Gate.kind -eq 2) { $label+=', acknowledged' }
+        "Booking     $label $([char]0xB7) flags $(Format-ReleaseFlags $Gate.flags)"
+    }
+    if (!$Gate.tiers) { return }
+    if ($Gate.level) {
+        $configured=@($cfg.delegation_grants) -join ''
+        if ($configured -and $Gate.level.Substring(198) -cne $configured) { 'Automatic upgrades: level void: run set-level' }
+        else { "Automatic upgrades: $($AutomaticLevels[[Convert]::ToByte($Gate.level.Substring(0,2),16)])" }
+        if ($Gate.level.Substring(4,64) -cne ('0'*64)) { "Declined binary: $($Gate.level.Substring(4,64))" }
+    } elseif ($Gate.matchingAccounts.Count) { 'Automatic upgrades: manual' }
+    if (!$Gate.target -and $Gate.held) {
+        $kind=@('normal','early','binary-only','automatic')[$Gate.held.kind]
+        if ($Gate.held.end) { $until="the window end $([DateTimeOffset]::FromUnixTimeSeconds([long]$Gate.held.end).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss',[Globalization.CultureInfo]::InvariantCulture)) UTC" }
+        else { $until="expiry round $($Gate.held.expiry)" }
+        "Your $kind booking cannot install and holds the automatic slot until $until; book the approved release with booking-request or cancel it"
+    }
+    "Binary-only releases: not verifiable here ($BinaryOnlyProblem)"
+}
+# Every box of the gate whose name starts with a prefix, at the decision round: name to value, in hex.
+function Get-GateBoxes($Gate,[string]$Prefix) {
+    $boxes=@{}; $next=''
+    do {
+        $route="/v2/applications/$($cfg.app_id)/boxes?include=values&limit=1000&round=$($Gate.round)&prefix=b64:$([uri]::EscapeDataString([Convert]::ToBase64String((ConvertFrom-Hex $Prefix))))"
+        if ($next) { $route+="&next=$([uri]::EscapeDataString($next))" }
+        $page=Get-AlgodJson $route
+        Assert-That ((Get-UInt $page.round) -eq $Gate.round -and $null -ne $page.boxes) 'Invalid box listing'
+        foreach ($box in @($page.boxes)) { $boxes[(ConvertTo-Hex ([Convert]::FromBase64String($box.name)))]=ConvertTo-Hex ([Convert]::FromBase64String($box.value)) }
+        $next=[string]$page.'next-token'
+    } while ($next)
+    return $boxes
+}
+# The releases command: an informational list of the gate's release proposals for this platform, newest
+# first, read at the decision round. It decides nothing.
+function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$All) {
+    Assert-That $Gate.tiers 'This gate has no release proposals'
+    $bit=$policy.platform_index.$Platform
+    Assert-That (($bit -is [int] -or $bit -is [long]) -and $bit -ge 0 -and $bit -lt 64) 'This platform has no index in the local whitelist'
+    Assert-That ($null -ne $Gate.earlyThreshold -and $null -ne $Gate.attesters) 'Invalid early release state'
+    # The level record is keyed by the members: it is read with or without a booking.
+    $level=[string]$Gate.level; $void=$false; $lastId=''; $lastVersion=''; $lastCycle=$null
+    if ($level) {
+        $configured=@($cfg.delegation_grants) -join ''
+        $void=$configured -and $level.Substring(198) -cne $configured
+        $lastId=$level.Substring(68,64); $lastVersion=$level.Substring(132,48); $lastCycle=[Convert]::ToUInt64($level.Substring(180,16),16)
+    }
+    $pending=$Gate.held -or ($Gate.target -and $Gate.kind -ne 3)
+    $installed=@($Gate.version.Split('.') | ForEach-Object { [uint64]$_ })
+    $proposals=Get-GateBoxes $Gate '70'; $releases=Get-GateBoxes $Gate '74'; $records=Get-GateBoxes $Gate '65'
+    $base="updater.ps1 booking-request '$ProfilePath'"
+    $rows=@(foreach ($name in $proposals.Keys) {
+        $value=$proposals[$name]
+        $manifest=$name.Substring(2,64); $flags=[Convert]::ToByte($name.Substring(66,2),16); $count=($value.Length-48)/80
+        $words=@(foreach ($i in 0,16,32) { [Convert]::ToUInt64($value.Substring($i,16),16) })
+        $newer=$false
+        for ($i=0;$i -lt 3;$i++) { if ($words[$i] -ne $installed[$i]) { $newer=$words[$i] -gt $installed[$i]; break } }
+        if (!$All -and !$newer) { continue }
+        for ($i=0;$i -lt $count;$i++) {
+            $digest=$value.Substring(48+64*$i,64)
+            $mask=[Convert]::ToUInt64($value.Substring(48+64*$count+16*$i,16),16)
+            if (!(($mask -shr $bit) -band 1)) { continue }
+            $t=[string]$releases['74'+$digest]; $e=[string]$records['65'+$digest]
+            $named=$manifest+('{0:x2}' -f $flags)
+            $vouches=0; if ($e.Length -eq 86) { $vouches=Get-PopCount ([Convert]::ToByte($e.Substring(66,2),16)) }
+            if ($t.Length -eq 194 -and $t.Substring(64,66) -ceq $named) { $state='approved' }
+            # The majority approved another bundle of this binary (another manifest or other flags).
+            elseif ($t.Length -eq 194) { $state="superseded (approved with flags $(Format-ReleaseFlags ([Convert]::ToByte($t.Substring(128,2),16))))" }
+            # A binary-only proposal closes its early record with the binary-only mark until the majority votes.
+            elseif ($e.Length -eq 86 -and ([Convert]::ToByte($e.Substring(68,2),16) -band 3) -eq 3) { $state='proposed (binary-only, waiting for the majority)' }
+            elseif ($e.Length -eq 86 -and ([Convert]::ToByte($e.Substring(68,2),16) -band 1)) { $state='blocked' }
+            elseif ($e.Length -eq 86 -and $e.Substring(0,66) -ceq $named -and [Convert]::ToUInt64($e.Substring(70,16),16) -eq $Gate.attesters -and $Gate.earlyThreshold -gt 0) {
+                $state="early $vouches of $($Gate.earlyThreshold)"
+            } else { $state='proposed' }
+            $declined='-'; $automatic='-'
+            if ($level) {
+                $declined='no'; if ($level.Substring(4,64) -ceq $digest -and $digest -cne ('0'*64)) { $declined='yes' }
+                $automatic='no'
+                if ($void) { $automatic='no (level void)' }
+                elseif ($state -ceq 'approved' -and $declined -ceq 'no' -and (Test-LevelCovers ([Convert]::ToByte($level.Substring(0,2),16)) $flags)) {
+                    # What bookAuto refuses as well: a version below the last automatic booking, the same approval
+                    # already booked this cycle, and any booking of yours that has not ended.
+                    if ($t.Substring(0,64) -ceq $lastId -and $lastCycle -eq $Gate.cycle) { $automatic='booked' }
+                    elseif ([string]::CompareOrdinal($value.Substring(0,48),$lastVersion) -lt 0) { $automatic='no (older than your last automatic booking)' }
+                    elseif ($pending) { $automatic='no (your pending booking)' }
+                    else { $automatic='yes' }
+                }
+            }
+            $verifiable='-'; if ($flags -band 4) { $verifiable="no ($BinaryOnlyProblem)" }
+            $request='-'
+            if ($state -ceq 'approved' -and !($flags -band 4)) { $request="$base -TargetDigest $digest -ExpiryRound ROUND -OutputFile FILE" }
+            elseif ($state -clike 'early *' -and $vouches -ge $Gate.earlyThreshold) {
+                $request="$base -TargetDigest $digest -Early -Manifest $manifest -ExpiryRound ROUND -OutputFile FILE"
+            }
+            [pscustomobject][ordered]@{sort=('{0:d20}{1:d20}{2:d20} {3}' -f $words[0],$words[1],$words[2],$digest);version=($words -join '.');digest=$digest;manifest=$manifest
+                flags=[int]$flags;state=$state;declined=$declined;automatic=$automatic;binary_only_verifiable=$verifiable;booking_request=$request}
+        }
+    })
+    return ,@($rows | Sort-Object -Property sort -Descending -CaseSensitive | Select-Object -Property * -ExcludeProperty sort)
+}
+# The proposal box p||manifest||flags holds itob(major) itob(minor) itob(patch), 1 to 8 algod digests and
+# one 8-byte platform mask per digest. '-' marks an older pinned program without proposals. Without a
+# version only the list is checked.
 function Test-ReleaseProposal($Gate,[string]$Version) {
     $value=[string]$Gate.proposal
     if ($value -ceq '-') { return }
-    $ok=$value -cmatch '\A[0-9a-f]+\z' -and $value.Length -ge 112 -and $value.Length -le 560 -and ($value.Length-48)%64 -eq 0
+    $ok=$value -cmatch '\A[0-9a-f]+\z' -and $value.Length -ge 128 -and $value.Length -le 688 -and ($value.Length-48)%80 -eq 0
     if ($ok) {
         $listed=$false
-        for ($i=48; $i -lt $value.Length; $i+=64) { if ($value.Substring($i,64) -ceq $Gate.target) { $listed=$true } }
+        for ($i=48; $i -lt 48+($value.Length-48)/80*64; $i+=64) { if ($value.Substring($i,64) -ceq $Gate.target) { $listed=$true } }
         $words=foreach ($i in 0,16,32) { [Convert]::ToUInt64($value.Substring($i,16),16).ToString([Globalization.CultureInfo]::InvariantCulture) }
         $ok=$listed -and (!$Version -or $Version -ceq ($words -join '.'))
     }
@@ -799,6 +1037,7 @@ function Get-Decision {
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
                 Assert-That ($snapshot.cycle -eq $primary.cycle) "Mainnet recovery endpoints disagree on the governance cycle at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"
+                Assert-That ($snapshot.level -ceq $primary.level) "Mainnet recovery endpoints disagree on the level record at round $($tip.round)"
             } else {
                 $primary=$snapshot
                 $primary.hash=$hash; $primary.time=$tip.time

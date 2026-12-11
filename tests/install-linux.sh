@@ -48,6 +48,55 @@ if grep -qF 'an updater token' "$root/lib/terminal.sh"; then
 fi
 echo 'PASS installer closing lines'
 
+# (4.4) The "Binary-only releases" step reports gpgv: found, or missing with the package to install
+# (--plan installs nothing; setup offers it). Run with a PATH that has no gpgv.
+binary_only_step() { # $1 plan_only, $2 reply
+    (
+        eval "$(grep -E '^(say|step)\(\) \{.*\}$' "$installer"; awk '/^ask\(\) \{/,/^}$/' "$installer")"
+        eval "$(grep -E '^have_gpgv\(\) \{.*\}$' "$installer"; awk '/^binary_only_releases\(\) \{$/,/^}$/' "$installer")"
+        # shellcheck disable=SC2034
+        plan_only=$1 no_prompt=false prompt_fd=0
+        # shellcheck disable=SC2123
+        PATH=$scratch/step-bin
+        binary_only_releases <<< "$2"
+    ) 2>&1
+}
+mkdir -p "$scratch/step-bin"
+for tool in dirname awk; do ln -sf "$(command -v "$tool")" "$scratch/step-bin/$tool"; done
+out=$(binary_only_step true '')
+# shellcheck disable=SC2015
+grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases; install gpgv to verify them' <<< "$out" ||
+    { echo 'FAIL the plan does not report the missing gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+# Setup offers the package; a "n" keeps the node running without it.
+printf '#!/bin/sh\necho "apt-get $*" >&2\n' > "$scratch/step-bin/apt-get"; chmod 755 "$scratch/step-bin/apt-get"
+out=$(binary_only_step false n)
+# shellcheck disable=SC2015
+grep -qF 'Install gpgv to verify binary-only releases? [Y/n]' <<< "$out" && ! grep -qF 'apt-get install' <<< "$out" ||
+    { echo 'FAIL setup did not offer gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+out=$(binary_only_step false y)
+grep -qF 'apt-get install -y --no-install-recommends gpgv' <<< "$out" || { echo 'FAIL setup did not install gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+# A package manager that installs nothing is reported, not taken for success.
+# shellcheck disable=SC2015
+grep -qF 'gpgv is still missing after installing gpgv' <<< "$out" && ! grep -qF 'Installed gpgv' <<< "$out" ||
+    { echo 'FAIL setup claimed gpgv after an install that provided none'; printf '%s\n' "$out" >&2; exit 1; }
+rm "$scratch/step-bin/apt-get"
+# Without apt-get, dnf installs gnupg2.
+printf '#!/bin/sh\necho "dnf $*" >&2\n' > "$scratch/step-bin/dnf"; chmod 755 "$scratch/step-bin/dnf"
+out=$(binary_only_step false y)
+grep -qF 'dnf install -y gnupg2' <<< "$out" || { echo 'FAIL setup did not install gnupg2 with dnf'; printf '%s\n' "$out" >&2; exit 1; }
+rm "$scratch/step-bin/dnf"
+# gpgv2 alone is enough, as for the updater.
+printf '#!/bin/sh\n' > "$scratch/step-bin/gpgv2"; chmod 755 "$scratch/step-bin/gpgv2"
+out=$(binary_only_step true '')
+grep -qF 'gpgv found: binary-only releases are verified with the pinned Algorand keys' <<< "$out" ||
+    { echo 'FAIL the step does not accept gpgv2'; printf '%s\n' "$out" >&2; exit 1; }
+rm "$scratch/step-bin/gpgv2"
+printf '#!/bin/sh\n' > "$scratch/step-bin/gpgv"; chmod 755 "$scratch/step-bin/gpgv"
+out=$(binary_only_step true '')
+grep -qF 'gpgv found: binary-only releases are verified with the pinned Algorand keys' <<< "$out" ||
+    { echo 'FAIL the step does not report gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+echo 'PASS installer step "Binary-only releases" reports gpgv or the package to install'
+
 if [[ $(uname -s) != Linux ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-Linux host'; exit 1

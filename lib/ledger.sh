@@ -84,7 +84,7 @@ registration_matches() {
         '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]?; .==$reg[0:2])' "$1" >/dev/null
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-known_gate_formats=' 1 '
+known_gate_formats=' 2 '
 known_registry_formats=' 1 '
 # UTC date of a Unix time through jq, the same on every date implementation. A time
 # after year 9999 cannot be shown as a date; both clients print it as a number.
@@ -188,6 +188,15 @@ upgrade_lines() {
         esac
     done < "$tmp/upgrades"
 }
+# The early record of the running build when its receipt says it is binary-only, read inside the round bracket:
+# same-version replacement (install.sh) decides from this copy, never from a later read at another round.
+running_early() {
+    local receipt=${state:-}/installed-release.json running
+    : > "$tmp/running-early"
+    [[ -n ${gate_format:-} && -n ${state:-} && -f $receipt && ! -L $receipt ]] || return 0
+    running=$(jq -er 'select(.binary_only==true) | .target | select(type=="string" and test("^[0-9a-f]{64}\\z"))' "$receipt" 2>/dev/null) || return 0
+    box_read "$1" "$app" "65$running" "$tmp/running-early" || return 2
+}
 # Read the effective gates from one source, bracketed by status reads at the same round.
 read_gates() {
     local ledger_reader=$1 acct registration last cycle registry_done=''
@@ -213,7 +222,7 @@ read_gates() {
     local delegation
     delegation=$(jq -er '[.params."global-state"[]|select(.key=="ZGVsZWdhdGlvbg==" and .value.type==2)] |
         select(length==1)|.[0].value.uint|select(.>0 and floor==. and .<=9007199254740991)' "$tmp/app") || die 'invalid delegation registry'
-    : > "$tmp/pending"; : > "$tmp/members"
+    : > "$tmp/pending"; : > "$tmp/members"; : > "$tmp/level"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
         registration=$(account_registration "$tmp/account-$acct" "$acct") || die "invalid ledger participation"
@@ -230,6 +239,7 @@ read_gates() {
         delegated_candidate "$ledger_reader" || return 0
     fi
     verify_bookings "$ledger_reader" || return 0
+    running_early "$ledger_reader" || return 0
     "$ledger_reader" /v2/status "$tmp/end"
     [[ $(jq -er '."last-round"' "$tmp/end") == "$round" ]] || return 0
     stable_snapshot=true
@@ -286,6 +296,13 @@ decision() {
             cmp -s "$tmp/first/registrations" "$tmp/second/registrations" || die "mainnet recovery endpoints disagree on validator registration at round $round"
             cmp -s "$tmp/first/cycle" "$tmp/second/cycle" || die "mainnet recovery endpoints disagree on the governance cycle at round $round"
             cmp -s "$tmp/first/gates" "$tmp/second/gates" || die "mainnet recovery endpoints disagree on validator authorization at round $round"
+            cmp -s "$tmp/first/level" "$tmp/second/level" || die "mainnet recovery endpoints disagree on the level record at round $round"
+            cp "$tmp/second/level" "$tmp/level"
+            cmp -s "$tmp/first/running-early" "$tmp/second/running-early" || die "mainnet recovery endpoints disagree on the running build's early record at round $round"
+            cp "$tmp/second/running-early" "$tmp/running-early"
+            # Status only: the gate's interface and a booking that holds the automatic slot.
+            read -r _ gate_format _ < "$tmp/gate-program"; [[ $gate_format != legacy ]] || gate_format=''
+            if [[ -f $tmp/second/held ]]; then cp "$tmp/second/held" "$tmp/held"; else : > "$tmp/held"; fi
             if [[ ${action:-} == scheduler-preflight ]]; then
                 cmp -s "$tmp/first/enrolled" "$tmp/second/enrolled" || die 'mainnet recovery endpoints disagree on contract enrollment'
                 cmp -s "$tmp/first/members" "$tmp/second/members" || die 'mainnet recovery endpoints disagree on node membership'
@@ -294,25 +311,27 @@ decision() {
             cp "$tmp/second/gates" "$tmp/gates"
         fi
         rows=$(cut -f1,2 "$tmp/gates" | sort -u)
-        target=''; binding=''
+        target=''; binding=''; booking_kind=''; release_flags=0; early_record=-
         if [[ -n $rows ]]; then
             [[ $rows != *$'\n'* ]] || die "conflicting validator gates"
             target=$(hex_b64 "${rows%%$'\t'*}"); binding=$(hex_b64 "${rows#*$'\t'}")
             hex64 "$target" && [[ $binding =~ ^[0-9a-f]{128}$ ]] || die "malformed release binding"
+            IFS=$'\t' read -r _ _ _ _ _ _ _ _ _ booking_kind release_flags early_record < "$tmp/gates"
         fi
         return 0
     done
     die "could not read a consistent ledger round"
 }
 
-# The current program lists each approvable binary in a proposal box p||manifest
-# that names one version. Older pinned programs have no proposals.
+# The current program lists each approvable binary in a proposal box p||manifest||flags
+# that names one version: version (24) | digests (32 each) | platform masks (8 each).
+# Older pinned programs have no proposals.
 check_proposal() {
     local value i listed=false
     value=$(cut -f9 "$tmp/gates" | sort -u)
     [[ $value != - ]] || return 0
-    [[ $value =~ ^[0-9a-f]+$ && ${#value} -ge 112 && ${#value} -le 560 && $(((${#value}-48)%64)) == 0 ]] || die 'release proposal mismatch'
-    for ((i=48;i<${#value};i+=64)); do [[ ${value:i:64} != "$target" ]] || listed=true; done
+    [[ $value =~ ^[0-9a-f]+$ && ${#value} -ge 128 && ${#value} -le 688 && $(((${#value}-48)%80)) == 0 ]] || die 'release proposal mismatch'
+    for ((i=48;i<48+(${#value}-48)/80*64;i+=64)); do [[ ${value:i:64} != "$target" ]] || listed=true; done
     [[ $listed == true && ( $# == 0 || $1 == "$((16#${value:0:16})).$((16#${value:16:16})).$((16#${value:32:16}))" ) ]] || die 'release proposal mismatch'
 }
 

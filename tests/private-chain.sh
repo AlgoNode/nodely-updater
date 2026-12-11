@@ -40,7 +40,7 @@ for addr in "$admin" "$third"; do goal clerk send -f "$creator" -t "$addr" -a 10
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 app=$(goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
     --arg "$roster" --arg "\"$third\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$src/contract/approval.teal" --clear-prog "$src/contract/clear.teal" \
-    --fee 20000 --extra-pages 3 --global-byteslices 44 --global-ints 15 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
+    --fee 20000 --extra-pages 3 --global-byteslices 44 --global-ints 17 --local-byteslices 0 --local-ints 0 | awk '/Created app with app index/{print $NF}')
 api() {
     local endpoint
     endpoint=$(cat "$data/algod.net")
@@ -139,7 +139,7 @@ release_vote() {
     seq=$(sequence)
     target_json=$(jq -Rn --arg t "${1#b64:}" '$t')
     local args=(--arg "$seq" --arg "$target_json")
-    if [[ $# == 2 ]]; then args+=(--arg "$(jq -Rn --arg m "${2#b64:}" '$m')"); fi
+    if [[ $# == 2 ]]; then args+=(--arg "$(jq -Rn --arg m "${2#b64:}" '$m')" --arg 0); fi
     for acct in "$creator" "$admin"; do method "$acct" "$sig" "${args[@]}"; done
 }
 gate() {
@@ -163,7 +163,7 @@ propose_release "$creator" "$release_version" "$manifest" "$target" "$other"
 propose_release "$creator" "$release_version" "$badarg" "$target"
 [[ $(proposal_version "$manifest") == "$release_version" ]]
 # A validator without an admin seat cannot approve a proposed release.
-if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\"" > "$lab/non-admin-approval" 2>&1; then exit 1; fi
+if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\"" --arg 0 > "$lab/non-admin-approval" 2>&1; then exit 1; fi
 PATH=$bin:$PATH python3 "$src/tests/avm-refusal.py" "$lab/non-admin-approval" 'not a current admin' "$app=$src/contract/approval.teal"
 release_vote "$approve_abi" "$target" "$badarg"
 gate "$target" "${native_members[@]}"
@@ -192,7 +192,7 @@ if [[ ${NODEUP_TEST_REVOKE_AFTER_STOP:-0} == 1 ]]; then
     seq=$(sequence)
     for voter in "$creator" "$admin"; do
         goal app method --from "$voter" --app-id "$app" --method "$remove_abi" --arg "$seq" --arg "\"${target#b64:}\"" \
-            --box "b64:$(release_box "${target#b64:}")" --fee 20000 --sign --out "$lab/withdraw-$voter.tx"
+            --box "b64:$(release_box "${target#b64:}")" --box "b64:$(early_box "${target#b64:}")" --fee 20000 --sign --out "$lab/withdraw-$voter.tx"
     done
 fi
 if [[ ${NODEUP_TEST_ARCHIVE_CRASH:-0} == 1 ]]; then

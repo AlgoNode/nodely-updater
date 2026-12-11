@@ -815,7 +815,7 @@
     "state": {
       "Zm9ybWF0": {
         "type": 2,
-        "uint": 1
+        "uint": 2
       },
       "ZXBvY2g=": {
         "type": 2,
@@ -842,14 +842,14 @@
     },
     "cases": [
       {
-        "name": "unknown_program_format_1",
+        "name": "unknown_program_format_2",
         "expect": "pass",
         "calendar": true,
         "proposals": true,
         "lines": []
       },
       {
-        "name": "current_pin_format_1",
+        "name": "current_pin_format_2",
         "programs": "programs.json",
         "expect": "pass",
         "calendar": true,
@@ -857,11 +857,11 @@
         "lines": []
       },
       {
-        "name": "unknown_program_format_2",
+        "name": "pre_tiers_format_1",
         "state": {
           "Zm9ybWF0": {
             "type": 2,
-            "uint": 2
+            "uint": 1
           }
         },
         "expect": "error",
@@ -892,7 +892,7 @@
         "state": {
           "Zm9ybWF0": {
             "type": 2,
-            "uint": 1.5
+            "uint": 2.5
           }
         },
         "expect": "error",
@@ -913,7 +913,7 @@
         "state": {
           "Zm9ybWF0": {
             "type": 2,
-            "uint": 2
+            "uint": 3
           },
           "dXBnMA==": {
             "type": 1,
@@ -1166,5 +1166,276 @@
       "approval-program": "bmV4dCByZWdpc3RyeSBwcm9ncmFt",
       "clear-state-program": "dXBncmFkZWQgcmVnaXN0cnkgY2xlYXI="
     }
+  },
+  "tiers": {
+    "comment": "Release tiers on a format 2 gate, built by tests/gates.sh tier_case from the base case: kind is the permit's kind byte; release is the 97-byte record t||digest (id 22.. unless given, manifest 11.. unless given); early is the record e||digest (manifest 11.., flags 0, vouch, marks, generation 1 unless given); globals early 1 and attesters 1 unless given; the proposal p||manifest||flags lists the target for 5.1.2. A level record l||key is present with level 2. no_permit drops the booking box, extra_grant adds a second live grant under that ID, level sets the level record (null removes it), window sets the booking's start and end, silent means no skip message.",
+    "manifest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "cases": [
+      {
+        "name": "normal",
+        "kind": 0,
+        "release": {
+          "flags": 0
+        },
+        "expect": "target"
+      },
+      {
+        "name": "normal_critical_consensus",
+        "kind": 0,
+        "release": {
+          "flags": 3
+        },
+        "expect": "target"
+      },
+      {
+        "name": "normal_binary_only_without_acknowledgement",
+        "kind": 0,
+        "release": {
+          "flags": 5
+        },
+        "expect": "closed",
+        "message": "binary-only release booked without acknowledgement"
+      },
+      {
+        "name": "ended_binary_only_without_acknowledgement",
+        "kind": 0,
+        "release": {
+          "flags": 5
+        },
+        "window": [
+          1700000100,
+          1700000400
+        ],
+        "expect": "closed",
+        "silent": true
+      },
+      {
+        "name": "ended_early_blocked",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "window": [
+          1700000100,
+          1700000400
+        ],
+        "expect": "closed",
+        "silent": true
+      },
+      {
+        "name": "binary_only_acknowledged",
+        "kind": 2,
+        "release": {
+          "flags": 5
+        },
+        "expect": "target"
+      },
+      {
+        "name": "acknowledged_release_not_binary_only",
+        "kind": 2,
+        "release": {
+          "flags": 1
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "automatic",
+        "kind": 3,
+        "release": {
+          "flags": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "automatic_binary_only",
+        "kind": 3,
+        "release": {
+          "flags": 5
+        },
+        "expect": "target"
+      },
+      {
+        "name": "automatic_reapproved",
+        "kind": 3,
+        "release": {
+          "flags": 1,
+          "id": "33"
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "automatic_paused",
+        "kind": 3,
+        "release": {
+          "flags": 1
+        },
+        "cycle": 1,
+        "expect": "closed"
+      },
+      {
+        "name": "early_open",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_two_of_two",
+        "kind": 1,
+        "early": {
+          "vouch": 5
+        },
+        "globals": {
+          "early": 2
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_one_of_two",
+        "kind": 1,
+        "early": {
+          "vouch": 4
+        },
+        "globals": {
+          "early": 2
+        },
+        "expect": "closed",
+        "message": "the early release is closed (too few vouches)"
+      },
+      {
+        "name": "early_blocked",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "expect": "closed",
+        "message": "the early release is closed (blocked)"
+      },
+      {
+        "name": "early_binary_only_mark",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 3
+        },
+        "expect": "closed",
+        "message": "the early release is closed (blocked)"
+      },
+      {
+        "name": "early_generation_changed",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "gen": 1
+        },
+        "globals": {
+          "attesters": 2
+        },
+        "expect": "closed",
+        "message": "the early release is closed (new attester set)"
+      },
+      {
+        "name": "early_path_off",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "globals": {
+          "early": 0
+        },
+        "expect": "closed",
+        "message": "the early release is closed (the early path is off)"
+      },
+      {
+        "name": "early_disagreeing_manifest",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "manifest": "44"
+        },
+        "expect": "closed",
+        "message": "the early release is closed (the attesters vouched for another manifest)"
+      },
+      {
+        "name": "early_without_record",
+        "kind": 1,
+        "expect": "closed",
+        "message": "the early release is closed (no early record)"
+      },
+      {
+        "name": "early_binary_only_flags",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "flags": 5
+        },
+        "proposal_flags": 5,
+        "expect": "closed"
+      },
+      {
+        "name": "early_binding_not_early",
+        "kind": 1,
+        "binding_id": "22",
+        "early": {
+          "vouch": 1
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "early_approved_same_manifest",
+        "kind": 1,
+        "release": {
+          "flags": 0
+        },
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_approved_other_manifest",
+        "kind": 1,
+        "release": {
+          "flags": 0,
+          "manifest": "44"
+        },
+        "early": {
+          "vouch": 1
+        },
+        "expect": "closed",
+        "message": "the majority approved another manifest"
+      },
+      {
+        "name": "early_approved_binary_only",
+        "kind": 1,
+        "release": {
+          "flags": 5
+        },
+        "proposal_flags": 5,
+        "expect": "closed"
+      },
+      {
+        "name": "early_paused",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "cycle": 1,
+        "expect": "closed"
+      },
+      {
+        "name": "unknown_kind",
+        "kind": 4,
+        "release": {
+          "flags": 0
+        },
+        "expect": "error",
+        "message": "malformed booking"
+      }
+    ]
   }
 }

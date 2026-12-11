@@ -39,6 +39,9 @@ Continuous integration runs on every push and pull request: offline suites, priv
 - An algod upgrade on the public testnet. The testnet run installed NodeUp and a grant only.
 - Release proposals on a public network. No deployed gate runs the current program yet.
 - Contract upgrades on a public network. The upgradable gate and registry are not deployed. See [Contract upgrades](#contract-upgrades).
+- Release tiers (early, binary-only, automatic) on a public network, and any real upgrade through them: no algod was installed by an early, binary-only or automatic booking. See [Release tiers](#release-tiers).
+- The release pipeline (automated vouch, flags, booking pass): not built.
+- The release tier client under Windows PowerShell 5.1, and the Windows-only suites (`install-windows.ps1` scenarios, `tests/windows-delegation.ps1`, `tests/enroll-windows.ps1`) after the change.
 - The follow-the-chain client under Windows PowerShell 5.1. Its logic suite ran under PowerShell 7 only.
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.
 - Real ARM64 Linux hardware.
@@ -578,6 +581,8 @@ Console evidence distinguishes real service, package and ledger operations from 
 | 2026-12-07 | Delegated authorization readers, Ed25519 and Falcon-1024 | [Delegated readers](../tests/results/delegated-readers-2026-12-07.txt) |
 | 2026-12-10 | Release proposals on private ledgers | [Release proposals](../tests/results/release-proposals-2026-12-10.md) |
 | 2026-12-10 | Upgradable gate and registry, follow-the-chain clients | [Updatable contracts](../tests/results/updatable-contracts-2026-12-10.md) |
+| 2026-12-10 | Pinned Algorand keys for binary-only releases | [Algorand keys](../tests/results/algorand-keys-2026-12-10.md) |
+| 2026-12-11 | Release tiers on private ledgers | [Release tiers](../tests/results/release-tiers-2026-12-10.md) |
 
 ## Contract and decision tests
 
@@ -610,7 +615,7 @@ The same test covers the governor methods, signed with F1 keys:
 
 Release proposals (current program only; the testnet gate runs the 0.5.2 program and has none). They are tested only on private test ledgers:
 
-- Contract: a seat proposes with automated = 0 and an automated attester with automated = 1; any other address gets `not a current admin`. No digests, nine digests, or a length that is not a multiple of 32 bytes get `expected 1 to 8 digests`, a second proposal of the same manifest gets `manifest already proposed`, a deposit (2,500 + 400 × (57 + 32n) microAlgo, 38,100 for one digest) that is one microAlgo short, one over, or paid by another account gets `missing permit storage deposit`, and a call with no payment before it fails the `Txn.groupIndex > 0` assert. The box value and every `ReleaseProposed` field are decoded.
+- Contract: a seat proposes with automated = 0 and an automated attester with automated = 1; any other address gets `not a current admin`. No digests, nine digests, or a length that is not a multiple of 32 bytes get `expected 1 to 8 digests`, a second proposal of the same manifest gets `manifest already proposed`, a deposit (next gate: 2,500 + 400 × (58 + 40n) microAlgo, 41,700 for one digest) that is one microAlgo short, one over, or paid by another account gets `missing permit storage deposit`, and a call with no payment before it fails the `Txn.groupIndex > 0` assert. The box value and every `ReleaseProposed` field are decoded.
 - Approval: `approveRelease` of a digest that the manifest's proposal does not list, or of a manifest without a proposal, gets `release not proposed`. One vote still approves one digest and raises the sequence.
 - Node check, Bash and PowerShell alike (`tests/gates.sh`, `tests/windows-logic.ps1`; healthy and stalled ledgers): on a gate running the current program, a missing or malformed proposal, a proposal without the booked digest, or a version that differs from the manifest entry fails with `release proposal mismatch`. Two recovery endpoints that disagree on the proposal are refused. On the 0.5.2 program the proposal box is not read.
 - Node entry points (`tests/scheduled-ledger.sh proposals` for `updater.sh check`, the systemd suite for `apply`, and `Invoke-Update` from `updater.ps1` in `tests/windows-logic.ps1`): a manifest that says 5.1.3 under a 5.1.2 proposal stops with `release proposal mismatch` and leaves the daemon, work folder and journal untouched; with 5.1.2 the run passes that check.
@@ -646,11 +651,44 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 | (i) | `renounce()` needs its own ready decision: ready gate and registry decisions and a cancelled renounce decision do not renounce. After `renounce`, every upgrade path is refused for good |
 
 - Mutation check: each of 11 single checks removed from the contracts (ready time, approval hash, clear hash, sizes, epoch, 30-day window, deleting `upg0`, renounced, registry replay, registry already bound, the bare non-NoOp assert) makes the test fail. So do 12 more: the `bind` creator check, the 1-year ceiling, a decision on any vote, the floor in place of the stored wait (twice), the registry's epoch check, the registry reading the decision from the sender's foreign application, format 0, `renounce()` on `upg0`, the 64-entry cap, `>` for `>=` at the ready time and `<` for `<=` at the window's end.
-- `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 15 integers), and measures `approveUpgrade` with 11 seats.
+- `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 17 integers), and measures `approveUpgrade` with 11 seats.
 - Clients: `tests/gates.sh` and `tests/windows-logic.ps1` run the shared `upgrades` cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) on healthy and stalled ledgers: known and unknown `format`, legacy pins, registry binding, each pending line, voided, lapsed and given-up decisions, recovery disagreements, a program change during staging, the registry pin table and `UpgradePending` telemetry, a registry with an unknown or missing `format`, a registry program change during staging, ready times after the year 9999 (`unix time N` in both clients), off-host revocation through the registry's own gate, no event on `check`, and a failed delivery sent again. `tests/scheduled-ledger.sh proposals` and `Invoke-Update` in `tests/windows-logic.ps1` also run `apply` with telemetry on: one `UpgradePending` event per decision, none on the next pass, and `pending_upgrades` in `last-poll.json`. 12 Bash and 16 PowerShell single-line mutants each made their suite fail, and 13 Bash and 6 PowerShell more for these cases.
 - Not tested: a PowerShell client against a gate after a real on-chain upgrade, rekeying the application account, `tests/booked-upgrade.sh`, `tests/private-chain.sh`, `tests/windows-delegation.ps1` and the other PowerShell chain suites with the new programs, and anything on a public network.
 
 To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check`.
+
+### Release tiers
+
+`bash tests/tiers.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It ran in 454 s on 2026-12-11. CI runs it after the upgrade test. [Tier test](../tests/tiers.sh). Numbers: [release-tiers-2026-12-10.md](../tests/results/release-tiers-2026-12-10.md).
+
+| Area | What it proves |
+|---|---|
+| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; `early` 1, `attesters` 0; registry 0 refused (`unrecognized delegation registry`) |
+| Proposals | Flags above 7, wrong mask lengths, a zero mask and overlapping masks are refused; binary-only needs critical and a seat; the box and event carry flags and masks; one proposal per manifest and flags |
+| Early path | One automated "official" vouch opens a release for an early booking with no majority vote. The threshold counts vouches; `early` 0 closes the path; a new attester set voids earlier vouches. A concern, a hold, a removal, a binary-only proposal and disagreeing attesters each block the binary for good; only the majority approval makes it bookable again, and the approval never clears the block |
+| No cap | Two 6% validators both book early in consecutive hours. An 11% node gets the calendar's own refusal, early or normal |
+| Flags | A seat's corrected bundle (flags 3) is approved and the release box carries flags 3 |
+| Binary-only | Never early. A normal booking needs mode 2 after approval. One call marks 8 binaries |
+| Levels | `setLevel` only by the grants' delegate, with exact payments; the full matrix of levels 0-3 against flags 0, 1, 2, 3 and 5; platform masks; declining; lowering deletes the automatic booking, raising keeps it |
+| `bookAuto` | A third account books in one transaction with no payment; the booking names the grants' delegate; no re-roll; at most 3 rebooks per approval and cycle, none after a cancel or decline; refusals while paused, for a revoked grant and for a grant expiring within 31,000 rounds; 5-account nodes and Réti pools |
+| Money | The gate sends no ALGO in any call; no path charges the booking rent twice; nothing is refunded |
+| Client runs | A real `updater.sh check` accepts an early booking, skips it after a concern, accepts it again after the majority approves the same manifest, refuses a binary-only booking without acknowledgement, accepts the keeper's automatic booking; `updater.sh releases` lists approved, early, blocked and binary-only rows |
+
+Other suites changed for the tiers:
+
+- `tests/gates.sh` and `tests/windows-logic.ps1`: 25 tier cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) (every booking kind, open and closed early records, binary-only marks, paused gates, an unknown kind), each with the local node and both recovery endpoints, plus endpoint disagreement on the early and the level record, status and poll lines, and 13 same-version cases (Bash). Windows: binary-only refused before download in `check` and `apply`.
+- `tests/archive-signatures.sh` (and its PowerShell half): the pinned ring verifies the real 5.1.1 hashes signature; another key in the ring, an unknown signer, a missing signature or a missing keyring are refused without fetching a key; early installs need the GitHub release record.
+- `tests/unsigned-booking.sh`: `set-level`, `decline-release` and a raise, written by Bash and by PowerShell, signed off the node and accepted on a private ledger.
+- `tests/install-linux.sh`, `tests/install-macos.sh`: the installer step "Binary-only releases" (`gpgv` found or offered). `install-windows.ps1`: the Windows line, checked by the logic suite only.
+- `tests/native-f1.sh`, `tests/governor-limits.sh`, `tests/upgrades.sh`, `tests/bookings.sh`, `tests/stake-drift.sh`: moved to the new layouts and signatures.
+- Mutation checks: 15 + 17 single checks removed from the contract each made `tests/tiers.sh` fail; 17 of 18 Bash client mutants and all 17 PowerShell mutants made their suite fail. The survivor removes the `NO_PUBKEY` status check, which is redundant: `gpgv` already fails without a `VALIDSIG`.
+
+Not tested:
+
+- Any of it on a public network, and any real algod install through an early, binary-only or automatic booking.
+- A full `booking-request --early` or `--binary-only` on a ledger: both need a manifest from a mirror, a GitHub release record and a newer real version. The refusals and the verification step are tested with fixtures only.
+- Windows PowerShell 5.1 (PowerShell 7 on Linux only), and a PowerShell-written early booking sent on a ledger.
+- The release pipeline and any `bookAuto` sender other than the test's keeper account.
 
 ### Participation-key registration scenarios
 

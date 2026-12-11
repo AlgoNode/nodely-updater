@@ -35,6 +35,10 @@ jobs:
       - run: sudo bash tests/privileged-log.sh
       - run: sudo bash tests/scheduler-lifecycle.sh
       - run: bash tests/check.sh
+      - name: Check embedded RPM signatures and the pinned RPM key in isolated RPM databases
+        run: |
+          sudo apt-get install -y --no-install-recommends rpm
+          bash tests/key-rotation.sh --embedded
       - name: Resume delegated enrollment on a private ledger and verify native Falcon bookings
         run: TEST_DELEGATION_WIZARD=1 bash tests/delegation-registry.sh f1
       - name: Verify the payment proof for a standalone PAY in a multi-transaction block
@@ -51,8 +55,16 @@ jobs:
         run: bash tests/governor-limits.sh
       - name: Approve, wait for and execute gate and registry upgrades on a private ledger
         run: bash tests/upgrades.sh
+      - name: Open releases early, mark binary-only releases and book in each mode on a private ledger
+        run: bash tests/tiers.sh
       - name: Exercise stake bookings and registry consent on a private ledger
         run: bash tests/bookings.sh
+      - name: Install 5.1.1 over 5.0.5 after one automated verdict and an early booking; a concern blocks it
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/old.tar.gz" https://github.com/algorand/go-algorand/releases/download/v5.0.5-stable/node_stable_linux-amd64_5.0.5.tar.gz
+          cp "$RUNNER_TEMP/node.tar.gz" "$RUNNER_TEMP/new.tar.gz"
+          bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" early
+          bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" blocked
       - name: Recheck a reserved window while the latest block catches up
         run: |
           TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh
@@ -97,3 +109,8 @@ jobs:
           } finally { Remove-Item -LiteralPath $dest -Recurse -Force }
       - shell: powershell
         run: powershell -NoProfile -File tests/install-windows.ps1
+      - name: Verify Algorand's official signature with the default pinned keyring (gpgv from Git for Windows)
+        shell: powershell
+        run: |
+          $env:PATH="$env:PATH;$env:ProgramFiles\Git\usr\bin"
+          powershell -NoProfile -File tests/archive-signatures.ps1

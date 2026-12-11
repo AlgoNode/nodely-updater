@@ -2,10 +2,16 @@
 # Enrollment uses the selected installation's goal. No signing key is loaded.
 delegation_goal() { "$bin/goal" -d "$data" "$@" 9>&-; }
 delegation_digest() { openssl dgst -sha256 -r | cut -d' ' -f1; }
+# SHA-512/256 of stdin as hex. macOS's system LibreSSL has no SHA-512/256 and its system shasum (Perl Digest::SHA)
+# has, so a root job never runs Homebrew's openssl.
+sha512_256() {
+    if [[ ${os:-$(uname -s)} == Darwin ]]; then /usr/bin/shasum -a 512256 | cut -d' ' -f1
+    else openssl dgst -sha512-256 -r | cut -d' ' -f1; fi
+}
 delegation_address() {
     local key=$1 digest
     [[ $key =~ ^[0-9a-f]{64}$ ]] || return 1
-    digest=$(unhex "$key" | openssl dgst -sha512-256 -r | cut -d' ' -f1) || return 1
+    digest=$(unhex "$key" | sha512_256) || return 1
     printf '%s\n' "$key${digest:56:8}" | awk '
       BEGIN { h="0123456789abcdef"; a="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" }
       { for(i=1;i<=length;i++) {v=16*v+index(h,substr($0,i,1))-1; n+=4
@@ -214,7 +220,7 @@ discover_delegation_scope() {
                 offset=$((${#record}-384+(node-1)*48)); slots=${record:offset:48}; seen=0; count=0
                 for i in 0 16 32; do
                     pool=${slots:i:16}; [[ $pool != 0000000000000000 ]] || continue
-                    member=$({ printf appID; unhex "$pool"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)
+                    member=$({ printf appID; unhex "$pool"; } | sha512_256)
                     count=$((count+1))
                     if grep -Fqx "$member" "$work/member-hex"; then
                         seen=$((seen+1))
@@ -385,7 +391,7 @@ enroll_delegation() {
     registry=$(jq -er '.params."global-state"[]|select(.key=="ZGVsZWdhdGlvbg==" and .value.type==2)|.value.uint|select(.>0 and floor==. and .<1e15)' "$gate_state") || die 'missing delegation registry'
     reti=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=" and .value.type==2)|.value.uint|select(.>=0 and floor==. and .<1e15)' "$gate_state") || die 'missing Réti registry ID'
     delegation_registry "$registry" "$work"
-    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
+    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | sha512_256)")
     printf 'Participation keys on %s at round %s\n' "$data" "$round" >&2
     network=$(jq -er .mainnet_recovery.genesis_hash "$policy")
     while IFS= read -r key; do
@@ -571,7 +577,7 @@ manage_delegation() {
         ((round+1<settle_by)) || die "insufficient rounds to fund and settle; preserve the saved revocation request"
         show_delegation_qr "$revocation_file"
     fi
-    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
+    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | sha512_256)")
     watch_delegation "$work" "$revocation_file" "$registry_address"
     printf 'Revoked grant %s.\n' "$escrow"
 }
