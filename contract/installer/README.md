@@ -1,0 +1,35 @@
+# Installer hash approvals
+
+Deploy one immutable registry per network. The creator must be the independently checked admin majority multisig. The app checks the sender, so a single-key deployment would have single-key control. Reject that deployment. Keep the multisig unrekeyed. Compare the creator, genesis hash, app ID and both compiled programs independently before pinning the ID in the signed site network file.
+
+Use a trusted local goal installation and the corresponding synced node. With three admin public keys in an agreed order, each participant registers the same account locally and verifies its address.
+
+```bash
+goal account multisig new -T 2 "$A" "$B" "$C"
+contract/installer/request.sh create "$MULTISIG" create.txn
+goal clerk inspect create.txn
+goal clerk multisig sign -t create.txn -a "$A"
+# Transfer the inspected, partially signed file to B. B checks all fields again.
+goal clerk multisig sign -t create.txn -a "$B"
+goal clerk rawsend -f create.txn
+```
+
+Record the new ID. Fund its application account with at least 165,000 microAlgos for the base minimum and two boxes (200,000 was tested). For each release, each signer runs the signed-tag verification command in nup-run-site independently. Use the two lowercase hex digests, in Unix and Windows order.
+
+```bash
+contract/installer/request.sh approve "$MULTISIG" "$ID" "$UNIX_SHA256" "$WINDOWS_SHA256" approval.txn
+goal clerk inspect approval.txn
+# Sign with a majority and send as above, substituting approval.txn.
+goal app box info --app-id "$ID" -n str:install.sh
+goal app box info --app-id "$ID" -n str:install.ps1
+```
+
+Check the exact application call, both arguments, sender, fee, network, validity, absence of rekeying and group before signing. Both boxes change together. Approve before publishing. Until deploy completes the old site will fail verification. Rollback requires another multisig approval. Use the bootstrap command from the verified site tag. A compromised web page can replace any command copied from it.
+
+Run `bash tests/installer-app.sh` for the private-ledger exercise.
+
+## Validator bootstrap
+
+Until the registry is deployed and its ID independently confirmed, the protected one-liner is unavailable. Use a reviewed, signed site tag and confirm its network and registry ID. In that checkout, run `python3 bootstrap/render.py testnet` (Windows `py -3 bootstrap/render.py testnet`) to create local `check.sh` and `check.ps1`. Run `bash ./check.sh --plan` or `.\check.ps1 -Plan` before installing. The page's copy buttons contain the same checks.
+
+Select the synchronized node with `ALGORAND_DATA` as the invoking user. Use `NUP_GOAL` for the path to FUNC's goal binary or `NUP_CONTAINER` on Unix for a NodeKit container with goal on its PATH. Only the verified dispatcher needs sudo. Windows needs an elevated native PowerShell session. If no local goal is available, set `NUP_REST=1` explicitly to require two public endpoints to agree on the network and digest with fresh blocks. Unix REST mode needs jq. A local failure never triggers a fallback.

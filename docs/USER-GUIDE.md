@@ -104,10 +104,12 @@ Current status:
 
 ## Install
 
+Prepare the [verified bootstrap files](../contract/installer/README.md#validator-bootstrap) from a signed site tag. Registry deployment is pending.
+
 | System | Install | Dry run, does not install NodeUp |
 |---|---|---|
-| Ubuntu or Debian, macOS | `curl -fsSL https://nup.run/install.sh \| sudo bash` | `curl -fsSL https://nup.run/install.sh \| sudo bash -s -- --plan` |
-| Windows with FUNC, elevated Windows PowerShell | `irm https://nup.run/install.ps1 \| iex` | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
+| Ubuntu or Debian, macOS | `bash ./check.sh` | `bash ./check.sh --plan` |
+| Windows with FUNC, elevated Windows PowerShell | `.\check.ps1` | `.\check.ps1 -Plan` |
 
 Other options go after `bash -s --` on Linux and macOS, or after the scriptblock on Windows. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
 
@@ -120,7 +122,7 @@ What the installer does, in order:
 3. Finds the running `algod` and checks that it is in sync with an active registered key.
 4. Detects the installation type (package, FUNC, Homebrew or standalone) and how to stop and start it.
 5. Checks that the gate exists on your node's network. A dry run stops here.
-6. Downloads NodeUp v0.5.8 and checks its SHA-256. It checks the signature only when `gpg` is installed, and otherwise warns `verified the archive digest only`.
+6. Requires GnuPG to verify the signed checksum list and compares the download with the approved archive digest.
 7. Copies the scripts and writes the profile.
 8. Debian package only: excludes `algorand` from unattended upgrades.
 9. Turns on Nodely telemetry, unless you chose off.
@@ -752,8 +754,8 @@ Every action here needs your saved grant request. It is public data with no keys
 
 | System | Command |
 |---|---|
-| Linux or macOS | `curl -fsSL https://nup.run/install.sh \| sudo bash -s -- --delegate B_ADDRESS` |
-| Windows | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Delegate B_ADDRESS` |
+| Linux or macOS | `bash ./check.sh --delegate B_ADDRESS` |
+| Windows | `.\check.ps1 -Delegate B_ADDRESS` |
 
 **Revoke.** Only A pays, B is not needed. The terminal asks you to type `yes`, then shows a Pera payment QR for 0.1317 ALGO. Keep it open until it prints `Revoked grant`.
 
@@ -805,7 +807,7 @@ ALGO left in the old B can only be spent with the old B's key.
 |---|---|---|
 | `this installer targets another network` | The gate does not exist on your node's network. Nothing changed. | nup.run targets testnet today |
 | `missing jq: --plan installs nothing` (or another tool), on macOS also `openssl lacks sha512-256: --plan installs nothing` | The dry run found a tool missing and installed nothing | Run the installer without `--plan`; it installs the tool and goes on |
-| Windows installer stops with `Cannot overwrite variable HOME` | The installers of 0.5.6 and older cannot check the signature when `gpg.exe` is installed. They stop before changing anything. | In the same PowerShell window run `$env:Path=(($env:Path -split ';') -notlike ((Split-Path (Get-Command gpg.exe).Source)+'*')) -join ';'`, then the one-liner again. It then checks the SHA-256 only. |
+| Windows installer stops with `Cannot overwrite variable HOME` | An old installer cannot check the signature | Use a current verified installer with GnuPG. |
 | `the running node is not synced with an active participation key` | Catchup is running, or no local key matches your on-chain registration | Wait for sync, register your key online, run the installer again |
 | `no running algod` | The node is stopped | Start it, wait for sync, try again |
 | `supported distributions are Ubuntu and Debian` | The Linux installer refuses other distributions | See [supported installations](REFERENCE.md#supported-installations) |

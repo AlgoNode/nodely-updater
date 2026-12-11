@@ -15,46 +15,31 @@
 
 ### Run it
 
+Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
+The registry is pending deployment. Install GnuPG first. A missing registry or an unapproved download stops installation.
+
 1. Check the node without installing NodeUp (Windows PowerShell, as Administrator):
 
    ```powershell
-   & ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan
+   .\check.ps1 -Plan
    ```
 
 2. Install (Windows PowerShell, as Administrator):
 
    ```powershell
-   irm https://nup.run/install.ps1 | iex
+   .\check.ps1
    ```
 
 3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
-### Two forms of the one-liner
-
-| | nup.run (use this) | Direct from GitHub |
-|---|---|---|
-| Command | `irm https://nup.run/install.ps1 \| iex` | see below |
-| Gate | testnet gate 781362887 built in | you pass `-AppId`, `-Creator` and `-Mirror` |
-| Installer script | copied from the signed v0.5.8 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
-| NodeUp release installed | v0.5.8 | the latest GitHub release |
-| If the installer stops | the window stays open with the message | the installer exits and can close the PowerShell window |
-| Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
-
-Direct form with the testnet gate values (Windows PowerShell, as Administrator):
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-windows.ps1))) `
-    -AppId 781362887 -Creator COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E -Mirror https://nup.run/m
-```
-
 ### Common options
 
-`irm ... | iex` cannot pass options. Use the `[scriptblock]::Create` form. Example (Windows PowerShell, as Administrator):
+Append the enrollment options to the verified command.
 
 ```powershell
-& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Telemetry off -Expiry 2y
+.\check.ps1 -Telemetry off -Expiry 2y
 ```
 
 | Option | Effect |
@@ -66,7 +51,7 @@ Direct form with the testnet gate values (Windows PowerShell, as Administrator):
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `-Delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `-Delegate ADDRESS` uses an account you already have. |
 | `-Expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
-| `-Version X.Y.Z` with `-ReleaseBase URL` | Install another NodeUp release. Through nup.run, pass both. `-Version` alone stops with `latest release is 0.5.8, not X.Y.Z`. |
+| Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
 The `-Expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
 
@@ -78,7 +63,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 2. Checks for `tar.exe`, `powershell.exe` and the **Algorand Node** service.
 3. Finds the running `algod.exe` and checks that it is synced and has an active participation key registered on chain. It uses the first `algod.exe` it finds; the data directory comes from its `-d` argument, else `%ProgramData%\func\algorand`.
 4. Checks that the gate exists on this node's network. `-Plan` stops after this step.
-5. Downloads NodeUp from GitHub and checks its SHA-256 against `SHA256SUMS`. If `gpg.exe` is installed it also checks the signature; without it the installer prints `verified the archive digest only` and continues. In 0.5.6 and older the installer stops at this step when `gpg.exe` is installed, see [troubleshooting](../USER-GUIDE.md#troubleshooting).
+5. Downloads NodeUp and requires the pinned archive SHA-256 and a valid signature over the matching checksum list.
 6. Replaces `C:\Program Files\Nodely Updater` with the new scripts, owned by Administrators.
 7. Creates `%ProgramData%\Nodely Updater`, readable only by SYSTEM and Administrators, and writes the profile `node.json` there. State goes to its `state` folder.
 8. Turns on Nodely telemetry, unless you chose off. It takes effect at the next node restart; the installer does not restart the node.
@@ -128,7 +113,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
    Get-Service -Name 'Algorand Node'
    ```
 
-2. Download the NodeUp release and compare its SHA-256 with the line in `SHA256SUMS` (Windows PowerShell, as Administrator). If you have `gpg`, also check `SHA256SUMS.asc` with the [NodeUp release key](../REFERENCE.md#signing-keys).
+2. Download the NodeUp release and compare its SHA-256 with the line in `SHA256SUMS` (Windows PowerShell, as Administrator). Use GnuPG to check `SHA256SUMS.asc` with the [NodeUp release key](../REFERENCE.md#signing-keys).
 
    ```powershell
    $v = '0.5.8'

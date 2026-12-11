@@ -14,12 +14,12 @@ RUN curl -fsSL --proto '=https' -o /node.tar.gz \
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash jq openssl curl ca-certificates git gnupg gpgv dpkg rpm tar \
+ && apt-get install -y --no-install-recommends bash jq openssl curl ca-certificates git gnupg gpgv dpkg rpm tar python3 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=algorand /out/bin/goal /out/bin/algokey /usr/local/bin/
 COPY release.sh release-version.sh release-sources.json /opt/nodeup/
 COPY lib/terminal.sh lib/sources.sh /opt/nodeup/lib/
-COPY autoattest/autoattest.sh autoattest/publish-s3.sh /opt/nodeup/autoattest/
+COPY autoattest/tiers.py autoattest/autoattest.sh autoattest/publish-s3.sh /opt/nodeup/autoattest/
 # Writes go only to the mounted state and files volumes; autoattest.sh puts TMPDIR and HOME under AUTOATTEST_STATE.
 RUN useradd --system --uid 10001 --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin autoattest \
  && mkdir -p /state /files \

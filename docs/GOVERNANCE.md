@@ -1343,9 +1343,7 @@ A wrong proposal:
 - Wrong flags: propose the same manifest with the right flags ([Correct the flags with a second bundle](#correct-the-flags-with-a-second-bundle)).
 - A wrong version or digest takes its manifest digest for those flags. Publish a manifest with different bytes (for example another `--extend` order or URL list), and propose that one.
 
-Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). The autoattest service runs it and proposes each new upstream release as the automated attester, with the flags set in `AUTOATTEST_FLAGS` (default 2, consensus upgrade; never critical unless configured) ([Automated proposals](#automated-proposals)); it is not deployed. The manifest mirror `https://nup.run/m` is served from a storage bucket; it is empty until the first proposal. Planned, not built yet: a nup.run governance page that groups voting sessions by version.
-
-Planned, not built: working out the critical and consensus flags from each release, a vouch (verdict 3) a settle time after upstream publication (never for a binary-only release), concerns, and automatic bookings for every validator whose level covers an approved release. Today every vouch and `bookAuto` is a call someone sends by hand.
+`release-version.sh` builds the manifest and proposal arguments for one version. The [automated service](../autoattest/README.md#release-tiers) can propose, vouch after settlement and raise concerns. Critical flags are version-specific. The separate keeper can book majority-approved releases for eligible validators. Neither key has an admin vote. Use the goal procedures below from an independently trusted checkout. The hosted governance page is for inspection only.
 
 `release-version.sh` prints `manifest`, `digests`, `masks` and `deposit`, and writes them to `<manifest-sha256>.proposal.json`. Use them to cross-check, not instead of steps 1-2: steps 1-2 set the variables step 3 needs. Run them with `MANIFEST_FILE` set to the manifest `release-version.sh` wrote (`<output>/<manifest-sha256>.json`). `MANIFEST_B64`, the base64 strings inside `DIGESTS` and `MASKS`, and `DEPOSIT` must equal the `b64:` value of its `manifest` line, the `b64:` values of its `digests` and `masks` lines and its `deposit` line (a binary-only proposal adds the early-record rent of step 3).
 
@@ -1425,7 +1423,7 @@ The [autoattest service](../autoattest/README.md) does steps 1, 2 and 4 for each
 | Propose | `[payment, proposeRelease]` built with `goal` as in step 4, with the platform masks from the build and the flags in `AUTOATTEST_FLAGS` (default 2), signed with `algokey` by a key in an automated attester slot (automated = 1) |
 | Record | Reads the box back; records version, manifest and transaction id. A second pass does nothing. A send is noted as pending first, so a crash after the send does not lead to a second paid proposal of the same version |
 
-- It never votes, never attests and calls no other method. Admins still approve each digest ([Approve a release](#approve-a-release)).
+- Automated attestations and keeper bookings are optional. [Admins approve each digest](#approve-a-release) independently.
 - It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
 - Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
 
@@ -1778,7 +1776,7 @@ The NodeUp maintainer signs NodeUp releases with the NodeUp release key:
 
 5. For a source checkout, run `git verify-tag v<version>` and check the signer fingerprint.
 
-- The one-line installers check the archive digest. They check the signature when `gpg` is installed and `SHA256SUMS.asc` exists, and warn when they cannot.
+- The [installer multisig](../contract/installer/README.md) approves both dispatcher hashes. Verify the signed tags before signing any request. Use goal on a trusted host for governance. Each installer requires the approved archive digest and signature.
 - NodeUp never replaces its own scripts. Validators update with [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup).
 
 Daily source check:

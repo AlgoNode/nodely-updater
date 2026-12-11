@@ -72,6 +72,7 @@ The nup.run one-liners already pass the testnet gate (app `781362887`), its crea
 | `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
 | `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.8` | Refuses any other NodeUp release |
+| `--archive-sha256 HEX` | `-ArchiveSha256 HEX` | Required | Lowercase archive SHA-256 baked into the approved dispatcher |
 | `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.8 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
@@ -88,11 +89,10 @@ How to pass options through a one-liner:
 
 | Platform | Command |
 |---|---|
-| Linux and macOS | `curl -fsSL https://nup.run/install.sh \| sudo bash -s -- --plan` |
-| Windows FUNC | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
+| Linux and macOS | `bash ./check.sh --plan` |
+| Windows FUNC | `.\check.ps1 -Plan` |
 
-- The plain Windows form `irm https://nup.run/install.ps1 | iex` cannot take options.
-- `--version` with another value fails through nup.run (`latest release is 0.5.8, not X`) unless you also change `--release-base`.
+- The dispatcher pins the gate and release parameters. Only enrollment options can be changed.
 
 ## Profile (node.json)
 
@@ -480,7 +480,7 @@ How the keys were checked: each fingerprint was confirmed from at least two inde
 | Release files | `nodely-updater-X.Y.Z.tar.gz`, `SHA256SUMS`, `SHA256SUMS.asc` at `https://github.com/AlgoNode/nodely-updater/releases/download/vX.Y.Z/` |
 | Public key | Embedded in `install-linux.sh`, `install-macos.sh` and `install-windows.ps1`. The fingerprint is also shown on https://nup.run |
 
-The installers check the archive against `SHA256SUMS`. They check the signature only when `gpg` is installed and `SHA256SUMS.asc` exists. Otherwise they warn `verified the archive digest only`. The Windows installer of 0.5.6 and older stops at this step when `gpg.exe` is installed, see [troubleshooting](USER-GUIDE.md#troubleshooting).
+The installers require GnuPG. They verify the signature on `SHA256SUMS` using an isolated keyring and match the named archive against the approved SHA-256. See the [installer approval guide](../contract/installer/README.md).
 
 To verify a release yourself:
 

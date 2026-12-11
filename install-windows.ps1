@@ -1,7 +1,6 @@
 # NodeUp one-line installer for native Windows FUNC.
 #
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-windows.ps1))) `
-#       -AppId APP_ID -Creator CREATOR_ADDRESS -Mirror HTTPS_MANIFEST_MIRROR
+#   Run from a verified dispatcher. See contract/installer/README.md.
 #
 # Run from an elevated, native 64-bit Windows PowerShell 5.1 or newer session.
 # It refuses before downloading unless a running, synchronized FUNC node holds
@@ -13,7 +12,7 @@
 param(
     [string]$AppId,[string]$Creator,[string]$Mirror,[string]$Token,[string]$PublicName,
     [ValidateSet('on','off')][string]$Telemetry='on',
-    [string]$Delegate='ed25519',[string]$Expiry='1y',[string]$Version,
+    [string]$Delegate='ed25519',[string]$Expiry='1y',[string]$Version,[string]$ArchiveSha256,
     [string]$ReleaseBase='https://github.com/AlgoNode/nodely-updater/releases/latest/download',
     [switch]$Yes,[switch]$Custom,[switch]$Plan
 )
@@ -72,6 +71,9 @@ if ($PSVersionTable.PSVersion.Major -lt 5 -or ($PSVersionTable.PSVersion.Major -
     Stop-With 'Windows PowerShell 5.1 or newer is required'
 }
 
+if (!$Plan -and ($Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or $ArchiveSha256 -cnotmatch '\A[0-9a-f]{64}\z')) {
+    Stop-With 'installation requires -Version and -ArchiveSha256 from an approved dispatcher'
+}
 Show-Plan
 if (!$Yes) {
     $answer=Read-Host 'Automated setup [A] or custom [C]? [A]'
@@ -190,27 +192,18 @@ $tmp=Join-Path ([IO.Path]::GetTempPath()) ('nodeup-install-'+[Guid]::NewGuid().T
 $null=[IO.Directory]::CreateDirectory($tmp)
 try {
     Step 'Downloading and verifying the NodeUp release'
-    $sumsResponse=(Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS").Content
-    if ($sumsResponse -is [byte[]]) { $sumsText=[Text.Encoding]::ASCII.GetString($sumsResponse) } else { $sumsText=[string]$sumsResponse }
-    $line=($sumsText -split "`n" | Where-Object { $_ -match '^\s*[0-9a-f]{64}\s+nodely-updater-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz\s*$' } | Select-Object -First 1)
-    if (!$line) { Stop-With 'no NodeUp archive in SHA256SUMS' }
-    $parts=$line.Trim() -split '\s+'
-    $expected=$parts[0].ToLowerInvariant(); $archive=$parts[1]
-    $releaseVersion=($archive -replace '^nodely-updater-','') -replace '\.tar\.gz$',''
-    if ($Version -and $Version -ne $releaseVersion) { Stop-With "latest release is $releaseVersion, not $Version" }
+    $gpg=Get-Command gpg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$gpg) { Stop-With 'install GnuPG to verify the NodeUp release signature' }
+    $releaseVersion=$Version
+    $archive="nodely-updater-$Version.tar.gz"
     $archivePath=Join-Path $tmp $archive
-    Invoke-WebRequest -UseBasicParsing "$ReleaseBase/$archive" -OutFile $archivePath
-    $actual=(Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) { Stop-With 'release archive digest mismatch' }
     $ascPath=Join-Path $tmp 'SHA256SUMS.asc'
-    $signature=$true
-    try { Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS.asc" -OutFile $ascPath } catch { $signature=$false }
-    [IO.File]::WriteAllText((Join-Path $tmp 'SHA256SUMS'),$sumsText)
-    $gpg=Get-Command gpg.exe -ErrorAction SilentlyContinue
-    if ($signature -and $gpg) {
-        # $HOME is a read-only automatic variable: a variable of that name cannot be assigned.
-        $gnupgHome=Join-Path $tmp 'gnupg'; $null=[IO.Directory]::CreateDirectory($gnupgHome)
-        $key=@'
+    $sumsPath=Join-Path $tmp 'SHA256SUMS'
+    Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS" -OutFile $sumsPath
+    Invoke-WebRequest -UseBasicParsing "$ReleaseBase/SHA256SUMS.asc" -OutFile $ascPath
+    # $HOME is a read-only automatic variable: a variable of that name cannot be assigned.
+    $gnupgHome=Join-Path $tmp 'gnupg'; $null=[IO.Directory]::CreateDirectory($gnupgHome)
+    $key=@'
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
 mDMEZ4QSzBYJKwYBBAHaRw8BAQdAnY+fRUmskzSTHJD40KuC8ib+DeSvtrCyh8xX
@@ -226,25 +219,28 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
 =n1zm
 -----END PGP PUBLIC KEY BLOCK-----
 '@
-        # The key goes to gpg as a file: once the console input code page is UTF-8, which gpg itself sets,
-        # Windows PowerShell 5.1 puts a byte-order mark in front of anything piped to a program.
-        $keyPath=Join-Path $tmp 'release-key.asc'; [IO.File]::WriteAllText($keyPath,$key,[Text.Encoding]::ASCII)
-        # Windows PowerShell 5.1 turns gpg's stderr, written even for a good signature, into a terminating error.
-        $preference=$ErrorActionPreference
-        try {
-            $ErrorActionPreference='Continue'
-            & $gpg.Source --homedir $gnupgHome --batch --quiet --no-autostart --import $keyPath 2>$null
-            $imported=$LASTEXITCODE
-            & $gpg.Source --homedir $gnupgHome --batch --no-autostart --verify $ascPath (Join-Path $tmp 'SHA256SUMS') 2>$null
-            $verified=$LASTEXITCODE
-        } finally { $ErrorActionPreference=$preference }
-        if ($imported -ne 0) { Stop-With 'could not import the NodeUp release key' }
-        if ($verified -ne 0) { Stop-With 'release signature does not verify against the NodeUp release key' }
-        Write-Line ([char]::ConvertFromUtf32(0x1F50F)) "Signature verified for $fingerprint"
-    } elseif ($signature) {
-        Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'gpg.exe is unavailable: verified the archive digest only'
-    } else {
-        Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'no SHA256SUMS.asc at this mirror: verified the archive digest only'
+    # The key goes to gpg as a file: once the console input code page is UTF-8, which gpg itself sets,
+    # Windows PowerShell 5.1 puts a byte-order mark in front of anything piped to a program.
+    $keyPath=Join-Path $tmp 'release-key.asc'; [IO.File]::WriteAllText($keyPath,$key,[Text.Encoding]::ASCII)
+    # Windows PowerShell 5.1 turns gpg's stderr, written even for a good signature, into a terminating error.
+    $preference=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        & $gpg.Source --no-options --homedir $gnupgHome --batch --quiet --no-autostart --import $keyPath 2>$null
+        $imported=$LASTEXITCODE
+        & $gpg.Source --no-options --homedir $gnupgHome --batch --no-autostart --verify $ascPath (Join-Path $tmp 'SHA256SUMS') 2>$null
+        $verified=$LASTEXITCODE
+    } finally { $ErrorActionPreference=$preference }
+    if ($imported -ne 0) { Stop-With 'could not import the NodeUp release key' }
+    if ($verified -ne 0) { Stop-With 'release signature does not verify against the NodeUp release key' }
+    Write-Line ([char]::ConvertFromUtf32(0x1F50F)) "Signature verified for $fingerprint"
+    $entries=@([IO.File]::ReadAllLines($sumsPath) | Where-Object { ($_ -split '\s+')[1] -ceq $archive })
+    if ($entries.Count -ne 1 -or $entries[0] -cne "$ArchiveSha256  $archive") {
+        Stop-With 'signed archive checksum does not match the pinned release'
+    }
+    Invoke-WebRequest -UseBasicParsing "$ReleaseBase/$archive" -OutFile $archivePath
+    if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $ArchiveSha256) {
+        Stop-With 'release archive digest mismatch'
     }
     Write-Line ([char]::ConvertFromUtf32(0x2705)) "NodeUp $releaseVersion downloaded and verified"
 

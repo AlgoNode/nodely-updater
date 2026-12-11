@@ -1,0 +1,45 @@
+#pragma version 10
+// Immutable registry. Deploy from the independently verified admin majority multisig.
+// A single multisig request changes both dispatchers atomically.
+txn OnCompletion
+int NoOp
+==
+assert
+txn RekeyTo
+global ZeroAddress
+==
+assert
+txn ApplicationID
+bz create
+txn Sender
+global CreatorAddress
+==
+assert
+txn NumAppArgs
+int 2
+==
+assert
+byte "install.sh"
+txna ApplicationArgs 0
+callsub pin
+byte "install.ps1"
+txna ApplicationArgs 1
+callsub pin
+int 1
+return
+
+create:
+txn NumAppArgs
+int 0
+==
+return
+
+pin:
+// Clients require a lowercase hex digest. Malformed values stop installation.
+dup
+len
+int 64
+==
+assert
+box_put
+retsub

@@ -66,25 +66,25 @@ flowchart LR
 
 ## Install (copy and paste)
 
-Run the command on the computer that runs your validator node.
+Use a [verified bootstrap file](contract/installer/README.md#validator-bootstrap) on the validator host. The installer registry is pending deployment. The commands below require a signed site tag with the registry ID and GnuPG on the host.
 
 | Your node runs on | Paste this | Where |
 |---|---|---|
-| Ubuntu or Debian (DEB package, FUNC or standalone) | `curl -fsSL https://nup.run/install.sh \| sudo bash` | Terminal |
-| macOS (Homebrew, FUNC, NodeKit or standalone) | `curl -fsSL https://nup.run/install.sh \| sudo bash` | Terminal |
-| Windows with FUNC | `irm https://nup.run/install.ps1 \| iex` | Windows PowerShell, opened with **Run as administrator** |
+| Ubuntu or Debian (DEB package, FUNC or standalone) | `bash ./check.sh` | Terminal |
+| macOS (Homebrew, FUNC, NodeKit or standalone) | `bash ./check.sh` | Terminal |
+| Windows with FUNC | `.\check.ps1` | Windows PowerShell, opened with **Run as administrator** |
 | WSL, Fedora or RHEL (RPM), other layouts | No one-line installer | [WSL guide](docs/install/wsl.md) · [supported installations](docs/REFERENCE.md#supported-installations) |
 
 Want to look first? This checks your node, prints the plan and exits. It installs nothing. In 0.5.6 and older it installs `jq` or `curl` on Linux and macOS if they are missing.
 
 ```bash
 # Linux and macOS
-curl -fsSL https://nup.run/install.sh | sudo bash -s -- --plan
+bash ./check.sh --plan
 ```
 
 ```powershell
 # Windows (elevated Windows PowerShell)
-& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan
+.\check.ps1 -Plan
 ```
 
 ### Have these ready
@@ -108,7 +108,7 @@ On a node of another network the installer stops with `this installer targets an
 |---|---|---|
 | 1 | The plan, then `Automated setup [A] or custom [C]?` | Press Enter for automated: telemetry on, a new Ed25519 delegate, the `1y` grant length. Custom lets you change these three. |
 | 2 | Checks: tools, running node, sync, participation key. Linux and macOS also: `Binary-only releases`, which looks for `gpgv` (Algorand's signature checker) and offers to install it | Answer `Y` to install `gpgv`. Without it your node keeps running but skips binary-only releases and most early releases. macOS FUNC needs another `gpgv`: see [book a binary-only release](docs/USER-GUIDE.md#book-a-binary-only-release). If the installer stops, read the message and fix that one thing. |
-| 3 | Download of NodeUp, checked against its checksum list, and against the release signature when `gpg` is installed | Nothing |
+| 3 | Download of NodeUp, checked against the approved archive digest and mandatory release signature | Nothing |
 | 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. In Pera choose *Recover an account → Algo25*, then *Scan QR Code*. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
 | 6 | `Last settlement round`, then waiting for the payment, then `Delegated authority is live for this node` | Keep the window open and pay before that round. If the window closes, paste the install command again: it resumes the saved request. Paid too late? See [refund](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant). |

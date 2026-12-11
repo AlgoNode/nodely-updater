@@ -37,6 +37,12 @@ grep -Fq 'user = "keyid0123:secret4567"' "$tmp/stdin" || die "credentials did no
 if grep -Eq 'keyid0123|secret4567' "$tmp/args" "$tmp/out"; then die "credentials on a command line or in the output"; fi
 echo "PASS a new manifest is uploaded once as <sha256>.json, signed, with the credentials on standard input only"
 
+printf '{"manifest":"%s"}\n' "$digest" > "$tmp/$digest.report.json"
+PUBLISH_S3_PREFIX=m/ run "$script" "$tmp/$digest.report.json"
+grep -Fq -- "/manifests/m/$digest.report.json" "$tmp/args" || die "report key not bound to manifest"
+cmp -s "$tmp/$digest.report.json" "$tmp/uploaded" || die "report changed"
+echo "PASS the vote report uses the manifest digest and report suffix"
+
 PUBLISH_S3_PREFIX=m/ run "$script" "$tmp/manifest"
 grep -Fq -- "/manifests/m/$digest.json" "$tmp/args" || die "prefix not used"
 STUB_PUT=412 STUB_BODY=$tmp/manifest run "$script" "$tmp/manifest"

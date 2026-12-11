@@ -1,9 +1,7 @@
 #!/bin/bash
 # NodeUp one-line installer for Ubuntu and Debian. Runs under Bash 3.2+.
 #
-#   curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
-#     sudo bash -s -- --app-id APP_ID --creator CREATOR_ADDRESS --mirror HTTPS_MANIFEST_MIRROR \
-#                      [--public-name NAME]
+#   Run from a verified dispatcher. See contract/installer/README.md.
 #
 # It refuses before downloading unless a running, synchronized node holds an
 # active participation key registered for its account. One prompt offers the
@@ -24,7 +22,7 @@ one_year_rounds=31536000
 
 app_id='' creator='' mirror='' token='' public_name=''
 telemetry=on delegate=ed25519 expiry_spec=1y
-setup=auto no_prompt=false plan_only=false pinned_version=''
+setup=auto no_prompt=false plan_only=false pinned_version='' archive_sha256=''
 
 usage() {
     cat >&2 <<'EOF'
@@ -38,7 +36,8 @@ Usage: install-linux.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --telemetry on|off     Enable Nodely telemetry (default on)
   --delegate ed25519|falcon|ADDRESS   Delegate wallet to enroll (default ed25519)
   --expiry ROUND|90d|1y|2y            Last round of delegated authority (default 1y)
-  --version X.Y.Z        Require a specific NodeUp release
+  --version X.Y.Z        Required NodeUp release (except --plan)
+  --archive-sha256 HEX   Required SHA-256 from the approved dispatcher
   --release-base URL     Fetch the release from a mirror instead of GitHub
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
@@ -52,13 +51,14 @@ step() { printf '\n%s\n' "$1" >&2; }
 
 while (( $# )); do
     case $1 in
-        --app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version|--release-base)
+        --app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version|--archive-sha256|--release-base)
             (( $# >= 2 )) && [[ -n $2 ]] || die "missing value for $1"
             case $1 in
                 --app-id) app_id=$2;; --creator) creator=$2;; --mirror) mirror=$2;;
                 --token) token=$2;; --public-name) public_name=${2#@};;
                 --telemetry) telemetry=$2;; --delegate) delegate=$2;;
                 --expiry) expiry_spec=$2;; --version) pinned_version=${2#v};;
+                --archive-sha256) archive_sha256=$2;;
                 --release-base) release_base=${2%/};;
             esac
             shift 2;;
@@ -74,6 +74,10 @@ done
 [[ $delegate == ed25519 || $delegate == falcon || $delegate =~ ^[A-Z2-7]{58}$ ]] || die 'delegate must be ed25519, falcon or an Algorand address'
 [[ $expiry_spec == 90d || $expiry_spec == 1y || $expiry_spec == 2y || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 90d, 1y or 2y'
 [[ -z $public_name ]] || { [[ ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* ]] || die 'invalid public name'; }
+if [[ $plan_only == false ]]; then
+    [[ $pinned_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $archive_sha256 =~ ^[0-9a-f]{64}$ ]] ||
+        die 'installation requires --version and --archive-sha256 from an approved dispatcher'
+fi
 case $release_base in
     https://*) release_proto='=https';;
     http://127.0.0.1*) release_proto='=https,http';;
@@ -82,7 +86,7 @@ case $release_base in
 esac
 
 [[ $(uname -s) == Linux ]] || die 'this installer is for Linux'
-(( EUID == 0 )) || die 'run as root: curl ... | sudo bash -s -- --app-id ... --creator ... --mirror ...'
+(( EUID == 0 )) || die 'run the verified bootstrap command with sudo available'
 if [[ -r /etc/os-release ]]; then
     . /etc/os-release
     case ${ID:-}:${ID_LIKE:-} in
@@ -109,8 +113,6 @@ ask() { # $1 variable, $2 prompt, $3 default
 tmp=$(mktemp -d) || die 'cannot create a temporary directory'
 cleanup() {
     local rc=$?
-    case ${GNUPGHOME:-} in /private/tmp/nodeup-gpg.*|/tmp/nodeup-gpg.*) rm -rf -- "$GNUPGHOME";; esac
-    [[ -z ${GNUPGHOME:-} ]] || unset GNUPGHOME
     rm -rf -- "$tmp"
     return "$rc"
 }
@@ -346,28 +348,20 @@ expiry_round() {
 }
 
 fetch_release() {
-    local signature=false
+    local actual
+    command -v gpg >/dev/null 2>&1 || die 'install GnuPG to verify the NodeUp release signature'
+    version=$pinned_version
+    release_name=nodely-updater-$version.tar.gz
     step '📦  Downloading and verifying the NodeUp release'
     curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 60 \
         -o "$tmp/SHA256SUMS" -- "$release_base/SHA256SUMS" ||
         die 'cannot download SHA256SUMS'
-    release_name=$(awk '$2 ~ /^nodely-updater-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$/ {print $2; exit}' "$tmp/SHA256SUMS") || die 'no NodeUp archive in SHA256SUMS'
-    [[ -n $release_name ]] || die 'no NodeUp archive in SHA256SUMS'
-    version=${release_name#nodely-updater-}; version=${version%.tar.gz}
-    [[ -z $pinned_version || $version == "$pinned_version" ]] || die "latest release is $version, not $pinned_version"
-    curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 300 \
-        -o "$tmp/$release_name" -- "$release_base/$release_name" || die 'cannot download the release archive'
-    awk -v n="$release_name" '$2==n {print; found++} END {exit !found}' "$tmp/SHA256SUMS" > "$tmp/archive.sums" ||
-        die "SHA256SUMS does not name $release_name"
-    ( cd "$tmp" && sha256sum -c archive.sums ) >/dev/null 2>&1 || die 'release archive digest mismatch'
-    if curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 60 \
-        -o "$tmp/SHA256SUMS.asc" -- "$release_base/SHA256SUMS.asc"; then
-        signature=true
-    fi
-    if [[ $signature == true ]] && command -v gpg >/dev/null 2>&1; then
-        GNUPGHOME=/tmp/nodeup-gpg.$$; export GNUPGHOME
-        mkdir -m 700 "$GNUPGHOME"
-        gpg --batch --quiet --import <<'EOF'
+    curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 60 \
+        -o "$tmp/SHA256SUMS.asc" -- "$release_base/SHA256SUMS.asc" || die 'cannot download SHA256SUMS.asc'
+    # Only the embedded public key is trusted. Never use or clean up the caller's keyring.
+    mkdir -m 700 "$tmp/gnupg"
+    local gpg_args=(--no-options --batch --no-autostart --homedir "$tmp/gnupg")
+    gpg "${gpg_args[@]}" --quiet --import <<'EOF'
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
 mDMEZ4QSzBYJKwYBBAHaRw8BAQdAnY+fRUmskzSTHJD40KuC8ib+DeSvtrCyh8xX
@@ -383,15 +377,17 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
 =n1zm
 -----END PGP PUBLIC KEY BLOCK-----
 EOF
-        gpg --batch --verify "$tmp/SHA256SUMS.asc" "$tmp/SHA256SUMS" >/dev/null 2>&1 ||
-            die 'release signature does not verify against the NodeUp release key'
-        say '🔏' "Signature verified for $release_fingerprint"
-        unset GNUPGHOME
-    elif [[ $signature == true ]]; then
-        say '⚠️ ' 'gpg is unavailable: verified the archive digest only'
-    else
-        say '⚠️ ' 'no SHA256SUMS.asc at this mirror: verified the archive digest only'
-    fi
+    gpg "${gpg_args[@]}" --verify "$tmp/SHA256SUMS.asc" "$tmp/SHA256SUMS" >/dev/null 2>&1 ||
+        die 'release signature does not verify against the NodeUp release key'
+    say '🔏' "Signature verified for $release_fingerprint"
+    awk -v n="$release_name" -v pin="$archive_sha256" '
+        $2 == n { count++; if ($0 != pin "  " n) bad=1 }
+        END { exit (count != 1 || bad) }' "$tmp/SHA256SUMS" ||
+        die 'signed archive checksum does not match the pinned release'
+    curl -q -fsSL --proto "$release_proto" --connect-timeout 12 --max-time 300 \
+        -o "$tmp/$release_name" -- "$release_base/$release_name" || die 'cannot download the release archive'
+    actual=$(sha256sum "$tmp/$release_name")
+    [[ ${actual%% *} == "$archive_sha256" ]] || die 'release archive digest mismatch'
     say '✅' "NodeUp $version downloaded and verified"
 }
 

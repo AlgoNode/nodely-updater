@@ -14,47 +14,31 @@
 
 ### Run it
 
+Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
+The registry is pending deployment. Install GnuPG first. A missing registry or an unapproved download stops installation.
+
 1. Check the node without installing NodeUp (Linux):
 
    ```bash
-   curl -fsSL https://nup.run/install.sh | sudo bash -s -- --plan
+   bash ./check.sh --plan
    ```
 
 2. Install (Linux):
 
    ```bash
-   curl -fsSL https://nup.run/install.sh | sudo bash
+   bash ./check.sh
    ```
 
 3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
-### Two forms of the one-liner
-
-| | nup.run (use this) | Direct from GitHub |
-|---|---|---|
-| Command | `curl -fsSL https://nup.run/install.sh \| sudo bash` | see below |
-| Gate | testnet gate 781362887 built in | you pass `--app-id`, `--creator` and `--mirror` |
-| Installer script | copied from the signed v0.5.8 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
-| NodeUp release installed | v0.5.8 | the latest GitHub release |
-| Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
-
-Direct form with the testnet gate values (Linux):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
-  sudo bash -s -- --app-id 781362887 \
-    --creator COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E \
-    --mirror https://nup.run/m
-```
-
 ### Common options
 
-Options go after `bash -s --`. Example (Linux):
+Append the enrollment options to the verified command.
 
 ```bash
-curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry 2y
+bash ./check.sh --telemetry off --expiry 2y
 ```
 
 | Option | Effect |
@@ -66,7 +50,7 @@ curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
 | `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
-| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both, for example `--version 0.5.6 --release-base https://github.com/AlgoNode/nodely-updater/releases/download/v0.5.6`. `--version` alone stops with `latest release is 0.5.8, not X.Y.Z`. |
+| Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
 The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
 
@@ -79,7 +63,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 3. Finds the running `algod` and checks that it is synced and has an active participation key registered on chain. It stops if not, or if it finds more than one such node.
 4. Detects the installation: DEB package, Linux FUNC, or standalone archive. The job runs as root, except for a standalone node started by `goal`, where it runs as the node owner.
 5. Checks that the gate exists on this node's network. `--plan` stops after this step.
-6. Downloads NodeUp from GitHub and checks its SHA-256 against `SHA256SUMS`. If `gpg` is installed it also checks the signature; without `gpg` it prints `verified the archive digest only` and continues.
+6. Downloads NodeUp and requires the pinned archive SHA-256 and a valid signature over the matching checksum list.
 7. Replaces `/opt/nodely-updater` with the new scripts.
 8. Writes the profile `/etc/nodely-updater/node.json`. State goes to `/var/lib/nodely-updater`.
 9. DEB only: adds `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` to `/etc/apt/apt.conf.d/99-nodely-updater`, so unattended upgrades never touch algod.

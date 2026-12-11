@@ -13,6 +13,7 @@ bash tests/archive-signatures.sh
 bash tests/sources.sh
 bash tests/release-version.sh
 bash tests/autoattest.sh
+PYTHONPATH=. python3 -B tests/autoattest-tiers.py
 bash tests/publish-s3.sh
 bash tests/discovery.sh
 python3 tests/listener-scope.py

@@ -4,8 +4,19 @@ The service that proposes each new upstream release on the gate, so the version 
 
 - It reads the latest stable release on GitHub, builds the manifest with [release-version.sh](../release-version.sh), publishes it, and checks the mirror serves the exact bytes.
 - Then it calls `proposeRelease` as an automated attester: the version, the `algod` digests, their platform masks and the release flags (`AUTOATTEST_FLAGS`, default 2: consensus upgrade) go on-chain. Admins still vote on each digest.
-- It never votes, never attests and calls no other gate method.
+- By default it only proposes. Optional passes vouch for a published build, raise concerns, and book majority-approved releases using a separate fee payer. It never signs an admin approval.
 - Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and [`publish-s3.sh`](publish-s3.sh) uploads to it.
+
+## Release tiers
+
+These passes require Python 3.11 or newer, included in the Docker image. Both signing paths are off by default. Keep the state directory and keys private. Use a separate state directory for each network and gate.
+
+- Set `AUTOATTEST_VOTE=1` before building a release. The service keeps the upstream record, checks the exact proposal, manifest, every uploaded asset digest and fresh tag metadata. Before signing it retrieves the tag again without a cache. After the settlement delay, it publishes and reads back `<manifest>.report.json`, then simulates and sends a group with one verdict 3 per eligible digest. Each new early record costs 32,900 microAlgos plus transaction fees. The service never vouches for binary-only proposals, marked digests or conflicting records.
+- `done/` records the confirmed proposal. `votes/` records the verified on-chain result. `vote-pending/` prevents an uncertain send from paying again. The three most recent proposals are checked on subsequent passes. A withdrawn or changed tag following a vouch triggers verdict 2. Transport errors stop the pass. Builds from before voting was enabled have no upstream evidence and are skipped.
+- Keep the conservative consensus flag (2), or set `AUTOATTEST_FLAGS=auto` with voting enabled. Auto scans the archive's daemon bytes, rechecks their hashes and refuses missing current or removed protocol IDs. Clearing the consensus bit requires agreement across daemons, the release statement, and saved proof for both the preceding published version and the highest approval. Missing history keeps the bit set.
+- Set `AUTOATTEST_HOLD_FOR_FLAGS` for an operator review interval after publication. Before the proposal is prepared, run `autoattest/autoattest.sh critical algorand 5.1.1` with the same `AUTOATTEST_STATE` to mark that version only. The command records intent without signing. A public disclosure of an approved binary-only release inherits critical. Binary-only proposals are tracked in `embargo/`. Overdue disclosure fails the vote pass, with no automatic on-chain deadline.
+- For automatic bookings mount a separate, owner-only algokey file as `AUTOATTEST_KEEPER_KEYFILE`. The keeper may hold no gate role. It scans releases and levels at a fixed round, prioritizes critical releases and orders validators by the approval ID and validator key. It checks grants and platform coverage, simulates before and after adjusting fees and verifies each permit. A delegate prepays storage at opt-in. The keeper pays fees only. A fee limit applies to each pass. No automatic rebooking occurs without independent evidence of a missed window. Status reports this explicitly.
+- In loop mode a keeper pass runs after the proposal pass and at the configured interval during the sleep between passes. A slow build or a long pass can delay it. A keeper failure makes health fail. No wallet or browser session is needed.
 
 ## One pass
 
@@ -81,7 +92,14 @@ Environment only. The service refuses to start, naming each missing variable.
 | `AUTOATTEST_PUBLISH_CMD` | One of the two | | Absolute path of an executable; run with the manifest path as its only argument |
 | `AUTOATTEST_TAP` | No | `AUTOATTEST_STATE/tap` | Homebrew tap clone; cloned from `release-sources.json` when missing |
 | `AUTOATTEST_SETS` | No | Every key of `.repositories` in `release-sources.json` | Sets, separated by spaces or commas (`algorand,func-windows`) |
-| `AUTOATTEST_FLAGS` | No | 2 | Release flags of every proposal: 0 none, 1 critical, 2 consensus upgrade, 3 both. Validators on the no-consensus level are not upgraded automatically by a release flagged 2. Binary-only (4 and up) needs an admin seat and is refused |
+| `AUTOATTEST_FLAGS` | No | 2 | Consensus (2), operator-declared no consensus (0) or auto. Mark critical separately per version |
+| `AUTOATTEST_VOTE` | No | 0 | Enable automated attestations and concern watch with 1 |
+| `AUTOATTEST_SETTLE` | No | 1800 | Minimum seconds after upstream publication before vouching |
+| `AUTOATTEST_HOLD_FOR_FLAGS` | No | 0 | Minimum seconds after publication before proposal |
+| `AUTOATTEST_EMBARGO_DAYS` | No | 30 | Alert after this many days since first observing an undisclosed binary-only bundle |
+| `AUTOATTEST_KEEPER_KEYFILE` | No | disabled | Dedicated signing key, separate from the attester |
+| `AUTOATTEST_KEEPER_INTERVAL` | No | 60 | Seconds between keeper passes during the polling wait |
+| `AUTOATTEST_KEEPER_MAX_FEES` | No | 100000 | Maximum microAlgos in keeper fees per pass |
 | `AUTOATTEST_INTERVAL` | No | 300 | Seconds between passes |
 | `AUTOATTEST_BREW_WAIT` | No | 21600 | Seconds after publication to wait for the Homebrew tap |
 | `AUTOATTEST_TEST_HTTP_MIRROR` | Tests only | | `1` allows `http://127.0.0.1` or `http://localhost` as the mirror |

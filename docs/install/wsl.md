@@ -9,8 +9,8 @@ There is no one-line installer for WSL. Use the [manual installation](#manual-in
 
 | Command | What it does under WSL |
 |---|---|
-| `curl -fsSL https://nup.run/install.sh \| sudo bash` | Runs only in an Ubuntu or Debian distro with systemd. It installs the in-distro timer only, which runs only while the distro is running. It does not register the Windows tasks that keep the distro up. |
-| `irm https://nup.run/install.ps1 \| iex` | Not for WSL. It needs the native Windows **Algorand Node** FUNC service. |
+| `bash ./check.sh` | Runs only in an Ubuntu or Debian distro with systemd. It installs the in-distro timer only, which runs only while the distro is running. It does not register the Windows tasks that keep the distro up. |
+| `.\check.ps1` | Not for WSL. It needs the native Windows **Algorand Node** FUNC service. |
 
 The manual flow runs the Linux updater inside the distro and uses Windows Task Scheduler to wake the distro and keep it running:
 

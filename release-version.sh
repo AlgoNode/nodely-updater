@@ -167,6 +167,9 @@ jq -n --arg v "$version" --argjson ma "$major" --argjson mi "$minor" --argjson p
     '{version:$v,major:$ma,minor:$mi,patch:$pa,set:$s,manifest:$m,digests:[$d|split("\n")[]|select(.!="")|split(" ")[0]],
       masks:[$k|scan(".{16}")],deposit:$dep,platforms:($man[0].artifacts|keys)}' > "$tmp/proposal"
 mv -f "$tmp/proposal" "$output/$manifest.proposal.json"
+if [[ ${AUTOATTEST_VOTE:-0} == 1 && -s $tmp/record ]]; then
+    cp "$tmp/record" "$output/$manifest.upstream.json"
+fi
 terminal_line '✅' "Manifest saved to $output/$manifest.json"
 echo "version $version"
 echo "set $set_name"

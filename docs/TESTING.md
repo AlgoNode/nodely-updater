@@ -41,7 +41,10 @@ Continuous integration runs on every push and pull request: offline suites, priv
 - Release proposals on a public network. No deployed gate runs the current program yet.
 - Contract upgrades on a public network. The upgradable gate and registry are not deployed. See [Contract upgrades](#contract-upgrades).
 - Release tiers (early, binary-only, automatic) on a public network. On private ledgers only the early path installed a real `algod` ([tests/early-upgrade.sh](#release-tiers)); no binary-only or automatic booking installed one. See [Release tiers](#release-tiers).
-- The release pipeline (automated vouch, flags, booking pass): not built.
+- Run `bash tests/autoattest.sh ledger` for a version-specific critical flag, automated vouch, idempotent retry and withdrawal concern.
+- Run `TEST_KEEPER=1 bash tests/tiers.sh` to exercise the separate keeper key, fee cap, simulation, verification and repeat pass.
+- Run `bash tests/installer-app.sh` for multisig creation, rotation and the actual goal box output.
+- Run `bash tests/installer-release.sh /path/to/signed/release` on a directory holding the archive, checksum file and detached signature. PowerShell coverage runs when pwsh is available.
 - Under Windows PowerShell 5.1: the installer plans (no registered participation key on the test PC), the signature cases (no `gpgv.exe` there), the Docker data-directory case, and every PowerShell chain suite. Only `tests/windows-logic.ps1` passed under 5.1 ([final verification](#final-verification-2026-12-11)).
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.
 - Real ARM64 Linux hardware.

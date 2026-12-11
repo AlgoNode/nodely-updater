@@ -127,10 +127,10 @@ pointer_refs() {
 # Keeps the last confirmed transaction and its ID as hex in last_txid.
 confirm() {
     local id
-    for id in $(grep -oE 'Transaction [A-Z2-7]{52} committed' "$1" | awk '{print $2}'); do
+    while read -r id; do
         api "/v2/transactions/pending/$id" > "$lab/confirmed.json"
         if jq -e '.txn.txn.type == "appl"' "$lab/confirmed.json" >/dev/null; then break; fi
-    done
+    done < <(grep -oE 'Transaction [A-Z2-7]{52} committed' "$1" | awk '{print $2}')
     last_txid=$(printf '%s====' "$id" | base32 -d | od -An -v -tx1 | tr -d ' \n')
 }
 call() {
@@ -169,9 +169,9 @@ early_record() { printf '%s%02x%02x%02x%s' "$(arg_hex "$1")" "$2" "$3" "$4" "$(w
 blocked_record() { early_record "$zero" 0 0 "$1" 0; }
 # vouch <slot> <target> <manifest> <flags> <deposit> [verdict]: an automated attestation.
 vouch() {
-    local k=$1 t=$2 m=$3 f=$4 amount=$5 v=${6:-3}
-    if ((amount)); then paid "${U[k]}" "$amount" "$attest_abi" --arg "$t" --arg "$m" --arg "$f" --arg "$v" --arg "$report"
-    else call "${U[k]}" "$attest_abi" --arg "$t" --arg "$m" --arg "$f" --arg "$v" --arg "$report"; fi
+    local k=$1 t=$2 m=$3 f=$4 amount=$5 verdict=${6:-3}
+    if ((amount)); then paid "${U[k]}" "$amount" "$attest_abi" --arg "$t" --arg "$m" --arg "$f" --arg "$verdict" --arg "$report"
+    else call "${U[k]}" "$attest_abi" --arg "$t" --arg "$m" --arg "$f" --arg "$verdict" --arg "$report"; fi
 }
 # Bookings of one validator by the delegate: book_as <mode> <target> <approval> <member>...
 book_as() {
@@ -601,6 +601,66 @@ approve "$RP" "$(tgt MRP)" 1
 RU=$(tgt RU)
 propose_flags=1 propose_release "${U[0]}" 7.0.9 "$(tgt MRU)" "$RU"
 
+setup_reti_level() {
+    reti_slots=$(python3 -c 'import struct,base64,sys; print(base64.b64encode(struct.pack(">QQQ",int(sys.argv[1]),0,0)).decode())' "$reti")
+    node_key="72$(word_hex 1)$(word_hex 1)"
+    reti_scope=$(private_scope "$node_key$(word_hex "$reti")$(word_hex 0)$(word_hex 0)$(unhex "$(delegation_key "$pool")" | delegation_digest)")
+    reti_grant=$(private_grant "$reti_owner" "$delegate" "$reti_scope")
+    reti_id=$(json_bytes "$(delegation_key "$reti_grant")")
+    reti_refs() {
+        refs=(--access --foreign-app "$reti" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$reti,$vbox"
+            --box "b64:$(key_b64 '')" --box "b64:$(key_b64 62)" --box "b64:$(key_b64 6c)" --box "b64:$(key_b64 6d)" --app-account "$pool" --box str:calendar "$@")
+    }
+    reti_level_rent=$((2500 + 400 * (18 + 131)))
+    reti_refs
+    goal app method --from "$delegate" --app-id "$app" --method "$level_abi" --arg 1 --arg 1 --arg "\"$reti_slots\"" --arg '""' --arg "$reti_id" \
+        --arg 3 --arg 0 --arg "$none" "${refs[@]}" --fee 20000 --out "$lab/level-call" >/dev/null
+    goal clerk send -f "$delegate" -t "$app_address" -a "$((reti_level_rent + reti_permit_rent))" --out "$lab/level-pay" >/dev/null
+    cat "$lab/level-pay" "$lab/level-call" > "$lab/level.txn"; goal clerk group -i "$lab/level.txn" -o "$lab/level.grp" >/dev/null
+    [[ ${TEST_KEEPER:-0} == 1 ]] || measure 'setLevel (Réti node, new level record)' "$lab/level.grp" true
+    goal clerk sign -i "$lab/level.grp" -o "$lab/level.stxn" >/dev/null
+    goal clerk rawsend -f "$lab/level.stxn" > "$lab/out" 2>&1 || { cat "$lab/out"; exit 1; }
+    [[ $(level_hex) == "0300$(arg_hex "$none")$(printf '%0130d' 0)$(delegation_key "$reti_grant")" ]]
+}
+
+# Exercise the actual separate algokey signer and fee-limited booking pass in isolation.
+if [[ ${TEST_KEEPER:-0} == 1 ]]; then
+    W=$(member)
+    set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$W"
+    single_key=$node_key
+    group=()
+    for i in 1 2 3 4 5; do group+=("$(member)"); done
+    set_level "$(($(level_rent 5) + $(native_permit_rent 5)))" 3 0 "$none" "${group[@]}"
+    five_key=$node_key
+    setup_reti_level
+    reti_key=$node_key
+    algokey generate -f "$lab/keeper.key" -p "$lab/keeper.pub" >/dev/null
+    worker=$(cat "$lab/keeper.pub")
+    goal clerk send -f "$parent" -t "$worker" -a 1000000 >/dev/null
+    export AUTOATTEST_STATE=$lab/state AUTOATTEST_APP_ID=$app AUTOATTEST_KEEPER_KEYFILE=$lab/keeper.key
+    pass() { python3 "$root/autoattest/tiers.py" keeper; }
+    before=$(funds "$worker")
+    AUTOATTEST_KEEPER_MAX_FEES=1 pass
+    [[ -z $(permit_hex) && $(funds "$worker") == "$before" ]]
+    pass
+    for node_key in "$single_key" "$five_key" "$reti_key"; do
+        [[ $(permit_hex) == "$(arg_hex "$RP")"* && $(funds "$worker") -lt $before ]]
+    done
+    before=$(funds "$worker")
+    pass
+    [[ $(funds "$worker") == "$before" ]]
+    call "${A[0]}" 'pause()void'
+    pass
+    [[ $(funds "$worker") == "$before" ]]
+    decide 'resume(uint64)void'
+    pass
+    for node_key in "$single_key" "$five_key" "$reti_key"; do
+        [[ $(level_hex | cut -c181-196) == "$(word_hex 2)" ]]
+    done
+    echo "PASS keeper simulation, critical disclosure, fee limit, no blind rebook and resume in a new cycle"
+    exit 0
+fi
+
 # (3.7) setLevel refusals and its payments.
 W=$(member)
 deny 'no automatic level' auto_book "${R[1]}" "$W"
@@ -867,25 +927,7 @@ set_level 0 3 1 "$none" "${five[@]}"
 echo "PASS five members use a grouped resource call, and a platform edit releases a future automatic booking"
 
 # Réti: setLevel by the owner's delegate, bookAuto by the keeper, cancelReti by the owner with the new layout.
-reti_slots=$(python3 -c 'import struct,base64,sys; print(base64.b64encode(struct.pack(">QQQ",int(sys.argv[1]),0,0)).decode())' "$reti")
-node_key="72$(word_hex 1)$(word_hex 1)"
-reti_scope=$(private_scope "$node_key$(word_hex "$reti")$(word_hex 0)$(word_hex 0)$(unhex "$(delegation_key "$pool")" | delegation_digest)")
-reti_grant=$(private_grant "$reti_owner" "$delegate" "$reti_scope")
-reti_id=$(json_bytes "$(delegation_key "$reti_grant")")
-reti_refs() {
-    refs=(--access --foreign-app "$reti" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$reti,$vbox"
-        --box "b64:$(key_b64 '')" --box "b64:$(key_b64 62)" --box "b64:$(key_b64 6c)" --box "b64:$(key_b64 6d)" --app-account "$pool" --box str:calendar "$@")
-}
-reti_level_rent=$((2500 + 400 * (18 + 131)))
-reti_refs
-goal app method --from "$delegate" --app-id "$app" --method "$level_abi" --arg 1 --arg 1 --arg "\"$reti_slots\"" --arg '""' --arg "$reti_id" \
-    --arg 3 --arg 0 --arg "$none" "${refs[@]}" --fee 20000 --out "$lab/level-call" >/dev/null
-goal clerk send -f "$delegate" -t "$app_address" -a "$((reti_level_rent + reti_permit_rent))" --out "$lab/level-pay" >/dev/null
-cat "$lab/level-pay" "$lab/level-call" > "$lab/level.txn"; goal clerk group -i "$lab/level.txn" -o "$lab/level.grp" >/dev/null
-measure 'setLevel (Réti node, new level record)' "$lab/level.grp" true
-goal clerk sign -i "$lab/level.grp" -o "$lab/level.stxn" >/dev/null
-goal clerk rawsend -f "$lab/level.stxn" > "$lab/out" 2>&1 || { cat "$lab/out"; exit 1; }
-[[ $(level_hex) == "0300$(arg_hex "$none")$(printf '%0130d' 0)$(delegation_key "$reti_grant")" ]]
+setup_reti_level
 reti_refs --box "b64:$(release_box "$(plain_b64 "${R[3]}")")"
 goal app method --from "$keeper" --app-id "$app" --method "$auto_book_abi" --arg "${R[3]}" --arg 1 --arg 1 --arg "\"$reti_slots\"" --arg '""' \
     "${refs[@]}" --fee 30000 --out "$lab/auto.txn" >/dev/null
@@ -978,7 +1020,7 @@ echo "PASS (12, 3.8.6) a binary-only release is rebooked automatically after a p
 # (type 6, no Amount, Receiver or CloseRemainderTo field); artifacts.py checks each one's exact shape.
 python3 "$root/contract/artifacts.py" --check >/dev/null
 [[ $(grep -c 'itxn_begin' "$gate_teal") == 4 && $(grep -B1 'itxn_field TypeEnum' "$gate_teal" | grep -c 'pushint 6$') == 4 ]]
-! grep -qE 'itxn_field (Amount|Receiver|CloseRemainderTo|AssetAmount|AssetReceiver)' "$gate_teal"
+if grep -qE 'itxn_field (Amount|Receiver|CloseRemainderTo|AssetAmount|AssetReceiver)' "$gate_teal"; then exit 1; fi
 echo "PASS (9) no call makes the gate send ALGO: its 4 inner transactions are application calls (the opcode-budget helper, the registry bind at create, the grant read and the Réti registry read) with no amount, receiver or close-to; setLevel, bookAuto, cancel and level 0 refund nothing"
 # Client runs: a real NodeUp client (updater.sh) reads this gate. Only the small validator's keys stay on the
 # node; the client's clock follows the dev-mode ledger clock through a date shim (as in tests/upgrades.sh).

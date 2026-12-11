@@ -44,15 +44,21 @@ mapfile -t d < <(printf '%s\n' "${d[@]}" | sort)
 if [[ -n ${FAKE_DUPLICATE:-} ]]; then d[1]=${d[0]}; fi
 mkdir -p "$out"
 jq -n --arg v "$v" --arg s "$s" --arg salt "${FAKE_SALT:-}" --arg pv "${FAKE_PKG_VERSION:-$v}" --arg nosig "${FAKE_NO_SIG:-}" '{schema:1,artifacts:([$ARGS.positional|to_entries[]|
-  {key:("k\(.key)-\($s)"+(if .key==0 then "-deb" else "" end)),value:({version:$v,channel:"stable",algod_sha256:.value,salt:$salt}
+  {key:("k\(.key)-\($s)"+(if .key==0 then "-deb" else "" end)),value:({version:$v,channel:"stable",algod_sha256:.value,salt:$salt,sha256:.value,urls:[("https://example.invalid/"+.value)]}
    +(if .key==0 then {package_version:$pv} else {} end)
-   +(if .key==0 and $nosig!="" then {} else {signature:{sha256:.value,urls:["https://example.invalid/s.sig"]}} end))}]|from_entries)}' --args "${d[@]}" > "$out/m"
+   +(if .key==0 and $nosig!="" then {} else {signature:{sha256:.value,urls:[("https://example.invalid/"+.value)]}} end))}]|from_entries)}' --args "${d[@]}" > "$out/m"
 m=$(openssl dgst -sha256 -r "$out/m" | cut -c1-64); mv "$out/m" "$out/$m.json"
 IFS=. read -r a b c <<< "$v"
 jq -n --arg v "$v" --arg s "$s" --arg m "$m" --argjson a "$a" --argjson b "$b" --argjson c "$c" --argjson n "${#d[@]}" \
   --argjson k "$(for ((i = 0; i < ${#d[@]}; i++)); do printf '"%016x"' $((1 << i)); done | jq -s .)" \
   '{version:$v,major:$a,minor:$b,patch:$c,set:$s,manifest:$m,digests:$ARGS.positional,masks:$k,deposit:(2500+400*(58+40*$n))}' --args "${d[@]}" \
   > "$out/$m.proposal.json"
+if [[ ${AUTOATTEST_VOTE:-0} == 1 ]]; then
+    jq -n --arg tag "v$v-stable" '{tag_name:$tag,draft:false,prerelease:false,published_at:"2020-01-01T00:00:00Z",
+      assets:[$ARGS.positional[]|{state:"uploaded",browser_download_url:("https://example.invalid/"+.),digest:("sha256:"+.)}]}' \
+      --args "${d[@]}" > "$out/$m.upstream.json"
+    cp "$out/$m.upstream.json" "$stub/fresh.json"
+fi
 echo "version $v"; echo "set $s"; echo "manifest $m"
 SH
 chmod +x "$tmp/builder"
@@ -178,7 +184,7 @@ SH
     no env AUTOATTEST_SETS=other "$script" once; has 'unknown set other in AUTOATTEST_SETS'
     no env AUTOATTEST_APP_ID=x "$script" once; has 'AUTOATTEST_APP_ID must be an application id'
     # Binary-only (4 and up) needs an admin seat; the service only proposes with flags 0 to 3.
-    for f in 4 5 7 x; do no env AUTOATTEST_FLAGS=$f "$script" once; has 'AUTOATTEST_FLAGS must be 0, 1, 2 or 3'; done
+    for f in 1 3 4 5 7 x; do no env AUTOATTEST_FLAGS=$f "$script" once; has 'AUTOATTEST_FLAGS must be 0 or 2'; done
     no env -u AUTOATTEST_STATE "$script" status; has 'missing configuration: AUTOATTEST_STATE'
     cp "$tmp/attester.key" "$tmp/open.key"; chmod 644 "$tmp/open.key"
     no env AUTOATTEST_KEYFILE="$tmp/open.key" "$script" once
@@ -563,6 +569,47 @@ SH
     jq -e '.digests==8 and .deposit==153700' "$AUTOATTEST_STATE/sets/algorand/done/5.1.3.json" >/dev/null
     [[ $(balance "$attester") == $((before - 153700 - 5000)) ]] || die "wrong fees for eight digests"
     echo "PASS eight distinct digests are accepted with the larger call fee"
+    # The Python vote pass uses curl directly. Keep all upstream and mirror reads local.
+    mkdir -p "$lab/vote"
+    cat > "$lab/vote/curl" <<'SH'
+#!/bin/bash
+set -eu
+case "${*: -1}" in
+    https://mirror.test/*|https://api.github.com/*)
+        url=${*: -1}
+        while [[ $1 != -o ]]; do shift; done
+        if [[ $url == https://mirror.test/* ]]; then cp "$stub/mirror/${url##*/}" "$2"; else cp "$stub/fresh.json" "$2"; fi
+        printf 200;;
+    *) exec /usr/bin/curl "$@";;
+esac
+SH
+    chmod +x "$lab/vote/curl"
+    releases "$al" "v5.1.4-stable x $old"
+    ok svc critical algorand 5.1.4
+    export AUTOATTEST_VOTE=1
+    # Still settling. A changed asset after publication must not get a vouch.
+    sed -i "s/2020-01-01T00:00:00Z/$(iso "$(date -u +%s)")/" "$tmp/builder"
+    PATH="$lab/vote:$PATH" ok svc once
+    has 'waiting for release to settle version=5.1.4'
+    before=$(balance "$attester")
+    cp "$stub/fresh.json" "$stub/good.json"
+    jq '.assets[0].digest="sha256:"+("0"*64)' "$stub/good.json" > "$stub/fresh.json"
+    export AUTOATTEST_SETTLE=0
+    PATH="$lab/vote:$PATH" no svc once
+    has 'upstream release changed before attestation'
+    [[ $(balance "$attester") == "$before" ]] || die 'paid for a changed release'
+    cp "$stub/good.json" "$stub/fresh.json"
+    PATH="$lab/vote:$PATH" ok svc once
+    has 'vouched 5.1.4'
+    jq -e '.flags==3' "$AUTOATTEST_STATE/sets/algorand/done/5.1.4.json" >/dev/null
+    before=$(balance "$attester")
+    PATH="$lab/vote:$PATH" ok svc once
+    [[ $(balance "$attester") == "$before" ]] || die 'repeated vouch'
+    jq '.draft=true' "$stub/fresh.json" > "$stub/change"
+    mv "$stub/change" "$stub/fresh.json"
+    PATH="$lab/vote:$PATH" ok svc once
+    has 'concern 5.1.4'
+    echo 'PASS critical version, verified automated vouch, no duplicate, withdrawn upstream concern'
     echo "autoattest private-ledger checks passed"
 }
 

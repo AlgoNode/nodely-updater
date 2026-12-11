@@ -1,5 +1,5 @@
 #!/bin/bash
-# NodeUp autoattest: publish one manifest to an S3-compatible bucket (Cloudflare R2) as <sha256>.json.
+# Publish a manifest as <sha256>.json or its vote report as <manifest>.report.json.
 # Use as AUTOATTEST_PUBLISH_CMD. An object is written once and never overwritten: an existing object must
 # already hold the same bytes. The credentials reach curl on its standard input, never on a command line.
 #   PUBLISH_S3_ENDPOINT           https://<account-id>.r2.cloudflarestorage.com
@@ -24,6 +24,11 @@ endpoint=${PUBLISH_S3_ENDPOINT%/} prefix=${PUBLISH_S3_PREFIX:-}
 (($(wc -c < "$1") <= 1048576)) || die "manifest is larger than 1 MiB"
 digest=$(openssl dgst -sha256 -r "$1" | cut -c1-64)
 [[ $digest =~ ^[0-9a-f]{64}$ ]] || die "cannot hash the manifest"
+if [[ ${1##*/} =~ ^([0-9a-f]{64})\.report\.json$ ]]; then
+    manifest=${BASH_REMATCH[1]}
+    jq -e --arg manifest "$manifest" '.manifest==$manifest' "$1" >/dev/null || die "report manifest mismatch"
+    digest=$manifest.report
+fi
 url=$endpoint/$PUBLISH_S3_BUCKET/$prefix$digest.json
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 s3() {

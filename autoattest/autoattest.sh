@@ -1,14 +1,14 @@
 #!/bin/bash
 # NodeUp autoattest: for each new upstream release, build the manifest with release-version.sh, publish it,
 # check the mirror serves it, and propose it on the gate as an automated attester (proposeRelease).
-# It never votes, never attests and calls no other gate method. Configuration: environment only (README.md).
+# The optional vote and keeper passes use separate keys. See README.md.
 set -euo pipefail
 export LC_ALL=C
 umask 077
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
 policy=$root/release-sources.json
 propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[],uint8,byte[])void'
-usage='Usage: autoattest.sh once|loop|status|health'
+usage='Usage: autoattest.sh once|loop|status|health|critical SET VERSION'
 build_timeout=10800 publish_timeout=600 goal_timeout=120 send_timeout=300 git_timeout=600
 
 # One line per event: UTC time, event name, details. Control characters never reach the log.
@@ -60,10 +60,18 @@ config() {
     [[ -z $publish_cmd || ( $publish_cmd == /* && -f $publish_cmd && -x $publish_cmd ) ]] ||
         die "AUTOATTEST_PUBLISH_CMD must be the absolute path of an executable"
     [[ $brew_wait =~ ^[0-9]{1,9}$ ]] || die "AUTOATTEST_BREW_WAIT must be a number of seconds"
-    # Release flags of every proposal: 1 critical, 2 consensus upgrade. Default 2 until the flags are worked out per
-    # release (operator 2026-12-11). Binary-only (4) needs an admin seat, which this service never holds.
+    # Critical is per release. Never apply it to a whole feed.
     flags=${AUTOATTEST_FLAGS:-2}
-    [[ $flags =~ ^[0-3]$ ]] || die "AUTOATTEST_FLAGS must be 0, 1, 2 or 3 (1 critical, 2 consensus upgrade)"
+    [[ $flags == auto || $flags =~ ^[02]$ ]] || die "AUTOATTEST_FLAGS must be 0 or 2 or auto. Use critical SET VERSION for one release"
+    if [[ $flags == auto ]]; then flags=0; fi
+    vote=${AUTOATTEST_VOTE:-0}
+    if [[ ${AUTOATTEST_FLAGS:-} == auto && $vote != 1 ]]; then die 'auto flags require AUTOATTEST_VOTE=1'; fi
+    keeper_interval=${AUTOATTEST_KEEPER_INTERVAL:-60}
+    [[ $vote =~ ^[01]$ && ${AUTOATTEST_SETTLE:-1800} =~ ^[0-9]{1,8}$ &&
+       ${AUTOATTEST_HOLD_FOR_FLAGS:-0} =~ ^(0|[1-9][0-9]{0,7})$ &&
+       ${AUTOATTEST_EMBARGO_DAYS:-30} =~ ^[1-9][0-9]{0,3}$ && $keeper_interval =~ ^[1-9][0-9]{0,6}$ && ${AUTOATTEST_KEEPER_MAX_FEES:-100000} =~ ^[1-9][0-9]{0,9}$ ]] ||
+        die "invalid vote, settlement delay, keeper interval or fee cap"
+    if [[ $vote == 1 || -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then command -v python3 >/dev/null || die 'missing python3'; fi
     [[ -f $builder && -x $builder ]] || die "release builder $builder is not executable"
     mirror=${AUTOATTEST_MIRROR_URL%/} mirror_proto='=https'
     if [[ ${AUTOATTEST_TEST_HTTP_MIRROR:-} == 1 ]]; then
@@ -211,6 +219,11 @@ process_set() {
     if [[ -f $sd/conflict/$version.json ]]; then
         fail "proposal-conflict-known version=$version manifest=$(jq -r .manifest "$sd/conflict/$version.json"); delete $sd/conflict/$version.json to retry"
     fi
+    if [[ ! -f $sd/pending/$version.json && ${AUTOATTEST_HOLD_FOR_FLAGS:-0} != 0 ]]; then
+        [[ -n $published ]] || fail 'missing publication time'
+        age=$(( $(epoch) - $(date -u -d "$published" +%s) ))
+        if ((age < AUTOATTEST_HOLD_FOR_FLAGS)); then note "waiting for flags $version"; return 0; fi
+    fi
     highest=$(highest_done)
     if [[ -n $highest && ! $(vkey "$version") > $(vkey "$highest") ]]; then
         fail "refusing version $version: not higher than $highest, already done for this set"
@@ -293,6 +306,14 @@ process_set() {
     fi
     cp -f "$w/out/$manifest.json" "$sd/manifests/.$manifest.tmp"; mv -f "$sd/manifests/.$manifest.tmp" "$sd/manifests/$manifest.json"
     src=$sd/manifests/$manifest.json
+    if [[ -f $sd/critical/$version ]]; then flags=$((flags | 1)); fi
+    if [[ $vote == 1 ]]; then
+        [[ -s $w/out/$manifest.upstream.json ]] || fail "build has no upstream record"
+        flags=$(ALGORAND_DATA=$gd python3 "$root/autoattest/tiers.py" flags "$sd" "$proposal" "$flags" 9>&-) || fail "release classification failed"
+        [[ $flags =~ ^[0-3]$ ]] || fail "invalid release classification"
+        cp "$w/out/$manifest.upstream.json" "$sd/manifests/.$manifest.upstream.tmp"
+        mv -f "$sd/manifests/.$manifest.upstream.tmp" "$sd/manifests/$manifest.upstream.json"
+    fi
     log "built set=$set version=$version manifest=$manifest digests=$count flags=$flags deposit=$deposit"
 
     # Publish, then require the mirror to serve the exact bytes: no vote starts on a manifest nodes cannot fetch.
@@ -409,8 +430,8 @@ attester_in_slot() {
 # Record a set and version as done: one JSON file written atomically.
 record() {
     jq -n --arg set "$set" --arg v "$1" --arg m "$2" --argjson n "$3" --argjson d "$4" --arg tx "$5" --arg r "$6" --arg how "$7" \
-        --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg app "$app" --argjson f "$flags" \
-        '{set:$set,version:$v,manifest:$m,digests:$n,flags:$f,deposit:$d,app:($app|tonumber),txid:(if $tx=="" then null else $tx end),
+        --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg app "$app" --argjson f "$flags" --arg digests "$digests_hex" --arg masks "$masks_hex" \
+        '{set:$set,version:$v,manifest:$m,digests_hex:$digests,masks_hex:$masks,digests:$n,flags:$f,deposit:$d,app:($app|tonumber),txid:(if $tx=="" then null else $tx end),
           round:(if $r=="" then null else ($r|tonumber) end),how:$how,time:$t}' > "$sd/done/.$1.tmp"
     mv -f "$sd/done/.$1.tmp" "$sd/done/$1.json"
 }
@@ -433,8 +454,15 @@ run_pass() {
             )
             rc=$?
             set -e
+            # Keep watching previous votes if a newer build failed or a tag disappeared.
+            if [[ $vote == 1 && $rc != 75 ]]; then
+                ALGORAND_DATA=$gd python3 "$root/autoattest/tiers.py" vote "$st/sets/$set" 9>&- || rc=1
+            fi
             if ((rc == 75)); then limited+=("$set"); elif ((rc != 0)); then failed+=("$set"); fi
         done
+        if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then
+            run_keeper || failed+=(keeper)
+        fi
     fi
     local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     if ((${#failed[@]})); then
@@ -452,6 +480,15 @@ run_pass() {
     printf '%s %s\n' "$(epoch)" "$now" > "$st/last-success.tmp"; mv -f "$st/last-success.tmp" "$st/last-success"
     log "pass-end ok"
 }
+run_keeper() {
+    if ALGORAND_DATA=$st/goal python3 "$root/autoattest/tiers.py" keeper 9>&- 2> "$st/keeper-error"; then
+        printf '%s ok (automatic rebooking disabled without evidence)\n' "$(epoch)" > "$st/keeper-health"
+    else
+        cat "$st/keeper-error" >&2
+        printf '%s failed %s\n' "$(epoch)" "$(last_line "$st/keeper-error")" > "$st/keeper-health"
+        return 1
+    fi
+}
 lock() {
     exec 9>> "$st/lock"
     flock -n 9 || die "another autoattest instance holds $st/lock"
@@ -468,6 +505,17 @@ start() {
     printf '%s\n' "$(epoch)" > "$st/started"
 }
 
+if [[ $# == 3 && $1 == critical ]]; then
+    state_config
+    [[ $3 =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]] || die 'expected version X.Y.Z'
+    jq -e --arg s "$2" '.repositories|has($s)' "$policy" >/dev/null || die 'unknown repository'
+    sd=$st/sets/$2
+    [[ ! -e $sd/done/$3.json && ! -e $sd/pending/$3.json ]] || die 'already proposed or pending'
+    mkdir -p "$sd/critical"
+    touch "$sd/critical/$3"
+    log "critical requested set=$2 version=$3"
+    exit 0
+fi
 [[ $# -eq 1 ]] || die "$usage"
 case $1 in
     once) start; run_pass;;
@@ -475,10 +523,17 @@ case $1 in
         start
         while true; do
             set +e; (run_pass); set -e
-            sleep "$interval" 9>&-
+            remaining=$interval
+            while [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]] && ((remaining > keeper_interval)); do
+                sleep "$keeper_interval" 9>&-
+                remaining=$((remaining - keeper_interval))
+                run_keeper || log 'keeper failed'
+            done
+            sleep "$remaining" 9>&-
         done;;
     status)
         state_config
+        if [[ -f $st/keeper-health ]]; then echo "keeper $(cat "$st/keeper-health")"; fi
         if [[ -f $st/last-pass ]]; then echo "last-pass $(cat "$st/last-pass")"; else echo 'last-pass none'; fi
         if [[ -f $st/last-success ]]; then echo "last-success $(cut -d' ' -f2 "$st/last-success")"; else echo 'last-success none'; fi
         for d in "$st"/sets/*/; do
@@ -500,6 +555,12 @@ case $1 in
         done;;
     health)
         state_config
+        if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} && -f $st/keeper-health ]] && grep -q failed "$st/keeper-health"; then exit 1; fi
+        if [[ ${AUTOATTEST_VOTE:-0} == 1 ]]; then
+            for alarm in "$st"/sets/*/embargo-overdue; do
+                if [[ -f $alarm ]]; then echo "unhealthy: embargo-overdue $alarm"; exit 1; fi
+            done
+        fi
         since=0
         if [[ -f $st/last-success ]]; then since=$(cut -d' ' -f1 "$st/last-success"); fi
         if [[ -f $st/started ]] && (( $(cat "$st/started") > since )); then since=$(cat "$st/started"); fi
