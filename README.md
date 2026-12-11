@@ -2,18 +2,22 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.6 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)).
+> **Status:** v0.5.8 · Algorand **testnet only** today (gate application `781362887`, the next gate: upgradable, with [release tiers](#how-fast-do-i-get-a-release) and a 15-minute upgrade wait) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The older testnet gate `781261064` still exists; NodeUp 0.5.8 installs against the new one.
 
 ## Key features
 
 - **Official releases, approved by the community.** Binaries come only from the official upstream releases (`algorand/go-algorand`, and `GalaxyPay/go-algo-win` for Windows FUNC). NodeUp ships no binaries. Each build must be approved on-chain by a majority of the admin seats; in the current contract, with five or more seats each reject raises that majority by one, and any single admin can hold a release once, for about a day by default ([voting](docs/GOVERNANCE.md#voting)).
 - **Version on-chain.** On the next gate, each release is first proposed on-chain with its version and `algod` hashes. Admins can approve only a proposed `algod`, and your node refuses a manifest whose version differs. The testnet gate runs the older program, without proposals ([propose a release](docs/GOVERNANCE.md#propose-a-release)).
-- **Nothing installs until you book it.** An approval alone upgrades no node. Your own delegate books each approved release for your node. Admins cannot book for you.
+- **Nothing installs until it is booked.** An approval alone upgrades no node. Your own delegate books each approved release for your node, or picks an automatic level. At level manual, or with no level, nobody else can book for you. With one, anyone, admins too, can book the approved releases it covers.
+- **Early upgrades for the impatient (next gate).** Your delegate can book a release by hand as soon as an automated attester has vouched for it, before the admins vote. Any single admin can close that early path ([how fast](#how-fast-do-i-get-a-release)).
+- **Automatic upgrades by level (next gate).** Your delegate picks a level once: manual, critical, no-consensus or all. Anyone can then book each approved release your level covers, and your node installs it. The admin majority must still approve every release.
+- **Binary-only releases (next gate).** A critical fix that Algorand publishes as signed files before its source code. Your node installs it only with Algorand's signature checked against keys built into NodeUp. Windows never installs one.
 - **Separate approval account.** A separate low-value account, the delegate, approves each upgrade for your node by booking it. Your validator's owner wallet stays off the node.
 - **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this.
 - **Staggered upgrades.** Hourly caps limit how many nodes and how much stake restart at once.
 - **Checks before and after.** Approved hashes and a local list of allowed download sources before the swap (DEB and RPM also check Algorand's release signature), a health check after it. If a standalone or FUNC swap fails before the new `algod` runs, the old files are put back automatically.
 - **Emergency pause.** The guardian or any single admin can stop all new upgrades. Resuming takes a majority vote, and every node books again.
+- **Contract changes in the open.** On the next gate, a majority can upgrade the contracts, but only after a public wait set when the gate is created: at least 15 minutes, and at least 3 days on a mainnet gate. Your node shows the pending change during the wait. The testnet gate cannot change ([can the rules change?](#can-the-rules-change)).
 - **Works with what you run.** DEB, RPM, Homebrew, FUNC, NodeKit and standalone installs on Linux, macOS, Windows and WSL. [One-line installers](#install-copy-and-paste) for Ubuntu/Debian, macOS and Windows FUNC.
 - **Shell scripts only.** Bash on Linux and macOS, Windows PowerShell on Windows. No Python, nothing to compile.
 - **Post-quantum option.** The delegate can be a Falcon-1024 account. Admins can sign with Falcon-1024 too.
@@ -51,9 +55,9 @@ flowchart LR
 |---|---|
 | Admins | The seat holders who vote on releases. A gate has 3, 5, 7, 9 or 11 seats. |
 | Automated attester | A key the admins name that can only publish verdicts and propose releases. |
-| Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once, never changed. |
+| Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once; the current gate program never changes it (an executed [contract upgrade](#can-the-rules-change) could). |
 | Guardian | One key that can only pause new upgrades. |
-| Gate | The on-chain application that stores approvals and bookings. It cannot be changed or deleted. |
+| Gate | The on-chain application that stores approvals and bookings. It cannot be deleted. The testnet gate cannot be changed; the next gate can be upgraded by a majority after a public wait. |
 | Owner wallet (A) | Your validator account, in Pera Wallet on your phone. |
 | Delegate (B) | A separate small account that may book upgrades for this one node. |
 | Escrow (D) | A one-time address the installer shows for your payment. Nobody holds a key for it. |
@@ -103,7 +107,7 @@ On a node of another network the installer stops with `this installer targets an
 | Step | What you see | What you do |
 |---|---|---|
 | 1 | The plan, then `Automated setup [A] or custom [C]?` | Press Enter for automated: telemetry on, a new Ed25519 delegate, the `1y` grant length. Custom lets you change these three. |
-| 2 | Checks: tools, running node, sync, participation key | Nothing. If it stops, read the message and fix that one thing. |
+| 2 | Checks: tools, running node, sync, participation key. Linux and macOS also: `Binary-only releases`, which looks for `gpgv` (Algorand's signature checker) and offers to install it | Answer `Y` to install `gpgv`. Without it your node keeps running but skips binary-only releases and most early releases. macOS FUNC needs another `gpgv`: see [book a binary-only release](docs/USER-GUIDE.md#book-a-binary-only-release). If the installer stops, read the message and fix that one thing. |
 | 3 | Download of NodeUp, checked against its checksum list, and against the release signature when `gpg` is installed | Nothing |
 | 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. In Pera choose *Recover an account → Algo25*, then *Scan QR Code*. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
@@ -118,7 +122,7 @@ Nothing upgrades until your delegate (B) books the release for your node. Approv
 
 | You need | Where it comes from |
 |---|---|
-| The approved `algod` SHA-256 for your platform | From the admins of the gate you use. NodeUp defines no announcement channel and has no command that lists approved releases. |
+| The approved `algod` SHA-256 for your platform | From the admins of the gate you use. NodeUp defines no announcement channel. On the next gate, `updater.sh releases` lists them from your node ([list releases](docs/USER-GUIDE.md#list-releases)). |
 | An expiry round | A round after your start window and at most 60,000 rounds ahead. The preview shows the current round. |
 | B's key in a signing tool | A `goal` wallet (Ed25519) or a Falcon key file for `algokey`. Pera cannot sign a booking, and NodeUp has no command that imports B's words into `goal`. |
 
@@ -139,6 +143,38 @@ There is no wallet or web page flow for booking yet. The steps:
 
 The next five-minute check sees the booking, downloads and verifies the release, and upgrades in your start window. Full steps: [user guide: booking](docs/USER-GUIDE.md#when-a-new-release-is-approved-booking).
 
+## How fast do I get a release?
+
+Next gate only. The testnet gate has only the normal path. Built and tested on private networks; not deployed.
+
+| Path | When your node can upgrade | Who books | Needs the admin majority? |
+|---|---|---|---|
+| Normal | After the admins approve, in your next start window | Your delegate (B), by hand | Yes |
+| Early | As soon as an automated attester vouched for the release, in your next start window | Your delegate, by hand, with `--early` | No |
+| Automatic, by level | After the admins approve a release your level covers | Anyone, for you: no key or payment of yours needed per release | Yes |
+| Binary-only | After the admins approve. Level manual: your delegate books it with `--binary-only`. Levels critical and up: automatically | Your delegate, or anyone at levels critical and up | Yes |
+
+| Level | Takes automatically |
+|---|---|
+| manual (0) | Nothing. Book every release by hand |
+| critical (1) | Releases flagged critical, including binary-only ones |
+| no-consensus (2) | Critical releases, and releases without a consensus upgrade |
+| all (3) | Every approved release |
+
+Commands: [user guide: release tiers](docs/USER-GUIDE.md#release-tiers). NodeUp has no command that sends automatic bookings, and no service sends them yet: someone has to send each one ([governance](docs/GOVERNANCE.md#automatic-upgrades)).
+
+| Question | Answer |
+|---|---|
+| What does an early upgrade skip? | The community review: no admin has voted on the release. |
+| What does my node still check on an early upgrade? | The file's hash against the GitHub release. The download site against your node's list. That the version is newer. On Linux and macOS: Algorand's signature, with keys built into NodeUp, so the node needs `gpgv`. Windows builds and the per-architecture macOS builds carry no signature. |
+| Who can stop an early release? | Any single admin, with a concern or a hold, for good. Your node drops a pending early booking at its next check. |
+| Who can book for me at an automatic level? | Anyone. They choose nothing: not the release, the time or the expiry. The booking names your delegate, and your node treats it like your own. |
+| Can an automatic level install something the admins did not approve? | No. Automatic bookings need the admin majority's approval, every time. They never take the early path. |
+| Can I change my mind? | Yes. Your delegate can lower the level, go back to manual, or decline one release at any time, with or without a booking. Lowering the level, going back to manual or declining the booked release deletes a pending automatic booking at once. Your own booking always replaces an automatic one. |
+| What does binary-only mean? | No source code is public yet, so nobody can rebuild the file and check it. Trust rests on Algorand's signature and on the admin majority. |
+| What happens when the source of a binary-only release comes out? | Standalone (archive) and FUNC installs replace it with the public build of the same version. DEB, RPM and Homebrew installs keep it until the next version. |
+| Does Windows take binary-only releases? | No. Windows builds carry no Algorand signature. Windows nodes wait for the public build. |
+
 ## Check that it is working
 
 | System | Is the job scheduled? | Last log lines |
@@ -152,6 +188,7 @@ The next five-minute check sees the booking, downloads and verifies the release,
 | `No currently authorized release` | Normal. Nothing is booked for this node. |
 | `Approved daemon already installed` | Up to date. |
 | `Release cached; outside booking window` | Downloaded and verified. Waiting for your start window. |
+| `Booking skipped: the early release is closed ...` | Next gate: an admin closed the early path of the release you booked early. Wait for the admins' approval and book again. Until its window ends, that booking also stops automatic bookings for your node: cancel it if you use a level. |
 | `Starting scheduled upgrade at decision round ...` | The upgrade has started. |
 | `Stopped: ...` | The check refused or failed. Read the reason, then see [troubleshooting](docs/USER-GUIDE.md#troubleshooting). |
 
@@ -161,11 +198,11 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 
 | Worry | Answer |
 |---|---|
-| Can admins push an upgrade onto my node? | No. Only your delegate's booking starts an upgrade. |
+| Can admins push an upgrade onto my node? | Testnet gate: no. Only your delegate's booking starts an upgrade. Next gate: not with a vote alone. At an automatic level, anyone can book the releases your level covers once the majority approved them. A contract upgrade could write bookings, but only after a public wait that your node shows ([can the rules change?](#can-the-rules-change)). |
 | Can the gate send my node to a fake download? | No. The gate stores only hashes, never addresses. Download sources come from a whitelist file on your node. |
 | Does my owner wallet key go on the node? | No. The owner wallet only sends plain payments from your phone. |
-| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and never rekeys an account. |
-| Can the gate be changed later? | No. It cannot be updated or deleted. |
+| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. On the next gate, an upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
+| Can the gate be changed later? | Testnet gate: no. Next gate: yes, but only by an admin majority and only after a public wait set at creation (at least 15 minutes; at least 3 days on a mainnet gate). See [can the rules change?](#can-the-rules-change) |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
 | Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
@@ -177,13 +214,46 @@ What a stolen key can do:
 
 | Key | Can | Cannot |
 |---|---|---|
-| Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
-| One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node. |
-| Automated attester | Publish verdicts. Propose releases, paying a deposit each time. | Vote, approve, pause or book. |
-| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. | Upgrade your node without your booking. Point your node at another download site. |
+| Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Next gate: also book early releases, set your automatic level or decline a release. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
+| One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node, except at your automatic level, where anyone can. |
+| Automated attester | Publish verdicts. Propose releases, paying a deposit each time. Next gate: open a release early, for nodes whose delegate books it with `--early`. | Vote, approve or pause. Book, except at your automatic level, where anyone can. Propose a binary-only release. Open a release an admin closed. |
+| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. On the next gate, after the gate's wait: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
 | Guardian | Pause the gate, with the same effect. | Vote, approve or resume. |
 
 The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Windows: `%ProgramData%\Nodely Updater\delegate.mnemonic`). NodeUp never reads that file again. Anyone who can read it can book for your node, so delete it once your own copy is safe. If you lose the words, the ALGO in B is lost and you need a new grant.
+
+### Can the rules change?
+
+| Gate | Can its contract change? |
+|---|---|
+| Older testnet gate `781261064` | No. Nobody can change or delete it. |
+| Testnet gate `781362887` (today, next-gate program) | Yes, by an admin majority after a 15-minute public wait. |
+| Next gate (not deployed yet) | Yes, through an upgrade. The rules are below. |
+
+How an upgrade works on the next gate:
+
+- A majority of the admins approves the exact new program on-chain.
+- Then everyone waits. The wait is set when the gate is created: at least 15 minutes. A mainnet gate uses at least 3 days; the gate's `wait` shows the value.
+- After the wait, anyone can install exactly the approved program. Nobody can install another one.
+- There is no veto. Only the admin majority can cancel.
+- The admins can also give up upgrades for good.
+- Your grant, the gate's address and its ID stay the same.
+
+During the wait your node prints one line per pending change in `check`, the preview and the log. `<hash>` is 64 hex characters, the time is UTC.
+
+| Line | Meaning |
+|---|---|
+| `gate upgrade pending: program <hash> ready <time>` | The gate's contract will change at that time or later |
+| `registry upgrade pending: program <hash> ready <time>` | The delegation registry, which keeps your grant, will change |
+| `upgrades will be given up at <time>` | From that time, for 30 days, anyone can end upgrades for good. Until someone does, an approved upgrade can still run, and the admins can still cancel. Nothing to do |
+
+What to do:
+
+1. Check the hash against what the admins published.
+2. If you agree, do nothing. Your node keeps working after the upgrade.
+3. If you do not agree, act before the ready time. [Stop it](#stop-it): remove the five-minute job. Or [revoke your grant](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant); this helps only when no registry upgrade is pending too.
+
+After an upgrade that NodeUp does not know yet, every check stops and leaves your node as it is: `unrecognized contract` for the gate (Windows: `Unrecognized application code`), `unrecognized delegation registry program` for the registry. Update NodeUp when a new release is out. Details: [governance: upgrade the contracts](docs/GOVERNANCE.md#upgrade-the-contracts).
 
 ## What it costs
 
@@ -192,7 +262,8 @@ At the 0.001 ALGO minimum network fee:
 | Action | Who pays | Amount |
 |---|---|---|
 | Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 11 bookings. |
-| Each booking | Delegate (B) | 0.257 ALGO. The first booking for a node also needs a deposit of about 0.11 ALGO. |
+| Each booking | Delegate (B) | 0.257 ALGO. The first booking for a node also needs a deposit of about 0.11 ALGO (next gate: 0.1314 ALGO, paid once per node, never again). |
+| Automatic upgrades, once (next gate) | Delegate (B) | About 0.2 ALGO the first time (0.1999 for a node with one participation account, 0.0685 if it was booked before), plus the 0.02 ALGO fee. Each automatic booking: nothing for you; whoever books pays the fee. Not refunded when you lower the level. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 
 Grant length: the installer offers `90d`, `1y` and `2y`. These are fixed round counts (7,776,000 / 31,536,000 / 63,072,000 rounds), counted as one round per second. Rounds take longer than one second, so the grant lasts longer than the label says.

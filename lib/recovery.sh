@@ -194,6 +194,11 @@ recover() {
         mv "$work" "$state/previous"; sync
         rm -rf "$state/previous/files"
     fi
+    # The receipt of the running build: same-version replacement and status read its binary-only field.
+    if [[ $p != stopping ]] && jq -e 'has("manifest")' "$journal" >/dev/null; then
+        jq '{target,version,manifest,binary_only}' "$journal" > "$state/.installed-release.json"
+        mv -f "$state/.installed-release.json" "$state/installed-release.json"
+    fi
     rm -f "$journal"; sync; rm -rf "$work"
     if [[ $p == stopping ]]; then log "Previous installation restored"; else log "Verified the installed daemon and advancing ledger"; fi
 }

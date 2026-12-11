@@ -29,6 +29,11 @@ for _ in {1..100}; do [[ ! -s $lab/data/algod.net ]] || break; sleep .1; done
 cat > "$lab/bin/curl" <<SH
 #!/bin/bash
 for arg in "\$@"; do case \$arg in
+  https://tel.4160.nodely.io/*)
+    # Updater events stay on this host: record the body and answer 202.
+    body=''; previous=''
+    for value in "\$@"; do [[ \$previous != --data ]] || body=\$value; previous=\$value; done
+    printf '%s\\n' "\$body" >> "$lab/telemetry-posts"; printf 202; exit 0;;
   https://${hosts[0]}/*) exec /usr/bin/curl --noproxy '*' --cacert "$lab/cert.pem" --connect-to "${hosts[0]}:443:127.0.0.1:$(cat "$lab/first.port")" "\$@";;
   https://${hosts[1]}/*) exec /usr/bin/curl --noproxy '*' --cacert "$lab/cert.pem" --connect-to "${hosts[1]}:443:127.0.0.1:$(cat "$lab/second.port")" "\$@";;
 esac; done

@@ -63,7 +63,7 @@ for outcome in opened expired revoked; do
         }
         decision; selected=$target; ticket=$binding; previous=$version
         [[ -n $selected && $ledger_time == "$((start-1))" ]]
-        cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"
+        cut -f1-7 "$tmp/gates" > "$tmp/staged-consent"; cp "$tmp/gate-program" "$tmp/staged-program"
         wait_for_staged_booking
         booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"
     ) > "$lab/result-$outcome" 2>&1 &

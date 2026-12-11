@@ -73,7 +73,16 @@ flowchart TD
 | RPCs | Either unavailable, wrong network, stale, catching up, behind the node, or returns invalid data | Use local ledger | — | Refuse |
 | Snapshot | Decision reads cross a round boundary, or the two RPC rounds differ | Retry local snapshot; refuse if exhausted | — | Retry paired snapshot; refuse if exhausted |
 | RPCs | Same round, different block hash, registration, or active authorization (account, digest, binding or expiry) | Use local ledger | — | Refuse |
-| Contract | Wrong application ID, creator or pinned program, or invalid required state | Refuse | — | Refuse |
+| Contract | Wrong application ID or creator, or invalid required state | Refuse | — | Refuse |
+| Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; the testnet gate) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | Same |
+| Contract | Legacy pin with another clear program | Refuse (`unrecognized contract`) | — | Refuse |
+| Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (2) | Continue with the current rules | — | Same |
+| Contract | Any other approval program with `format` missing, not an integer, or unknown, including 1 (the never-deployed upgradable gate without release tiers) | Refuse before any other state is read (`unrecognized contract`; Windows `Unrecognized application code`) | — | Refuse |
+| Contract | Format path; the gate's delegation registry names another gate, or none | Refuse (`delegation registry is bound to another gate`) | — | Refuse |
+| Contract | Format path; the gate's delegation registry has `format` missing or unknown | Refuse (`unrecognized delegation registry program`) | — | Refuse |
+| Contract | Format path; a gate, registry or give-up decision is pending under the current epoch, not lapsed, not given up, and (registry) not yet executed | Continue; print one line per decision; on `apply` send `UpgradePending` once and write `pending_upgrades` | — | Same |
+| Contract | Format path; a pending decision is malformed | Refuse (`invalid pending upgrade`) | — | Refuse |
+| RPCs | Same round, different gate program or different pending contract upgrades | Use local ledger | — | Refuse |
 | Participation | No local key for this account, even though it has a current on-chain booking | Skip account | — | Skip account |
 | Participation | Account online; both registered public keys match one in-range local record | Count its booking | — | Count its booking |
 | Participation | Account suspended and offline; ledger retains the matching, in-range vote and selection keys | Count its booking | — | Count its booking |
@@ -88,6 +97,8 @@ flowchart TD
 | Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval, plus one per reject with five or more seats (current program) | No new approval | — | No new approval |
 | Governance | Another seat holds the release digest (current program) | No new approval until the hold ends; an approval already in place still counts | — | Same |
 | Governance | Seats abstain, check in or attest; a seat or automated attester proposes a release | No change | — | No change |
+| Governance | Next gate: an automated attester vouches; a seat or attester raises a concern; a seat holds; a seat proposes a binary-only release; the majority removes a release or changes the attesters | No change by itself. Changes what an early booking may install (Release tier rows) | — | Same |
+| Governance | Next gate: the delegate sets, lowers or clears the automatic level, or declines a binary | A lower level, level 0 or a decline deletes a pending automatic booking it no longer covers: no booking for this node | — | Same |
 | Governance | Admins vote to approve a daemon digest that the manifest's proposal does not list (current program) | Contract refuses the vote (`release not proposed`); no new approval | — | Same |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | No new install |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | Skip account |
@@ -120,6 +131,27 @@ flowchart TD
 | Release proposal | Gate runs the current program; the manifest's proposal lists the booked daemon digest and its version equals this platform's manifest entry | Continue | — | Continue |
 | Release proposal | Gate runs the current program; proposal missing, of the wrong length, not listing the booked digest, or naming another version | Refuse before stop (`release proposal mismatch`). `check` stops the same way. The preview stops on a missing, malformed or unlisted proposal; on another version only where it has the manifest (Bash with a cached manifest, never on Windows) | — | Refuse before stop |
 | Release proposal | Gate runs an older pinned program (the testnet gate runs 0.5.2) | No proposal check | — | Same |
+| Release tier | Next gate. Normal booking (kind 0) of a release without the binary-only flag, or automatic booking (kind 3) of any approved release | Continue | — | Continue |
+| Release tier | Normal booking (kind 0) of a binary-only release | Skip account (`Booking skipped: binary-only release booked without acknowledgement.`) | — | Same |
+| Release tier | Acknowledged booking (kind 2) of a binary-only release, on Linux or macOS with `gpgv` and the pinned keyring | Continue; pinned signature required before staging | — | Same |
+| Release tier | Acknowledged booking (kind 2) of a release that is not binary-only | Skip account | — | Same |
+| Release tier | Binary-only release on Windows | Refuse before download (`Binary-only releases: not verifiable here ...; waiting for the public build`) | — | Same |
+| Release tier | Binary-only release on a host without `gpgv` or the pinned keyring | Refuse before download (`binary-only release needs gpgv and the pinned Algorand keyring (...)`) | — | Same |
+| Release tier | Binary-only or signed early release in a root job whose only `gpgv` is not root-owned (macOS FUNC with Homebrew `gpgv`) | Refuse before download (`... needs gpgv and the pinned Algorand keyring (gpgv is not root-owned; ...)`) | — | Same |
+| Release tier | Early booking on a platform Algorand signs (Linux, the macOS universal archive), manifest entry without a signature | Refuse (`early release needs an Algorand signature`) | — | Same |
+| Release tier | Early booking (kind 1); early record open: no marks, current attester generation, enough vouches, same manifest | Continue; GitHub release record required, pinned signature when the entry is signed | — | Continue when both RPCs agree on the early record |
+| Release tier | Early booking; record blocked, new generation, threshold raised or set to 0, or vouches below it | Skip account (`Booking skipped: the early release is closed (REASON).`, REASON `blocked`, `new attester set`, `the early path is off`, `too few vouches`, `the attesters vouched for another manifest` or `no early record`) | — | Same |
+| Release tier | Any skipped booking that is not automatic, of this pause cycle, window and expiry not passed (also one skipped for stake above its share, other accounts or a revoked grant) | Skip account. The report adds `Your KIND booking cannot install and holds the automatic slot until ...`: the gate refuses automatic bookings for this validator meanwhile (`manual booking pending`) | — | Same |
+| Release tier | Booking whose window has ended (any kind) | Dropped without a message | — | Same |
+| Release tier | Level 1 or higher set for another platform bit, or a level grant that expires within 34,000 rounds or is not live | Continue; the report warns (`Automatic upgrades: level set for platform bit N, not this host's bit M; run set-level here`, `Automatic upgrades: refused, the level's grants expire before round R; renew them and run set-level`). `releases` shows `automatic no (...)` | — | Same |
+| Release tier | Early booking; majority then approved the same manifest without the binary-only flag | Continue | — | Same |
+| Release tier | Early booking; majority approved another manifest of that binary | Skip account (`Booking skipped: the majority approved another manifest of this early release.`) | — | Same |
+| Release tier | Booking kind above 3 | Refuse (`malformed booking`) | — | Same |
+| Release tier | RPCs disagree on the early record or the level record | Use local ledger | — | Refuse (`... disagree on validator authorization at round N`, `... disagree on the level record at round N`) |
+| Same version | RPCs disagree on the early record of the running build | Use local ledger | — | Refuse (`mainnet recovery endpoints disagree on the running build's early record at round N`) |
+| Same version | Running build installed by NodeUp as binary-only and marked binary-only on-chain; booked release of the same version without the binary-only flag; normal or automatic booking; archive or FUNC install | Stage release | — | Same |
+| Same version | As above on DEB, RPM or Homebrew | Refuse before stop (`same-version replacement needs a newer package version`) | — | Same |
+| Same version | Any other release of the running version (no receipt, a public build, the new release binary-only, an early or acknowledged booking) | Refuse before stop (`release mismatch or downgrade`) | — | Same |
 | Native Windows FUNC | GalaxyPay stable release reports `dev`; installed build provenance and exact candidate digest/build verify | Continue | — | Continue |
 | Delivery | Primary unavailable or cache partial/corrupt; another permitted source or retry yields verified bytes and provenance | Continue | — | Continue |
 | Delivery | All required bytes and verifiable release provenance available from permitted cache/source paths | Continue | — | Continue; RPC agreement still required |
@@ -131,6 +163,7 @@ flowchart TD
 | Command | `check` successfully stages and verifies a new release | Ready; daemon stays up | — | Ready; daemon stays up |
 | Final check | During staging, cancellation, expiry, rotation, withdrawal, or disagreement removes authorization for the selected digest and binding; or installation identity changes | Refuse before stop | — | Refuse before stop |
 | Final check | Effective booking set changes during staging, including a co-hosted signer dropping out | Refuse this attempt and reevaluate at the next poll | — | Same |
+| Final check | The gate's or its registry's approval program or `format` changes during staging (a contract upgrade ran) | Refuse before stop (`gate program changed during this pass; the next pass starts fresh`) | — | Same |
 | Apply | Verified new release; final checks pass, install succeeds and local health passes | **Upgrade verified** | — | **Upgrade verified** |
 | Journal recovery | `check` encounters an existing journal | Refuse; use `apply` | Refuse; use `apply` | Refuse; use `apply` |
 | Journal recovery | `apply` finds stopping phase with original digest, or a recoverable partial archive/FUNC swap with daemon stopped, or a host reboot during the swap (the restarted old or target daemon is stopped first) | Recover original; verify locally | Same | Same |

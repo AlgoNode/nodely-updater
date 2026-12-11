@@ -53,10 +53,10 @@ goal clerk rawsend -f "$lab/fund.stxn" >/dev/null
 [[ $(api "/v2/accounts/${A[32]}?exclude=all" | jq -er .amount) -ge 3000000 ]]
 
 roster_of() { local i list=(); for i; do list+=("${A[i]}"); done; jq -cn --args '$ARGS.positional' "${list[@]}"; }
-app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64)void' \
-    --arg "$(roster_of {0..10})" --arg "\"$parent\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" \
-    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 2 \
-    --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64,uint64)void' \
+    --arg "$(roster_of {0..10})" --arg "\"$parent\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" \
+    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 \
+    --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$parent" -t "$app_address" -a 2000000 >/dev/null
 app_state() { api "/v2/applications/$app"; }
@@ -64,10 +64,10 @@ source "$root/tests/governance.sh"
 pk() { address_hex <<< "$1"; }
 tgt() { printf '%s' "$1" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .; }
 hold_abi='hold(byte[32])void'
-rej='reject(uint64,byte[32],byte[32])void'
+rej=$reject_abi
 gr='setGrowthReserve(uint64,uint64)void'
-auto='setAutoAttesters(uint64,address[])void'
-attest='attestRelease(byte[32],byte[32],uint8,byte[32])void'
+auto=$auto_abi
+attest=$attest_abi
 gov_abi='replaceAdmins(uint64,address[])void'
 manifest=$(tgt manifest)
 T=$(tgt T); P=$(tgt P); Q=$(tgt Q); W=$(tgt W); X=$(tgt X)
@@ -148,18 +148,19 @@ state = json.load(sys.stdin)["params"]["global-state"]
 kinds = collections.Counter(chr(base64.b64decode(s["key"])[0]) if s["value"]["type"] == 1 else "uint" for s in state)
 print(" ".join(f"{k}={kinds[k]}" for k in sorted(kinds)))'
 }
-app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":41,"num-uint":11}' >/dev/null
-[[ $(census) == 'a=11 c=1 g=1 s=1 uint=11' ]]
+app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":17}' >/dev/null
+[[ $(census) == 'a=11 c=1 g=1 s=1 uint=17' ]]
 
 # (a) One release's hold table T filled by 32 distinct addresses through roster churn.
 # Each holder first holds T, then P: the P hold ends its T entry through the live
 # pointer, so T ends full with no live entry and P full with live entries.
 read -r free0 min0 <<< "$(app_funds)"
-hold_group 0 "$T" 31699 'missing permit storage deposit'
+# The first hold of a release also pays for its early record.
+hold_group 0 "$T" $((31699 + early_rent)) 'missing permit storage deposit'
 fill() {
     local i amount
     for i; do
-        amount=16000; if ((i == 0)); then amount=31700; fi
+        amount=16000; if ((i == 0)); then amount=$((31700 + early_rent)); fi
         paid_hold "$i" "$T" "$amount"
         paid_hold "$i" "$P" "$amount"
         if ((i == 0)); then hold_group 1 "$T" 31700 'missing permit storage deposit'; fi
@@ -180,7 +181,7 @@ done
 hold_group 32 "$T" 16000 'hold table full'
 hold_group 32 "$P" 16000 'hold table full'
 read -r free min <<< "$(app_funds)"
-((free - min == free0 - min0 && min - min0 == 2 * (31700 + 31 * 16000)))
+((free - min == free0 - min0 && min - min0 == 2 * (31700 + early_rent + 31 * 16000)))
 echo "PASS 32 distinct holders through two roster changes fill a hold table; the 33rd is refused; each deposit is exact and only covers its rent"
 
 # (b) Heaviest calls at eleven seats, each ending a live hold on the full table P.
@@ -190,7 +191,7 @@ eight=(); for k in 1 2 3 4 5 6 7; do eight+=("$(tgt "digest $k")"); done; eight+
 propose_release "${A[32]}" 5.1.1 "$manifest" "${eight[@]}"
 assert_event "$proposed_event"
 s=$(sequence)
-gov 22 "$rej" --arg "$s" --arg "$X" --arg "$manifest"
+gov 22 "$rej" --arg "$s" --arg "$X" --arg "$manifest" --arg 0
 assert_event 'HoldEnded(address,byte[32])'
 [[ -z $(hold_pointer "${A[22]}") && $(hold_until "$P" "${A[22]}") == "$(confirmed_round)" ]]
 gov 23 'withdrawVote(uint64)void' --arg "$s"
@@ -199,34 +200,55 @@ assert_event 'HoldEnded(address,byte[32])'
 # Approvals of T scan its 32 ended entries and the caller's 32-entry P table. The sixth decides.
 for i in {24..29}; do
     if ((i == 29)); then
-        simulated=$(budget "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest")
+        simulated=$(budget "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest" --arg 0)
         read -r consumed added inner <<< "$simulated"
         echo "Deciding approveRelease: $consumed opcodes with $inner budget calls ($added available); fee needed $((1000 * (inner + 1))) of 20000"
         ((consumed < added && 1000 * (inner + 1) <= 20000))
     fi
-    gov "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest"
+    gov "$i" "$approve_abi" --arg "$s" --arg "$T" --arg "$manifest" --arg 0
     assert_event 'HoldEnded(address,byte[32])'
     [[ -z $(hold_pointer "${A[i]}") && $(hold_until "$P" "${A[i]}") == "$(confirmed_round)" ]]
 done
-assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'
+assert_event 'ReleaseApproved(uint64,byte[32],byte[32],uint8)'
 [[ $(sequence) == $((s + 1)) ]]
 approval_arg "$(jq -r . <<< "$T")" >/dev/null
 echo "PASS with 11 seats, 32-entry tables and an 8-digest proposal, reject, withdrawVote and the deciding approveRelease end a hold at fee 20000"
 
 # (c) Fullest global state: 11 'a', 11 'h', 5 'u' and 11 'v' slots.
 for i in {22..29} 32; do
-    amount=16000; if ((i == 22)); then amount=31700; fi
+    amount=16000; if ((i == 22)); then amount=$((31700 + early_rent)); fi
     paid_hold "$i" "$Q" "$amount"
 done
-pass 22 "$auto" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}")"
+pass 22 "$auto" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}")" --arg 1
 for i in {0..4}; do [[ $(global_hex "75$(word_hex "$i")") == "$(pk "${U[i]}")" ]]; done
 s=$(sequence)
 for i in {22..32}; do gov "$i" "$gr" --arg "$s" --arg "$i"; done
 [[ $(sequence) == "$s" && $(state_field Z3Jvd3RoQnBz uint) == 500 ]]
-full='a=11 c=1 g=1 h=11 s=1 u=5 uint=11 v=11'
+full='a=11 c=1 g=1 h=11 s=1 u=5 uint=17 v=11'
 [[ $(census) == "$full" ]]
 gov 32 'checkIn()void'
 [[ $(census) == "$full" ]]
+# Three pending upgrade decisions (upg0, upg1, upg2) take the last three byte slices.
+# The deciding approveUpgrade is measured at eleven seats in the fullest state.
+up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
+zero=$(head -c 32 /dev/zero | openssl base64 -A | jq -Rs .)
+s=$(sequence)
+for i in {22..27}; do
+    if ((i == 27)); then
+        read -r consumed added inner <<< "$(budget "$i" "$up" --arg "$s" --arg 0 --arg "$T" --arg "$P" --arg "$Q" --arg 3 --arg 15 --arg 44 --arg 2)"
+        echo "Deciding approveUpgrade: $consumed opcodes with $inner budget calls ($added available); fee needed $((1000 * (inner + 1))) of 20000"
+        ((consumed < added && 1000 * (inner + 1) <= 20000))
+    fi
+    gov "$i" "$up" --arg "$s" --arg 0 --arg "$T" --arg "$P" --arg "$Q" --arg 3 --arg 15 --arg 44 --arg 2
+done
+assert_event 'UpgradeApproved(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8,uint64,uint64)'
+pass 22 "$up" --arg 1 --arg "$T" --arg "$P" --arg "$Q" --arg 1 --arg 3 --arg 0 --arg 2
+pass 22 "$up" --arg 2 --arg "$zero" --arg "$zero" --arg "$zero" --arg 0 --arg 0 --arg 0 --arg 0
+[[ $(census) == "${full/u=5/u=8}" ]]
+app_state | jq -e '[.params."global-state"[] | select(.value.type == 1)] | length == 44' >/dev/null
+for t in 0 1 2; do pass 22 'cancelUpgrade(uint64,uint64)void' --arg "$t"; assert_event 'UpgradeCancelled(uint64,uint64)'; done
+[[ $(census) == "$full" ]]
+s=$(sequence)
 
 # (d) Malformed arguments for the new methods.
 selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
@@ -240,18 +262,19 @@ bytes32='invalid number of bytes for arc4.static_array<arc4.uint8, 32>'
 word=$(unhex "$(word_hex "$s")" | openssl base64 -A)
 deny "$bytes32" raw "$hold_abi" "$(zeros 31)"
 deny "$bytes32" raw "$hold_abi" "$(zeros 33)"
-deny "$bytes32" raw "$rej" "$word" "$(zeros 32)" "$(zeros 31)"
-deny "$bytes32" raw "$attest" "$(zeros 32)" "$(zeros 32)" AQ== "$(zeros 33)"
-deny 'invalid number of bytes for arc4.uint8' raw "$attest" "$(zeros 32)" "$(zeros 32)" AAE= "$(zeros 32)"
-deny 'invalid verdict' gov 32 "$attest" --arg "$T" --arg "$manifest" --arg 3 --arg "$manifest"
-deny 'invalid verdict' gov 32 "$attest" --arg "$T" --arg "$manifest" --arg 255 --arg "$manifest"
+deny "$bytes32" raw "$rej" "$word" "$(zeros 32)" "$(zeros 31)" AA==
+deny "$bytes32" raw "$attest" "$(zeros 32)" "$(zeros 32)" AA== AQ== "$(zeros 33)"
+deny 'invalid number of bytes for arc4.uint8' raw "$attest" "$(zeros 32)" "$(zeros 32)" AA== AAE= "$(zeros 32)"
+deny 'invalid number of bytes for arc4.uint8' raw "$attest" "$(zeros 32)" "$(zeros 32)" AAA= AQ== "$(zeros 32)"
+deny 'invalid verdict' gov 32 "$attest" --arg "$T" --arg "$manifest" --arg 0 --arg 4 --arg "$manifest"
+deny 'invalid verdict' gov 32 "$attest" --arg "$T" --arg "$manifest" --arg 0 --arg 255 --arg "$manifest"
 keys=$(for a in "${U[@]}"; do pk "$a"; done | tr -d '\n')
 array='invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>'
-deny "$array" raw "$auto" "$word" "$(unhex "0006$keys" | openssl base64 -A)"
-deny "$array" raw "$auto" "$word" "$(unhex "0001${keys:0:128}" | openssl base64 -A)"
-deny 'expected at most 5 automated attesters' gov 32 "$auto" --arg "$s" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}" "${A[0]}")"
+deny "$array" raw "$auto" "$word" "$(unhex "0006$keys" | openssl base64 -A)" "$word"
+deny "$array" raw "$auto" "$word" "$(unhex "0001${keys:0:128}" | openssl base64 -A)" "$word"
+deny 'expected at most 5 automated attesters' gov 32 "$auto" --arg "$s" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}" "${A[0]}")" --arg 0
 [[ $(census) == "$full" && $(sequence) == "$s" ]]
-echo "PASS the fullest global state is 41 byte slices and 11 uints, and malformed arguments are refused"
+echo "PASS the fullest global state is 44 byte slices (41 plus three pending upgrades) and 17 uints, and malformed arguments are refused"
 
 # (e) Release proposals (B078): "The version should be on chain to avoid any human errors."
 # Seats A22-A32 and automated attesters U0-U4 are current; A0 and the guardian are neither.
@@ -266,15 +289,15 @@ read -r free0 min0 <<< "$(app_funds)"
 propose_release "${U[0]}" 5.2.0 "$M1" "$D1" "$D2"
 [[ $(event_hex "$proposed_event") == "$(proposed_hex "${U[0]}" 1 5.2.0 "$M1" "$D1" "$D2")" ]]
 read -r free min <<< "$(app_funds)"
-((free - free0 == 2500 + 400 * (57 + 64) && min - min0 == 2500 + 400 * (57 + 64)))
-# (3) The box is itob(major) || itob(minor) || itob(patch) || digests; the version reads back.
-[[ $(proposal_hex "$M1") == "$(word_hex 5)$(word_hex 2)$(word_hex 0)$(arg_hex "$D1")$(arg_hex "$D2")" ]]
+((free - free0 == 2500 + 400 * (58 + 64 + 16) && min - min0 == 2500 + 400 * (58 + 64 + 16)))
+# (3) The box is itob(major) || itob(minor) || itob(patch) || digests || masks; the version reads back.
+[[ $(proposal_hex "$M1") == "$(word_hex 5)$(word_hex 2)$(word_hex 0)$(arg_hex "$D1")$(arg_hex "$D2")$(word_hex 1)$(word_hex 2)" ]]
 [[ $(proposal_version "$M1") == 5.2.0 ]]
 echo "PASS an automated attester proposes 5.2.0 with automated = 1; the box holds the version and digests and reads back as 5.2.0"
 # A seat proposes as automated = 0.
 propose_release "${A[22]}" 5.1.2 "$M2" "$D3"
 [[ $(event_hex "$proposed_event") == "$(proposed_hex "${A[22]}" 0 5.1.2 "$M2" "$D3")" ]]
-[[ $(proposal_version "$M2") == 5.1.2 && $(proposal_hex "$M2") == "$(word_hex 5)$(word_hex 1)$(word_hex 2)$(arg_hex "$D3")" ]]
+[[ $(proposal_version "$M2") == 5.1.2 && $(proposal_hex "$M2") == "$(word_hex 5)$(word_hex 1)$(word_hex 2)$(arg_hex "$D3")$(word_hex 1)" ]]
 echo "PASS a seat proposes 5.1.2 with automated = 0"
 # (2) A former seat and the guardian are neither seats nor attesters.
 for who in "${A[0]}" "$parent"; do propose_denied 'not a current admin' "$who" 5.3.0 "$M3" "$(digests_b64 "$D1")"; done
@@ -298,27 +321,27 @@ propose_payer=${A[24]} propose_denied 'missing permit storage deposit' "${A[23]}
 echo "PASS 0 digests, 9 digests, partial digests and every wrong deposit are refused and leave no proposal"
 # (7) "approval is possible only for a binary listed in a proposal".
 gov_denied() { local reason=$1; shift; deny "$reason" gov "$@"; }
-gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M9"
-gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M1"
-gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D1" --arg "$M2"
-gov 30 "$approve_abi" --arg "$s" --arg "$D2" --arg "$M1"
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M9" --arg 0
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D9" --arg "$M1" --arg 0
+gov_denied 'release not proposed' 30 "$approve_abi" --arg "$s" --arg "$D1" --arg "$M2" --arg 0
+gov 30 "$approve_abi" --arg "$s" --arg "$D2" --arg "$M1" --arg 0
 # The vote ends A30's live hold on P (decision 10), so one pointer fewer below.
 assert_event 'HoldEnded(address,byte[32])'
 ballot=$({ printf '%s' "$approve_abi" | openssl dgst -sha512-256 -binary | head -c 4; unhex "$(word_hex "$s")"
-    for a in "$D2" "$M1"; do plain_b64 "$a" | openssl base64 -A -d; done; } | openssl dgst -sha256 -r | cut -c1-64)
+    for a in "$D2" "$M1"; do plain_b64 "$a" | openssl base64 -A -d; done; printf '\0'; } | openssl dgst -sha256 -r | cut -c1-64)
 [[ $(seat_slot 8) == "$ballot" ]]
 echo "PASS no bare hash: approveRelease of a digest with no proposal, or not listed in its manifest's proposal, is refused with 'release not proposed'; a listed digest is approved"
-# (8) proposeRelease takes exactly five arguments.
-deny 'wrong argument count' raw "$propose_abi" "$word" "$word" "$word" "$(zeros 32)"
+# (8) proposeRelease takes exactly seven arguments.
 deny 'wrong argument count' raw "$propose_abi" "$word" "$word" "$word" "$(zeros 32)" "$(zeros 34)" AA==
+deny 'wrong argument count' raw "$propose_abi" "$word" "$word" "$word" "$(zeros 32)" "$(zeros 34)" AA== "$(zeros 10)" AA==
 # (9) The automated attester proposes and attests but still casts no vote of any kind.
 as_attester() {
     local sig=$1; shift
     method_refs "${U[0]}" "$sig" "$@"
     goal app method --app-id "$app" --from "${U[0]}" --method "$sig" "${refs[@]}" --fee 20000 "$@"
 }
-deny 'not a current admin' as_attester "$approve_abi" --arg "$s" --arg "$D1" --arg "$M1"
-deny 'not a current admin' as_attester "$rej" --arg "$s" --arg "$D1" --arg "$M1"
+deny 'not a current admin' as_attester "$approve_abi" --arg "$s" --arg "$D1" --arg "$M1" --arg 0
+deny 'not a current admin' as_attester "$rej" --arg "$s" --arg "$D1" --arg "$M1" --arg 0
 deny 'not a current admin' as_attester 'abstain(uint64)void' --arg "$s"
 deny 'not a current admin' as_attester 'withdrawVote(uint64)void' --arg "$s"
 deny 'not a current admin' as_attester 'checkIn()void'
@@ -330,10 +353,10 @@ echo "PASS proposeRelease refuses a wrong argument count; the automated attester
 pass 22 "$gov_abi" --arg "$(roster_of {0..10})"
 assert_event 'RosterChanged(uint64,byte[32])'
 for i in {0..10}; do [[ $(global_hex "61$(word_hex "$i")") == "$(pk "${A[i]}")" ]]; done
-[[ $(census) == 'a=11 c=1 g=1 s=1 u=5 uint=11 v=11' ]]
+[[ $(census) == 'a=11 c=1 g=1 s=1 u=5 uint=17 v=11' ]]
 # The new roster fills the state again to exactly the same size.
 for i in {0..10}; do
-    amount=16000; if ((i == 0)); then amount=31700; fi
+    amount=16000; if ((i == 0)); then amount=$((31700 + early_rent)); fi
     paid_hold "$i" "$W" "$amount"
 done
 s=$(sequence)

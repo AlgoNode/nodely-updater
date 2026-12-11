@@ -156,6 +156,28 @@ ensure_tools() {
     jq -e . >/dev/null <<<'{}' || die 'jq is unusable'
 }
 
+# Binary-only releases install only after gpgv verifies Algorand's signature with the keys pinned in NodeUp.
+# Without gpgv the node keeps running and refuses those releases and early releases on platforms Algorand signs
+# (lib/sources.sh release_checks); setup offers the package, --plan names it.
+# The updater accepts gpgv or gpgv2 (lib/sources.sh signature_verifier); so does this step.
+have_gpgv() { command -v gpgv >/dev/null 2>&1 || command -v gpgv2 >/dev/null 2>&1; }
+binary_only_releases() {
+    step '🔏  Binary-only releases'
+    if have_gpgv; then say '✅' 'gpgv found: binary-only releases are verified with the pinned Algorand keys'; return; fi
+    local package=gpgv manager=apt-get answer=Y
+    if ! command -v apt-get >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then package=gnupg2; manager=dnf; fi
+    if [[ $plan_only == true ]] || ! command -v "$manager" >/dev/null 2>&1; then
+        say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install $package to verify them"; return
+    fi
+    [[ $no_prompt == true ]] || ask answer "Install $package to verify binary-only releases? [Y/n]: " Y
+    case ${answer:0:1} in [nN]) say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install $package to verify them"; return;; esac
+    if [[ $manager == dnf ]]; then dnf install -y "$package" >&2; else DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$package" >&2; fi ||
+        { say '⚠️ ' "could not install $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; }
+    hash -r
+    if ! have_gpgv; then say '⚠️ ' "gpgv is still missing after installing $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; fi
+    say '✅' "Installed $package: binary-only releases are verified with the pinned Algorand keys"
+}
+
 # Local algod reads. The token stays on the machine and the API is loopback only.
 api_get() { # data dir, port, route, output
     local token status
@@ -536,6 +558,7 @@ fi
 customize
 
 ensure_tools
+binary_only_releases
 discover_node
 decide_node
 port=$(sed 's/.*://' "$node_data/algod.net")

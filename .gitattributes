@@ -1,1 +1,2 @@
 lib/BUILD export-subst
+tests/fixtures/algorand-signatures/* -text

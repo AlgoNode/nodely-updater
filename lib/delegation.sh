@@ -2,10 +2,16 @@
 # Enrollment uses the selected installation's goal. No signing key is loaded.
 delegation_goal() { "$bin/goal" -d "$data" "$@" 9>&-; }
 delegation_digest() { openssl dgst -sha256 -r | cut -d' ' -f1; }
+# SHA-512/256 of stdin as hex. macOS's system LibreSSL has no SHA-512/256 and its system shasum (Perl Digest::SHA)
+# has, so a root job never runs Homebrew's openssl.
+sha512_256() {
+    if [[ ${os:-$(uname -s)} == Darwin ]]; then /usr/bin/shasum -a 512256 | cut -d' ' -f1
+    else openssl dgst -sha512-256 -r | cut -d' ' -f1; fi
+}
 delegation_address() {
     local key=$1 digest
     [[ $key =~ ^[0-9a-f]{64}$ ]] || return 1
-    digest=$(unhex "$key" | openssl dgst -sha512-256 -r | cut -d' ' -f1) || return 1
+    digest=$(unhex "$key" | sha512_256) || return 1
     printf '%s\n' "$key${digest:56:8}" | awk '
       BEGIN { h="0123456789abcdef"; a="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" }
       { for(i=1;i<=length;i++) {v=16*v+index(h,substr($0,i,1))-1; n+=4
@@ -150,18 +156,37 @@ delegation_box() {
     jq -er --arg name "$name" 'select(.name==$name and (.value|type)=="string")|.value' "$out" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'
 }
 delegation_registry() {
-    local field code pinned
+    local code clear bound format
     api "/v2/applications/$1" "$2/registry"
     jq -e --argjson app "$1" '.id==$app' "$2/registry" >/dev/null || die 'unexpected delegation registry'
     delegation_request_version=2
-    for field in approval-program clear-state-program; do
-        code=$(jq -er --arg f "$field" '.params[$f]' "$2/registry" | openssl base64 -A -d | delegation_digest)
-        pinned=$(jq -er --arg f "$field" '.[$f]' "$root/lib/delegation-pins.json")
-        if [[ $code != "$pinned" ]]; then
-            [[ $field == approval-program && $code == "$(jq -er '."v0.5.0-approval-program"' "$root/lib/delegation-pins.json")" ]] || die 'unrecognized delegation registry program'
-            delegation_request_version=1
-        fi
-    done
+    code=$(jq -er '.params."approval-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
+    clear=$(jq -er '.params."clear-state-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
+    if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" ]] &&
+        jq -e --arg d "$code" '."approval-program"==$d or ."immutable-approval-program"==$d' "$root/lib/delegation-pins.json" >/dev/null; then
+        return 0
+    fi
+    if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" &&
+        $code == "$(jq -er '."v0.5.0-approval-program"' "$root/lib/delegation-pins.json")" ]]; then
+        delegation_request_version=1; return 0
+    fi
+    # An upgraded registry is followed like its gate: it must be bound to the
+    # profile's gate and report an interface number this client knows. Off-host
+    # (no profile) the registry's own gate stands in when the binding holds both
+    # ways and the gate reports a known interface number. Needs lib/ledger.sh.
+    bound=$(global_uint "$2/registry" Z2F0ZQ==) || bound=''
+    format=$(global_uint "$2/registry" Zm9ybWF0) || format=''
+    [[ -n $bound && -n $format && $known_registry_formats == *" $format "* ]] || die 'unrecognized delegation registry program'
+    if [[ -n ${app:-} ]]; then
+        [[ $bound == "$app" ]] || die 'unrecognized delegation registry program'
+        return 0
+    fi
+    ((bound>0)) || die 'unrecognized delegation registry program'
+    api "/v2/applications/$bound" "$2/registry-gate"
+    jq -e --argjson g "$bound" '.id==$g' "$2/registry-gate" >/dev/null || die 'unrecognized delegation registry program'
+    [[ $(global_uint "$2/registry-gate" ZGVsZWdhdGlvbg== || :) == "$1" ]] || die 'unrecognized delegation registry program'
+    format=$(global_uint "$2/registry-gate" Zm9ybWF0) || die 'unrecognized delegation registry program'
+    [[ $known_gate_formats == *" $format "* ]] || die 'unrecognized delegation registry program'
 }
 # Optional display information. The scope comes from the registry assignment.
 delegation_pool_number() {
@@ -195,7 +220,7 @@ discover_delegation_scope() {
                 offset=$((${#record}-384+(node-1)*48)); slots=${record:offset:48}; seen=0; count=0
                 for i in 0 16 32; do
                     pool=${slots:i:16}; [[ $pool != 0000000000000000 ]] || continue
-                    member=$({ printf appID; unhex "$pool"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)
+                    member=$({ printf appID; unhex "$pool"; } | sha512_256)
                     count=$((count+1))
                     if grep -Fqx "$member" "$work/member-hex"; then
                         seen=$((seen+1))
@@ -366,7 +391,7 @@ enroll_delegation() {
     registry=$(jq -er '.params."global-state"[]|select(.key=="ZGVsZWdhdGlvbg==" and .value.type==2)|.value.uint|select(.>0 and floor==. and .<1e15)' "$gate_state") || die 'missing delegation registry'
     reti=$(jq -er '.params."global-state"[]|select(.key=="cmVnaXN0cnk=" and .value.type==2)|.value.uint|select(.>=0 and floor==. and .<1e15)' "$gate_state") || die 'missing Réti registry ID'
     delegation_registry "$registry" "$work"
-    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
+    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | sha512_256)")
     printf 'Participation keys on %s at round %s\n' "$data" "$round" >&2
     network=$(jq -er .mainnet_recovery.genesis_hash "$policy")
     while IFS= read -r key; do
@@ -552,7 +577,7 @@ manage_delegation() {
         ((round+1<settle_by)) || die "insufficient rounds to fund and settle; preserve the saved revocation request"
         show_delegation_qr "$revocation_file"
     fi
-    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | openssl dgst -sha512-256 -r | cut -d' ' -f1)")
+    registry_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$registry")"; } | sha512_256)")
     watch_delegation "$work" "$revocation_file" "$registry_address"
     printf 'Revoked grant %s.\n' "$escrow"
 }

@@ -37,6 +37,22 @@ function Get-EnrollmentBox([uint64]$App,[string]$Hex) {
     Assert-That ($box.name -ceq $encoded -and $box.value -is [string]) 'Unexpected registry box'
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
+# The grant request version a registry program takes, or 0 when the program is not recognized.
+# Pinned programs need the pinned clear program. An upgraded registry is followed like its gate:
+# it must be bound to the profile's gate and report an interface number this client knows.
+function Get-RegistryVersion($Info,$Pins) {
+    $code=''; $clear=''
+    if ($Info.params.'approval-program' -is [string]) { $code=Get-ProgramDigest $Info.params.'approval-program' }
+    if ($Info.params.'clear-state-program' -is [string]) { $clear=Get-ProgramDigest $Info.params.'clear-state-program' }
+    if ($clear -and $clear -ceq $Pins.'clear-state-program') {
+        if ($code -ceq $Pins.'approval-program' -or $code -ceq $Pins.'immutable-approval-program') { return 2 }
+        if ($code -ceq $Pins.'v0.5.0-approval-program') { return 1 }
+    }
+    $bound=Get-GlobalUInt $Info.params.'global-state' 'Z2F0ZQ=='
+    $format=Get-GlobalUInt $Info.params.'global-state' 'Zm9ybWF0'
+    if ($cfg.app_id -and $null -ne $bound -and $bound -eq $cfg.app_id -and $null -ne $format -and $KnownRegistryFormats -contains $format) { return 2 }
+    return 0
+}
 function Get-SettlementDeadline($Request) {
     if ($Request.version -eq 2) {
         $deadline=Get-UInt $Request.settle_by
@@ -340,14 +356,19 @@ function Start-DelegationEnrollment($Gate,[string]$ConfigPath) {
     try {
         $appInfo=Get-AlgodJson "/v2/applications/$($cfg.app_id)"
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'contract-pins.json')
-        Assert-That ($appInfo.params.creator -ceq $cfg.creator -and (Get-PinnedProgramVersion $appInfo.params $pins) -gt 0) 'Unrecognized upgrade gate'
+        $gateProgram=$null
+        if ($appInfo.id -eq $cfg.app_id -and $appInfo.params.creator -ceq $cfg.creator) {
+            try { $gateProgram=Get-GateProgram $appInfo.params $pins } catch { $gateProgram=$null }
+        }
+        Assert-That ($null -ne $gateProgram) 'Unrecognized upgrade gate'
         $globals=Get-StateMap $appInfo.params.'global-state'
         $registry=Get-UInt $globals['ZGVsZWdhdGlvbg=='].uint
         $reti=Get-UInt $globals['cmVnaXN0cnk='].uint
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $registryInfo=Get-AlgodJson "/v2/applications/$registry"
-        $format=Get-PinnedProgramVersion $registryInfo.params $pins
-        Assert-That ($registryInfo.id -eq $registry -and $format -gt 0) 'Unrecognized delegation registry'
+        Assert-That ($registryInfo.id -eq $registry) 'Unrecognized delegation registry'
+        $format=Get-RegistryVersion $registryInfo $pins
+        Assert-That ($format -gt 0) 'Unrecognized delegation registry'
         $appAddress=Get-EnrollmentAppAddress $registry
         Write-Host "Participation keys on $($cfg.data_dir) at round $($Gate.round)"
         $keys=@()
@@ -501,8 +522,9 @@ function Invoke-DelegationManagement([string]$Path) {
         $registry=Get-UInt $req.registry
         $pins=Read-JsonFile (Join-Path $PSScriptRoot 'delegation-pins.json')
         $info=Get-AlgodJson "/v2/applications/$registry"
-        $format=Get-PinnedProgramVersion $info.params $pins
-        Assert-That ($info.id -eq $registry -and $format -gt 0) 'Unrecognized registry'
+        Assert-That ($info.id -eq $registry) 'Unrecognized registry'
+        $format=Get-RegistryVersion $info $pins
+        Assert-That ($format -gt 0) 'Unrecognized registry'
         $id=Get-AddressHex $req.escrow
         $record=Get-EnrollmentBox $registry $id
         $prefix=(Get-AddressHex $req.owner)+(Get-AddressHex $req.delegate)+$req.scope+('{0:x16}' -f $expiry)
@@ -526,12 +548,116 @@ function Invoke-DelegationManagement([string]$Path) {
     } finally { [IO.Directory]::Delete($work,$true) }
 }
 
-function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,[string]$Output,[switch]$Priority) {
+# Unsigned transaction groups for the delegate to sign off the node: bookings (mode 0 normal, 1 early) and
+# the automatic level (set-level, decline-release).
+function Get-GoalBytes([string]$Hex) { return 'b64:'+[Convert]::ToBase64String((ConvertFrom-Hex $Hex)) }
+function Get-AbiBytes([string]$Hex) { return Get-GoalBytes (('{0:x4}' -f [int]($Hex.Length/2))+$Hex) }
+# The validator's delegate, grants and the references shared by every request, the network fee and the rent of a
+# new permit: a format gate's permit with its receipt b||key is paid while the receipt is absent.
+function Add-RequestContext($Ctx,$Gate,[string]$Work,[uint64]$Until) {
+    $terms=$Gate.bookingTerms
+    # The receipt is read first, before any goal process runs, while the decision round is still current
+    # (New-UnsignedBooking has read it already, before its own reads and the release verification).
+    $receipt=[string]$Ctx.receipt
+    if ($Gate.tiers -and !$Ctx.ContainsKey('receipt')) {
+        $receipt=Get-BookingBox $cfg.app_id ('62'+$terms.key) $Gate ''
+        Assert-That (!$Gate.retry) 'Ledger moved during preparation, retry'
+    }
+    $parts=$Gate.enrolled[0] -split ' '
+    $Ctx.terms=$terms; $Ctx.delegate=Get-EnrollmentAddress $parts[1] $Work; $Ctx.grants=''
+    $Ctx.refs=@('--access','--foreign-app',"$($terms.registry)")
+    foreach ($account in $Gate.matchingAccounts) { "Participation account $account"; $Ctx.refs+=@('--app-account',$account) }
+    $summary=$parts[2]
+    for ($i=0;$i -lt $summary.Length;$i+=274) {
+        $id=$summary.Substring($i,64); $record=$summary.Substring($i+64,210)
+        Assert-That (!$Until -or $Until -le [Convert]::ToUInt64($record.Substring(192,16),16)) 'Booking would outlive a delegation grant'
+        "Owner $(Get-EnrollmentAddress $record.Substring(0,64) $Work), grant $(Get-EnrollmentAddress $id $Work)"
+        $Ctx.grants+=$id; $Ctx.refs+=@('--box',"$($terms.registry),$(Get-GoalBytes $id)")
+    }
+    if ($cfg.reti_validator) {
+        $bytes=288
+        $Ctx.refs+=@('--foreign-app',"$($terms.reti)",'--box',"$($terms.reti),$(Get-GoalBytes ('76'+('{0:x16}' -f [uint64]$cfg.reti_validator)))")
+        "Reti validator $($cfg.reti_validator), node $($cfg.reti_node), pool slots $($terms.slots)"
+    } else { $bytes=200+$Ctx.grants.Length/2 }
+    foreach ($key in $terms.key,('62'+$terms.key)) { $Ctx.refs+=@('--box',(Get-GoalBytes $key)) }
+    $Ctx.refs+=@('--box','str:calendar')
+    $Ctx.permitRent=0
+    if ($Gate.tiers) {
+        if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+17) }
+    } elseif (!$terms.exists) { $Ctx.permitRent=2500+400*($terms.key.Length/2+$bytes) }
+    $network=Get-AlgodJson '/v2/transactions/params'
+    $Ctx.fee=Get-UInt $network.'min-fee'
+    Assert-That ($network.'genesis-hash' -ceq $cfg.genesis_hash -and $Ctx.fee -gt 0 -and $Ctx.fee -le 1000000) 'Invalid network fee'
+    $Ctx.escrow=Get-EnrollmentAppAddress $cfg.app_id
+}
+# Scratch space beside the output file; the caller deletes it.
+function New-RequestWork([string]$Output) {
+    Assert-That ([IO.Path]::IsPathRooted($Output) -and !(Test-Path -LiteralPath $Output)) 'Supply a new absolute output path'
+    $parent=[IO.Path]::GetDirectoryName($Output)
+    if ($privileged) { Assert-TrustedPath $parent }
+    $work=Join-Path $parent ('.nodeup-booking-'+[guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($work)
+    return $work
+}
+# Write [deposit payment +] application call as one unsigned group.
+function Write-UnsignedGroup($Ctx,[string]$Selector,$Values,[uint64]$Deposit,[uint64]$CallFee,[string]$Output,[string]$Work) {
+    $call=@('app','call','--from',$Ctx.delegate,'--app-id',"$($cfg.app_id)",'--app-arg',$Selector)
+    foreach ($v in $Values) { $call+=@('--app-arg',$v) }
+    $null=Invoke-EnrollmentGoal ($call+$Ctx.refs+@('--fee',"$CallFee",'--out',"$Work/book"))
+    $group="$Work/book"
+    if ($Deposit) {
+        $null=Invoke-EnrollmentGoal @('clerk','send','-f',$Ctx.delegate,'-t',$Ctx.escrow,'-a',"$Deposit",'--fee',"$($Ctx.fee)",'--out',"$Work/rent")
+        [IO.File]::WriteAllBytes("$Work/members",([IO.File]::ReadAllBytes("$Work/rent")+[IO.File]::ReadAllBytes("$Work/book")))
+        $group="$Work/group"
+        $null=Invoke-EnrollmentGoal @('clerk','group','-i',"$Work/members",'-o',$group)
+    }
+    [IO.File]::Move($group,$Output)
+    "Unsigned transaction file $Output"
+}
+# The early release a booking names, verified for this platform as an installation would verify it, before a
+# calendar slot is spent: manifest entry, newer version, proposal, whitelist, the GitHub release record and the
+# pinned Algorand signature of a signed entry. Files in the updater's cache are reused after their hash check;
+# everything else is fetched into the scratch directory.
+function Confirm-BookingRelease($Gate,[string]$Target,[string]$Manifest,[string]$Proposal,[string]$Work) {
+    $scratch=Join-Path $Work 'verify'; $cache=Join-Path $scratch 'cache'; $records=Join-Path $scratch 'official-records-v1'
+    $null=[IO.Directory]::CreateDirectory($cache); $null=[IO.Directory]::CreateDirectory($records)
+    $saved=Join-Path $cfg.state_dir 'cache'
+    function Copy-Saved([string]$From,[string]$To) { try { if ([IO.File]::Exists($From)) { Copy-Item -LiteralPath $From -Destination $To } } catch { } }
+    try { foreach ($f in Get-ChildItem -LiteralPath (Join-Path $cfg.state_dir 'official-records-v1') -Filter *.json -File) { Copy-Saved $f.FullName $records } } catch { }
+    Copy-Saved (Join-Path $saved $Manifest) $cache
+    $urls=@($cfg.manifest_mirrors | ForEach-Object {$_.TrimEnd('/')+'/'+$Manifest+'.json'})
+    $document=Read-JsonFile (Get-VerifiedFile $cache $Manifest $urls 1MB)
+    $platform="windows-$arch-func"
+    $item=$document.artifacts.$platform
+    Assert-That ($document.schema -eq 1 -and $item.algod_sha256 -ceq $Target -and $item.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$Gate.version) 'Platform, digest or version mismatch'
+    Test-ReleaseProposal @{proposal=$Proposal;target=$Target} $item.version
+    $rules=Get-SourceRules $policy $platform $item.version
+    $checks=Get-ReleaseChecks $policy $platform $item 1
+    if ($checks.pinned) { Assert-PinnedReady $item $checks.pinned }
+    Confirm-OfficialRelease $scratch $rules $item -GitHubOnly:$checks.github
+    if ($checks.pinned) {
+        foreach ($name in $item.sha256,$item.signature.sha256) { Copy-Saved (Join-Path $saved $name) $cache }
+        $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
+        Confirm-PinnedSignature $item $archive $cache $rules 'Early release'
+    }
+    "Verified early release $($item.version) for $platform"
+}
+function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,[string]$Output,[switch]$Priority,[switch]$Early,[string]$Manifest,[switch]$BinaryOnly) {
     Assert-That ($Target -cmatch '\A[0-9a-f]{64}\z' -and $Hour%3600 -eq 0) 'Supply a digest and aligned UTC hour'
     Assert-That ([IO.Path]::IsPathRooted($Output) -and !(Test-Path -LiteralPath $Output)) 'Supply a new absolute output path'
+    Assert-That (!($Early -and $BinaryOnly)) 'Choose -Early or -BinaryOnly'
+    Assert-That (!$Manifest -or ($Early -and $Manifest -cmatch '\A[0-9a-f]{64}\z')) '-Manifest takes the SHA-256 of an early release manifest and needs -Early'
+    # Windows never installs a binary-only release, so it never books one.
+    Assert-That (!$BinaryOnly) $BinaryOnlyRefusal
     Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
     $terms=$Gate.bookingTerms
     Assert-That ($Until -gt $Gate.round -and $Until -le $Gate.round+60000 -and $terms.cycle%2 -eq 0) 'Gate paused or booking expiry outside the next 60000 rounds'
+    $mode=0
+    if ($Early) {
+        # Early (mode 1): no majority approval yet, an open early record and the approval argument zero.
+        Assert-That $Gate.tiers 'This gate has no early releases'
+        $mode=1
+    }
     if ($Gate.gateFormat -ge 3 -and !$Priority -and !$Hour -and $terminal) {
         do {
             $mark=if ($Priority) { 'x' } else { ' ' }
@@ -547,56 +673,115 @@ function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,
         $Hour=1
         Write-Output 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.'
     }
-    $parent=[IO.Path]::GetDirectoryName($Output)
-    if ($privileged) { Assert-TrustedPath $parent }
-    $work=Join-Path $parent ('.nodeup-booking-'+[guid]::NewGuid().ToString('N'))
-    $null=[IO.Directory]::CreateDirectory($work)
+    $work=New-RequestWork $Output
     try {
-        function Encode([string]$Hex) { return 'b64:'+ [Convert]::ToBase64String((ConvertFrom-Hex $Hex)) }
-        $parts=$Gate.enrolled[0] -split ' '
-        $delegate=Get-EnrollmentAddress $parts[1] $work
-        $summary=$parts[2]; $grants=''
-        $binding=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
-        Assert-That (!$Gate.retry -and $binding.Length -eq 128) 'Target has no current release approval or the round changed'
-        $refs=@('--access','--foreign-app',"$($terms.registry)")
-        Write-Output "Gate $($cfg.app_id), delegate $delegate, SHA-256 $Target, expiry round $Until, requested window $Hour (0 = earliest, 1 = priority)"
-        foreach ($account in $Gate.matchingAccounts) { "Participation account $account"; $refs+=@('--app-account',$account) }
-        for ($i=0;$i -lt $summary.Length;$i+=274) {
-            $id=$summary.Substring($i,64); $record=$summary.Substring($i+64,210)
-            Assert-That ($Until -le [Convert]::ToUInt64($record.Substring(192,16),16)) 'Booking would outlive a delegation grant'
-            "Owner $(Get-EnrollmentAddress $record.Substring(0,64) $work), grant $(Get-EnrollmentAddress $id $work)"
-            $grants+=$id; $refs+=@('--box',"$($terms.registry),$(Encode $id)")
+        # Every read checked against the decision round (the receipt here, then 74, 65 and 70) comes before the
+        # release verification and its downloads, as in Bash; Add-RequestContext then reuses the receipt.
+        $ctx=@{}
+        if ($Gate.tiers) {
+            $ctx.receipt=Get-BookingBox $cfg.app_id ('62'+$terms.key) $Gate ''
+            Assert-That (!$Gate.retry) 'Ledger moved during preparation, retry'
         }
-        $values=@((Encode $Target),(Encode $binding.Substring(0,64)),("b64:"+$terms.consent),"int:$Until")
-        if ($cfg.reti_validator) {
-            $selector='b64:JO/XaQ=='; $bytes=288
-            $values+=@("int:$($cfg.reti_validator)","int:$($cfg.reti_node)",(Encode $terms.slots),(Encode $grants))
-            $refs+=@('--foreign-app',"$($terms.reti)",'--box',"$($terms.reti),$(Encode ('76'+('{0:x16}' -f [uint64]$cfg.reti_validator)))")
-            "Reti validator $($cfg.reti_validator), node $($cfg.reti_node), pool slots $($terms.slots)"
+        $release=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
+        Assert-That (!$Gate.retry) 'Target has no current release approval or the round changed'
+        $refs=@('--box',(Get-GoalBytes ('74'+$Target)))
+        if ($Early) {
+            Assert-That (!$release) 'Release approved, book it without -Early'
+            $record=Get-BookingBox $cfg.app_id ('65'+$Target) $Gate ''
+            Assert-That (!$Gate.retry -and $record.Length -eq 86 -and (Test-EarlyOpen $Gate $record)) 'Release not open early'
+            Assert-That (!$Manifest -or $Manifest -ceq $record.Substring(0,64)) 'The attesters vouched for another manifest'
+            $proposal=Get-BookingBox $cfg.app_id ('70'+$record.Substring(0,66)) $Gate ''
+            Assert-That (!$Gate.retry) 'Release changed during booking preparation, retry'
+            Confirm-BookingRelease $Gate $Target $record.Substring(0,64) $proposal $work
+            $approval='0'*64
+            $refs+=@('--box',(Get-GoalBytes ('65'+$Target)))
         } else {
-            $selector='b64:Su4REw=='; $bytes=200+$grants.Length/2
-            foreach ($value in $terms.members,$grants) { $values+=Encode (('{0:x4}' -f [int]($value.Length/2))+$value) }
+            $size=128; if ($Gate.tiers) { $size=194 }
+            Assert-That ($release.Length -eq $size) 'Target has no current release approval or the round changed'
+            if ($Gate.tiers) { Assert-That (!([Convert]::ToByte($release.Substring(128,2),16) -band 4)) $BinaryOnlyRefusal }
+            $approval=$release.Substring(0,64)
+        }
+        Add-RequestContext $ctx $Gate $work $Until
+        $ctx.refs+=$refs
+        Write-Output "Gate $($cfg.app_id), delegate $($ctx.delegate), SHA-256 $Target, expiry round $Until, requested window $Hour (0 = earliest, 1 = priority), booking mode $mode (0 normal, 1 early, 2 binary-only)"
+        $values=@((Get-GoalBytes $Target),(Get-GoalBytes $approval),("b64:"+$terms.consent),"int:$Until")
+        if ($cfg.reti_validator) {
+            $selector='b64:JO/XaQ=='
+            $values+=@("int:$($cfg.reti_validator)","int:$($cfg.reti_node)",(Get-GoalBytes $terms.slots),(Get-GoalBytes $ctx.grants))
+        } else {
+            $selector='b64:Su4REw=='
+            $values+=@((Get-AbiBytes $terms.members),(Get-AbiBytes $ctx.grants))
         }
         $values+="int:$Hour"
-        foreach ($key in ('74'+$Target),$terms.key,('62'+$terms.key)) { $refs+=@('--box',(Encode $key)) }
-        $refs+=@('--box','str:calendar')
-        $deposit=if ($terms.exists) { 0 } else { 2500+400*($terms.key.Length/2+$bytes) }
-        $network=Get-AlgodJson '/v2/transactions/params'
-        $fee=Get-UInt $network.'min-fee'
-        Assert-That ($network.'genesis-hash' -ceq $cfg.genesis_hash -and $fee -gt 0 -and $fee -le 1000000) 'Invalid network fee'
-        $escrow=Get-EnrollmentAppAddress $cfg.app_id
-        "Permit deposit $deposit microAlgos to $escrow, application call fee $(257*$fee) microAlgos"
-        $call=@('app','call','--from',$delegate,'--app-id',"$($cfg.app_id)",'--app-arg',$selector)
-        foreach ($v in $values) { $call+=@('--app-arg',$v) }
-        $null=Invoke-EnrollmentGoal ($call+$refs+@('--fee',"$(257*$fee)",'--out',"$work/book"))
-        $group="$work/book"
-        if ($deposit) {
-            $null=Invoke-EnrollmentGoal @('clerk','send','-f',$delegate,'-t',$escrow,'-a',"$deposit",'--fee',"$fee",'--out',"$work/rent")
-            [IO.File]::WriteAllBytes("$work/members",([IO.File]::ReadAllBytes("$work/rent")+[IO.File]::ReadAllBytes("$work/book")))
-            $group="$work/group"
-            $null=Invoke-EnrollmentGoal @('clerk','group','-i',"$work/members",'-o',$group)
+        # A format gate takes the booking mode (uint8) and stores it as the permit's kind byte.
+        if ($Gate.tiers) {
+            $selector=if ($cfg.reti_validator) { 'b64:TN6cxQ==' } else { 'b64:AZpNGA==' }
+            $values+=Get-GoalBytes ('{0:x2}' -f $mode)
         }
-        [IO.File]::Move($group,$Output)
-        "Unsigned transaction file $Output"
+        "Permit deposit $($ctx.permitRent) microAlgos to $($ctx.escrow), application call fee $(257*$ctx.fee) microAlgos"
+        Write-UnsignedGroup $ctx $selector $values $ctx.permitRent (257*$ctx.fee) $Output $work
+    } finally { [IO.Directory]::Delete($work,$true) }
+}
+# setLevel for set-level and decline-release: the level, this platform's bit and the declined binary. A new level
+# record is paid with this group, and so are the permit and its receipt while the key has no receipt. The grants
+# are the configured ones (Get-DelegatedConsent). Lowering to manual keeps a declined binary, so a later raise
+# still refuses it; the level record is deleted only at level manual with nothing declined.
+function New-UnsignedLevel($Gate,[string]$Level,[string]$Target,[string]$Output) {
+    $decline=$Action -eq 'decline-release'
+    if ($decline) { Assert-That ($Target -cmatch '\A[0-9a-f]{64}\z') 'Supply -TargetDigest SHA256' }
+    else {
+        $number=[Array]::IndexOf($AutomaticLevels,$Level)
+        Assert-That ($number -ge 0) 'Supply -Level manual|critical|no-consensus|all'
+        Assert-That (!$Target) 'Set-level takes only -Level and -OutputFile'
+    }
+    Assert-That $Gate.tiers 'This gate has no automatic upgrades'
+    Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
+    $work=New-RequestWork $Output
+    try {
+        # The receipt and the level record are read at the decision round before any goal process runs (the
+        # addresses Add-RequestContext encodes), as New-UnsignedBooking reads its boxes; a block that passes
+        # during those runs does not refuse the request.
+        $ctx=@{}
+        $lkey='6c'+$Gate.bookingTerms.key
+        $ctx.receipt=Get-BookingBox $cfg.app_id ('62'+$Gate.bookingTerms.key) $Gate ''
+        $current=Get-BookingBox $cfg.app_id $lkey $Gate ''
+        Assert-That (!$Gate.retry) 'Level record changed during preparation, retry'
+        Add-RequestContext $ctx $Gate $work 0
+        $bit=$policy.platform_index."windows-$arch-func"
+        Assert-That (($bit -is [int] -or $bit -is [long]) -and $bit -ge 0 -and $bit -lt 64) 'This platform has no automatic upgrade index in the local whitelist'
+        $zero='0'*64
+        if ($decline) {
+            Assert-That ([bool]$current) 'No automatic level: run set-level first'
+            $number=[Convert]::ToByte($current.Substring(0,2),16); $declined=$Target
+        } else {
+            $declined=$zero; if ($current) { $declined=$current.Substring(4,64) }
+        }
+        $deposit=0; $levelRent=0
+        if (!$current -and !($number -eq 0 -and $declined -ceq $zero)) { $levelRent=2500+400*($lkey.Length/2+99+$ctx.grants.Length/2); $deposit=$levelRent+$ctx.permitRent }
+        if ($cfg.reti_validator) {
+            $values=@("int:$($cfg.reti_validator)","int:$($cfg.reti_node)",(Get-GoalBytes $ctx.terms.slots),(Get-AbiBytes ''),(Get-AbiBytes $ctx.grants))
+        } else {
+            $values=@('int:0','int:0',(Get-GoalBytes ('0'*48)),(Get-AbiBytes $ctx.terms.members),(Get-AbiBytes $ctx.grants))
+            if ($ctx.terms.members.Length -gt 5*64) { [Console]::Error.WriteLine('Automatic bookings cover nodes with up to 5 participation accounts; this node has more.') }
+        }
+        $values+=@((Get-GoalBytes ('{0:x2}' -f $number)),(Get-GoalBytes ('{0:x2}' -f $bit)),(Get-GoalBytes $declined))
+        $ctx.refs+=@('--box',(Get-GoalBytes $lkey))
+        "Gate $($cfg.app_id), delegate $($ctx.delegate), automatic level $number ($($AutomaticLevels[$number])), platform windows-$arch-func (bit $bit), declined $declined"
+        # What this call changes besides the level.
+        if ($current -and $current.Substring(4,64) -cne $zero -and $current.Substring(4,64) -cne $declined) {
+            "Replaces the earlier declined binary $($current.Substring(4,64)); that binary becomes automatically bookable again"
+        } elseif (!$decline -and $declined -cne $zero) { "Keeps the declined binary $declined; it is never booked automatically" }
+        $permit=[string]$ctx.terms.permit
+        if ($permit.Length -gt 226 -and $permit.Substring(224,2) -ceq '03' -and
+            (($current -and $number -lt [Convert]::ToByte($current.Substring(0,2),16)) -or $number -eq 0 -or $declined -ceq $permit.Substring(0,64))) {
+            "This deletes your pending automatic booking of $($permit.Substring(0,64))"
+        }
+        if ($number -ge 1) {
+            [Console]::Error.WriteLine("Levels critical and above also book critical binary-only releases; this host cannot verify them ($BinaryOnlyProblem) and will refuse them, holding the calendar slot until the window ends")
+        }
+        if (!$deposit) { "Deposit 0 microAlgos to $($ctx.escrow), application call fee $(20*$ctx.fee) microAlgos" }
+        elseif ($ctx.permitRent) { "Deposit $deposit microAlgos to $($ctx.escrow) (level record $levelRent, permit and receipt $($ctx.permitRent)), application call fee $(20*$ctx.fee) microAlgos" }
+        else { "Deposit $deposit microAlgos to $($ctx.escrow) (level record $levelRent), application call fee $(20*$ctx.fee) microAlgos" }
+        Write-UnsignedGroup $ctx 'b64:EoTwpA==' $values $deposit (20*$ctx.fee) $Output $work
     } finally { [IO.Directory]::Delete($work,$true) }
 }

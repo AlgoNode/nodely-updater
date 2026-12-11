@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 def check_inner_transactions(teal):
-    """Verify the complete field sequence of budget top-ups and registry reads."""
+    """Verify the complete field sequence of budget top-ups, registry reads and the bind call."""
     integer_constants = []
     byte_constants = []
     block = None
@@ -27,6 +27,12 @@ def check_inner_transactions(teal):
         ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
         ("pushbytes", '"grant"'), ("itxn_field", "ApplicationArgs"),
         ("frame_dig", "-4"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
+        ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
+    ]
+    # The gate's creation binds its own delegation registry, once.
+    bind = [
+        ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
+        ("pushbytes", '"bind"'), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     previous = []
@@ -59,7 +65,7 @@ def check_inner_transactions(teal):
             prefix = previous[-6:]
             block = []
         elif op == "itxn_submit":
-            if block not in (budget, grant) and (block != registry or prefix != registry_source):
+            if block not in (budget, grant, bind) and (block != registry or prefix != registry_source):
                 raise SystemExit("Unexpected inner transaction shape or destination")
             block = None
         elif block is not None:
@@ -71,6 +77,39 @@ def check_inner_transactions(teal):
         raise SystemExit("Unexpected inner transaction shape")
 
 
+# Events the gate logs by hand (log, not emit), so Puya leaves them out of the ARC-56 file:
+# name, argument types, the event they follow in the list, and the methods that log them.
+HAND_LOGGED = (
+    ("Upgraded", ("byte[32]", "byte[32]", "byte[32]", "uint8"), "UpgradeCancelled", ("upgrade",)),
+    ("GateOpened", ("address", "byte[32]", "uint64", "uint64"), "Resumed", ("bookNative", "bookAuto")),
+    ("RetiGateOpened", ("uint64", "uint64", "byte[32]", "uint64"), "GateOpened", ("bookReti", "bookAuto")),
+)
+
+
+def declare_hand_logged(arc56, teal):
+    """Add the hand-logged events to the ARC-56 description, after checking that the program logs their selectors."""
+    spec = json.loads(arc56)
+    constants = teal.decode()
+    for name, types, after, methods in HAND_LOGGED:
+        signature = f"{name}({','.join(types)})"
+        selector = "0x" + hashlib.new("sha512_256", signature.encode()).hexdigest()[:8]
+        if f'// method "{signature}"' not in constants or selector not in constants:
+            raise SystemExit(f"Hand-logged event not in the program: {signature}")
+        if any(event["name"] == name for event in spec["events"]):
+            raise SystemExit(f"Event declared twice: {name}")
+        event = {"name": name, "args": [{"type": t, "name": f"field{i + 1}"} for i, t in enumerate(types)]}
+        names = [e["name"] for e in spec["events"]]
+        spec["events"].insert(names.index(after) + 1, event)
+        for method in spec["methods"]:
+            if method["name"] in methods:
+                listed = method.setdefault("events", [])
+                at = 0
+                while at < len(listed) and listed[at]["name"] in [h[0] for h in HAND_LOGGED]:
+                    at += 1
+                listed.insert(at, event)
+    return (json.dumps(spec, indent=4)).encode()
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
@@ -78,6 +117,7 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
+# The immutable program that preceded upgradable contracts was never deployed and has no pin.
 pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
         "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",
         "v0.5.0-approval-program": "19b6adc445abc5dd48776bb956920f5b293da11738cb581e29a3e39d0b7c7ff4",
@@ -90,11 +130,14 @@ for name, field in (("approval", "approval-program"), ("clear", "clear-state-pro
     teal = (out / f"Updater.{name}.teal").read_bytes()
     check_inner_transactions(teal)
     outputs[contract / f"{name}.teal"] = teal
-outputs[contract / "Updater.arc56.json"] = (out / "Updater.arc56.json").read_bytes()
+outputs[contract / "Updater.arc56.json"] = declare_hand_logged((out / "Updater.arc56.json").read_bytes(),
+                                                              (out / "Updater.approval.teal").read_bytes())
 for path, data in ((root / "lib/contract-pins.json", pins),
                    (root / "tests/fixtures/programs.json", fixtures)):
     outputs[path] = (json.dumps(data, indent=2) + "\n").encode()
-registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46"}
+# immutable-approval-program: the registry before upgrades, deployed on testnet (781261050).
+registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46",
+                 "immutable-approval-program": "5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d"}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"DelegationRegistry.{name}.bin").read_bytes()
     registry_pins[field] = hashlib.sha256(binary).hexdigest()

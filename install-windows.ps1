@@ -173,6 +173,11 @@ $expiryRound=switch ($Expiry) {
 $binaryDir=Join-Path (Split-Path $script:nodeData -Parent) 'bin'
 Write-Line ([char]::ConvertFromUtf32(0x1F9E9)) "Adapter FUNC / Controller Windows service (Algorand Node)"
 
+# Binary-only releases (critical releases whose source code is published later) need Algorand's signature,
+# and no Algorand-signed Windows build exists.
+Step 'Binary-only releases'
+Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build'
+
 if ($Plan) {
     Write-Line ([char]::ConvertFromUtf32(0x1F9ED)) "Plan only: FUNC / service, telemetry $Telemetry, delegate $Delegate, expiry $expiryRound"
     exit 0

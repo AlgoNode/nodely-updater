@@ -9,14 +9,19 @@
     "release": "https://releases.algorand.com/key.pub",
     "rpm": "https://releases.algorand.com/rpm/rpm_algorand.pub"
   },
+  "algorand_keys": {
+    "release": ["611DE94A396F01359C72AF56EDACD29DA10A4EA6"],
+    "rpm": ["1393C1B569ED363091FDBB6622999ED991A8BA41"]
+  },
   "repositories": {
-    "algorand": { "slug": "algorand/go-algorand", "id": "191266671" },
+    "algorand": { "slug": "algorand/go-algorand", "id": "191266671", "signed": true },
     "func-windows": { "slug": "GalaxyPay/go-algo-win", "id": "898634024" }
   },
   "release_api": "https://api.github.com/repos/{repo}/releases/tags/v{version}-stable",
   "asset_base": "https://github.com/{repo}/releases/download/v{version}-stable/",
   "delivery_base": ["https://release-assets.githubusercontent.com/github-production-release-asset/{id}/"],
   "signature_suffix": ".sig",
+  "unsigned_assets": ["node_stable_darwin-amd64_{version}.tar.gz", "node_stable_darwin-arm64_{version}.tar.gz"],
   "platforms": {
     "linux-amd64-deb": ["algorand", "algorand_stable_linux-amd64_{version}.deb"],
     "linux-arm64-deb": ["algorand", "algorand_stable_linux-arm64_{version}.deb"],
@@ -33,6 +38,23 @@
     "darwin-amd64-brew": ["algorand", "node_stable_darwin-universal_{version}.tar.gz"],
     "darwin-arm64-brew": ["algorand", "node_stable_darwin-universal_{version}.tar.gz"],
     "windows-amd64-func": ["func-windows", "node.tar.gz"]
+  },
+  "platform_index": {
+    "linux-amd64-deb": 0,
+    "linux-arm64-deb": 1,
+    "linux-amd64-rpm": 2,
+    "linux-arm64-rpm": 3,
+    "linux-amd64-archive": 4,
+    "linux-arm64-archive": 5,
+    "linux-amd64-func": 6,
+    "linux-arm64-func": 7,
+    "darwin-amd64-archive": 8,
+    "darwin-arm64-archive": 9,
+    "darwin-amd64-func": 10,
+    "darwin-arm64-func": 11,
+    "darwin-amd64-brew": 12,
+    "darwin-arm64-brew": 13,
+    "windows-amd64-func": 14
   },
   "homebrew": {
     "repository": "https://github.com/algorandfoundation/homebrew-node.git",

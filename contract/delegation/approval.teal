@@ -5,129 +5,582 @@
 // delegation/registry.algo.ts::DelegationRegistry.approvalProgram() -> uint64:
 main:
     intcblock 1 0 32 16
-    bytecblock 0x068101
+    bytecblock "gate" "" "done" "format" 0x068101
     intc_1 // 0
-    dupn 4
-    pushbytes ""
-    dupn 8
-    // delegation/registry.algo.ts:11
-    // assert(Txn.rekeyTo === Global.zeroAddress && Txn.onCompletion === 0)
+    dupn 5
+    bytec_1 // ""
+    dupn 11
+    // delegation/registry.algo.ts:19
+    // assert(Txn.rekeyTo === Global.zeroAddress)
     txn RekeyTo
     global ZeroAddress
     ==
-    bz main_bool_false@3
+    assert
+    // delegation/registry.algo.ts:20
+    // if (Txn.onCompletion === OnCompleteAction.UpdateApplication) return this.upgrade()
     txn OnCompletion
-    bnz main_bool_false@3
+    pushint 4
+    ==
+    bz main_after_if_else@2
+    // delegation/registry.algo.ts:91
+    // assert(Txn.numAppArgs === 1 && Txn.applicationArgs(0).equals(Bytes('upgrade')) && this.gate.value !== 0, 'not an upgrade')
+    txn NumAppArgs
+    intc_0 // 1
+    ==
+    bz main_bool_false@122
+    txna ApplicationArgs 0
+    pushbytes "upgrade"
+    ==
+    bz main_bool_false@122
+    intc_1 // 0
+    // delegation/registry.algo.ts:12
+    // gate = GlobalState<uint64>({ key: 'gate' })
+    bytec_0 // "gate"
+    // delegation/registry.algo.ts:91
+    // assert(Txn.numAppArgs === 1 && Txn.applicationArgs(0).equals(Bytes('upgrade')) && this.gate.value !== 0, 'not an upgrade')
+    app_global_get_ex
+    assert // check GlobalState exists
+    bz main_bool_false@122
     intc_0 // 1
 
-main_bool_merge@4:
-    // delegation/registry.algo.ts:11
-    // assert(Txn.rekeyTo === Global.zeroAddress && Txn.onCompletion === 0)
-    assert
+main_bool_merge@123:
+    // delegation/registry.algo.ts:91
+    // assert(Txn.numAppArgs === 1 && Txn.applicationArgs(0).equals(Bytes('upgrade')) && this.gate.value !== 0, 'not an upgrade')
+    assert // not an upgrade
+    // delegation/registry.algo.ts:92
+    // const gate = this.gate.value
+    intc_1 // 0
     // delegation/registry.algo.ts:12
-    // if (Txn.applicationId.id === 0) return Txn.numAppArgs === 0
+    // gate = GlobalState<uint64>({ key: 'gate' })
+    bytec_0 // "gate"
+    // delegation/registry.algo.ts:92
+    // const gate = this.gate.value
+    app_global_get_ex
+    swap
+    dup
+    uncover 2
+    assert // check GlobalState exists
+    // delegation/registry.algo.ts:93
+    // const [renounced, known] = op.AppGlobal.getExUint64(gate, Bytes('renounced'))
+    pushbytes "renounced"
+    app_global_get_ex
+    swap
+    bury 12
+    // delegation/registry.algo.ts:94
+    // assert(known && renounced === 0, 'upgrades were given up')
+    bz main_bool_false@126
+    dig 10
+    bnz main_bool_false@126
+    intc_0 // 1
+
+main_bool_merge@127:
+    // delegation/registry.algo.ts:94
+    // assert(known && renounced === 0, 'upgrades were given up')
+    assert // upgrades were given up
+    // delegation/registry.algo.ts:95
+    // const [epoch, ] = op.AppGlobal.getExUint64(gate, Bytes('epoch'))
+    dup
+    pushbytes "epoch"
+    app_global_get_ex
+    pop
+    swap
+    // delegation/registry.algo.ts:96
+    // const [record, exists] = op.AppGlobal.getExBytes(gate, Bytes('upg1'))
+    pushbytes "upg1"
+    app_global_get_ex
+    swap
+    dup
+    cover 2
+    cover 3
+    // delegation/registry.algo.ts:97
+    // assert(exists, 'no approved upgrade')
+    assert // no approved upgrade
+    // upgrade.algo.ts:30
+    // assert(op.extractUint64(record, 108) === epoch, 'approved before the keys changed')
+    dup
+    pushint 108
+    extract_uint64
+    uncover 2
+    ==
+    assert // approved before the keys changed
+    // upgrade.algo.ts:31
+    // const ready = op.extractUint64(record, 100)
+    pushint 100
+    extract_uint64
+    // upgrade.algo.ts:32
+    // assert(Global.latestTimestamp >= ready, 'still waiting')
+    global LatestTimestamp
+    dig 1
+    >=
+    assert // still waiting
+    // upgrade.algo.ts:33
+    // assert(Global.latestTimestamp <= ready + executionWindow, 'lapsed')
+    global LatestTimestamp
+    dig 1
+    pushint 2592000
+    +
+    <=
+    assert // lapsed
+    // delegation/registry.algo.ts:99
+    // assert(ready !== this.done.value, 'upgrade already executed')
+    intc_1 // 0
+    // delegation/registry.algo.ts:16
+    // done = GlobalState<uint64>({ key: 'done' })
+    bytec_2 // "done"
+    // delegation/registry.algo.ts:99
+    // assert(ready !== this.done.value, 'upgrade already executed')
+    app_global_get_ex
+    assert // check GlobalState exists
+    dig 1
+    !=
+    assert // upgrade already executed
+    // delegation/registry.algo.ts:16
+    // done = GlobalState<uint64>({ key: 'done' })
+    bytec_2 // "done"
+    // delegation/registry.algo.ts:100
+    // this.done.value = ready
+    swap
+    app_global_put
+    // upgrade.algo.ts:16
+    // let pages = Bytes('')
+    bytec_1 // ""
+    swap
+    // upgrade.algo.ts:17
+    // for (const i of urange(Txn.numApprovalProgramPages)) pages = pages.concat(op.sha512_256(Txn.approvalProgramPages(i)))
+    txn NumApprovalProgramPages
+    bury 6
+    intc_1 // 0
+    bury 7
+
+main_for_header@137:
+    // upgrade.algo.ts:17
+    // for (const i of urange(Txn.numApprovalProgramPages)) pages = pages.concat(op.sha512_256(Txn.approvalProgramPages(i)))
+    dig 6
+    dig 6
+    <
+    bz main_after_for@139
+    dig 6
+    dup
+    txnas ApprovalProgramPages
+    sha512_256
+    uncover 3
+    swap
+    concat
+    cover 2
+    intc_0 // 1
+    +
+    bury 7
+    b main_for_header@137
+
+main_after_for@139:
+    // upgrade.algo.ts:18
+    // return op.sha512_256(pages)
+    swap
+    sha512_256
+    // upgrade.algo.ts:58
+    // assert(approvalHash().equals(op.extract(record, 0, 32)), 'not the approved approval program')
+    dig 1
+    extract 0 32
+    dup
+    cover 3
+    ==
+    assert // not the approved approval program
+    // upgrade.algo.ts:22
+    // let pages = Bytes('')
+    bytec_1 // ""
+    swap
+    // upgrade.algo.ts:23
+    // for (const i of urange(Txn.numClearStateProgramPages)) pages = pages.concat(op.sha512_256(Txn.clearStateProgramPages(i)))
+    txn NumClearStateProgramPages
+    bury 7
+    intc_1 // 0
+    bury 8
+
+main_for_header@142:
+    // upgrade.algo.ts:23
+    // for (const i of urange(Txn.numClearStateProgramPages)) pages = pages.concat(op.sha512_256(Txn.clearStateProgramPages(i)))
+    dig 7
+    dig 7
+    <
+    bz main_after_for@144
+    dig 7
+    dup
+    txnas ClearStateProgramPages
+    sha512_256
+    uncover 3
+    swap
+    concat
+    cover 2
+    intc_0 // 1
+    +
+    bury 8
+    b main_for_header@142
+
+main_after_for@144:
+    // upgrade.algo.ts:24
+    // return op.sha512_256(pages)
+    swap
+    sha512_256
+    // upgrade.algo.ts:59
+    // assert(clearHash().equals(op.extract(record, 32, 32)), 'not the approved clear program')
+    dig 1
+    dup
+    cover 2
+    extract 32 32
+    dup
+    cover 4
+    ==
+    assert // not the approved clear program
+    // upgrade.algo.ts:61
+    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
+    txn ExtraProgramPages
+    swap
+    pushint 96
+    getbyte
+    ==
+    bz main_bool_false@134
+    txn GlobalNumUint
+    dig 1
+    pushint 97
+    getbyte
+    ==
+    bz main_bool_false@134
+    // upgrade.algo.ts:62
+    // Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
+    txn GlobalNumByteSlice
+    dig 1
+    pushint 98
+    getbyte
+    ==
+    // upgrade.algo.ts:61-62
+    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
+    //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
+    bz main_bool_false@134
+    intc_0 // 1
+
+main_bool_merge@135:
+    // upgrade.algo.ts:61-62
+    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
+    //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
+    assert // not the approved sizes
+    // upgrade.algo.ts:63
+    // return op.getByte(record, 99)
+    dup
+    pushint 99
+    getbyte
+    // upgrade.algo.ts:41
+    // emit('Upgraded', op.extract(record, 0, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
+    uncover 3
+    dup
+    cover 3
+    len
+    intc_2 // 32
+    ==
+    assert // invalid size
+    // upgrade.algo.ts:42
+    // op.extract(record, 32, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
+    uncover 3
+    dup
+    cover 3
+    len
+    intc_2 // 32
+    ==
+    assert // invalid size
+    // upgrade.algo.ts:43
+    // op.extract(record, 64, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }), new arc4.Uint8(format))
+    swap
+    extract 64 32
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid size
+    dig 1
+    itob
+    dup
+    bitlen
+    pushint 8
+    <=
+    assert // overflow
+    extract 7 1
+    // upgrade.algo.ts:41-43
+    // emit('Upgraded', op.extract(record, 0, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
+    //   op.extract(record, 32, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
+    //   op.extract(record, 64, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }), new arc4.Uint8(format))
+    uncover 4
+    uncover 4
+    concat
+    uncover 2
+    concat
+    swap
+    concat
+    pushbytes 0xa3904244 // method "Upgraded(byte[32],byte[32],byte[32],uint8)"
+    swap
+    concat
+    log
+    // delegation/registry.algo.ts:14
+    // format = GlobalState<uint64>({ key: 'format' })
+    bytec_3 // "format"
+    // delegation/registry.algo.ts:101
+    // this.format.value = requireProgram(record)
+    swap
+    app_global_put
+    // delegation/registry.algo.ts:102
+    // return true
+    intc_0 // 1
+    // delegation/registry.algo.ts:20
+    // if (Txn.onCompletion === OnCompleteAction.UpdateApplication) return this.upgrade()
+    return
+
+main_bool_false@134:
+    intc_1 // 0
+    b main_bool_merge@135
+
+main_bool_false@126:
+    intc_1 // 0
+    b main_bool_merge@127
+
+main_bool_false@122:
+    intc_1 // 0
+    b main_bool_merge@123
+
+main_after_if_else@2:
+    // delegation/registry.algo.ts:21
+    // assert(Txn.onCompletion === OnCompleteAction.NoOp)
+    txn OnCompletion
+    !
+    assert
+    // delegation/registry.algo.ts:22
+    // if (Txn.applicationId.id === 0) {
     txn ApplicationID
-    bnz main_after_if_else@6
+    bnz main_after_if_else@11
+    // delegation/registry.algo.ts:23
+    // assert(Txn.globalNumUint === 3 && Txn.globalNumByteSlice === 0 && Txn.extraProgramPages === 1 && Txn.localNumUint === 0 &&
+    txn GlobalNumUint
+    pushint 3
+    ==
+    bz main_bool_false@9
+    txn GlobalNumByteSlice
+    bnz main_bool_false@9
+    txn ExtraProgramPages
+    intc_0 // 1
+    ==
+    bz main_bool_false@9
+    txn LocalNumUint
+    bnz main_bool_false@9
+    // delegation/registry.algo.ts:24
+    // Txn.localNumByteSlice === 0, 'invalid schema')
+    txn LocalNumByteSlice
+    // delegation/registry.algo.ts:23-24
+    // assert(Txn.globalNumUint === 3 && Txn.globalNumByteSlice === 0 && Txn.extraProgramPages === 1 && Txn.localNumUint === 0 &&
+    //   Txn.localNumByteSlice === 0, 'invalid schema')
+    bnz main_bool_false@9
+    intc_0 // 1
+
+main_bool_merge@10:
+    // delegation/registry.algo.ts:23-24
+    // assert(Txn.globalNumUint === 3 && Txn.globalNumByteSlice === 0 && Txn.extraProgramPages === 1 && Txn.localNumUint === 0 &&
+    //   Txn.localNumByteSlice === 0, 'invalid schema')
+    assert // invalid schema
+    // delegation/registry.algo.ts:12
+    // gate = GlobalState<uint64>({ key: 'gate' })
+    bytec_0 // "gate"
+    // delegation/registry.algo.ts:25
+    // this.gate.value = 0
+    intc_1 // 0
+    app_global_put
+    // delegation/registry.algo.ts:14
+    // format = GlobalState<uint64>({ key: 'format' })
+    bytec_3 // "format"
+    // delegation/registry.algo.ts:26
+    // this.format.value = 1
+    intc_0 // 1
+    app_global_put
+    // delegation/registry.algo.ts:16
+    // done = GlobalState<uint64>({ key: 'done' })
+    bytec_2 // "done"
+    // delegation/registry.algo.ts:27
+    // this.done.value = 0
+    intc_1 // 0
+    app_global_put
+    // delegation/registry.algo.ts:28
+    // return Txn.numAppArgs === 0
     txn NumAppArgs
     !
     return
 
-main_after_if_else@6:
-    // delegation/registry.algo.ts:13
+main_bool_false@9:
+    intc_1 // 0
+    b main_bool_merge@10
+
+main_after_if_else@11:
+    // delegation/registry.algo.ts:30
+    // if (Txn.applicationArgs(0).equals(Bytes('bind'))) {
+    txna ApplicationArgs 0
+    pushbytes "bind"
+    ==
+    bz main_after_if_else@21
+    // delegation/registry.algo.ts:31
+    // assert(Txn.numAppArgs === 1 && Global.callerApplicationId !== 0, 'bind is called by a gate')
+    txn NumAppArgs
+    intc_0 // 1
+    ==
+    bz main_bool_false@15
+    global CallerApplicationID
+    bz main_bool_false@15
+    intc_0 // 1
+
+main_bool_merge@16:
+    // delegation/registry.algo.ts:31
+    // assert(Txn.numAppArgs === 1 && Global.callerApplicationId !== 0, 'bind is called by a gate')
+    assert // bind is called by a gate
+    // delegation/registry.algo.ts:33
+    // const [binder, created] = op.AppParams.appCreator(Global.callerApplicationId)
+    global CallerApplicationID
+    app_params_get AppCreator
+    swap
+    bury 18
+    // delegation/registry.algo.ts:34
+    // assert(created && binder === Global.creatorAddress, 'bind is called by a gate of the same creator')
+    bz main_bool_false@19
+    dig 16
+    global CreatorAddress
+    ==
+    bz main_bool_false@19
+    intc_0 // 1
+
+main_bool_merge@20:
+    // delegation/registry.algo.ts:34
+    // assert(created && binder === Global.creatorAddress, 'bind is called by a gate of the same creator')
+    assert // bind is called by a gate of the same creator
+    // delegation/registry.algo.ts:35
+    // assert(this.gate.value === 0, 'registry already bound')
+    intc_1 // 0
+    // delegation/registry.algo.ts:12
+    // gate = GlobalState<uint64>({ key: 'gate' })
+    bytec_0 // "gate"
+    // delegation/registry.algo.ts:35
+    // assert(this.gate.value === 0, 'registry already bound')
+    app_global_get_ex
+    assert // check GlobalState exists
+    !
+    assert // registry already bound
+    // delegation/registry.algo.ts:12
+    // gate = GlobalState<uint64>({ key: 'gate' })
+    bytec_0 // "gate"
+    // delegation/registry.algo.ts:36
+    // this.gate.value = Global.callerApplicationId
+    global CallerApplicationID
+    app_global_put
+    // delegation/registry.algo.ts:37
+    // return true
+    intc_0 // 1
+    return
+
+main_bool_false@19:
+    intc_1 // 0
+    b main_bool_merge@20
+
+main_bool_false@15:
+    intc_1 // 0
+    b main_bool_merge@16
+
+main_after_if_else@21:
+    // delegation/registry.algo.ts:39
     // if (Txn.applicationArgs(0).equals(Bytes('grant'))) {
     txna ApplicationArgs 0
     pushbytes "grant"
     ==
-    bz main_after_if_else@18
-    // delegation/registry.algo.ts:14
+    bz main_after_if_else@33
+    // delegation/registry.algo.ts:40
     // assert(Txn.numAppArgs === 2 && Txn.applicationArgs(1).length === 32)
     txn NumAppArgs
     pushint 2
     ==
-    bz main_bool_false@10
+    bz main_bool_false@25
     txna ApplicationArgs 1
     len
     intc_2 // 32
     ==
-    bz main_bool_false@10
+    bz main_bool_false@25
     intc_0 // 1
 
-main_bool_merge@11:
-    // delegation/registry.algo.ts:14
+main_bool_merge@26:
+    // delegation/registry.algo.ts:40
     // assert(Txn.numAppArgs === 2 && Txn.applicationArgs(1).length === 32)
     assert
-    // delegation/registry.algo.ts:15
+    // delegation/registry.algo.ts:41
     // const [record, exists] = op.Box.get(Txn.applicationArgs(1))
     txna ApplicationArgs 1
     box_get
-    // delegation/registry.algo.ts:16
+    // delegation/registry.algo.ts:42
     // assert(exists && record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
-    bz main_bool_false@16
+    bz main_bool_false@31
     dup
     len
     pushint 105
     ==
-    bz main_bool_false@16
+    bz main_bool_false@31
     dup
     pushint 104
     getbyte
     intc_0 // 1
     ==
-    bz main_bool_false@16
+    bz main_bool_false@31
     dup
     pushint 96
     extract_uint64
     global Round
     >=
-    bz main_bool_false@16
+    bz main_bool_false@31
     intc_0 // 1
 
-main_bool_merge@17:
-    // delegation/registry.algo.ts:16
+main_bool_merge@32:
+    // delegation/registry.algo.ts:42
     // assert(exists && record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
     assert
-    // delegation/registry.algo.ts:17
+    // delegation/registry.algo.ts:43
     // log(Bytes.fromHex('151f7c75').concat(record))
     pushbytes 0x151f7c75
     swap
     concat
     log
-    // delegation/registry.algo.ts:18
+    // delegation/registry.algo.ts:44
     // return true
     intc_0 // 1
     return
 
-main_bool_false@16:
+main_bool_false@31:
     intc_1 // 0
-    b main_bool_merge@17
+    b main_bool_merge@32
 
-main_bool_false@10:
+main_bool_false@25:
     intc_1 // 0
-    b main_bool_merge@11
+    b main_bool_merge@26
 
-main_after_if_else@18:
-    // delegation/registry.algo.ts:20
+main_after_if_else@33:
+    // delegation/registry.algo.ts:46
     // assert(Txn.applicationArgs(0).equals(Bytes('settle')) && Txn.numAppArgs === 6)
     txna ApplicationArgs 0
     pushbytes "settle"
     ==
-    bz main_bool_false@21
+    bz main_bool_false@36
     txn NumAppArgs
     pushint 6
     ==
-    bz main_bool_false@21
+    bz main_bool_false@36
     intc_0 // 1
 
-main_bool_merge@22:
-    // delegation/registry.algo.ts:20
+main_bool_merge@37:
+    // delegation/registry.algo.ts:46
     // assert(Txn.applicationArgs(0).equals(Bytes('settle')) && Txn.numAppArgs === 6)
     assert
-    // delegation/registry.algo.ts:21
+    // delegation/registry.algo.ts:47
     // const params = Txn.applicationArgs(1)
     txna ApplicationArgs 1
     dup
-    bury 11
-    // delegation/registry.algo.ts:22
+    bury 14
+    // delegation/registry.algo.ts:48
     // assert(params.length === 112)
     dup
     len
@@ -137,14 +590,14 @@ main_bool_merge@22:
     pushint 112
     ==
     assert
-    // delegation/registry.algo.ts:23
+    // delegation/registry.algo.ts:49
     // const program = Bytes.fromHex('0d8070').concat(params).concat(escrowBody)
     pushbytes 0x0d8070
     dig 2
     concat
     pushbytes 0x3500312032031244320481011240f60132048103124433011081061244330118340057400817124437011a008006736574746c6512443301198100124433010031001244330000310012443302003100124433001081011244330210810112443300093203124480056170704944340057400850033300071244330208810012443302093400572020124331023400574808170d44311081011244310881001244310132000e44310934005700201243
     concat
-    // delegation/registry.algo.ts:24
+    // delegation/registry.algo.ts:50
     // const d = op.sha512_256(Bytes('Program').concat(program))
     pushbytes "Program"
     swap
@@ -153,7 +606,7 @@ main_bool_merge@22:
     dup
     cover 3
     cover 3
-    // delegation/registry.algo.ts:25
+    // delegation/registry.algo.ts:51
     // const a = params.slice(0,32)
     intc_1 // 0
     dig 1
@@ -173,8 +626,8 @@ main_bool_merge@22:
     uncover 2
     dig 2
     substring3
-    bury 19
-    // delegation/registry.algo.ts:26
+    bury 23
+    // delegation/registry.algo.ts:52
     // const b = params.slice(32,64)
     pushint 64
     dig 2
@@ -187,44 +640,44 @@ main_bool_merge@22:
     cover 2
     substring3
     cover 2
-    // delegation/registry.algo.ts:27
+    // delegation/registry.algo.ts:53
     // const settleBy = op.extractUint64(params,72)
     pushint 72
     extract_uint64
-    bury 9
-    // delegation/registry.algo.ts:28
+    bury 11
+    // delegation/registry.algo.ts:54
     // assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= settleBy)
     txn Sender
     ==
-    bz main_bool_false@26
-    dig 11
+    bz main_bool_false@41
+    dig 14
     pushint 64
     extract_uint64
     global CurrentApplicationID
     ==
-    bz main_bool_false@26
+    bz main_bool_false@41
     global Round
-    dig 8
+    dig 10
     <=
-    bz main_bool_false@26
+    bz main_bool_false@41
     intc_0 // 1
 
-main_bool_merge@27:
-    // delegation/registry.algo.ts:28
+main_bool_merge@42:
+    // delegation/registry.algo.ts:54
     // assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= settleBy)
     assert
-    // delegation/registry.algo.ts:29
+    // delegation/registry.algo.ts:55
     // const request = Txn.applicationArgs(5)
     txna ApplicationArgs 5
     dup
     cover 2
-    // delegation/registry.algo.ts:31
+    // delegation/registry.algo.ts:57
     // assert(request.length === 73 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
     len
     dup
     pushint 73
     ==
-    bz main_bool_false@30
+    bz main_bool_false@45
     pushint 80
     dig 5
     dup
@@ -234,7 +687,7 @@ main_bool_merge@27:
     dig 2
     uncover 2
     select
-    dig 15
+    dig 18
     swap
     uncover 2
     substring3
@@ -243,66 +696,66 @@ main_bool_merge@27:
     concat
     sha256
     ==
-    bz main_bool_false@30
+    bz main_bool_false@45
     intc_0 // 1
 
-main_bool_merge@31:
-    // delegation/registry.algo.ts:31
+main_bool_merge@46:
+    // delegation/registry.algo.ts:57
     // assert(request.length === 73 && params.slice(80).equals(op.sha256(Global.genesisHash.concat(request))))
     assert
-    // delegation/registry.algo.ts:32
+    // delegation/registry.algo.ts:58
     // const expiry = op.extractUint64(request,65)
     dig 2
     pushint 65
     extract_uint64
     dup
-    bury 13
-    // delegation/registry.algo.ts:33
+    bury 16
+    // delegation/registry.algo.ts:59
     // assert(settleBy <= expiry && settleBy <= op.extractUint64(Txn.applicationArgs(2),0) + 1200)
-    dig 10
+    dig 12
     >=
-    bz main_bool_false@34
+    bz main_bool_false@49
     txna ApplicationArgs 2
     intc_1 // 0
     extract_uint64
     pushint 1200
     +
-    dig 10
+    dig 12
     >=
-    bz main_bool_false@34
+    bz main_bool_false@49
     intc_0 // 1
 
-main_bool_merge@35:
-    // delegation/registry.algo.ts:33
+main_bool_merge@50:
+    // delegation/registry.algo.ts:59
     // assert(settleBy <= expiry && settleBy <= op.extractUint64(Txn.applicationArgs(2),0) + 1200)
     assert
-    // delegation/registry.algo.ts:34
+    // delegation/registry.algo.ts:60
     // const revoke = op.getByte(request,0)
     dig 2
     intc_1 // 0
     getbyte
     dup
     cover 2
-    // delegation/registry.algo.ts:35
+    // delegation/registry.algo.ts:61
     // assert(revoke <= 1 && !a.equals(Global.zeroAddress.bytes) && !b.equals(Global.zeroAddress.bytes))
     intc_0 // 1
     <=
-    bz main_bool_false@39
-    dig 18
+    bz main_bool_false@54
+    dig 22
     global ZeroAddress
     ==
-    bnz main_bool_false@39
+    bnz main_bool_false@54
     dig 2
     global ZeroAddress
     ==
-    bnz main_bool_false@39
+    bnz main_bool_false@54
     intc_0 // 1
 
-main_bool_merge@40:
-    // delegation/registry.algo.ts:35
+main_bool_merge@55:
+    // delegation/registry.algo.ts:61
     // assert(revoke <= 1 && !a.equals(Global.zeroAddress.bytes) && !b.equals(Global.zeroAddress.bytes))
     assert
-    // delegation/registry.algo.ts:36
+    // delegation/registry.algo.ts:62
     // const scope = request.slice(1,33)
     intc_0 // 1
     dig 1
@@ -322,13 +775,13 @@ main_bool_merge@40:
     cover 2
     substring3
     cover 2
-    // delegation/registry.algo.ts:37
+    // delegation/registry.algo.ts:63
     // const amount = provePayment(a,d,Txn.applicationArgs(2),Txn.applicationArgs(3),Txn.applicationArgs(4))
     txna ApplicationArgs 2
     dup
     cover 3
     txna ApplicationArgs 3
-    bury 19
+    bury 22
     txna ApplicationArgs 4
     cover 4
     // delegation/proof.algo.ts:17
@@ -336,15 +789,15 @@ main_bool_merge@40:
     len
     pushint 48
     ==
-    bz main_bool_false@75
-    dig 18
+    bz main_bool_false@90
+    dig 21
     len
     intc_2 // 32
     <
-    bz main_bool_false@75
+    bz main_bool_false@90
     intc_0 // 1
 
-main_bool_merge@76:
+main_bool_merge@91:
     // delegation/proof.algo.ts:17
     // assert(fields.length === 48 && genesisID.length < 32)
     assert
@@ -354,7 +807,7 @@ main_bool_merge@76:
     dup
     intc_1 // 0
     extract_uint64
-    bury 13
+    bury 15
     // delegation/proof.algo.ts:19
     // let index = op.extractUint64(fields, 8)
     dup
@@ -368,7 +821,7 @@ main_bool_merge@76:
     extract_uint64
     dup
     cover 2
-    bury 17
+    bury 20
     // delegation/proof.algo.ts:21
     // const fee = op.extractUint64(fields, 24)
     dup
@@ -388,22 +841,22 @@ main_bool_merge@76:
     swap
     // delegation/proof.algo.ts:24
     // assert(amount > 0 && fee > 0 && fv > 0 && fv <= round && round <= lv)
-    bz main_bool_false@82
+    bz main_bool_false@97
     dig 5
-    bz main_bool_false@82
+    bz main_bool_false@97
     dig 3
-    bz main_bool_false@82
+    bz main_bool_false@97
     dig 3
-    dig 16
+    dig 18
     <=
-    bz main_bool_false@82
-    dig 15
+    bz main_bool_false@97
+    dig 17
     dig 1
     <=
-    bz main_bool_false@82
+    bz main_bool_false@97
     intc_0 // 1
 
-main_bool_merge@83:
+main_bool_merge@98:
     // delegation/proof.algo.ts:24
     // assert(amount > 0 && fee > 0 && fv > 0 && fv <= round && round <= lv)
     assert
@@ -415,18 +868,18 @@ main_bool_merge@83:
     cover 3
     intc_2 // 32
     >=
-    bz main_bool_false@87
+    bz main_bool_false@102
     dig 2
     intc_2 // 32
     %
-    bnz main_bool_false@87
+    bnz main_bool_false@102
     dig 2
     pushint 1056
     <=
-    bz main_bool_false@87
+    bz main_bool_false@102
     intc_0 // 1
 
-main_bool_merge@88:
+main_bool_merge@103:
     // delegation/proof.algo.ts:25
     // assert(branch.length >= 32 && branch.length % 32 === 0 && branch.length <= 32 * 33)
     assert
@@ -436,7 +889,7 @@ main_bool_merge@88:
     callsub budget
     // delegation/proof.algo.ts:27
     // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
-    dig 22
+    dig 25
     len
     dup
     bury 13
@@ -452,7 +905,7 @@ main_bool_merge@88:
     concat
     // delegation/proof.algo.ts:28
     // .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
-    dig 20
+    dig 23
     callsub integer
     // delegation/proof.algo.ts:27-28
     // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
@@ -497,7 +950,7 @@ main_bool_merge@88:
     swap
     // delegation/proof.algo.ts:31
     // if (genesisID.length) encoded = encoded.concat(Bytes.fromHex('a367656e'))
-    bz main_after_if_else@90
+    bz main_after_if_else@105
     pushbytes 0xa367656e
     concat
     // delegation/proof.algo.ts:32
@@ -511,10 +964,10 @@ main_bool_merge@88:
     // if (genesisID.length) encoded = encoded.concat(Bytes.fromHex('a367656e'))
     //   .concat(op.itob(160 + genesisID.length).slice(7)).concat(genesisID)
     concat
-    dig 21
+    dig 24
     concat
 
-main_after_if_else@90:
+main_after_if_else@105:
     // delegation/proof.algo.ts:33
     // encoded = encoded.concat(Bytes.fromHex('a26768c420')).concat(Global.genesisHash)
     pushbytes 0xa26768c420
@@ -555,7 +1008,7 @@ main_after_if_else@90:
     //   .concat(Bytes.fromHex('a3726376c420')).concat(d)
     //   .concat(Bytes.fromHex('a3736e64c420')).concat(a)
     concat
-    dig 21
+    dig 25
     concat
     // delegation/proof.algo.ts:37
     // .concat(Bytes.fromHex('a474797065a3706179'))
@@ -599,209 +1052,211 @@ main_after_if_else@90:
     swap
     concat
     sha512_256
-    bury 18
+    bury 21
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
     intc_2 // 32
     /
     swap
     intc_0 // 1
+    bury 12
 
-main_for_header@91:
+main_for_header@106:
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
-    dup
-    dig 3
+    dig 11
+    dig 2
     <
-    bz main_after_for@97
+    bz main_after_for@112
     // delegation/proof.algo.ts:40
     // budget(200)
     pushint 200
     callsub budget
     // delegation/proof.algo.ts:41
     // const sibling = op.extract(branch, i * 32, 32)
-    dup
+    dig 11
     intc_2 // 32
     *
-    dig 6
+    dig 5
     swap
     intc_2 // 32
     extract3
     // delegation/proof.algo.ts:42
     // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
-    dig 5
+    dig 4
     pushint 2
     %
-    bz main_ternary_false@94
-    dig 19
+    bz main_ternary_false@109
+    dig 21
     concat
 
-main_ternary_merge@95:
+main_ternary_merge@110:
     // delegation/proof.algo.ts:42
     // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
     pushbytes "MA"
     swap
     concat
     sha512_256
-    bury 19
+    bury 21
     // delegation/proof.algo.ts:43
     // index = index / 2
-    uncover 4
+    uncover 3
     pushint 2
     /
-    cover 4
+    cover 3
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
+    dig 11
     intc_0 // 1
     +
-    b main_for_header@91
+    bury 12
+    b main_for_header@106
 
-main_ternary_false@94:
+main_ternary_false@109:
     // delegation/proof.algo.ts:42
     // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
-    dig 19
+    dig 21
     swap
     concat
-    b main_ternary_merge@95
+    b main_ternary_merge@110
 
-main_after_for@97:
-    pop
+main_after_for@112:
     bury 1
     uncover 3
     pop
     // delegation/proof.algo.ts:45
     // assert(index === 0 && Bytes(hash).equals(Bytes(op.Block.blkSha512_256TxnCommitment(round))), 'invalid historical payment')
     uncover 2
-    bnz main_bool_false@100
-    dig 10
+    bnz main_bool_false@115
+    dig 12
     block BlkSha512_256TxnCommitment
-    dig 15
+    dig 18
     ==
-    bz main_bool_false@100
+    bz main_bool_false@115
     intc_0 // 1
 
-main_bool_merge@101:
+main_bool_merge@116:
     // delegation/proof.algo.ts:45
     // assert(index === 0 && Bytes(hash).equals(Bytes(op.Block.blkSha512_256TxnCommitment(round))), 'invalid historical payment')
     assert // invalid historical payment
-    // delegation/registry.algo.ts:38
+    // delegation/registry.algo.ts:64
     // assert(Global.groupSize === 3 && Txn.groupIndex === 1)
     global GroupSize
     pushint 3
     ==
-    bz main_bool_false@43
+    bz main_bool_false@58
     txn GroupIndex
     intc_0 // 1
     ==
-    bz main_bool_false@43
+    bz main_bool_false@58
     intc_0 // 1
 
-main_bool_merge@44:
-    // delegation/registry.algo.ts:38
+main_bool_merge@59:
+    // delegation/registry.algo.ts:64
     // assert(Global.groupSize === 3 && Txn.groupIndex === 1)
     assert
-    // delegation/registry.algo.ts:39
+    // delegation/registry.algo.ts:65
     // const deposit = gtxn.PaymentTxn(0)
     gtxn 0 TypeEnum
     intc_0 // pay
     ==
     assert // transaction type is pay
-    // delegation/registry.algo.ts:40
+    // delegation/registry.algo.ts:66
     // const close = gtxn.PaymentTxn(2)
     gtxn 2 TypeEnum
     intc_0 // pay
     ==
     assert // transaction type is pay
-    // delegation/registry.algo.ts:41
+    // delegation/registry.algo.ts:67
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     gtxn 0 Sender
     txn Sender
     ==
-    bz main_bool_false@53
+    bz main_bool_false@68
     gtxn 2 Sender
     txn Sender
     ==
-    bz main_bool_false@53
+    bz main_bool_false@68
     gtxn 0 Receiver
     global CurrentApplicationAddress
     ==
-    bz main_bool_false@53
-    // delegation/registry.algo.ts:42
+    bz main_bool_false@68
+    // delegation/registry.algo.ts:68
     // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     gtxn 2 CloseRemainderTo
     dig 2
     ==
-    // delegation/registry.algo.ts:41-42
+    // delegation/registry.algo.ts:67-68
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
-    bz main_bool_false@53
-    // delegation/registry.algo.ts:42
+    bz main_bool_false@68
+    // delegation/registry.algo.ts:68
     // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     gtxn 2 Amount
-    // delegation/registry.algo.ts:41-42
+    // delegation/registry.algo.ts:67-68
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
-    bnz main_bool_false@53
-    // delegation/registry.algo.ts:42
+    bnz main_bool_false@68
+    // delegation/registry.algo.ts:68
     // close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     gtxn 0 CloseRemainderTo
     global ZeroAddress
     ==
-    // delegation/registry.algo.ts:41-42
+    // delegation/registry.algo.ts:67-68
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
-    bz main_bool_false@53
-    // delegation/registry.algo.ts:43
+    bz main_bool_false@68
+    // delegation/registry.algo.ts:69
     // deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
     gtxn 0 RekeyTo
     global ZeroAddress
     ==
-    // delegation/registry.algo.ts:41-43
+    // delegation/registry.algo.ts:67-69
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
-    bz main_bool_false@53
-    // delegation/registry.algo.ts:43
+    bz main_bool_false@68
+    // delegation/registry.algo.ts:69
     // deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
     gtxn 2 RekeyTo
     global ZeroAddress
     ==
-    // delegation/registry.algo.ts:41-43
+    // delegation/registry.algo.ts:67-69
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
-    bz main_bool_false@53
+    bz main_bool_false@68
     intc_0 // 1
 
-main_bool_merge@54:
-    // delegation/registry.algo.ts:41-43
+main_bool_merge@69:
+    // delegation/registry.algo.ts:67-69
     // assert(deposit.sender === Txn.sender && close.sender === Txn.sender && deposit.receiver === Global.currentApplicationAddress &&
     //   close.closeRemainderTo === Account(b) && close.amount === 0 && deposit.closeRemainderTo === Global.zeroAddress &&
     //   deposit.rekeyTo === Global.zeroAddress && close.rekeyTo === Global.zeroAddress)
     assert
-    // delegation/registry.algo.ts:44
+    // delegation/registry.algo.ts:70
     // const fees: uint64 = deposit.fee + Txn.fee + close.fee
     gtxn 0 Fee
     txn Fee
     +
     gtxn 2 Fee
     +
-    // delegation/registry.algo.ts:45
+    // delegation/registry.algo.ts:71
     // assert(fees <= 16 * Global.minTxnFee)
     intc_3 // 16
     global MinTxnFee
     *
     <=
     assert
-    // delegation/registry.algo.ts:46
+    // delegation/registry.algo.ts:72
     // const size: uint64 = revoke ? 1 : 105
     pushint 105
     intc_0 // 1
     dig 2
     select
     dup
-    bury 10
-    // delegation/registry.algo.ts:47
+    bury 12
+    // delegation/registry.algo.ts:73
     // const storage: uint64 = 2500 + 400 * (32 + size)
     intc_2 // 32
     +
@@ -810,64 +1265,64 @@ main_bool_merge@54:
     pushint 2500
     +
     dup
-    bury 9
-    // delegation/registry.algo.ts:48
+    bury 11
+    // delegation/registry.algo.ts:74
     // assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
     gtxn 0 Amount
     ==
-    bz main_bool_false@57
+    bz main_bool_false@72
     dig 3
-    dig 9
+    dig 11
     box_create
-    bz main_bool_false@57
+    bz main_bool_false@72
     intc_0 // 1
 
-main_bool_merge@58:
-    // delegation/registry.algo.ts:48
+main_bool_merge@73:
+    // delegation/registry.algo.ts:74
     // assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
     assert // escrow already consumed or wrong storage deposit
-    // delegation/registry.algo.ts:49
+    // delegation/registry.algo.ts:75
     // if (revoke) {
-    bz main_else_body@70
+    bz main_else_body@85
     uncover 2
     pop
-    // delegation/registry.algo.ts:50
+    // delegation/registry.algo.ts:76
     // assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
-    dig 15
+    dig 19
     ==
-    bz main_bool_false@62
+    bz main_bool_false@77
     global MinBalance
-    dig 5
+    dig 7
     +
     intc_3 // 16
     global MinTxnFee
     *
     +
-    dig 10
+    dig 13
     ==
-    bz main_bool_false@62
+    bz main_bool_false@77
     intc_0 // 1
 
-main_bool_merge@63:
-    // delegation/registry.algo.ts:50
+main_bool_merge@78:
+    // delegation/registry.algo.ts:76
     // assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
     assert
-    // delegation/registry.algo.ts:51
+    // delegation/registry.algo.ts:77
     // const [grant, exists] = op.Box.get(scope)
     dup
     box_get
     swap
-    bury 14
-    // delegation/registry.algo.ts:52
+    bury 17
+    // delegation/registry.algo.ts:78
     // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
-    bz main_bool_false@68
-    dig 12
+    bz main_bool_false@83
+    dig 15
     len
     dup
     bury 5
     pushint 105
     ==
-    bz main_bool_false@68
+    bz main_bool_false@83
     intc_1 // 0
     dig 4
     dup
@@ -884,129 +1339,125 @@ main_bool_merge@63:
     uncover 3
     uncover 2
     select
-    dig 14
+    dig 17
     cover 2
     substring3
-    dig 15
+    dig 19
     ==
-    bz main_bool_false@68
-    dig 12
+    bz main_bool_false@83
+    dig 15
     pushint 104
     getbyte
     intc_0 // 1
     ==
-    bz main_bool_false@68
+    bz main_bool_false@83
     intc_0 // 1
 
-main_bool_merge@69:
-    // delegation/registry.algo.ts:52
+main_bool_merge@84:
+    // delegation/registry.algo.ts:78
     // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
     assert
-    // delegation/registry.algo.ts:53
+    // delegation/registry.algo.ts:79
     // op.Box.replace(scope,104,Bytes.fromHex('00'))
     pushint 104
     pushbytes 0x00
     box_replace
 
-main_after_if_else@71:
-    // delegation/registry.algo.ts:60
+main_after_if_else@86:
+    // delegation/registry.algo.ts:86
     // return true
     intc_0 // 1
     return
 
-main_bool_false@68:
+main_bool_false@83:
     intc_1 // 0
-    b main_bool_merge@69
+    b main_bool_merge@84
 
-main_bool_false@62:
+main_bool_false@77:
     intc_1 // 0
-    b main_bool_merge@63
+    b main_bool_merge@78
 
-main_else_body@70:
-    // delegation/registry.algo.ts:56
+main_else_body@85:
+    // delegation/registry.algo.ts:82
     // const reserve: uint64 = 12 * (3 + 256) * Global.minTxnFee
     pushint 3108
     global MinTxnFee
     *
-    // delegation/registry.algo.ts:57
+    // delegation/registry.algo.ts:83
     // assert(amount === Global.minBalance + storage + 16 * Global.minTxnFee + reserve)
     global MinBalance
-    dig 8
+    dig 10
     +
     intc_3 // 16
     global MinTxnFee
     *
     +
     +
-    dig 12
+    dig 15
     ==
     assert
-    // delegation/registry.algo.ts:58
+    // delegation/registry.algo.ts:84
     // op.Box.put(d,a.concat(b).concat(scope).concat(op.itob(expiry)).concat(Bytes.fromHex('01')))
-    dig 16
+    dig 20
     swap
     concat
     swap
     concat
-    dig 9
+    dig 12
     itob
     concat
     pushbytes 0x01
     concat
     box_put
-    b main_after_if_else@71
+    b main_after_if_else@86
 
-main_bool_false@57:
+main_bool_false@72:
     intc_1 // 0
-    b main_bool_merge@58
+    b main_bool_merge@73
 
-main_bool_false@53:
+main_bool_false@68:
     intc_1 // 0
-    b main_bool_merge@54
+    b main_bool_merge@69
 
-main_bool_false@43:
+main_bool_false@58:
     intc_1 // 0
-    b main_bool_merge@44
+    b main_bool_merge@59
 
-main_bool_false@100:
+main_bool_false@115:
     intc_1 // 0
-    b main_bool_merge@101
+    b main_bool_merge@116
 
-main_bool_false@87:
+main_bool_false@102:
     intc_1 // 0
-    b main_bool_merge@88
+    b main_bool_merge@103
 
-main_bool_false@82:
+main_bool_false@97:
     intc_1 // 0
-    b main_bool_merge@83
+    b main_bool_merge@98
 
-main_bool_false@75:
+main_bool_false@90:
     intc_1 // 0
-    b main_bool_merge@76
+    b main_bool_merge@91
 
-main_bool_false@39:
+main_bool_false@54:
     intc_1 // 0
-    b main_bool_merge@40
+    b main_bool_merge@55
 
-main_bool_false@34:
+main_bool_false@49:
     intc_1 // 0
-    b main_bool_merge@35
+    b main_bool_merge@50
 
-main_bool_false@30:
+main_bool_false@45:
     intc_1 // 0
-    b main_bool_merge@31
+    b main_bool_merge@46
 
-main_bool_false@26:
+main_bool_false@41:
     intc_1 // 0
-    b main_bool_merge@27
+    b main_bool_merge@42
 
-main_bool_false@21:
+main_bool_false@36:
     intc_1 // 0
-    b main_bool_merge@22
-
-main_bool_false@3:
-    intc_1 // 0
-    b main_bool_merge@4
+    b main_bool_merge@37
 
 
 // calendar.algo.ts::budget(minimum: uint64) -> void:
@@ -1035,11 +1486,11 @@ budget_while_top@1:
     itxn_begin
     // calendar.algo.ts:7
     // clearStateProgram: Bytes.fromHex('068101'), fee: 0 }).submit()
-    bytec_0 // 0x068101
+    bytec 4 // 0x068101
     itxn_field ClearStateProgramPages
     // calendar.algo.ts:6
     // itxn.applicationCall({ onCompletion: OnCompleteAction.DeleteApplication, approvalProgram: Bytes.fromHex('068101'),
-    bytec_0 // 0x068101
+    bytec 4 // 0x068101
     itxn_field ApprovalProgramPages
     pushint 5
     itxn_field OnCompletion

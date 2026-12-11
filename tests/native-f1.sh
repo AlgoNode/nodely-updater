@@ -60,12 +60,18 @@ submit() {
         (.txn | has("lsig") or has("sig") or has("msig") | not)' "$lab/confirmed.json" >/dev/null
 }
 source "$root/tests/private-grants.sh"
-delegation=$(private_registry "$parent")
+# The registry accepts bind only from a gate of its own creator, so the Falcon creator creates both.
+goal app create --creator "$creator" --approval-prog "$root/contract/delegation/approval.teal" \
+    --clear-prog "$root/contract/delegation/clear.teal" --global-ints 3 --global-byteslices 0 --local-ints 0 --local-byteslices 0 \
+    --extra-pages 1 --fee "$base_fee" --out "$unsigned"
+submit "$lab/creator.key"
+delegation=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
+goal clerk send -f "$parent" -t "$(goal app info --app-id "$delegation" | awk '/Application account:/{print $NF}')" -a 100000 >/dev/null
 roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 create_app() {
-    goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64)void' \
-        --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-        --clear-prog "$root/contract/clear.teal" --extra-pages 2 --local-ints 0 --local-byteslices 0 \
+    goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
+        --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
+        --clear-prog "$root/contract/clear.teal" --extra-pages 3 --local-ints 0 --local-byteslices 0 \
         --fee "$((base_fee+10000))" --out "$unsigned" "$@"
 }
 # The previous release's schema is refused.
@@ -73,7 +79,7 @@ create_app --global-byteslices 24 --global-ints 10
 algokey pq sign -k "$lab/creator.key" -t "$unsigned" -o "$signed"
 if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then echo 'Created an application with the old schema' >&2; exit 1; fi
 python3 "$root/tests/avm-refusal.py" "$lab/rejected" 'invalid schema' "$(grep -o 'app=[0-9]*' "$lab/rejected" | head -1 | cut -d= -f2)=$root/contract/approval.teal"
-create_app --global-byteslices 41 --global-ints 11
+create_app --global-byteslices 44 --global-ints 17
 submit "$lab/creator.key"
 app=$(jq -er '."application-index" | select(.>0)' "$lab/confirmed.json")
 api "/v2/applications/$app" | jq -e --arg c "$creator" '.params.creator==$c' >/dev/null
@@ -124,7 +130,7 @@ vote() {
     local who=$1 sig=$2 sequence=$3; shift 3
     method "$lab/$who.key" "${!who}" "$sig" --arg "$sequence" "$@"
 }
-native_abi='bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void'
+native_abi='bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void'
 membership=$(printf '%s\n' "$parent" "$validator" | address_hex | LC_ALL=C sort | tr -d '\n')
 node_key="6e$(unhex "$membership" | delegation_digest)"
 scope=$(private_scope "$node_key")
@@ -154,8 +160,8 @@ signed_booking() {
         return
     fi
     goal app method --app-id "$app" --from "$sender" --method "$native_abi" --arg "$target_arg" --arg "$1" --arg "$2" --arg "$3" \
-        "${args[@]}" --arg 0 "${refs[@]}" --box "b64:$(release_box "${target#b64:}")" --fee 20000 "${@:4}" --out "$lab/booking-call" || return 1
-    goal clerk send -f "$sender" -t "$app_address" -a "$((2500+400*(33+264)))" --fee "$base_fee" --out "$lab/rent" || return 1
+        "${args[@]}" --arg 0 --arg 0 "${refs[@]}" --box "b64:$(release_box "${target#b64:}")" --fee 20000 "${@:4}" --out "$lab/booking-call" || return 1
+    goal clerk send -f "$sender" -t "$app_address" -a "$(native_permit_rent 2)" --fee "$base_fee" --out "$lab/rent" || return 1
     cat "$lab/rent" "$lab/booking-call" > "$lab/ungrouped"
     goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
     goal clerk split -i "$lab/group" -o "$lab/member.txn" >/dev/null || return 1
@@ -184,23 +190,23 @@ f1_propose() {
     jq -e '."confirmed-round">0 and .txn.pqsig.sch=="ZjE="' "$lab/confirmed.json" >/dev/null
 }
 # B078: only a daemon listed in its manifest's proposal can be approved.
-reject 'release not proposed' "$lab/creator.key" "$creator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
+reject 'release not proposed' "$lab/creator.key" "$creator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 f1_propose "$lab/creator.key" "$creator" 5.1.1 "$manifest_arg" "$target_arg"
 [[ $(event_hex "$proposed_event") == "$(proposed_hex "$creator" 0 5.1.1 "$manifest_arg" "$target_arg")" && $(proposal_version "$manifest_arg") == 5.1.1 ]]
 reject 'unexpected rekey' "$lab/validator.key" "$validator" optin --rekey-to "$third"
 reject 'wrong argument count' "$lab/validator.key" "$validator" optin --app-arg str:unused
-reject 'not a current admin' "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg"
+reject 'not a current admin' "$lab/validator.key" "$validator" method --method "$approve" --arg 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 reject 'txn OnCompletion ! assert' "$lab/validator.key" "$validator" optin
 selector() { printf '%s' "$1" | openssl dgst -sha512-256 -binary | head -c 4 | openssl base64 -A; }
 reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector 'pause()void')" --app-arg str:surplus
 reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
 [[ $(sequence) == 1 ]]
-vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 900
 vote creator 'withdrawVote(uint64)void' 1
-vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 [[ $(sequence) == 1 ]]
-vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg"
+vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 0
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 80000
@@ -239,8 +245,8 @@ old_approval=$(approval_arg "$target")
 vote creator "$remove" 6 --arg "$target_arg"
 vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
-vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
-vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg"
+vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
+vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 900
 poll 'No currently authorized release'
 gate "$parent"
@@ -256,16 +262,16 @@ for release in {1..63}; do batch+=("$(printf '%s' "$release" | openssl dgst -sha
 overflow=$(printf overflow | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)
 batch+=("$overflow")
 for k in {0..7}; do f1_propose "$lab/third.key" "$third" 5.1.1 "$(batch_manifest "$k")" "${batch[@]:k*8:8}"; done
-(( $(proposal_hex "$(batch_manifest 7)" | wc -c) == 2 * (24 + 8 * 32) ))
+(( $(proposal_hex "$(batch_manifest 7)" | wc -c) == 2 * (24 + 8 * 40) ))
 for release in {1..63}; do
     other=${batch[release - 1]}
     seq=$(sequence)
-    vote creator "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))"
-    vote admin "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))"
+    vote creator "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))" --arg 0
+    vote admin "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))" --arg 0
 done
 seq=$(sequence)
-vote creator "$approve" "$seq" --arg "$overflow" --arg "$(batch_manifest 7)"
-reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)"
+vote creator "$approve" "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
+reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,
 # including the largest quorum, then remove the creator and rotate the guardian.
@@ -339,22 +345,28 @@ first() { local i list=(); for ((i=0; i<$1; i++)); do list+=("$i"); done; roster
 ballot_hex() {
     local sig=$1 sequence=$2 a; shift 2
     { printf '%s' "$sig" | openssl dgst -sha512-256 -binary | head -c 4; unhex "$(word_hex "$sequence")"
-      for a; do printf '%s' "$(jq -r . <<< "$a")" | openssl base64 -A -d; done; } | openssl dgst -sha256 -r | cut -c1-64
+      for a; do printf '%s' "$(jq -r . <<< "$a")" | openssl base64 -A -d; done; printf '\0'; } | openssl dgst -sha256 -r | cut -c1-64
 }
-rej='reject(uint64,byte[32],byte[32])void'
+rej=$reject_abi
 hold_abi='hold(byte[32])void'
-attest='attestRelease(byte[32],byte[32],uint8,byte[32])void'
+attest=$attest_abi
 gr='setGrowthReserve(uint64,uint64)void'
 shr='setHoldRounds(uint64,uint64)void'
-auto='setAutoAttesters(uint64,address[])void'
+auto=$auto_abi
 report=$(tgt 'test report')
 holding() { state_field aG9sZFJvdW5kcw== uint; }
 growth() { state_field Z3Jvd3RoQnBz uint; }
 # A [pay, hold] group signed with the holder's F1 key. Extra arguments add box references.
 hold_group() {
-    local key=$1 sender=$2 held=$3 amount=$4 expected=$5 id m; shift 5
-    method_refs "$sender" "$hold_abi" --arg "$held"
-    goal app method --app-id "$app" --from "$sender" --method "$hold_abi" --arg "$held" "${refs[@]}" "$@" \
+    local key=$1 sender=$2 held=$3 amount=$4 expected=$5; shift 5
+    paid_call "$key" "$sender" "$amount" "$expected" "$hold_abi" --arg "$held" "$@"
+}
+# A [pay, call] group signed with the caller's F1 key:
+#   paid_call <key> <sender> <amount> <accepted|refusal> <method> [goal args]
+paid_call() {
+    local key=$1 sender=$2 amount=$3 expected=$4 sig=$5 id m; shift 5
+    method_refs "$sender" "$sig" "$@"
+    goal app method --app-id "$app" --from "$sender" --method "$sig" "${refs[@]}" "$@" \
         --fee "$((base_fee + 10000))" --out "$lab/hold-call"
     goal clerk send -f "$sender" -t "$app_address" -a "$amount" --fee "$base_fee" --out "$lab/rent"
     cat "$lab/rent" "$lab/hold-call" > "$lab/ungrouped"
@@ -398,14 +410,14 @@ seat_tx 9 'resume(uint64)void' --arg "$seq"
 t1=$(tgt 1)
 seat_propose 8 "$t1"
 seq=$(sequence)
-seat_refused 'stale governance sequence' 8 "$rej" --arg "$((seq - 1))" --arg "$t1" --arg "$(mf "$t1")"
-seat_tx 8 "$rej" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")"
-[[ $(event_hex 'Rejected(uint64,uint64,byte[32],byte[32])') == "$(word_hex "$seq")$(word_hex 0)$(arg_hex "$t1")$(arg_hex "$(mf "$t1")")" ]]
+seat_refused 'stale governance sequence' 8 "$rej" --arg "$((seq - 1))" --arg "$t1" --arg "$(mf "$t1")" --arg 0
+seat_tx 8 "$rej" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0
+[[ $(event_hex 'Rejected(uint64,uint64,byte[32],byte[32],uint8)') == "$(word_hex "$seq")$(word_hex 0)$(arg_hex "$t1")$(arg_hex "$(mf "$t1")")00" ]]
 # Rule 22 of the design: a seat's reject marks it active.
 [[ $(seat_slot 0) == "2d$(ballot_hex "$approve" "$seq" "$t1" "$(mf "$t1")")" && $(seen_round 0) == "$(confirmed_round)" ]]
-seat_tx 9 "$approve" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")"
+seat_tx 9 "$approve" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0
 [[ $(sequence) == "$seq" ]]
-seat_tx 10 "$approve" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")"
+seat_tx 10 "$approve" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0
 [[ $(sequence) == $((seq + 1)) ]]
 # T6 (B061): with one of the two needed approvals cast, check-in and attestation
 # mark activity without touching the vote; the second approval still decides.
@@ -416,17 +428,19 @@ seat_tx 9 'checkIn()void'
 [[ $(event_hex 'CheckedIn(uint64)') == "$(word_hex 1)" ]]
 [[ $(seen_round 1) == "$(confirmed_round)" && $(seat_slot 1) == "$slot" && $(sequence) == "$seq" ]]
 slot=$(seat_slot 2)
-seat_refused 'invalid verdict' 10 "$attest" --arg "$t1" --arg "$manifest_arg" --arg 3 --arg "$report"
-seat_tx 10 "$attest" --arg "$t1" --arg "$manifest_arg" --arg 2 --arg "$report"
+seat_refused 'invalid verdict' 10 "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg 4 --arg "$report"
+# A concern also closes t1's early path for good; its new early record is paid by the caller.
+paid_call "${K[10]}" "${S[10]}" "$early_rent" accepted "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg 2 --arg "$report"
 [[ $(event_hex 'Attested(address,uint64,byte[32],byte[32],uint8,byte[32])') == \
    "$(pk "${S[10]}")$(word_hex 0)$(arg_hex "$t1")$(arg_hex "$manifest_arg")02$(arg_hex "$report")" ]]
+assert_event 'EarlyBlocked(byte[32])'
 [[ $(seen_round 2) == "$(confirmed_round)" && $(seat_slot 2) == "$slot" && $(sequence) == "$seq" ]]
 seat_tx 9 "$gr" --arg "$seq" --arg 600
 [[ $(sequence) == $((seq + 1)) && $(growth) == 600 ]]
 # Only current seats act; stale sequences are refused.
 seq=$(sequence)
-for call in 'checkIn()void' "$attest --arg $t1 --arg $manifest_arg --arg 0 --arg $report" "abstain(uint64)void --arg $seq" \
-            "$rej --arg $seq --arg $t1 --arg $manifest_arg" "$shr --arg $seq --arg 1300" "$auto --arg $seq --arg []"; do
+for call in 'checkIn()void' "$attest --arg $t1 --arg $manifest_arg --arg 0 --arg 0 --arg $report" "abstain(uint64)void --arg $seq" \
+            "$rej --arg $seq --arg $t1 --arg $manifest_arg --arg 0" "$shr --arg $seq --arg 1300" "$auto --arg $seq --arg [] --arg 0"; do
     read -ra words <<< "$call"
     reject 'not a current admin' "$lab/validator.key" "$validator" method --method "${words[@]}"
 done
@@ -434,7 +448,8 @@ hold_group "$lab/validator.key" "$validator" "$t1" 31700 'not a current admin'
 seat_refused 'stale governance sequence' 8 'abstain(uint64)void' --arg "$((seq - 1))"
 seat_refused 'stale governance sequence' 8 "$shr" --arg "$((seq - 1))" --arg 1300
 # Each new selector refuses one argument more and one fewer.
-for spec in 'abstain(uint64)void 2' "$rej 4" "$hold_abi 2" "$shr 3" 'checkIn()void 1' "$auto 3" "$attest 5" "$propose_abi 6"; do
+for spec in 'abstain(uint64)void 2' "$rej 5" "$hold_abi 2" "$shr 3" 'checkIn()void 1' "$auto 4" "$attest 6" "$propose_abi 8" \
+            'setLevel(uint64,uint64,byte[24],byte[],byte[],uint8,uint8,byte[32])void 9' 'bookAuto(byte[32],uint64,uint64,byte[24],byte[])void 6'; do
     n=${spec##* }
     for count in $((n - 1)) $((n + 1)); do
         if ((count == 0)); then continue; fi
@@ -455,15 +470,15 @@ pipe=$(generate "$lab/pipe.key")
 fund "$pipe" 1000000
 keys=("$pipe"); for k in 1 2 3 4 5; do keys+=("$(generate "$lab/spare-$k.key")"); done
 seq=$(sequence)
-seat_refused 'expected at most 5 automated attesters' 0 "$auto" --arg "$seq" --arg "$(jq -cn --args '$ARGS.positional' "${keys[@]}")"
+seat_refused 'expected at most 5 automated attesters' 0 "$auto" --arg "$seq" --arg "$(jq -cn --args '$ARGS.positional' "${keys[@]}")" --arg 1
 listed=$(jq -cn --args '$ARGS.positional' "${keys[@]:0:5}")
-seat_tx 0 "$auto" --arg "$seq" --arg "$listed"
+seat_tx 0 "$auto" --arg "$seq" --arg "$listed" --arg 1
 [[ $(sequence) == "$seq" && -z $(global_hex "75$(word_hex 0)") ]]
-seat_tx 1 "$auto" --arg "$seq" --arg "$listed"
-seat_tx 2 "$auto" --arg "$seq" --arg "$listed"
+seat_tx 1 "$auto" --arg "$seq" --arg "$listed" --arg 1
+seat_tx 2 "$auto" --arg "$seq" --arg "$listed" --arg 1
 [[ $(sequence) == $((seq + 1)) ]]
-[[ $(event_hex 'AutoAttestersChanged(uint64,byte[32])') == \
-   "$(word_hex "$seq")$({ unhex 0005; for k in 0 1 2 3 4; do unhex "$(pk "${keys[k]}")"; done; } | openssl dgst -sha256 -r | cut -c1-64)" ]]
+[[ $(event_hex 'AutoAttestersChanged(uint64,byte[32],uint64)') == \
+   "$(word_hex "$seq")$({ unhex 0005; for k in 0 1 2 3 4; do unhex "$(pk "${keys[k]}")"; done; } | openssl dgst -sha256 -r | cut -c1-64)$(word_hex 1)" ]]
 for k in 0 1 2 3 4; do [[ $(global_hex "75$(word_hex "$k")") == "$(pk "${keys[k]}")" ]]; done
 # B078 "whenever a new release comes autoattest creates the manifest and kicks off
 # voting": the pipeline key proposes the releases ta, tb and tc voted on below.
@@ -473,9 +488,10 @@ propose_each "$lab/pipe.key" "$pipe" "$(tgt 2)" "$(tgt 3)" "$(tgt 4)"
 key_files=("$lab/pipe.key"); for k in 1 2 3 4; do key_files+=("$lab/spare-$k.key"); fund "${keys[k]}" 1000000; done
 seen=$(global_hex 7365656e)
 for k in 0 1 2 3 4; do
-    method "${key_files[k]}" "${keys[k]}" "$attest" --arg "$t1" --arg "$manifest_arg" --arg "$((k % 3))" --arg "$report"
+    # t1's early record is blocked by the concern above, so no verdict needs a deposit.
+    method "${key_files[k]}" "${keys[k]}" "$attest" --arg "$t1" --arg "$(mf "$t1")" --arg 0 --arg "$((k % 4))" --arg "$report"
     [[ $(event_hex 'Attested(address,uint64,byte[32],byte[32],uint8,byte[32])') == \
-       "$(pk "${keys[k]}")$(word_hex 1)$(arg_hex "$t1")$(arg_hex "$manifest_arg")0$((k % 3))$(arg_hex "$report")" ]]
+       "$(pk "${keys[k]}")$(word_hex 1)$(arg_hex "$t1")$(arg_hex "$(mf "$t1")")0$((k % 4))$(arg_hex "$report")" ]]
 done
 [[ $(global_hex 7365656e) == "$seen" ]]
 # "call attest but not other method": the pipeline key is refused on every other
@@ -498,18 +514,31 @@ for sig in "${sigs[@]}"; do
       withdrawVote|abstain) args=(--arg "$seq");;
       setGrowthReserve|setHoldRounds) args=(--arg "$seq" --arg 1300);;
       setSmallPolicy) args=(--arg "$seq" --arg 1 --arg 2 --arg 1000);;
-      setAutoAttesters|replaceAdmins) args=(--arg "$seq" --arg "$five");;
+      setAutoAttesters) args=(--arg "$seq" --arg "$five" --arg 1);;
+      replaceAdmins) args=(--arg "$seq" --arg "$five");;
       rotateGuardian) args=(--arg "$seq" --arg "\"$creator\"");;
       removeRelease) args=(--arg "$seq" --arg "$t1");;
-      approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")");;
+      approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0);;
       bookNative) why='invalid delegation'
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
-                --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 0 --access --foreign-app "$delegation")
+                --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 0 --arg 0 --access --foreign-app "$delegation")
           while IFS= read -r id; do args+=(--box "$delegation,addr:$id"); done < "$lab/grants-$validator";;
       bookReti) why='no reti registry'
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
-                --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --box "b64:$(release_box "${target#b64:}")");;
+                --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --arg 0 --box "b64:$(release_box "${target#b64:}")");;
       cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1");;
+      setLevel) why='invalid delegation'
+          args=(--arg 0 --arg 0 --arg "$zero24" --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 1 --arg 0 --arg "$t1"
+                --access --foreign-app "$delegation")
+          while IFS= read -r id; do args+=(--box "$delegation,addr:$id"); done < "$lab/grants-$validator";;
+      bookAuto) why='no automatic level'
+          args=(--arg "$target_arg" --arg 0 --arg 0 --arg "$zero24" --arg "$encoded_members" --box "b64:$(release_box "${target#b64:}")"
+                --box "b64:$(unhex "6c$node_key" | openssl base64 -A)");;
+      approveUpgrade) args=(--arg "$seq" --arg 0 --arg "$t1" --arg "$t1" --arg "$t1" --arg 0 --arg 0 --arg 0 --arg 1);;
+      # No upgrade is pending; upgrade() as NoOp is refused by its route (tests/upgrades.sh).
+      cancelUpgrade) why='no pending upgrade'; args=(--arg "$seq" --arg 0);;
+      renounce) why='no approved upgrade';;
+      upgrade) why='pushint 4 // UpdateApplication';;
       cancel) why='current booking owner required'
           args=(--arg "$encoded_members" --arg '""' --box "b64:$(unhex "$node_key" | openssl base64 -A)");;
       *) echo "No refusal case for the pipeline key on $sig" >&2; exit 1;;
@@ -526,13 +555,13 @@ for i in 0 1 2; do seat_tx "$i" 'resume(uint64)void' --arg "$seq"; done
 # A new list replaces the slots. Seat precedence (lead's ruling on decision 8): a
 # seat that is also listed attests as itself, automated = 0, and is marked active.
 seq=$(sequence)
-for i in 0 1 2; do seat_tx "$i" "$auto" --arg "$seq" --arg "$(roster_of 3)"; done
+for i in 0 1 2; do seat_tx "$i" "$auto" --arg "$seq" --arg "$(roster_of 3)" --arg 1; done
 [[ $(global_hex "75$(word_hex 0)") == "$(pk "${S[3]}")" ]]
 for k in 1 2 3 4; do [[ -z $(global_hex "75$(word_hex "$k")") ]]; done
 for k in 0 4; do
-    reject 'not a current admin' "${key_files[k]}" "${keys[k]}" method --method "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg "$report"
+    reject 'not a current admin' "${key_files[k]}" "${keys[k]}" method --method "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg 0 --arg "$report"
 done
-seat_tx 3 "$attest" --arg "$t1" --arg "$manifest_arg" --arg 1 --arg "$report"
+seat_tx 3 "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg 1 --arg "$report"
 [[ $(event_hex 'Attested(address,uint64,byte[32],byte[32],uint8,byte[32])') == \
    "$(pk "${S[3]}")$(word_hex 0)$(arg_hex "$t1")$(arg_hex "$manifest_arg")01$(arg_hex "$report")" ]]
 [[ $(seen_round 3) == "$(confirmed_round)" ]]
@@ -561,55 +590,55 @@ ta=$(tgt 2) tb=$(tgt 3) tc=$(tgt 4)
 seq=$(sequence)
 reject 'Txn.groupIndex > 0' "${K[4]}" "${S[4]}" method --method "$hold_abi" --arg "$ta"
 seat_hold 4 "$ta" 16000 'missing permit storage deposit'
-seat_hold 4 "$ta" 31700 accepted
+seat_hold 4 "$ta" $((31700 + early_rent)) accepted
 round=$(confirmed_round); until=$(hold_until "$ta" "${S[4]}")
 [[ $until == $((round + 30900)) && $(seen_round 4) == "$round" ]]
 [[ $(event_hex 'Held(uint64,byte[32],uint64)') == "$(word_hex 4)$(arg_hex "$ta")$(word_hex "$until")" ]]
 [[ $(hold_pointer "${S[4]}") == "$(arg_hex "$ta")$(word_hex "$until")" ]]
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$ta" --arg "$(mf "$ta")"
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$ta" --arg "$(mf "$ta")" --arg 0
 seat_hold 4 "$ta" 16000 'hold already used'
-seat_hold 4 "$tb" 31700 accepted --box "b64:$(hold_ref "$ta")"
+seat_hold 4 "$tb" $((31700 + early_rent)) accepted --box "b64:$(hold_ref "$ta")"
 [[ $(event_hex 'HoldEnded(address,byte[32])') == "$(pk "${S[4]}")$(arg_hex "$ta")" ]]
 assert_event 'Held(uint64,byte[32],uint64)'
 [[ $(hold_until "$ta" "${S[4]}") -le $(last_round) && $(hold_pointer "${S[4]}") == "$(arg_hex "$tb")"* ]]
 # Decision 7: no second hold on the same release, also after A -> B -> A.
 seat_hold 4 "$ta" 16000 'hold already used' --box "b64:$(hold_ref "$tb")"
-for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$ta" --arg "$(mf "$ta")"; done
+for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$ta" --arg "$(mf "$ta")" --arg 0; done
 [[ $(sequence) == $((seq + 1)) ]]
 # O5: the holder withdraws.
 seq=$(sequence)
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$tb" --arg "$(mf "$tb")"
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$tb" --arg "$(mf "$tb")" --arg 0
 seat_tx 4 'withdrawVote(uint64)void' --arg "$seq" --box "b64:$(hold_ref "$tb")"
 assert_event 'HoldEnded(address,byte[32])'
 [[ $(hold_until "$tb" "${S[4]}") -le $(last_round) && -z $(hold_pointer "${S[4]}") && $(seen_round 4) == "$(confirmed_round)" ]]
 seat_hold 4 "$tb" 16000 'hold already used'
-for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$tb" --arg "$(mf "$tb")"; done
+for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$tb" --arg "$(mf "$tb")" --arg 0; done
 [[ $(sequence) == $((seq + 1)) ]]
 # O5: the holder rejects. O3 with five seats: one reject needs a fourth approval.
 seq=$(sequence)
-seat_hold 3 "$tc" 31700 accepted
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
-seat_tx 3 "$rej" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
-assert_event 'HoldEnded(address,byte[32])'; assert_event 'Rejected(uint64,uint64,byte[32],byte[32])'
+seat_hold 3 "$tc" $((31700 + early_rent)) accepted
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
+seat_tx 3 "$rej" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
+assert_event 'HoldEnded(address,byte[32])'; assert_event 'Rejected(uint64,uint64,byte[32],byte[32],uint8)'
 ended3=$(confirmed_round)
 [[ $(hold_until "$tc" "${S[3]}") == "$ended3" && -z $(hold_pointer "${S[3]}") ]]
-for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"; done
+for i in 0 1 2; do seat_tx "$i" "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0; done
 [[ $(sequence) == "$seq" ]]
-seat_tx 4 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
+seat_tx 4 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
 [[ $(sequence) == $((seq + 1)) ]]
 # O5: the holder approves the held release, which passes at once. A hold
 # replaces the seat's vote; a second entry on a table pays 16,000 microAlgos.
 seq=$(sequence)
-seat_tx 0 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
-seat_tx 1 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
+seat_tx 0 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
+seat_tx 1 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
 seat_tx 2 "$gr" --arg "$seq" --arg 800
 [[ -n $(seat_slot 2) ]]
 seat_hold 2 "$tc" 31700 'missing permit storage deposit'
 seat_hold 2 "$tc" 16000 accepted
 [[ -z $(seat_slot 2) && $(hold_until "$tc" "${S[2]}") == $(($(confirmed_round) + 30900)) ]]
-seat_refused 'release on hold' 3 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
-seat_tx 2 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")"
-assert_event 'HoldEnded(address,byte[32])'; assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'
+seat_refused 'release on hold' 3 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
+seat_tx 2 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
+assert_event 'HoldEnded(address,byte[32])'; assert_event 'ReleaseApproved(uint64,byte[32],byte[32],uint8)'
 [[ $(sequence) == $((seq + 1)) && -z $(hold_pointer "${S[2]}") ]]
 # T9: the table keeps both ended entries in placement order, readable by one box GET.
 ended2=$(confirmed_round)
@@ -631,29 +660,29 @@ hold_ended() {
 }
 td=$(tgt 5) te=$(tgt 6) tf=$(tgt 7) tg=$(tgt 8)
 seq=$(sequence)
-seat_hold 1 "$td" 31700 accepted; until1=$(hold_until "$td" "${S[1]}")
-seat_hold 4 "$tf" 31700 accepted; until4=$(hold_until "$tf" "${S[4]}")
+seat_hold 1 "$td" $((31700 + early_rent)) accepted; until1=$(hold_until "$td" "${S[1]}")
+seat_hold 4 "$tf" $((31700 + early_rent)) accepted; until4=$(hold_until "$tf" "${S[4]}")
 # A refused approval reverts as a whole and keeps the caller's own hold.
-seat_refused 'release on hold' 1 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --box "b64:$(hold_ref "$td")"
-seat_refused 'stale governance sequence' 1 "$approve" --arg "$((seq - 1))" --arg "$te" --arg "$(mf "$te")" --box "b64:$(hold_ref "$td")"
+seat_refused 'release on hold' 1 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --arg 0 --box "b64:$(hold_ref "$td")"
+seat_refused 'stale governance sequence' 1 "$approve" --arg "$((seq - 1))" --arg "$te" --arg "$(mf "$te")" --arg 0 --box "b64:$(hold_ref "$td")"
 [[ $(hold_until "$td" "${S[1]}") == "$until1" && $(hold_pointer "${S[1]}") == "$(arg_hex "$td")$(word_hex "$until1")" ]]
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$td" --arg "$(mf "$td")"
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$td" --arg "$(mf "$td")" --arg 0
 # Another seat's reject is not refused while the release is held, and does not end the hold.
-seat_tx 0 "$rej" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")"
-assert_event 'Rejected(uint64,uint64,byte[32],byte[32])'
+seat_tx 0 "$rej" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --arg 0
+assert_event 'Rejected(uint64,uint64,byte[32],byte[32],uint8)'
 [[ $(hold_until "$tf" "${S[4]}") == "$until4" && -n $(hold_pointer "${S[4]}") ]]
-seat_refused 'release on hold' 2 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")"
+seat_refused 'release on hold' 2 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --arg 0
 # The holder approves another release: its vote counts and its hold ends.
-seat_tx 1 "$approve" --arg "$seq" --arg "$te" --arg "$(mf "$te")" --box "b64:$(hold_ref "$td")"
+seat_tx 1 "$approve" --arg "$seq" --arg "$te" --arg "$(mf "$te")" --arg 0 --box "b64:$(hold_ref "$td")"
 hold_ended "$td" 1
 [[ $(seat_slot 1) == "$(ballot_hex "$approve" "$seq" "$te" "$(mf "$te")")" ]]
-seat_tx 0 "$approve" --arg "$seq" --arg "$td" --arg "$(mf "$td")"
+seat_tx 0 "$approve" --arg "$seq" --arg "$td" --arg "$(mf "$td")" --arg 0
 # The holder rejects another release: its reject is recorded and its hold ends.
-seat_tx 4 "$rej" --arg "$seq" --arg "$tg" --arg "$(mf "$tg")" --box "b64:$(hold_ref "$tf")"
+seat_tx 4 "$rej" --arg "$seq" --arg "$tg" --arg "$(mf "$tg")" --arg 0 --box "b64:$(hold_ref "$tf")"
 hold_ended "$tf" 4
-[[ $(event_hex 'Rejected(uint64,uint64,byte[32],byte[32])') == "$(word_hex "$seq")$(word_hex 4)$(arg_hex "$tg")$(arg_hex "$(mf "$tg")")" ]]
+[[ $(event_hex 'Rejected(uint64,uint64,byte[32],byte[32],uint8)') == "$(word_hex "$seq")$(word_hex 4)$(arg_hex "$tg")$(arg_hex "$(mf "$tg")")00" ]]
 [[ $(seat_slot 4) == "2d$(ballot_hex "$approve" "$seq" "$tg" "$(mf "$tg")")" ]]
-seat_tx 2 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")"
+seat_tx 2 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --arg 0
 [[ $(sequence) == "$seq" ]]
 
 # Decisions 5 and 13: the hold length is an admin-majority setting from 1,300 to 216,000 rounds.
@@ -669,7 +698,7 @@ seat_tx 2 "$shr" --arg "$seq" --arg 1300
 # Member 2 holds an approved release that is removed below; this hold expires
 # one round before member 1's and keeps its pointer until member 2's next release vote.
 removed=$(tgt 63)
-seat_hold 2 "$removed" 31700 accepted
+seat_hold 2 "$removed" $((31700 + early_rent)) accepted
 until2=$(hold_until "$removed" "${S[2]}")
 
 # O4 at 1,300 rounds, with decision 10 and the no-override rules (decision 4):
@@ -679,7 +708,7 @@ until=$(hold_until "$target_arg" "${S[1]}")
 [[ $until == $(($(confirmed_round) + 1300)) ]]
 still_held() {
     [[ $(hold_until "$target_arg" "${S[1]}") == "$until" ]]
-    seat_refused 'release on hold' 0 "$approve" --arg "$(sequence)" --arg "$target_arg" --arg "$manifest_arg"
+    seat_refused 'release on hold' 0 "$approve" --arg "$(sequence)" --arg "$target_arg" --arg "$manifest_arg" --arg 0
 }
 still_held
 # Decision 3: the hold blocks release approval only; booking the approved release still works.
@@ -690,7 +719,7 @@ signed_booking "$parent" cancel accepted
 seq=$(sequence)
 seat_tx 1 'abstain(uint64)void' --arg "$seq"; still_held
 seat_tx 1 'checkIn()void'; still_held
-seat_tx 1 "$attest" --arg "$target_arg" --arg "$manifest_arg" --arg 1 --arg "$report"; still_held
+seat_tx 1 "$attest" --arg "$target_arg" --arg "$manifest_arg" --arg 0 --arg 1 --arg "$report"; still_held
 seat_tx 1 "$gr" --arg "$seq" --arg 900; still_held
 seat_tx 0 "$gr" --arg "$seq" --arg 900
 seat_tx 2 "$gr" --arg "$seq" --arg 900
@@ -732,22 +761,22 @@ start=$SECONDS
 burn_to $((until - 2))
 printf 'Burned to round %s in %s s\n' "$((until - 2))" "$((SECONDS - start))"
 seq=$(sequence)
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg"
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg" --arg 0
 burn_to $((until - 1))
-seat_tx 0 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg"
+seat_tx 0 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg" --arg 0
 [[ $(confirmed_round) == "$until" && -n $(hold_pointer "${S[2]}") ]]
 # Member 2's expired hold: its next release vote deletes the pointer and ends nothing.
-seat_tx 2 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg"
+seat_tx 2 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg" --arg 0
 [[ -z $(hold_pointer "${S[2]}") && -z $(event_hex 'HoldEnded(address,byte[32])' || :) && $(hold_until "$removed" "${S[2]}") == "$until2" ]]
-seat_tx 3 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg"
-assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'
+seat_tx 3 "$approve" --arg "$seq" --arg "$target_arg" --arg "$manifest_arg" --arg 0
+assert_event 'ReleaseApproved(uint64,byte[32],byte[32],uint8)'
 [[ $(sequence) == $((seq + 1)) ]]
 seat_hold 1 "$target_arg" 16000 'hold already used'
 # A re-admitted holder has no pointer: its withdraw and its reject leave the hold
 # running; its own approval of that release ends it (DECISIONS, approveRelease).
 th=$(tgt pointerless)
 seat_propose 0 "$th"
-seat_hold 3 "$th" 31700 accepted
+seat_hold 3 "$th" $((31700 + early_rent)) accepted
 until3=$(hold_until "$th" "${S[3]}")
 seq=$(sequence); for i in 0 1 2; do seat_tx "$i" "$gov" --arg "$seq" --arg "$(roster_of 4 5 2 1 0)"; done
 seq=$(sequence); for i in 0 1 2; do seat_tx "$i" "$gov" --arg "$seq" --arg "$(roster_of 4 3 2 1 0)"; done
@@ -755,14 +784,14 @@ seq=$(sequence); for i in 0 1 2; do seat_tx "$i" "$gov" --arg "$seq" --arg "$(ro
 seq=$(sequence)
 seat_tx 3 'withdrawVote(uint64)void' --arg "$seq"
 [[ -z $(event_hex 'HoldEnded(address,byte[32])' || :) && $(hold_until "$th" "${S[3]}") == "$until3" ]]
-seat_tx 3 "$rej" --arg "$seq" --arg "$th" --arg "$(mf "$th")"
+seat_tx 3 "$rej" --arg "$seq" --arg "$th" --arg "$(mf "$th")" --arg 0
 [[ -z $(event_hex 'HoldEnded(address,byte[32])' || :) && $(hold_until "$th" "${S[3]}") == "$until3" ]]
-seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")"
-seat_tx 3 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")"
+seat_refused 'release on hold' 0 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")" --arg 0
+seat_tx 3 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")" --arg 0
 hold_ended "$th" 3
-seat_tx 0 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")"
-seat_tx 1 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")"
-assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'; [[ $(sequence) == $((seq + 1)) ]]
+seat_tx 0 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")" --arg 0
+seat_tx 1 "$approve" --arg "$seq" --arg "$th" --arg "$(mf "$th")" --arg 0
+assert_event 'ReleaseApproved(uint64,byte[32],byte[32],uint8)'; [[ $(sequence) == $((seq + 1)) ]]
 
 # O3 "-1 for 5 and more admins" at 5, 7, 9 and 11 seats, and decision 6: a
 # reject counts only against the release ballot it names.
@@ -771,29 +800,29 @@ for n in 5 7 9 11; do
     t=$(tgt "$((10 + n))")
     seat_propose 0 "$t"
     seq=$(sequence)
-    seat_tx 0 "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")"
-    for ((i=1; i<=n/2+1; i++)); do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")"; done
+    seat_tx 0 "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0
+    for ((i=1; i<=n/2+1; i++)); do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
     [[ $(sequence) == "$seq" ]]
-    seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")"
+    seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0
     [[ $(sequence) == $((seq + 1)) ]]
     seq=$(sequence)
     b=${blocking[n]}
-    for ((i=0; i<b; i++)); do seat_tx "$i" "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")"; done
-    for ((; i<n; i++)); do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")"; done
+    for ((i=0; i<b; i++)); do seat_tx "$i" "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
+    for ((; i<n; i++)); do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
     [[ $(sequence) == "$seq" ]]
     for ((i=b; i<=b+n/2; i++)); do seat_tx "$i" "$gr" --arg "$seq" --arg "$((n * 10))"; done
     [[ $(sequence) == $((seq + 1)) && $(growth) == $((n * 10)) ]]
     if ((n == 5)); then
         # A reject on manifest M does not count against manifest M2.
         seq=$(sequence)
-        seat_tx 0 "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")"
+        seat_tx 0 "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0
         f1_propose "${K[0]}" "${S[0]}" 5.1.1 "$(tgt m2)" "$t"
-        for i in 1 2 3; do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(tgt m2)"; done
+        for i in 1 2 3; do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(tgt m2)" --arg 0; done
         [[ $(sequence) == $((seq + 1)) ]]
         # Two rejects do not hold back a resume at the same sequence.
         method "$lab/creator.key" "$creator" 'pause()void'
         seq=$(sequence)
-        for i in 0 1; do seat_tx "$i" "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")"; done
+        for i in 0 1; do seat_tx "$i" "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
         for i in 2 3 4; do seat_tx "$i" 'resume(uint64)void' --arg "$seq"; done
         [[ $(sequence) == $((seq + 1)) && $(($(state_field Y3ljbGU= uint) % 2)) == 0 ]]
     fi

@@ -14,7 +14,7 @@ book; goal clerk rawsend -f signed >/dev/null
 snapshot drift-booked
 read -r window_start window_end < <(cut -f5,6 "$lab/read-drift-booked/gates")
 weight=$(api "/v2/applications/$gate/box?name=b64:$(unhex "$nodekey" | openssl base64 -A | jq -sRr @uri)" |
-    python3 -c 'import json,sys,base64; print(int.from_bytes(base64.b64decode(json.load(sys.stdin)["value"])[160:168],"big"))')
+    python3 -c 'import json,sys,base64; print(int.from_bytes(base64.b64decode(json.load(sys.stdin)["value"])[161:169],"big"))')
 selected=$(balance "$owner")
 boundary=$(python3 -c 'import sys; n,w=map(int,sys.argv[1:]); print((n*1000000+w-1)//w)' "$selected" "$weight")
 supply() { api /v2/ledger/supply | jq -er --arg field "$1" '.[$field]'; }

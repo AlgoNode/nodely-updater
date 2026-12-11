@@ -72,10 +72,15 @@ read_updater_build() {
     return 1
 }
 
+# The installed daemon is a binary-only build recorded by recover().
+installed_binary_only() {
+    local receipt=$state/installed-release.json
+    [[ -n ${bin:-} && -f $receipt && ! -L $receipt && -r $receipt ]] && jq -e --arg t "$(hash_file "$bin/algod")" '.target==$t and .binary_only==true' "$receipt" >/dev/null 2>&1
+}
 # Record only bounded codes. Never copy shell errors, URLs or response bodies
 # to a durable record. The caller has already locked this private state.
 write_poll_status() (
-    local outcome=$1 phase=$poll_phase target=${poll_target:-} reason='' file journal_phase
+    local outcome=$1 phase=$poll_phase target=${poll_target:-} reason='' file journal_phase upgrades
     if [[ -f $state/transaction.json ]]; then
         journal_phase=$(jq -r '.phase' "$state/transaction.json" 2>/dev/null) || journal_phase=''
         case $journal_phase in
@@ -88,10 +93,22 @@ write_poll_status() (
     [[ $outcome != failed ]] || reason=$phase
     file=$(mktemp "$state/.poll.XXXXXXXX") || return 1
     trap 'rm -f -- "$file"' EXIT
+    # Pending contract upgrades read by this poll's first decision: kind, approval program hash and ready time.
+    upgrades='[]'
+    if [[ -s ${tmp:-}/poll-upgrades ]]; then
+        upgrades=$(jq -csR 'split("\n") | map(select(length>0) | split("\t") |
+            {kind:.[0], program:.[1]} + (if .[2]=="never" then {} else {ready:(.[2]|tonumber)} end))' "$tmp/poll-upgrades") || upgrades='[]'
+    fi
+    # The booking kind and release flags of the first decision, and whether the running build is binary-only.
+    local binary=false
+    if installed_binary_only; then binary=true; fi
     jq -cn --argjson time "$poll_time" --arg phase "$phase" --arg outcome "$outcome" \
-        --arg reason "$reason" --arg target "$target" '{time:$time,outcome:$outcome,phase:$phase}
+        --arg reason "$reason" --arg target "$target" --argjson upgrades "$upgrades" \
+        --arg booking "${poll_booking:-}" --argjson flags "${poll_flags:-0}" --argjson binary "$binary" '{time:$time,outcome:$outcome,phase:$phase}
         + (if $reason!="" then {reason:$reason} else {} end)
-        + (if $target!="" then {target:$target} else {} end)' > "$file" && mv -f "$file" "$state/last-poll.json" || return 1
+        + (if $target!="" then {target:$target} else {} end)
+        + (if $booking!="" then {booking:$booking,flags:$flags} else {} end) + {running_binary_only:$binary}
+        + (if $upgrades!=[] then {pending_upgrades:$upgrades} else {} end)' > "$file" && mv -f "$file" "$state/last-poll.json" || return 1
 )
 finish_poll() {
     local rc=$1 reason
@@ -200,4 +217,25 @@ begin_upgrade_reporting() {
             (umask 077; printf '%s\n' "$binding" > "$tmp/reported" && mv -f "$tmp/reported" "$state/last-reported-intent") || :
         fi
     fi
+}
+
+# Send one updater event per newly seen pending contract upgrade decision. The
+# marker keeps only the decisions still pending, so each is reported once.
+report_upgrade_events() {
+    [[ $action == apply && -n $(updater_events_network) && -n ${report_git_hash:-} && -f $tmp/upgrades ]] || return 0
+    telemetry_source
+    [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0
+    local report_settings=$telemetry_file report_target marker=$state/last-reported-upgrades kind program ready line receipt
+    : > "$tmp/reported-upgrades"
+    while IFS=$'\t' read -r kind program ready; do
+        line="$kind $program $ready"
+        if [[ -f $marker && ! -L $marker ]] && grep -Fxq -- "$line" "$marker"; then
+            printf '%s\n' "$line" >> "$tmp/reported-upgrades"; continue
+        fi
+        report_target=$program
+        if post_upgrade_event UpgradePending "$kind"; then printf '%s\n' "$line" >> "$tmp/reported-upgrades"; fi
+    done < "$tmp/upgrades"
+    receipt=$(mktemp "$state/.upgrades.XXXXXXXX") || return 1
+    if cp "$tmp/reported-upgrades" "$receipt" && mv -f "$receipt" "$marker"; then return 0; fi
+    rm -f "$receipt"; return 1
 }

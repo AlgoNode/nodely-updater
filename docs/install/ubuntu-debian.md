@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.6. No mainnet gate is deployed yet.
+- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781362887 and installs NodeUp v0.5.8. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - You run the command in a terminal you can type into. The install shows secret words and QR codes and waits for your payment.
 
@@ -26,7 +26,7 @@
    curl -fsSL https://nup.run/install.sh | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.6 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -35,16 +35,16 @@ On a node of another network the installer stops with `this installer targets an
 | | nup.run (use this) | Direct from GitHub |
 |---|---|---|
 | Command | `curl -fsSL https://nup.run/install.sh \| sudo bash` | see below |
-| Gate | testnet gate 781261064 built in | you pass `--app-id`, `--creator` and `--mirror` |
-| Installer script | copied from the signed v0.5.6 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
-| NodeUp release installed | v0.5.6 | the latest GitHub release |
+| Gate | testnet gate 781362887 built in | you pass `--app-id`, `--creator` and `--mirror` |
+| Installer script | copied from the signed v0.5.8 release; its SHA-256 is checked before it runs | taken from the `main` branch; no digest check |
+| NodeUp release installed | v0.5.8 | the latest GitHub release |
 | Use it when | you run a testnet validator | you need a different gate, or want to run the installer straight from GitHub |
 
 Direct form with the testnet gate values (Linux):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AlgoNode/nodely-updater/main/install-linux.sh |
-  sudo bash -s -- --app-id 781261064 \
+  sudo bash -s -- --app-id 781362887 \
     --creator COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E \
     --mirror https://nup.run/m
 ```
@@ -66,7 +66,7 @@ curl -fsSL https://nup.run/install.sh | sudo bash -s -- --telemetry off --expiry
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
 | `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
-| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both, for example `--version 0.5.7 --release-base https://github.com/AlgoNode/nodely-updater/releases/download/v0.5.7`. `--version` alone stops with `latest release is 0.5.6, not X.Y.Z`. |
+| `--version X.Y.Z` with `--release-base URL` | Install another NodeUp release. Through nup.run, pass both, for example `--version 0.5.6 --release-base https://github.com/AlgoNode/nodely-updater/releases/download/v0.5.6`. `--version` alone stops with `latest release is 0.5.8, not X.Y.Z`. |
 
 The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
 
@@ -135,8 +135,8 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.6
-   git verify-tag v0.5.6
+   git checkout v0.5.8
+   git verify-tag v0.5.8
    ```
 
 3. Copy the scripts and create the private directories (Linux):
@@ -159,7 +159,7 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
 5. Set the gate values. These are the testnet values the one-liner uses (Linux):
 
    ```bash
-   APP_ID=781261064
+   APP_ID=781362887
    CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E
    GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
    MANIFEST_BASE_URL=https://nup.run/m

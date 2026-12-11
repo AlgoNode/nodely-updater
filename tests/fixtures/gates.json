@@ -644,7 +644,33 @@
           }
         }
       ],
-      "expect": "closed"
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAWZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        },
+        {
+          "app": 1,
+          "role": "proposal",
+          "name": "cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        }
+      ]
     },
     {
       "name": "consent_predates_pause",
@@ -800,6 +826,643 @@
         "version": "5.1.3",
         "proposal": null,
         "expect": "pass"
+      }
+    ]
+  },
+  "upgrades": {
+    "programs": {
+      "approval-program": "C4EBTm9kZVVwIHVwZ3JhZGVkIGdhdGUgQQ==",
+      "clear-state-program": "C4EBQw=="
+    },
+    "changed_programs": {
+      "approval-program": "C4EBTm9kZVVwIHVwZ3JhZGVkIGdhdGUgQg==",
+      "clear-state-program": "C4EBQw=="
+    },
+    "state": {
+      "Zm9ybWF0": {
+        "type": 2,
+        "uint": 2
+      },
+      "ZXBvY2g=": {
+        "type": 2,
+        "uint": 0
+      },
+      "cmVub3VuY2Vk": {
+        "type": 2,
+        "uint": 0
+      }
+    },
+    "registry": {
+      "Z2F0ZQ==": {
+        "type": 2,
+        "uint": 1
+      },
+      "Zm9ybWF0": {
+        "type": 2,
+        "uint": 1
+      },
+      "ZG9uZQ==": {
+        "type": 2,
+        "uint": 0
+      }
+    },
+    "cases": [
+      {
+        "name": "unknown_program_format_2",
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "current_pin_format_2",
+        "programs": "programs.json",
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "pre_tiers_format_1",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 1
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_missing",
+        "state": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_bytes",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 1,
+            "bytes": "MQ==",
+            "uint": 0
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "unknown_program_format_fraction",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 2.5
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "current_pin_format_missing",
+        "programs": "programs.json",
+        "state": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized contract"
+      },
+      {
+        "name": "legacy_pin_ignores_format",
+        "programs": "v052-programs.json",
+        "state": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 3
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "registry": {
+          "Z2F0ZQ==": {
+            "type": 2,
+            "uint": 7
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": false,
+        "lines": []
+      },
+      {
+        "name": "registry_bound_to_other_gate",
+        "registry": {
+          "Z2F0ZQ==": {
+            "type": 2,
+            "uint": 7
+          }
+        },
+        "expect": "error",
+        "error": "delegation registry is bound to another gate"
+      },
+      {
+        "name": "registry_unbound",
+        "registry": {
+          "Z2F0ZQ==": null
+        },
+        "expect": "error",
+        "error": "delegation registry is bound to another gate"
+      },
+      {
+        "name": "pending_gate",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_registry",
+        "state": {
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_renounce",
+        "state": {
+          "dXBnMg==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "upgrades will be given up at 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "pending_all",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMg==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC",
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready 2100-01-01 00:00:00 UTC",
+          "upgrades will be given up at 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "registry_decision_executed",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "registry": {
+          "ZG9uZQ==": {
+            "type": 2,
+            "uint": 4102444800
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 2100-01-01 00:00:00 UTC"
+        ]
+      },
+      {
+        "name": "decision_before_key_change",
+        "state": {
+          "ZXBvY2g=": {
+            "type": 2,
+            "uint": 1
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "decision_lapsed",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAA7msoAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "upgrades_given_up",
+        "state": {
+          "cmVub3VuY2Vk": {
+            "type": 2,
+            "uint": 1
+          },
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAAD0hlcAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "malformed_decision",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "AAAAAAAAAAAAAA=="
+          }
+        },
+        "expect": "error",
+        "error": "invalid pending upgrade"
+      },
+      {
+        "name": "registry_format_2",
+        "registry": {
+          "Zm9ybWF0": {
+            "type": 2,
+            "uint": 2
+          }
+        },
+        "expect": "error",
+        "error": "unrecognized delegation registry program"
+      },
+      {
+        "name": "registry_format_missing",
+        "registry": {
+          "Zm9ybWF0": null
+        },
+        "expect": "error",
+        "error": "unrecognized delegation registry program"
+      },
+      {
+        "name": "pending_after_year_9999",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAADr/9EGAAAAAAAAAAAA="
+          },
+          "dXBnMQ==": {
+            "type": 1,
+            "bytes": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAAOjUpRAAAAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready unix time 253402300800",
+          "registry upgrade pending: program 2222222222222222222222222222222222222222222222222222222222222222 ready unix time 1000000000000"
+        ]
+      },
+      {
+        "name": "pending_last_second_of_9999",
+        "state": {
+          "dXBnMA==": {
+            "type": 1,
+            "bytes": "EREREREREREREREREREREREREREREREREREREREREREzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM0REREREREREREREREREREREREREREREREREREREREREAw8sAQAAADr/9EF/AAAAAAAAAAA="
+          }
+        },
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": [
+          "gate upgrade pending: program 1111111111111111111111111111111111111111111111111111111111111111 ready 9999-12-31 23:59:59 UTC"
+        ]
+      }
+    ],
+    "registry_programs": {
+      "approval-program": "dXBncmFkZWQgcmVnaXN0cnkgcHJvZ3JhbQ==",
+      "clear-state-program": "dXBncmFkZWQgcmVnaXN0cnkgY2xlYXI="
+    },
+    "changed_registry_programs": {
+      "approval-program": "bmV4dCByZWdpc3RyeSBwcm9ncmFt",
+      "clear-state-program": "dXBncmFkZWQgcmVnaXN0cnkgY2xlYXI="
+    }
+  },
+  "tiers": {
+    "comment": "Release tiers on a format 2 gate, built by tests/gates.sh tier_case from the base case: kind is the permit's kind byte; release is the 97-byte record t||digest (id 22.. unless given, manifest 11.. unless given); early is the record e||digest (manifest 11.., flags 0, vouch, marks, generation 1 unless given); globals early 1 and attesters 1 unless given; the proposal p||manifest||flags lists the target for 5.1.2. A level record l||key is present with level 2. no_permit drops the booking box, extra_grant adds a second live grant under that ID, level sets the level record (null removes it), window sets the booking's start and end, silent means no skip message.",
+    "manifest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "cases": [
+      {
+        "name": "normal",
+        "kind": 0,
+        "release": {
+          "flags": 0
+        },
+        "expect": "target"
+      },
+      {
+        "name": "normal_critical_consensus",
+        "kind": 0,
+        "release": {
+          "flags": 3
+        },
+        "expect": "target"
+      },
+      {
+        "name": "normal_binary_only_without_acknowledgement",
+        "kind": 0,
+        "release": {
+          "flags": 5
+        },
+        "expect": "closed",
+        "message": "binary-only release booked without acknowledgement"
+      },
+      {
+        "name": "ended_binary_only_without_acknowledgement",
+        "kind": 0,
+        "release": {
+          "flags": 5
+        },
+        "window": [
+          1700000100,
+          1700000400
+        ],
+        "expect": "closed",
+        "silent": true
+      },
+      {
+        "name": "ended_early_blocked",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "window": [
+          1700000100,
+          1700000400
+        ],
+        "expect": "closed",
+        "silent": true
+      },
+      {
+        "name": "binary_only_acknowledged",
+        "kind": 2,
+        "release": {
+          "flags": 5
+        },
+        "expect": "target"
+      },
+      {
+        "name": "acknowledged_release_not_binary_only",
+        "kind": 2,
+        "release": {
+          "flags": 1
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "automatic",
+        "kind": 3,
+        "release": {
+          "flags": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "automatic_binary_only",
+        "kind": 3,
+        "release": {
+          "flags": 5
+        },
+        "expect": "target"
+      },
+      {
+        "name": "automatic_reapproved",
+        "kind": 3,
+        "release": {
+          "flags": 1,
+          "id": "33"
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "automatic_paused",
+        "kind": 3,
+        "release": {
+          "flags": 1
+        },
+        "cycle": 1,
+        "expect": "closed",
+        "permit_cycle": 1
+      },
+      {
+        "name": "early_open",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_two_of_two",
+        "kind": 1,
+        "early": {
+          "vouch": 5
+        },
+        "globals": {
+          "early": 2
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_one_of_two",
+        "kind": 1,
+        "early": {
+          "vouch": 4
+        },
+        "globals": {
+          "early": 2
+        },
+        "expect": "closed",
+        "message": "the early release is closed (too few vouches)"
+      },
+      {
+        "name": "early_blocked",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "expect": "closed",
+        "message": "the early release is closed (blocked)"
+      },
+      {
+        "name": "early_binary_only_mark",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "marks": 3
+        },
+        "expect": "closed",
+        "message": "the early release is closed (blocked)"
+      },
+      {
+        "name": "early_generation_changed",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "gen": 1
+        },
+        "globals": {
+          "attesters": 2
+        },
+        "expect": "closed",
+        "message": "the early release is closed (new attester set)"
+      },
+      {
+        "name": "early_path_off",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "globals": {
+          "early": 0
+        },
+        "expect": "closed",
+        "message": "the early release is closed (the early path is off)"
+      },
+      {
+        "name": "early_disagreeing_manifest",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "manifest": "44"
+        },
+        "expect": "closed",
+        "message": "the early release is closed (the attesters vouched for another manifest)"
+      },
+      {
+        "name": "early_without_record",
+        "kind": 1,
+        "expect": "closed",
+        "message": "the early release is closed (no early record)"
+      },
+      {
+        "name": "early_binary_only_flags",
+        "kind": 1,
+        "early": {
+          "vouch": 1,
+          "flags": 5
+        },
+        "proposal_flags": 5,
+        "expect": "closed"
+      },
+      {
+        "name": "early_binding_not_early",
+        "kind": 1,
+        "binding_id": "22",
+        "early": {
+          "vouch": 1
+        },
+        "expect": "closed"
+      },
+      {
+        "name": "early_approved_same_manifest",
+        "kind": 1,
+        "release": {
+          "flags": 0
+        },
+        "early": {
+          "vouch": 1,
+          "marks": 1
+        },
+        "expect": "target"
+      },
+      {
+        "name": "early_approved_other_manifest",
+        "kind": 1,
+        "release": {
+          "flags": 0,
+          "manifest": "44"
+        },
+        "early": {
+          "vouch": 1
+        },
+        "expect": "closed",
+        "message": "the majority approved another manifest"
+      },
+      {
+        "name": "early_approved_binary_only",
+        "kind": 1,
+        "release": {
+          "flags": 5
+        },
+        "proposal_flags": 5,
+        "expect": "closed"
+      },
+      {
+        "name": "early_paused",
+        "kind": 1,
+        "early": {
+          "vouch": 1
+        },
+        "cycle": 1,
+        "expect": "closed",
+        "permit_cycle": 1
+      },
+      {
+        "name": "unknown_kind",
+        "kind": 4,
+        "release": {
+          "flags": 0
+        },
+        "expect": "error",
+        "message": "malformed booking"
       }
     ]
   }

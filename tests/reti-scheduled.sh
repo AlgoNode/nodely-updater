@@ -31,10 +31,10 @@ book_reti_pool() {
     poolkey=$(delegation_key "$pool")
     scope=$(private_scope "$rawkey$(word_hex "$registry")$(word_hex 0)$(word_hex 0)$(unhex "$poolkey" | delegation_digest)")
     grant=$(private_grant "$owner" "$delegate" "$scope")
-    goal app method --app-id "$app" --from "$delegate" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void' \
-        "${args[@]}" --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$grant")")" --arg 0 --fee 100000 \
+    goal app method --app-id "$app" --from "$delegate" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
+        "${args[@]}" --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$grant")")" --arg 0 --arg 0 --fee 100000 \
         --access --foreign-app "$delegation" --foreign-app "$registry" --app-account "$pool" --box "$delegation,addr:$grant" --box "$registry,$vbox" \
         --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(release_box "${t#b64:}")" --box str:calendar --out "$lab/book"
-    send_booking "$delegate" "$((2500+400*(17+288)))"
-    receipt=$(api "/v2/applications/$app/box?name=b64:$(printf '%s' "$rkey" | jq -sRr @uri)" | jq -er .value | python3 -c 'import sys,base64;print(base64.b64encode(base64.b64decode(input())[112:168]).decode())')
+    send_booking "$delegate" "$reti_permit_rent"
+    receipt=$(api "/v2/applications/$app/box?name=b64:$(printf '%s' "$rkey" | jq -sRr @uri)" | jq -er .value | python3 -c 'import sys,base64;print(base64.b64encode(base64.b64decode(input())[113:169]).decode())')
 }

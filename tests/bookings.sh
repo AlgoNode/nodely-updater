@@ -42,9 +42,9 @@ assign() {
     goal app call --from "$tiny" --app-id "$registry" --app-arg str:set --app-arg "addr:$1" --app-arg "addr:$medium" --app-arg "int:$2" --box "$vbox" >/dev/null
 }
 assign "$tiny" "$registry"
-app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64)void' \
-    --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 2 --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 \
+app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64,uint64)void' \
+    --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -55,7 +55,7 @@ targ="\"$target\""
 call() { local sender=$1 sig=$2; shift 2; method_refs "$sender" "$sig" "$@"; goal app method --from "$sender" --app-id "$app" --method "$sig" --fee 100000 "${refs[@]}" "$@" > "$lab/result"; }
 # The manifest (here the target digest itself) lists this release and the second one approved below.
 propose_release "$tiny" 5.1.1 "$targ" "$targ" "$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)"
-for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ"; done
+for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 1 --arg "$targ" --arg "$targ" --arg 0; done
 approval=$(approval_arg "$target"); consent=$(consent_arg)
 deny() {
     local reason=$1; shift
@@ -67,7 +67,7 @@ permit() {
     members=$(printf '%s\n' "$@" | address_hex | LC_ALL=C sort | tr -d '\n')
     key="6e$(unhex "$members" | delegation_digest)"
     api "/v2/applications/$app/box?name=b64:$(unhex "$key" | openssl base64 -A | jq -sRr @uri)" | jq -er .value |
-      python3 -c 'import base64,struct; print(*struct.unpack(">QQQ",base64.b64decode(input())[144:168]))'
+      python3 -c 'import base64,struct; print(*struct.unpack(">QQQ",base64.b64decode(input())[145:169]))'
 
 }
 # Tiny's first permit with a faulty storage deposit: none, one microAlgo short, to
@@ -93,6 +93,10 @@ deny 'missing permit storage deposit' faulty_deposit "$delegate" "$tiny" 0
 deny 'missing permit storage deposit' faulty_deposit "$tiny" "$escrow" 0
 echo 'PASS a new permit needs its exact storage deposit, paid by the caller to the app account in the preceding transaction'
 book "$tiny" 0
+# The booking call is the last raw transaction of the group; its log carries GateOpened(sender, target, expiry, cycle).
+booked_event() { api "/v2/transactions/pending/$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/result")" > "$lab/confirmed.json"; event_hex "$1"; }
+[[ $(booked_event 'GateOpened(address,byte[32],uint64,uint64)') == "$(address_hex <<< "$delegate")$(arg_hex "$targ")$(word_hex 10000)$(word_hex 0)" ]]
+echo 'PASS bookNative logs GateOpened(sender, target, expiry, cycle) with the same bytes as before the booking event moved into book()'
 read -r start end weight <<< "$(permit "$tiny")"
 ((start%3600==0 && end==start+300 && weight==1010000))
 deny 'node exceeds hourly capacity' book "$rest" 0
@@ -115,7 +119,7 @@ read -r a end weight <<< "$(permit "$large")"
 # Capacity is shared even when the owner selects a different approved release.
 first_target=$targ; first_approval=$approval
 second=$(printf 'second release' | openssl dgst -sha256 -binary | openssl base64 -A)
-for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 2 --arg "\"$second\"" --arg "$targ"; done
+for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 2 --arg "\"$second\"" --arg "$targ" --arg 0; done
 targ="\"$second\""; approval=$(approval_arg "$second")
 deny 'requested hour full' book "$medium" "$hour"
 targ=$first_target; approval=$first_approval
@@ -149,21 +153,24 @@ reti() {
     local sender=$1 node=$2
     res=(--access --foreign-app "$registry" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$registry,$vbox"
         --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" --app-account "$pool" --box str:calendar)
-    goal app method --app-id "$app" --from "$sender" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void' \
+    goal app method --app-id "$app" --from "$sender" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
         --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg 1 --arg "$node" --arg "\"$slots\"" \
-        --arg "$(json_bytes "$(delegation_key "$reti_grant")")" --arg 0 "${res[@]}" --fee 100000 --out "$lab/book" || return 1
-    send_booking "$sender" "$((2500+400*(17+288)))"
+        --arg "$(json_bytes "$(delegation_key "$reti_grant")")" --arg 0 --arg 0 "${res[@]}" --fee 100000 --out "$lab/book" || return 1
+    send_booking "$sender" "$reti_permit_rent"
 }
 deny 'invalid delegation' reti "$medium" 1
 deny 'assignment changed' reti "$delegate" 2
 reti "$delegate" 1
+[[ $(booked_event 'RetiGateOpened(uint64,uint64,byte[32],uint64)') == "$(word_hex 1)$(word_hex 1)$(arg_hex "$targ")$(word_hex 10000)" ]]
+echo 'PASS bookReti logs RetiGateOpened(validator, node, target, expiry) with the same bytes as before the booking event moved into book()'
 # Read the real receipt with the production decoder and a scoped participation inventory.
 source "$root/lib/booking.sh"
-tmp=$lab/view; mkdir "$tmp"; reti_validator=1; reti_node=1; cycle=0
+tmp=$lab/view; mkdir "$tmp"; reti_validator=1; reti_node=1; cycle=0; gate_format=2
 die() { echo "$*" >&2; exit 1; }
 hex_b64() { printf '%s' "$1" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'; }
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
-reader() { api "$1" > "$2"; }
+# Like the production reader, an absent box (here the level record l||key, HTTP 404) reads as {}.
+reader() { api "$1" > "$2" || { [[ ${3:-} == box && $1 == */box\?name=* ]] && echo '{}' > "$2"; }; }
 check_view() {
     ledger_time=$(date +%s)
     round=$(api /v2/status | jq -r '."last-round"')

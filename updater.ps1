@@ -1,11 +1,12 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','scheduler-preflight','scheduler-installed','enroll','revoke-delegation','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','set-level','decline-release','releases','scheduler-preflight','scheduler-installed','enroll','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[switch]$Priority,[string]$OutputFile,
-    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$Delegate,[switch]$AssumeYes,[string]$MnemonicOut,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode
+    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$Delegate,[switch]$AssumeYes,[string]$MnemonicOut,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode,
+    [switch]$Early,[string]$Manifest,[switch]$BinaryOnly,[string]$Level,[switch]$All,[switch]$Json
 )
 $ErrorActionPreference='Stop'
 $transcriptStarted=$false
@@ -19,6 +20,7 @@ if ($privileged) {
     if ($digest -cne '9175e0f02ec44a4204ae5235e42742111df5dedd9d4db2aecb0be11f3c64e543') { throw 'Unexpected privileged path checker' }
     . ([ScriptBlock]::Create($trustText))
     Assert-TrustedUpdater $PSCommandPath
+    Assert-TrustedPath (Join-Path $trustRoot 'lib/algorand-keys.gpg')
 }
 . (Join-Path $PSScriptRoot 'lib/windows.ps1')
 . (Join-Path $PSScriptRoot 'lib/upgrader-events.ps1')
@@ -52,6 +54,12 @@ function Show-Decision($Gate) {
     if ($Gate.target) {
         foreach ($receipt in ($Gate.receipts.TrimEnd() -split "`n")) { Write-Result 0x2705 "Consent     $(($receipt -split ' ')[0])" }
     }
+    Show-Upgrades $Gate
+}
+# One line per pending contract upgrade decision read by the last decision, then the release tier lines.
+function Show-Upgrades($Gate) {
+    foreach ($line in @(Format-UpgradeLines $Gate.upgrades)) { Write-Result 0x23F3 $line }
+    foreach ($line in @(Format-TierLines $Gate)) { Write-Result 0x1F3AB $line }
 }
 function Open-UpdateLock([string]$State) {
     foreach ($p in @($cfg.data_dir,$cfg.binary_dir)) {
@@ -124,7 +132,28 @@ function Invoke-Update {
     if ($Action -eq 'booking-request') {
         Test-Layout
         . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
-        New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile -Priority:$Priority
+        New-UnsignedBooking (Get-Decision) $TargetDigest $ExpiryRound $Window $OutputFile -Priority:$Priority -Early:$Early -Manifest $Manifest -BinaryOnly:$BinaryOnly
+        return
+    }
+    if ($Action -in 'set-level','decline-release') {
+        Test-Layout
+        . (Join-Path $PSScriptRoot 'lib/delegation.ps1')
+        New-UnsignedLevel (Get-Decision) $Level $TargetDigest $OutputFile
+        return
+    }
+    if ($Action -eq 'releases') {
+        Test-Layout
+        # The local algod only: never the recovery endpoints.
+        $cfg | Add-Member -Force -NotePropertyName mainnet_recovery -NotePropertyValue $false
+        $g=Get-Decision
+        $rows=Get-ReleaseRows $g "windows-$arch-func" $Config -All:$All
+        if ($Json) { ConvertTo-Json -Depth 3 -InputObject $rows; return }
+        Write-Output "Releases for windows-$arch-func at round $($g.round) (installed $($g.version))"
+        if (!$rows.Count) { Write-Output 'No release proposals for this platform'; return }
+        foreach ($r in $rows) {
+            Write-Output "$($r.version)  $($r.digest)  flags $(Format-ReleaseFlags $r.flags)  $($r.state)  declined $($r.declined)  automatic $($r.automatic)  binary-only verifiable $($r.binary_only_verifiable)"
+            Write-Output "  $($r.booking_request)"
+        }
         return
     }
     if ($Action -eq 'scheduler-installed') {
@@ -215,6 +244,7 @@ function Invoke-Update {
         Show-Decision $g
         if (!$g.target) { Write-Result 0x23F8 'No currently authorized release. Leave the node running.' }
         elseif ((Get-Sha (Join-Path $cfg.binary_dir algod.exe)) -eq $g.target) { Write-Result 0x2705 'Approved daemon already installed.' }
+        elseif ($g.flags -band 4) { Write-Result 0x23F8 $BinaryOnlyRefusal }
         elseif (Test-DeclinedBooking $cfg.state_dir $g.target (Get-BookingDigest $g)) { Write-Result 0x23F8 'Operator rolled back this booking; waiting for fresh authorization' }
         else {
             Test-ReleaseProposal $g
@@ -237,7 +267,7 @@ function Invoke-Update {
     $heartbeatAfterLayout=$false
     $reportBuild=$null
     $reportTarget=''
-    $pollTime=$null; $pollTarget=''; $pollPhase='layout'; $outcome='succeeded'
+    $pollTime=$null; $pollTarget=''; $pollUpgrades=@(); $pollBooking=''; $pollFlags=0; $pollPhase='layout'; $outcome='succeeded'
     $lock=Open-UpdateLock $state
     try {
         foreach ($f in Get-ChildItem -LiteralPath $cfg.binary_dir -Filter 'nodely-*.part*' -File -Force) {
@@ -276,10 +306,15 @@ function Invoke-Update {
         $installation=Get-InstallationIdentity
         $gate=Get-Decision
         $pollTarget=$gate.target
-        if ($terminal) { Show-Decision $gate }
+        $pollUpgrades=@($gate.upgrades)
+        if ($gate.target) { $pollBooking=@('normal','early','binary-only','automatic')[$gate.kind]; $pollFlags=$gate.flags }
+        if ($terminal) { Show-Decision $gate } else { Show-Upgrades $gate }
+        Send-UpgradePendingEvents $gate.upgrades
         if (!$gate.target) { Write-Result 0x23F8 'No currently authorized release'; return }
         $old=Get-Sha $binary
         if ($old -ceq $gate.target) { Write-Result 0x2705 'Approved daemon already installed'; return }
+        # Windows never installs a binary-only release: it waits for the public build.
+        if ($gate.flags -band 4) { Write-Result 0x23F8 $BinaryOnlyRefusal; return }
         $pollPhase='preparation'
         $bookingDigest=Get-BookingDigest $gate
         if (Test-DeclinedBooking $state $gate.target $bookingDigest) {
@@ -302,9 +337,13 @@ function Invoke-Update {
         Assert-That ($manifest.schema -eq 1 -and $item.algod_sha256 -ceq $gate.target -and $item.channel -ceq 'stable' -and $item.version -match '^\d+\.\d+\.\d+$' -and [version]$item.version -gt [version]$gate.version) 'Platform, digest or version mismatch'
         Test-ReleaseProposal $gate $item.version
         $rules=Get-SourceRules $policy "windows-$arch-func" $item.version
-        Confirm-OfficialRelease $state $rules $item
+        # An early release needs the GitHub release record, and on a signed platform the pinned Algorand keys.
+        $checks=Get-ReleaseChecks $policy "windows-$arch-func" $item $gate.kind
+        if ($checks.pinned) { Assert-PinnedReady $item $checks.pinned }
+        Confirm-OfficialRelease $state $rules $item -GitHubOnly:$checks.github
         $archive=Get-VerifiedFile $cache $item.sha256 $item.urls 512MB $rules.cdn
-        Confirm-ArchiveSignature $item $archive $cache $rules $cfg
+        if ($checks.pinned) { Confirm-PinnedSignature $item $archive $cache $rules $checks.pinned }
+        else { Confirm-ArchiveSignature $item $archive $cache $rules $cfg }
         if ($Action -eq 'apply') {
             $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $next=@($gate.windows | Where-Object { !$_.end -or $_.end -gt $now } | ForEach-Object {$_.start} | Sort-Object)[0]
@@ -388,7 +427,13 @@ function Invoke-Update {
     }
 }
 try {
-    if ($Priority -and $Action -ne 'booking-request') { throw 'Use -Priority with booking-request' }
+    if (($Priority -or $Early -or $Manifest -or $BinaryOnly) -and $Action -ne 'booking-request') { throw 'Use -Priority, -Early, -Manifest and -BinaryOnly with booking-request' }
+    if ($Level -and $Action -ne 'set-level') { throw 'Use -Level with set-level' }
+    # As in Bash: set-level takes only -Level and -OutputFile, decline-release only -TargetDigest and -OutputFile.
+    if ($Action -in 'set-level','decline-release' -and ($PSBoundParameters.ContainsKey('ExpiryRound') -or $PSBoundParameters.ContainsKey('Window'))) { throw 'Use -ExpiryRound and -Window with booking-request' }
+    if ($PSBoundParameters.ContainsKey('Window') -and $Action -ne 'booking-request') { throw 'Use -Window with booking-request' }
+    if ($Action -eq 'set-level' -and $PSBoundParameters.ContainsKey('TargetDigest')) { throw 'Set-level takes only -Level and -OutputFile' }
+    if (($All -or $Json) -and $Action -ne 'releases') { throw 'Use -All and -Json with releases' }
     if ($Action -eq 'upgrade') { $Action='apply' }
     if ($Dry) {
         if ($Action -ne 'apply') { throw 'Use -Dry with apply or upgrade' }
@@ -402,7 +447,7 @@ try {
     Write-Step 0x1F9F0 'Checking the Windows runtime'
     if ($env:OS -ne 'Windows_NT') { throw 'Use updater.sh on Unix' }
     $localClient=New-HttpClient $false; $downloadClient=New-HttpClient $true
-    if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview','booking-request')) {
+    if ($Action -eq 'select-node' -or (!$Config -and $Action -in 'telemetry','preview','booking-request','set-level','decline-release','releases')) {
         . (Join-Path $PSScriptRoot 'lib/discovery.ps1')
         $Config=Select-NodeConfig
         if ($Action -eq 'select-node') { $Config; return }
