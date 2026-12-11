@@ -34,18 +34,43 @@ request_context() {
     elif [[ -z $(cat "$tmp/delegated-permit") ]]; then
         permit_rent=$((2500+400*(${#key}/2+bytes)))
     fi
+    marker_refs=()
+    if [[ ${gate_format:-} == 3 ]]; then
+        local marker_rent=16100
+        if [[ -n ${reti_validator:-} ]]; then
+            refs+=(--box "b64:$(booking_b64 "6d$key")")
+        else
+            marker_rent=$((22100 * ${#members_hex} / 64))
+            for ((index=0;index<${#members_hex};index+=64)); do
+                marker_refs+=(--box "b64:$(booking_b64 "6d${members_hex:index:64}")")
+            done
+            # A four- or five-member call needs a second transaction for markers.
+            if ((${#members_hex} <= 3*64)); then refs+=("${marker_refs[@]}"); marker_refs=(); fi
+        fi
+        if ((permit_rent)); then permit_rent=$((permit_rent+marker_rent)); fi
+    fi
     api /v2/transactions/params "$tmp/terms"
     fee=$(jq -er --arg g "$genesis" 'select(."genesis-hash"==$g)|."min-fee"|select(type=="number" and .>0 and floor==. and .<=1000000)' "$tmp/terms") || die 'invalid network fee'
     gate_address=$(delegation_address "$({ printf appID; unhex "$(word_hex "$app")"; } | sha512_256)")
 }
-# Write [deposit payment +] application call as one unsigned group: write_unsigned_group METHOD DEPOSIT CALL_FEE
+# Write [resources +] [deposit payment +] application call as one unsigned group.
 write_unsigned_group() {
     local method=$1 deposit=$2 call_fee=$3 parent stage
     if ((EUID==0)); then trusted_path "$bin/goal"; fi
     delegation_goal app method --from "$delegate" --app-id "$app" --method "$method" "${args[@]}" "${refs[@]}" --fee "$call_fee" --out "$tmp/book"
+    # Keep any rent payment immediately before the action that checks it.
+    local group=()
+    if ((${#marker_refs[@]})); then
+        delegation_goal app method --from "$delegate" --app-id "$app" --method 'resources()void' --access "${marker_refs[@]}" --fee "$fee" --out "$tmp/markers"
+        group+=("$tmp/markers")
+        printf 'Additional box references in a resources call, fee %s microAlgos\n' "$fee"
+    fi
     if ((deposit)); then
         delegation_goal clerk send -f "$delegate" -t "$gate_address" -a "$deposit" --fee "$fee" --out "$tmp/rent"
-        cat "$tmp/rent" "$tmp/book" > "$tmp/members.tx"
+        group+=("$tmp/rent")
+    fi
+    if ((${#group[@]})); then
+        cat "${group[@]}" "$tmp/book" > "$tmp/members.tx"
         delegation_goal clerk group -i "$tmp/members.tx" -o "$tmp/output.tx"
     else cp "$tmp/book" "$tmp/output.tx"; fi
     parent=$(dirname -- "$booking_output")
@@ -94,7 +119,7 @@ verify_booking_release() {
 }
 build_booking_request() {
     local target=$booking_target release early manifest flags=0 approval deposit method
-    local key delegate_key delegate summary registry refs grants args members_hex slots permit_rent fee gate_address
+    local key delegate_key delegate summary registry refs marker_refs grants args members_hex slots permit_rent fee gate_address
     if [[ $booking_mode == 2 ]] && [[ -n $(pinned_verification_problem) ]]; then
         die "binary-only release needs gpgv and the pinned Algorand keyring ($(pinned_verification_problem))"
     fi
@@ -174,7 +199,7 @@ binary_only_acknowledgement() {
 # are the configured ones (delegated_candidate). Lowering to manual keeps a declined binary, so a later raise
 # still refuses it; the level record is deleted only at level manual with nothing declined.
 build_level_request() {
-    local key delegate_key delegate summary registry refs grants args members_hex slots permit_rent fee gate_address
+    local key delegate_key delegate summary registry refs marker_refs grants args members_hex slots permit_rent fee gate_address
     local level declined platform_bit lkey current deposit=0 level_rent=0 names=(manual critical no-consensus all) zero permit problem
     [[ -n ${gate_format:-} ]] || die 'this gate has no automatic upgrades'
     booking_expiry=''
@@ -206,14 +231,21 @@ build_level_request() {
     printf 'Gate %s, delegate %s, automatic level %s (%s), platform %s (bit %s), declined %s\n' \
         "$app" "$delegate" "$level" "${names[level]}" "$platform-$arch-$adapter" "$platform_bit" "$declined"
     # What this call changes besides the level.
-    if [[ -n $current && ${current:4:64} != "$zero" && ${current:4:64} != "$declined" ]]; then
+    if [[ -n $current && $level == 0 && $declined == "$zero" ]]; then
+        echo 'This deletes the level record and automatic booking history. Restoring a level requires a new level deposit.'
+    elif [[ -n $current && ${current:4:64} != "$zero" && ${current:4:64} != "$declined" ]]; then
         printf 'Replaces the earlier declined binary %s; that binary becomes automatically bookable again\n' "${current:4:64}"
     elif [[ $action == set-level && $declined != "$zero" ]]; then
         printf 'Keeps the declined binary %s; it is never booked automatically\n' "$declined"
     fi
     permit=$(cat "$tmp/delegated-permit" 2>/dev/null || :)
+    local moved=false
+    if [[ ${gate_format:-} == 3 && -n $current ]] && ((platform_bit != 16#${current:2:2})); then
+        moved=true
+        echo 'Changing platform resets automatic booking history'
+    fi
     if [[ -n $permit && ${#permit} -gt 226 && ${permit:224:2} == 03 ]] &&
-        { [[ -n $current ]] && ((level < 16#${current:0:2})) || [[ $level == 0 || $declined == "${permit:0:64}" ]]; }; then
+        { [[ -n $current ]] && ((level < 16#${current:0:2})) || [[ $moved == true || $level == 0 || $declined == "${permit:0:64}" ]]; }; then
         printf 'This deletes your pending automatic booking of %s\n' "${permit:0:64}"
     fi
     problem=$(pinned_verification_problem)

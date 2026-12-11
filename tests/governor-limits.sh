@@ -278,12 +278,27 @@ echo "PASS the fullest global state is 44 byte slices (41 plus three pending upg
 
 # (e) Release proposals (B078): "The version should be on chain to avoid any human errors."
 # Seats A22-A32 and automated attesters U0-U4 are current; A0 and the guardian are neither.
-for k in 0 1; do goal clerk send -f "$parent" -t "${U[k]}" -a 1000000 >/dev/null; done
+for k in 0 1 4; do goal clerk send -f "$parent" -t "${U[k]}" -a 1000000 >/dev/null; done
 # A proposal group signed by kmd that must be refused with the reason.
 propose_denied() { local reason=$1; shift; propose_group "$@"; propose_sign; deny "$reason" goal clerk rawsend -f "$lab/propose.stxn"; }
 M1=$(tgt 'manifest one'); M2=$(tgt 'manifest two'); M3=$(tgt 'manifest three'); M9=$(tgt 'manifest never proposed')
 D1=$(tgt 'daemon one'); D2=$(tgt 'daemon two'); D3=$(tgt 'daemon three'); D9=$(tgt 'daemon unlisted')
 s=$(sequence)
+# Longest roster and final attester slot. Check the pipeline fee and
+# the longest lookup for the first vouch, including the early box deposit.
+large=$(tgt 'large manifest')
+last=$(tgt 'last binary')
+propose_fee=4000 propose_release "${U[4]}" 5.2.0 "$large" "${eight[@]:0:7}" "$last"
+args=(--arg "$last" --arg "$large" --arg 0 --arg 0 --arg "$large")
+method_refs "${U[4]}" "$attest" "${args[@]}"
+goal app method --app-id "$app" --from "${U[4]}" --method "$attest" "${refs[@]}" --fee 2000 "${args[@]}" --out "$lab/vouch-call" >/dev/null
+goal clerk send -f "${U[4]}" -t "$app_address" -a "$early_rent" --out "$lab/vouch-pay" >/dev/null
+cat "$lab/vouch-pay" "$lab/vouch-call" > "$lab/vouch.txn"
+goal clerk group -i "$lab/vouch.txn" -o "$lab/vouch.grp" >/dev/null
+goal clerk sign -i "$lab/vouch.grp" -o "$lab/vouch.stxn" >/dev/null
+goal clerk rawsend -f "$lab/vouch.stxn" >/dev/null
+echo "PASS the fifth automated attester proposes eight digests and vouches for the last with eleven governors"
+
 # (1) The automated attester proposes as automated = 1, paying exactly the box rent.
 read -r free0 min0 <<< "$(app_funds)"
 propose_release "${U[0]}" 5.2.0 "$M1" "$D1" "$D2"

@@ -605,7 +605,7 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     return $accounts
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-$KnownGateFormats=@(2)
+$KnownGateFormats=@(2,3)
 $KnownRegistryFormats=@(1)
 # One unsigned integer global of a raw global-state list, or $null when it is missing, repeated or of another type.
 function Get-GlobalUInt($Entries,[string]$Key) {
@@ -650,7 +650,7 @@ function Get-GateProgram($Params,$Pins) {
 }
 # Pending upgrade decisions as "kind<TAB>approval hash<TAB>ready" rows (ready is 'never'
 # when its top byte is set). A decision is pending while upgrades are not given up, it was
-# approved under the current keys (epoch) and its 30-day execution window has not lapsed.
+# approved in the current epoch (keys and upgrade wait) and its 30-day execution window has not lapsed.
 # The registry decision ends when the registry records its ready time as done.
 function Get-PendingUpgrades($Entries,[uint64]$Done,[uint64]$Time) {
     $renounced=Get-GlobalUInt $Entries 'cmVub3VuY2Vk'
@@ -714,7 +714,8 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.proposals=$program.proposals
     $tip.program=$program.identity
     $proposals=$program.proposals
-    # A followed gate (format 2) has release tiers: booking kinds, release flags, early and level records.
+    $tip.accountMarkers=$program.format -eq 3
+    # A followed gate (formats 2 and 3) has release tiers: booking kinds, release flags, early and level records.
     $tip.tiers=$null -ne $program.format
     $tip.earlyThreshold=Get-GlobalUInt $app.params.'global-state' 'ZWFybHk='
     $tip.attesters=Get-GlobalUInt $app.params.'global-state' 'YXR0ZXN0ZXJz'
@@ -796,7 +797,11 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             $end=[Convert]::ToUInt64($g.permit.Substring(80,16),16)
             $weight=[Convert]::ToUInt64($g.permit.Substring(96,16),16)
             $small=$tip.gateFormat -ge 3 -and $weight -gt 1000000 -and $weight -le 1100000
-            if ($small) {
+            $immediate=$tip.accountMarkers -and $weight -eq 1000000
+            if ($immediate) {
+                Assert-That ($start -gt 0 -and $end -eq $start+300) 'Invalid immediate booking window'
+                $limit=0
+            } elseif ($small) {
                 Assert-That ($start -gt 0 -and $end -gt $start -and $end -le $start+300 -and
                     $end -le $start-($start%3600)+3600) 'Invalid small booking window'
                 $limit=$weight-1000000
@@ -811,7 +816,12 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             if ($end -and $end -le $tip.time) { continue }
             if ($scope -cne $g.permit.Substring(0,64)) { continue }
             $allowed=$supply*[decimal]$limit
-            if ($balance*1000000 -gt $allowed -or ($small -and $balance*1000000 -eq $allowed)) {
+            if ($immediate) {
+                if ($balance -ge 30000000000) {
+                    [Console]::Error.WriteLine('Booking skipped: immediate upgrades require less than 30,000 online ALGO.')
+                    continue
+                }
+            } elseif ($balance*1000000 -gt $allowed -or ($small -and $balance*1000000 -eq $allowed)) {
                 if ($small) {
                     [Console]::Error.WriteLine("Booking skipped: current stake reaches or exceeds the small-validator threshold of $limit millionths of online stake.")
                     continue
@@ -989,13 +999,14 @@ function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$A
                 elseif ($state -ceq 'approved' -and $declined -ceq 'no' -and (Test-LevelCovers ([Convert]::ToByte($level.Substring(0,2),16)) $flags)) {
                     # What bookAuto refuses as well, in its order: a release not built for the level's platform, the
                     # same approval already booked this cycle, a version below the last automatic booking (or the same
-                    # version in the same cycle for a binary-only release), any booking of yours that has not ended,
+                    # version without an allowed build transition), any booking of yours that has not ended,
                     # and grants that expire within 34000 rounds. As in Bash.
                     $order=[string]::CompareOrdinal($value.Substring(0,48),$lastVersion)
                     if (!(([Convert]::ToUInt64($t.Substring(178,16),16) -shr $levelBit) -band 1)) { $automatic="no (level set for platform bit $levelBit; run set-level here)" }
                     elseif ($t.Substring(0,64) -ceq $lastId -and $lastCycle -eq $Gate.cycle) { $automatic='booked' }
                     elseif ($order -lt 0) { $automatic='no (older than your last automatic booking)' }
-                    elseif ($order -eq 0 -and $lastCycle -eq $Gate.cycle -and ($flags -band 4)) { $automatic='no (same version already booked this cycle)' }
+                    elseif ($order -eq 0 -and $lastCycle -eq $Gate.cycle -and
+                        (($flags -band 4) -or ($Gate.accountMarkers -and !([Convert]::ToByte($level.Substring(196,2),16) -band 4)))) { $automatic='no (same version already booked this cycle)' }
                     elseif ($pending) { $automatic='no (your pending booking)' }
                     elseif ($until -lt $Gate.round+34000) { $automatic='no (grants expire too soon)' }
                     else { $automatic='yes' }

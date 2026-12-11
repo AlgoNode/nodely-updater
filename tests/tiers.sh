@@ -109,8 +109,8 @@ gate_size=$(size approval-program); gate_clear=$(size clear-state-program)
 echo "Gate program: $gate_size + $gate_clear bytes of $((4 * 2048)) at 3 extra pages (the smallest count that fits), $((4 * 2048 - gate_size - gate_clear)) free; schema 44 byte slices, 17 uints"
 early() { state_field ZWFybHk= uint; }
 generation() { state_field YXR0ZXN0ZXJz uint; }
-[[ $(early) == 1 && $(generation) == 0 ]]
-echo "PASS the gate is created with exactly 3 extra pages and 44/17 global state; early starts at 1, the attester generation at 0; registry 0, a registry with another clear program (the pinned one is the 4 bytes 0d810143) and one with another approval program are refused as 'unrecognized delegation registry'"
+[[ $(early) == 0 && $(generation) == 0 ]]
+echo "PASS the gate is created with exactly 3 extra pages and 44/17 global state; early starts closed at 0, the attester generation at 0; registry 0, a registry with another clear program (the pinned one is the 4 bytes 0d810143) and one with another approval program are refused as 'unrecognized delegation registry'"
 
 tgt() { printf '%s' "$1" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .; }
 zero=$(head -c 32 /dev/zero | openssl base64 -A | jq -Rs .)
@@ -189,6 +189,18 @@ app_min() { api "/v2/accounts/$app_address?exclude=all" | jq -er '."min-balance"
 roster3=$(jq -cn --args '$ARGS.positional' "${U[0]}" "${U[1]}" "${U[2]}")
 deny 'invalid early threshold' call "${A[0]}" "$auto_abi" --arg "$(sequence)" --arg "$roster3" --arg 4
 deny 'invalid early threshold' call "${A[0]}" "$auto_abi" --arg "$(sequence)" --arg '[]' --arg 1
+# Invalid signers must roll back a deciding vote, including a later roster change.
+bad_roster() {
+    local why=$1 method=$2 keys=$3 args=() seq
+    if [[ $method == "$auto_abi" ]]; then args=(--arg 1); fi
+    seq=$(sequence)
+    call "${A[0]}" "$method" --arg "$seq" --arg "$keys" "${args[@]}"
+    deny "$why" call "${A[1]}" "$method" --arg "$seq" --arg "$keys" "${args[@]}"
+    [[ $(sequence) == "$seq" ]]
+}
+bad_roster 'duplicate attester' "$auto_abi" "$(jq -cn --arg k "${U[0]}" '[$k,$k]')"
+bad_roster 'zero attester' "$auto_abi" '["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"]'
+bad_roster 'attester is an admin' "$auto_abi" "$(jq -cn --arg k "${A[0]}" '[$k]')"
 decide "$auto_abi" --arg "$roster3" --arg 1
 [[ $(event_hex 'AutoAttestersChanged(uint64,byte[32],uint64)') == *"$(word_hex 1)" ]]
 [[ $(early) == 1 && $(generation) == 1 ]]
@@ -196,6 +208,10 @@ ballot=$({ printf '%s' "$auto_abi" | openssl dgst -sha512-256 -binary | head -c 
     for k in 0 1 2; do unhex "$(address_hex <<< "${U[k]}")"; done; unhex "$(word_hex 1)"; } | openssl dgst -sha256 -r | cut -c1-64)
 [[ $(seat_slot 0) == "$ballot" ]]
 echo "PASS (3.11) setAutoAttesters refuses an early threshold above the number of keys; the ballot covers keys and threshold; the decision sets early and advances the generation to 1"
+
+bad_roster 'attester is an admin' 'replaceAdmins(uint64,address[])void' "$(jq -cn --args '$ARGS.positional' "${A[0]}" "${A[1]}" "${U[0]}")"
+[[ $(early) == 1 && $(generation) == 1 ]]
+echo 'PASS automated keys must be distinct, nonzero and separate from seats across both roster changes'
 
 # (3.1) Proposal flags and platform masks.
 M1=$(tgt M1); D1=$(tgt D1); D2=$(tgt D2)
@@ -213,6 +229,7 @@ propose_masks="$(word_hex 1)$(word_hex 2)" propose_denied 'overlapping platform 
 propose_masks="$(word_hex 1)" propose_denied 'overlapping platform masks' "${U[0]}" 5.2.0 "$M1" "$(digests_b64 "$D1" "$D2")"
 propose_masks="$(word_hex 0)$(word_hex 2)" propose_denied 'overlapping platform masks' "${U[0]}" 5.2.0 "$M1" "$(digests_b64 "$D1" "$D2")"
 propose_masks="$(word_hex 3)$(word_hex 6)" propose_denied 'overlapping platform masks' "${U[0]}" 5.2.0 "$M1" "$(digests_b64 "$D1" "$D2")"
+propose_denied 'duplicate digest' "${U[0]}" 5.2.0 "$M1" "$(digests_b64 "$D1" "$D1")"
 # Binary-only (bit2) needs the critical bit and a seat; the pipeline's automated slot cannot propose it.
 propose_flags=4 propose_pay=$(($(proposal_deposit 32) + early_rent)) propose_denied 'binary-only needs a critical flag and an admin seat' \
     "${A[0]}" 5.2.0 "$M1" "$(digests_b64 "$D1")" --box "b64:$(early_box "$(plain_b64 "$D1")")"
@@ -520,7 +537,7 @@ level_rent() { echo $((2500 + 400 * (34 + 99 + 32 * $1))); }
 #   set_level <pay> <level> <platform> <declined> <member>...
 set_level() {
     local pay=$1 level=$2 platform=$3 declined=$4 sender=${level_sender:-$delegate}; shift 4
-    prepare_native "$@" || return 1
+    level_only=1 prepare_native "$@" || return 1
     goal app method --from "$sender" --app-id "$app" --method "$level_abi" --arg 0 --arg 0 --arg "$zero24" \
         --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" --arg "$level" --arg "$platform" --arg "$declined" \
         "${refs[@]}" --box "b64:$(key_b64 6c)" --fee 20000 --out "$lab/level-call" >/dev/null || return 1
@@ -553,7 +570,7 @@ permit_end() { local p; p=$(permit_hex); echo $((16#${p:306:16})); }
 permit_delegate() { local p; p=$(permit_hex); echo "${p:338:64}"; }
 # The level record: level | platform | declined | last approval txid | version | cycle | rebooks | grants.
 level_record() { printf '%02x%02x%s%s%s' "$1" "$2" "$(arg_hex "$3")" "$4" "$grants_hex"; }
-last_of() { local t; t=$(release_hex "$1"); printf '%s%s%s%02x' "${t:0:64}" "${t:130:48}" "$(word_hex "$(state_field Y3ljbGU= uint)")" "$2"; }
+last_of() { local t; t=$(release_hex "$1"); printf '%s%s%s%02x' "${t:0:64}" "${t:130:48}" "$(word_hex "$(state_field Y3ljbGU= uint)")" "$(( (16#${t:128:2} & 4) + $2 ))"; }
 member() { local a; a=$(goal account new | awk '{print $NF}'); goal clerk send -f "$parent" -t "$a" -a 10000000 >/dev/null; echo "$a"; }
 # A manual booking (mode 0) by the delegate with no payment in its group.
 unpaid_book() {
@@ -637,11 +654,18 @@ for try in 1 2 3; do
 done
 at "$(permit_end)"
 deny 'already booked or older' auto_book "${R[1]}" "$W"
-# A new approval of the same binary resets the counter.
+# A second public approval cannot reset the counter. Only the delegate
+# can deliberately delete history and re-enable the level.
+reset_w() {
+    set_level 0 0 0 "$none" "$W"
+    set_level "$(level_rent 1)" "$1" 0 "$none" "$W"
+}
 approve "${R[1]}" "$(tgt MR1)" 1
+deny 'already booked or older' auto_book "${R[1]}" "$W"
+reset_w 2
 auto_book "${R[1]}" "$W"
 [[ $(level_hex) == "$(level_record 2 0 "$none" "$(last_of "${R[1]}" 0)")" ]]
-echo "PASS (9.3) \"Up to 3 automatic rebooks\": after its window ends the automatic booking of the same approval and cycle is booked again 3 times (counter 1, 2, 3); the fourth is refused; a new approval starts the counter over"
+echo "PASS (9.3) \"Up to 3 automatic rebooks\": after its window ends the automatic booking of the same approval and cycle is booked again 3 times (counter 1, 2, 3); the fourth is refused; a new public approval cannot reset the counter, a delegate reset can"
 
 # A8: the delegate cancels; the keeper cannot book the same approval again.
 cancel "$W"
@@ -649,10 +673,12 @@ cancel "$W"
 deny 'already booked or older' auto_book "${R[1]}" "$W"
 echo "PASS A8 (9.3) a cancelled automatic booking is never rebooked for the same approval and cycle; cancel keeps the emptied receipt, so the key's paid rent stays"
 approve "${R[1]}" "$(tgt MR1)" 1
+deny 'already booked or older' auto_book "${R[1]}" "$W"
+reset_w 2
 app_funds=$(funds "$app_address")
 auto_book "${R[1]}" "$W"
 [[ $(funds "$app_address") == "$app_funds" ]]
-echo "PASS a new approval after a cancel books again with no payment: the permit's rent comes from the key's earlier payment"
+echo "PASS a new approval after a cancel requires a delegate reset: the permit's rent comes from the key's earlier payment"
 
 # Decline: "cancel this automatic booking and never book this digest automatically".
 before=$(app_min)
@@ -664,7 +690,7 @@ deny 'release declined' auto_book "${R[1]}" "$W"
 echo "PASS (3.7.4, 9.3) declining the booked binary deletes the automatic permit; bookAuto of the declined binary is refused ('release declined'), also after a new approval"
 
 # A9 (7.11) B088 "Validators can change the opt-in from their delegated admin account whenever they want".
-set_level 0 2 0 "$none" "$W"
+reset_w 2
 auto_book "${R[1]}" "$W"
 # Setting the current level again changes nothing: the automatic permit stays, no rent moves.
 permit_before=$(permit_hex); level_before=$(level_hex); before=$(app_min); app_funds=$(funds "$app_address")
@@ -677,7 +703,7 @@ set_level 0 1 0 "$none" "$W"
 [[ -z $(permit_hex) && $(level_hex | cut -c1-2) == 01 ]]
 deny 'already booked or older' auto_book "${R[1]}" "$W"
 # Level 0: the level record is deleted without a refund; the receipt stays, so a later setLevel pays only the level record.
-approve "${R[1]}" "$(tgt MR1)" 1
+reset_w 1
 auto_book "${R[1]}" "$W"
 app_funds=$(funds "$app_address"); delegate_funds=$(funds "$delegate"); before=$(app_min)
 set_level 0 0 0 "$none" "$W"
@@ -746,6 +772,18 @@ deny 'release is for another platform' auto_book "${R[3]}" "$P"
 # A10: D4 was approved from the governor's bundle with flags 3 (critical) and mask 8 (platform 3); a level-1 validator takes it.
 set_level 0 1 3 "$none" "$P"
 auto_book "$D4" "$P"
+set_level 0 1 0 "$none" "$P"
+[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+deny 'release is for another platform' auto_book "$D4" "$P"
+auto_book "${R[1]}" "$P"
+echo 'PASS changing only the platform cancels an automatic permit and allows a newly eligible build'
+# A mistaken approval can advance the version before any host runs it.
+auto_book "$RP" "$P"
+deny 'already booked or older' auto_book "${R[3]}" "$P"
+set_level 0 0 0 "$none" "$P"
+set_level "$(level_rent 1)" 1 0 "$none" "$P"
+auto_book "${R[3]}" "$P"
+echo 'PASS the delegate can recover a lower corrected version by deleting and recreating the level'
 echo "PASS A5 (3.8.5) a release whose mask lacks the level record's platform bit is refused ('release is for another platform'); A10: the approved bundle's flags (3, from the governor) and mask decide: a level-1 validator on platform 3 books D4 automatically"
 
 # A2: an expiring grant gives no automatic booking (the calendar needs 24 h); a revoked grant is refused by the registry.
@@ -774,14 +812,14 @@ deny 'wrong argument count' goal app call --app-id "$app" --from "$keeper" --app
     --app-arg "b64:$(unhex "0020$members_hex" | openssl base64 -A)" --app-arg "int:$(($(last_round) + 100))" "${refs[@]}" --fee 30000
 echo "PASS A1 (3.8.10) the permit's delegate is the grants' delegate from the registry reply, never the caller; A3 (3.8.8-9) bookAuto has no expiry or hour argument (a seventh argument is refused, 'wrong argument count'): the expiry is min(round + 60000, the earliest grant expiry) and the window the calendar's first free one"
 
-# Measurements, simulated: setLevel and bookAuto for one member, a 6% validator, five members (16 references) and a Réti pool.
+# Measurements, simulated: setLevel and bookAuto for one member, a 6% validator, five members (grouped references) and a Réti pool.
 measure() {
     local name=$1 file=$2 paid=$3 boxes
     boxes=$(printf '%s\n' "${refs[@]}" | grep -c '^--box$')
     goal clerk simulate --allow-empty-signatures -t "$file" > "$lab/simulate.json"
     jq -er --arg name "$name" --argjson boxes "$boxes" --argjson refs "$(( $(printf '%s\n' "${refs[@]}" | grep -c '^--\(box\|foreign-app\|app-account\)$') ))" --argjson paid "$paid" \
         '."txn-groups"[0] | select(."failure-message" == null) | (."txn-results"[-1]."txn-result"."inner-txns" // [] | length) as $inner |
-        "\($name): \(."app-budget-consumed") opcodes with \($inner) inner transactions (\(."app-budget-added") available); fee needed \(1000 * ($inner + 1))\(if $paid then " + 1000 for the deposit" else "" end); \($boxes) box references, \($refs) references in all"' "$lab/simulate.json"
+        "\($name): \(."app-budget-consumed") opcodes with \($inner) inner transactions (\(."app-budget-added") available); fee needed \(1000 * ($inner + 1))\(if $paid then " + 1000 for the deposit" elif (."txn-results"|length) == 2 then " + 1000 for resources" else "" end); \($boxes) box references, \($refs) references in all"' "$lab/simulate.json"
 }
 N1=$(member)
 prepare_native "$N1"
@@ -807,12 +845,26 @@ set_level "$(level_rent 1)" 3 0 "$none" "$V2"
 measure_auto 'bookAuto (1 member, 6% validator)' "${R[3]}" "$V2"
 auto_book "${R[3]}" "$V2"
 [[ $(permit_kind) == 03 ]]
-five=(); for k in 1 2 3 4 5; do five+=("$(member)"); done
+# Four offline members plus the online parent exercise all five markers.
+cancel "$parent"
+five=("$parent"); for k in 1 2 3 4; do five+=("$(member)"); done
 set_level "$(($(level_rent 5) + $(native_permit_rent 5)))" 3 0 "$none" "${five[@]}"
-measure_auto 'bookAuto (5 members, small validator)' "${R[3]}" "${five[@]}"
-auto_book "${R[3]}" "${five[@]}"
+auto_refs "${R[3]}" "${five[@]}"
+goal app method --from "$keeper" --app-id "$app" --method 'resources()void' --access "${marker_refs[@]}" --out "$lab/markers" >/dev/null
+goal app method --from "$keeper" --app-id "$app" --method "$auto_book_abi" --arg "${R[3]}" --arg 0 --arg 0 --arg "$zero24" \
+    --arg "$(json_bytes "$members_hex")" "${refs[@]}" --fee 30000 --out "$lab/five" >/dev/null
+cat "$lab/markers" "$lab/five" > "$lab/five.txn"
+goal clerk group -i "$lab/five.txn" -o "$lab/five.grp"
+refs+=("${marker_refs[@]}")
+measure 'bookAuto (5 members, grouped)' "$lab/five.grp" false
+goal clerk sign -i "$lab/five.grp" -o "$lab/five.signed"
+goal clerk rawsend -f "$lab/five.signed" >/dev/null
 [[ $(permit_kind) == 03 && $(permit_hex | wc -c) == $((2 * (201 + 5 * 32))) ]]
-echo "PASS bookAuto books a 6% validator and a group of five members (16 references: registry, 5 grants, 5 accounts, release, level, permit, receipt, calendar)"
+future_start=$(receipt_hex | cut -c1-16)
+((16#$future_start > $(now)))
+set_level 0 3 1 "$none" "${five[@]}"
+[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+echo "PASS five members use a grouped resource call, and a platform edit releases a future automatic booking"
 
 # Réti: setLevel by the owner's delegate, bookAuto by the keeper, cancelReti by the owner with the new layout.
 reti_slots=$(python3 -c 'import struct,base64,sys; print(base64.b64encode(struct.pack(">QQQ",int(sys.argv[1]),0,0)).decode())' "$reti")
@@ -822,7 +874,7 @@ reti_grant=$(private_grant "$reti_owner" "$delegate" "$reti_scope")
 reti_id=$(json_bytes "$(delegation_key "$reti_grant")")
 reti_refs() {
     refs=(--access --foreign-app "$reti" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$reti,$vbox"
-        --box "b64:$(key_b64 '')" --box "b64:$(key_b64 62)" --box "b64:$(key_b64 6c)" --app-account "$pool" --box str:calendar "$@")
+        --box "b64:$(key_b64 '')" --box "b64:$(key_b64 62)" --box "b64:$(key_b64 6c)" --box "b64:$(key_b64 6d)" --app-account "$pool" --box str:calendar "$@")
 }
 reti_level_rent=$((2500 + 400 * (18 + 131)))
 reti_refs
@@ -876,6 +928,10 @@ auto_book "${R[b]}" "$SV"
 [[ $(permit_hex | cut -c1-64) == "$(arg_hex "${R[b]}")" ]]
 # The one-way move from the binary-only build to its public build, in the same cycle.
 auto_book "$RP" "$SV"
+RP2=$(tgt RP2)
+propose_flags=1 propose_release "${U[0]}" 7.0.4 "$(tgt MRP2)" "$RP2"
+approve "$RP2" "$(tgt MRP2)" 1
+deny 'already booked or older' auto_book "$RP2" "$SV"
 [[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "$RP")" && $(level_hex) == "$(level_record 1 0 "$none" "$(last_of "$RP" 0)")" ]]
 deny 'already booked or older' auto_book "${R[b]}" "$SV"
 echo "PASS (12) two approved releases of 7.0.4, binary-only RB then public RP: bookAuto(RP) after RB is accepted (the permit moves to RP, counter 0); bookAuto(RB) after RP is refused ('already booked or older')"
@@ -883,6 +939,7 @@ cancel "$SV"
 [[ -z $(permit_hex) ]]
 deny 'already booked or older' auto_book "${R[b]}" "$SV"
 deny 'already booked or older' auto_book "$RP" "$SV"
+deny 'already booked or older' auto_book "$RP2" "$SV"
 echo "PASS A8 (12, 9.3) after the validator cancels RP, neither RB nor RP is booked again automatically in the same cycle ('already booked or older')"
 # SB holds an automatic booking of the binary-only RB across the pause.
 SB=$(member)
@@ -912,7 +969,7 @@ deny 'already booked or older' auto_book "${R[b]}" "$SB"
 for try in 1 2 3; do
     at "$(permit_end)"
     auto_book "${R[b]}" "$SB"
-    [[ $(level_hex | cut -c197-198) == "0$try" ]]
+    [[ $(level_hex | cut -c197-198) == "0$((4+try))" ]]
 done
 at "$(permit_end)"
 deny 'already booked or older' auto_book "${R[b]}" "$SB"

@@ -84,7 +84,7 @@ registration_matches() {
         '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]?; .==$reg[0:2])' "$1" >/dev/null
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-known_gate_formats=' 2 '
+known_gate_formats=' 2 3 '
 known_registry_formats=' 1 '
 # UTC date of a Unix time through jq, the same on every date implementation. A time
 # after year 9999 cannot be shown as a date; both clients print it as a number.
@@ -147,7 +147,7 @@ gate_registry() {
 }
 # Write the pending upgrade decisions as kind, approval program hash and ready
 # time. A decision is pending while upgrades are not given up, it was approved
-# under the current keys (epoch) and its 30-day execution window has not lapsed.
+# in the current epoch (keys and upgrade wait) and its 30-day execution window has not lapsed.
 # The registry decision ends when the registry records its ready time as done.
 read_upgrades() {
     local renounced epoch slot kind key value ready

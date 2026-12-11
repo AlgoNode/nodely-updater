@@ -50,7 +50,7 @@ flowchart TD
 | A host with Docker and the image | The service runs as one compose stack, no published ports |
 | An algod it can reach | Reads the gate and sends the proposal. Only `algod.net` and `algod.token` are mounted |
 | An attester key in an automated attester slot | Signs the proposal. Created with `algokey`, never in kmd |
-| ALGO on the attester account | Minimum balance 0.1 ALGO, plus 3,000 microAlgo fees (1,000 for the payment, 2,000 for the call's opcode top-up) and the deposit per proposal |
+| ALGO on the attester account | Minimum balance 0.1 ALGO, plus 3,000 microAlgo in fees for up to three digests or 5,000 for four to eight digests and the deposit per proposal |
 | A keyring with the two Algorand keys | Verifies the `.sig` files of the official packages |
 | A mirror and a way to write to it | Nodes fetch `<mirror>/<sha256>.json`; voting must not start on a manifest they cannot fetch |
 | About 2 GB of disk per version | The official files are kept in `AUTOATTEST_FILES/<version>` |

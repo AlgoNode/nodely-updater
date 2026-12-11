@@ -73,12 +73,13 @@ list_releases() {
                 elif [[ $state == approved && $declined == no ]] && level_covers "$((16#${level:0:2}))" "$flags"; then
                     # What bookAuto refuses as well, in its order: a release not built for the level's platform, the
                     # same approval already booked this cycle, a version below the last automatic booking (or the same
-                    # version in the same cycle for a binary-only release), any booking of yours that has not ended,
+                    # version without an allowed build transition), any booking of yours that has not ended,
                     # and grants that expire within 34000 rounds.
                     if (( ((16#${t:178:16} >> level_bit) & 1) == 0 )); then automatic="no (level set for platform bit $level_bit; run set-level here)"
                     elif [[ ${t:0:64} == "$last_id" && $last_cycle == "$cycle_now" ]]; then automatic=booked
                     elif [[ ${value:0:48} < "$last_version" ]]; then automatic='no (older than your last automatic booking)'
-                    elif [[ ${value:0:48} == "$last_version" && $last_cycle == "$cycle_now" ]] && ((flags & 4)); then
+                    elif [[ ${value:0:48} == "$last_version" && $last_cycle == "$cycle_now" ]] &&
+                        (( (flags & 4) || (gate_format == 3 && !(16#${level:196:2} & 4)) )); then
                         automatic='no (same version already booked this cycle)'
                     elif [[ -s $tmp/held ]] || [[ -n $target && $booking_kind != 3 ]]; then automatic='no (your pending booking)'
                     elif ((until < round+34000)); then automatic='no (grants expire too soon)'

@@ -28,7 +28,9 @@ parse_permit() {
     [[ $value =~ ^[0-9a-f]{112}$ && ${value:64:6} == 000000 && ${value:80:6} == 000000 && ${value:96:8} == 00000000 ]] || die 'malformed booking'
     permit_scope=${value:0:64}; permit_start=$((16#${value:64:16})); permit_end=$((16#${value:80:16})); permit_weight=$((16#${value:96:16}))
     if [[ ${count_calendar:-false} == true ]]; then
-        if ((permit_weight>1000000 && permit_weight<=1100000)); then
+        if [[ ${gate_format:-} == 3 ]] && ((permit_weight==1000000)); then
+            ((permit_start>0 && permit_end==permit_start+300)) || die 'invalid immediate booking window'
+        elif ((permit_weight>1000000 && permit_weight<=1100000)); then
             ((permit_start>0 && permit_end>permit_start && permit_end<=permit_start+300 &&
                 (permit_end-1)/3600==permit_start/3600)) || die 'invalid small booking window'
         else
@@ -198,7 +200,13 @@ verify_bookings() {
         local remainder=$((supply%1000000*limit))
         local maximum=$((supply/1000000*limit+remainder/1000000))
         if ((exclusive && remainder%1000000==0)); then maximum=$((maximum-1)); fi
-        if ((total>maximum)); then
+        # Format 3 reserves no calendar capacity below 30,000 online ALGO.
+        if [[ ${gate_format:-} == 3 ]] && ((permit_weight==1000000)); then
+            if ((total>=30000000000)); then
+                echo 'Booking skipped: immediate upgrades require less than 30,000 online ALGO.' >&2
+                continue
+            fi
+        elif ((total>maximum)); then
             if ((exclusive)); then
                 printf 'Booking skipped: current stake reaches or exceeds the small-validator threshold of %s millionths of online stake.\n' "$limit" >&2
                 continue

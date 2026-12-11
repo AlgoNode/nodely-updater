@@ -52,14 +52,18 @@ prepare_native() {
     node_key="6e$(unhex "$members_hex" | delegation_digest)"
     local scope owner key grant
     scope=$(private_scope "$node_key")
+    marker_refs=()
     grants_hex=''; refs=(--access --foreign-app "$delegation" --box str:calendar)
     while IFS= read -r key; do
         owner=$(delegation_address "$key")
         if [[ $owner == "${skip_owner:-}" ]]; then grant=$owner
         else grant=$(private_grant "$owner" "$delegate" "$scope") || return 1; fi
         grants_hex+=$(delegation_key "$grant")
-        refs+=(--box "$delegation,addr:$grant" --app-account "$owner")
+        refs+=(--box "$delegation,addr:$grant")
+        if [[ ${level_only:-0} != 1 ]]; then refs+=(--app-account "$owner"); fi
+        marker_refs+=(--box "b64:$(unhex "6d$key" | openssl base64 -A)")
     done < <(printf '%s\n' "$@" | address_hex | LC_ALL=C sort)
+    if (($# <= 3)) || [[ ${level_only:-0} == 1 ]]; then refs+=("${marker_refs[@]}"); fi
     refs+=(--box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
 }
 json_bytes() { unhex "$1" | openssl base64 -A | jq -Rs .; }
@@ -87,9 +91,9 @@ book_members() {
         "${early[@]}" --fee 100000 --out "$lab/book" || return 1
     send_booking "$delegate" "$(native_permit_rent $#)"
 }
-# A new native permit of n members pays for itself and for its receipt b||key.
-native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+16))); }
-reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+16)))
+# A new native permit of n members pays for itself, its receipt b||key and n account markers.
+native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+16) + 22100*$1)); }
+reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+16) + 16100))
 book() { book_members "$2" "$1"; }
 cancel() {
     prepare_native "$@" || return 1

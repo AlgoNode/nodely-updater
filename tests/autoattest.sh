@@ -41,6 +41,7 @@ if [[ -n ${FAKE_BUILDER_FAIL:-} ]]; then echo 'release.sh failed for linux-amd64
 if [[ -n ${FAKE_BUILDER_SLEEP:-} ]]; then echo "$$" > "$FAKE_BUILDER_PIDFILE"; exec sleep "$FAKE_BUILDER_SLEEP"; fi
 d=(); for ((i = 0; i < ${FAKE_DIGESTS:-2}; i++)); do d+=("$(printf 'algod %s %s %d' "$s" "$v" "$i" | openssl dgst -sha256 -r | cut -c1-64)"); done
 mapfile -t d < <(printf '%s\n' "${d[@]}" | sort)
+if [[ -n ${FAKE_DUPLICATE:-} ]]; then d[1]=${d[0]}; fi
 mkdir -p "$out"
 jq -n --arg v "$v" --arg s "$s" --arg salt "${FAKE_SALT:-}" --arg pv "${FAKE_PKG_VERSION:-$v}" --arg nosig "${FAKE_NO_SIG:-}" '{schema:1,artifacts:([$ARGS.positional|to_entries[]|
   {key:("k\(.key)-\($s)"+(if .key==0 then "-deb" else "" end)),value:({version:$v,channel:"stable",algod_sha256:.value,salt:$salt}
@@ -277,6 +278,12 @@ SH
     no env FAKE_BUILDER_FAIL=1 "$script" once
     has 'build failed for 5.1.1: release.sh failed for linux-amd64-deb'
     [[ ! -e $AUTOATTEST_STATE/sets/func-windows/done/5.1.1.json ]] || die "a failed build was recorded"
+
+    fresh duplicate; mkdir -p "$tmp/pub-duplicate"
+    no env FAKE_DUPLICATE=1 AUTOATTEST_PUBLISH_DIR="$tmp/pub-duplicate" "$script" once
+    has 'the build proposal does not match'
+    [[ -z $(ls -A "$tmp/pub-duplicate") ]] || die "published a proposal with duplicate digests"
+    echo "PASS duplicate digests stop the set before publishing"
 
     # The tag must match the signed package version: a 5.1.0 package under the 5.1.1 tag is not proposed.
     fresh pkgver; mkdir -p "$tmp/pub-pkgver"
@@ -550,6 +557,12 @@ SH
     jq -e --arg m "$m3" '.manifest==$m' "$AUTOATTEST_STATE/sets/algorand/done/5.1.2.json" > /dev/null || die "the sent manifest was not recorded"
     [[ $(balance "$attester") == $((before - 73700 - 3000)) ]] || die "paid twice for 5.1.2"
     echo "PASS a send that reached the chain but was not recorded is recorded by the next pass, which neither rebuilds nor pays again"
+    releases "$al" "v5.1.3-stable x $old"
+    before=$(balance "$attester")
+    ok env -u ALGORAND_DATA FAKE_DIGESTS=8 "$script" once
+    jq -e '.digests==8 and .deposit==153700' "$AUTOATTEST_STATE/sets/algorand/done/5.1.3.json" >/dev/null
+    [[ $(balance "$attester") == $((before - 153700 - 5000)) ]] || die "wrong fees for eight digests"
+    echo "PASS eight distinct digests are accepted with the larger call fee"
     echo "autoattest private-ledger checks passed"
 }
 

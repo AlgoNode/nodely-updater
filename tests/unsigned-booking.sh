@@ -78,8 +78,8 @@ level_request() {
 # The first opt-in comes before any booking: it pays the level record, the permit and the receipt (section 9.1),
 # from the configured grants.
 make_config "$lab/native.json" "$granthex"
-level_request set-level "$((2500+400*(34+99+32) + 2500+400*(33+233) + 2500+400*(34+16)))" set-level "$lab/native.json" --level critical
-grep -F "(level record $((2500+400*(34+99+32))), permit and receipt $((2500+400*(33+233) + 2500+400*(34+16))))" "$lab/set-level-display"
+level_request set-level "$((2500+400*(34+99+32) + 2500+400*(33+233) + 2500+400*(34+16) + 22100))" set-level "$lab/native.json" --level critical
+grep -F "(level record $((2500+400*(34+99+32))), permit and receipt $((2500+400*(33+233) + 2500+400*(34+16) + 22100)))" "$lab/set-level-display"
 [[ $(level_box | cut -c1-4) == 0104 && $(level_box | cut -c5-68) == "$(printf '%064d' 0)" ]]
 # The receipt the opt-in paid stays, so the first manual booking pays nothing more.
 generate_booking native "$granthex" 0
@@ -106,6 +106,14 @@ level_request lower "0" set-level "$lab/native.json" --level manual
 grep -F "Keeps the declined binary $other_hex" "$lab/lower-display"
 [[ $(level_box | cut -c1-2) == 00 && $(level_box | cut -c5-68) == "$other_hex" ]]
 echo 'PASS (7.15) B088 "no key on the node": unsigned set-level (the first opt-in, before any booking, paying the level record, permit and receipt) and decline-release groups signed off the node with algokey (Ed25519) and accepted on ledger; a raise, a change to no-consensus (level byte 02) and a lowering to manual keep the declined binary'
+# The documented reset when the manual record still carries a decline.
+level_request clear-decline 0 decline-release "$lab/native.json" --target "$(printf '%064d' 0)"
+for display in "$lab/clear-decline-display" "$lab/clear-decline-ps-display"; do
+    [[ ! -e $display ]] || grep -F 'This deletes the level record and automatic booking history' "$display"
+done
+level_request restore 68500 set-level "$lab/native.json" --level critical
+[[ $(level_box | cut -c1-2) == 01 && $(level_box | cut -c5-198) == "$(printf '%0194d' 0)" ]]
+echo 'PASS clearing the last decline at manual deletes history and restoring the level pays only the level deposit'
 assign_pool() {
     goal app call --from "$owner" --app-id "$reti" --app-arg str:set --app-arg "addr:$owner" --app-arg "addr:$grant_delegate" \
         --app-arg "int:$reti" --box b64:dgAAAAAAAAAB >/dev/null
@@ -125,5 +133,5 @@ rawkey="72$(word_hex 1)$(word_hex 1)"
 poolhash=$(unhex "$(delegation_key "$pool")" | delegation_digest)
 scope=$({ printf NodeUp/v1; unhex "$(word_hex "$gate")$rawkey$(word_hex "$reti")$(word_hex 0)$(word_hex 0)$poolhash"; } | delegation_digest)
 reti_grant=$(source "$root/tests/private-grants.sh"; delegation=$app; private_grant "$owner" "$grant_delegate" "$scope")
-generate_booking reti "$(delegation_key "$reti_grant")" "$((2500+400*(17+289) + 2500+400*(18+16)))" --reti-validator 1 --reti-node 1
+generate_booking reti "$(delegation_key "$reti_grant")" "$((2500+400*(17+289) + 2500+400*(18+16) + 16100))" --reti-validator 1 --reti-node 1
 echo 'PASS unsigned native, replacement and Réti bookings signed independently and accepted on ledger'

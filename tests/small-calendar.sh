@@ -30,7 +30,16 @@ book "${small_nodes[15]}" 0
 read -r reused _ <<< "$(permit "${small_nodes[15]}")"
 ((reused==released))
 advance_to "$((first+5))"
-for i in 3 16 17 18 19; do
+book "${small_nodes[3]}" 1
+priority_row=$(calendar_value)
+deny 'member already charged this hour' book "${small_nodes[3]}" 1
+cancel "${small_nodes[3]}"
+deny 'member already charged this hour' book "${small_nodes[3]}" 1
+book "${small_nodes[3]}" 0
+deny 'member already charged this hour' book "${small_nodes[3]}" 1
+cancel "${small_nodes[3]}"
+[[ $(calendar_value) == "$priority_row" ]]
+for i in 16 17 18 19; do
     book "${small_nodes[i]}" 1
     read -r start end weight <<< "$(permit "${small_nodes[i]}")"
     ((start>=first && start<first+3600 && end>start && end<=first+3600))
@@ -57,6 +66,9 @@ policy_vote "$medium" "$seq" 2 3 20000
 deny 'stale governance sequence' policy_vote "$two" "$seq" 2 4 20000
 # An already full hour stays full after a reduction. Exact 1% is now small.
 deny 'requested hour full' book "$one" 1
+advance_to "$((first+3600+10))"
+book "${small_nodes[3]}" 1
+echo 'PASS one priority charge survives cancellation and replacement, and the next hour is available'
 advance_to "$((first+25*3600+10))"
 book "$one" 1
 read -r start end weight <<< "$(permit "$one")"

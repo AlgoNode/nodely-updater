@@ -24,24 +24,30 @@ function used(table: bytes, bucket: uint64): uint64 {
   return op.extractUint64(table, offset + 16 + (bucket % 12) * 8)
 }
 
-export function stakeUnits(amount: uint64, supply: uint64): uint64 {
-  assert(supply > 0 && amount <= supply, 'invalid online stake')
+export function stakeUnits(amount: uint64, supply: uint64, threshold: uint64): uint64 {
+  assert(supply > 0, 'invalid online stake')
+  assert(amount <= supply, 'invalid online stake')
   // Round up so an accumulation of individually rounded reservations is conservative.
   const [hi, lo] = op.mulw(amount, 1_000_000)
-  const [, , , remainder] = op.divmodw(hi, lo, 0, supply)
-  return op.divw(hi, lo, supply) + (remainder > 0 ? 1 : 0)
+  const [, whole, , remainder] = op.divmodw(hi, lo, 0, supply)
+  // Comparing the floor to an integer threshold is exact even at the boundary.
+  if (whole < threshold) return smallMarker + threshold
+  return whole + (remainder > 0 ? 1 : 0)
 }
 
 // Returns the UTC start of a five-minute window. requested is an aligned UNIX
 // timestamp, or zero for first available. An explicit request never silently moves.
 export function allocate(weight: uint64, requested: uint64, growthReserveBps: uint64): readonly [uint64, uint64] {
-  assert(weight > 0 && weight <= 100000, 'node exceeds hourly capacity')
+  assert(weight > 0, 'node exceeds hourly capacity')
+  assert(weight <= 100000, 'node exceeds hourly capacity')
   const now = Global.latestTimestamp
   const first: uint64 = now / 300 + 1
   const last: uint64 = (now + 86400) / 300
   let hour: uint64 = first / 12
   if (requested !== 0) {
-    assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= last / 12, 'hour outside calendar')
+    assert(requested % 3600 === 0, 'hour outside calendar')
+    assert(requested / 3600 >= hour, 'hour outside calendar')
+    assert(requested / 3600 <= last / 12, 'hour outside calendar')
     hour = requested / 3600
   }
   op.Box.create(key, rows * rowSize)
@@ -58,8 +64,8 @@ export function allocate(weight: uint64, requested: uint64, growthReserveBps: ui
       const withGrowth: uint64 = weight + (weight * growthReserveBps + 9999) / 10000
       const available: uint64 = 100000 - total
       const charge: uint64 = withGrowth < available ? withGrowth : available
-      // Minimize overlap with starts in the neighboring 45 minutes on either
-      // side, even across UTC hour boundaries. Prefer an empty bucket on ties.
+      // Score the 40 minutes on each side, across UTC hour boundaries.
+      // The earliest eligible bucket wins a tie.
       let best: uint64 = 0
       let bestScore: uint64 = 0
       for (const i of urange(12)) {
@@ -93,7 +99,9 @@ export function allocateSmall(requested: uint64, ordinary: uint64, maximum: uint
   let hour: uint64 = current + 1
   if (priority) hour = current
   else if (requested !== 0) {
-    assert(requested % 3600 === 0 && requested / 3600 >= hour && requested / 3600 <= current + 24, 'hour outside calendar')
+    assert(requested % 3600 === 0, 'hour outside calendar')
+    assert(requested / 3600 >= hour, 'hour outside calendar')
+    assert(requested / 3600 <= current + 24, 'hour outside calendar')
     hour = requested / 3600
   }
   op.Box.create(key, rows * rowSize)

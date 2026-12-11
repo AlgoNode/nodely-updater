@@ -16,13 +16,18 @@ export PATH=$lab/bin:$PATH
 cat > "$lab/template" <<'JSON'
 {"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Tiny","Stake":0.5,"Online":true},{"Name":"Large","Stake":6,"Online":true},{"Name":"Medium","Stake":5,"Online":true},{"Name":"Two","Stake":2,"Online":true},{"Name":"One","Stake":1,"Online":true},{"Name":"Ten","Stake":10,"Online":true},{"Name":"Partial","Stake":3.6,"Online":true},{"Name":"Rest","Stake":71.9,"Online":true}]},"Nodes":[{"Name":"Node","Wallets":[{"Name":"Tiny"},{"Name":"Large"},{"Name":"Medium"},{"Name":"Two"},{"Name":"One"},{"Name":"Ten"},{"Name":"Partial"},{"Name":"Rest"}]}]}
 JSON
-# Add independent small validators without changing the existing boundary stakes.
-jq '.Genesis.Wallets[-1].Stake -= 2 | [range(20)|"Small"+tostring] as $names |
-    .Genesis.Wallets += [$names[]|{Name:.,Stake:0.1,Online:true}] |
-    .Nodes[0].Wallets += [$names[]|{Name:.}]' "$lab/template" > "$lab/with-small"
+# Genesis stake is a percentage of 10 billion ALGO. Check the generated balances
+# below so that rounding cannot silently move either test across the boundary.
+jq '([{Name:"Below",Stake:0.00029999999999,Online:true},{Name:"Floor",Stake:0.0003,Online:true}] +
+    [range(20)|{Name:("Small"+tostring),Stake:0.1,Online:true}]) as $extra |
+    .Genesis.Wallets[-1].Stake -= ($extra|map(.Stake)|add) |
+    .Genesis.Wallets += $extra |
+    .Nodes[0].Wallets += [$extra[]|{Name}]' "$lab/template" > "$lab/with-small"
 mv "$lab/with-small" "$lab/template"
 goal network create --devMode -r "$net" -n calendar -t "$lab/template" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
+# Importing 30 participation keys can exceed algod's default lock timer on a busy runner.
+algocfg set -d "$ALGORAND_DATA" -p DeadlockDetectionThreshold -v 180
 goal network start -r "$net" >/dev/null
 endpoint=$(cat "$ALGORAND_DATA/algod.net")
 [[ $endpoint =~ ^127\.0\.0\.1:[0-9]+$ ]]
@@ -138,9 +143,48 @@ echo "PASS $HOSTNAME: small next-hour start, oversized refusal, requested horizo
 skip_owner=$tiny
 deny 'record.length === 105' book_members 0 "$large" "$tiny"
 skip_owner=''
+# The single-account booking still holds Tiny, even for a different hour.
+deny 'member already booked' book_members 0 "$large" "$tiny"
+cancel "$tiny"
 book_members 0 "$large" "$tiny"
 read -r start end weight <<< "$(permit "$large" "$tiny")"
 ((weight>=68248 && weight<=68253 && end==start+300))
+deny 'member already booked' book "$large" "$((hour+4*3600))"
+deny 'member already booked' book "$tiny" 1
+[[ $(permit "$large" "$tiny") == "$start $end $weight" ]]
+cancel "$large" "$tiny"
+# Mixed rosters still count the online member. An offline key alone never uses the calendar.
+offline=$(goal account new | awk '{print $NF}')
+goal clerk send -f "$tiny" -t "$offline" -a 10000000 >/dev/null
+calendar_value() { api "/v2/applications/$app/box?name=str:calendar" | jq -er .value; }
+before=$(calendar_value)
+# These calls still use the genesis balance round for voting stake.
+below=$(addr Below); floor=$(addr Floor)
+jq -e '(.alloc|map(select(.comment=="Below" or .comment=="Floor")|{key:.comment,value:.state.algo})|from_entries) |
+    .Below==29999999999 and .Floor==30000000000' "$ALGORAND_DATA/genesis.json" >/dev/null
+book "$below" 0
+read -r start end weight <<< "$(permit "$below")"
+((weight==1000000 && end==start+300))
+[[ $(calendar_value) == "$before" ]]
+book "$floor" 0
+read -r start end weight <<< "$(permit "$floor")"
+((weight==1010000 && start%60==0))
+[[ $(calendar_value) != "$before" ]]
+cancel "$floor"
+echo 'PASS one microAlgo below 30,000 ALGO is immediate, exactly 30,000 ALGO uses the calendar'
+before=$(calendar_value)
+for mode in 0 1; do
+    book "$offline" "$mode"
+    read -r start end weight <<< "$(permit "$offline")"
+    ((weight==1000000 && end==start+300))
+    [[ $(calendar_value) == "$before" ]]
+done
+deny 'below scheduling floor' book "$offline" "$hour"
+book_members 0 "$large" "$offline"
+read -r start end weight <<< "$(permit "$large" "$offline")"
+((weight>=62998 && weight<=63003))
+cancel "$large" "$offline"
+echo 'PASS overlapping rosters cannot double reserve a member, cancellation releases it, and offline bookings leave the calendar unchanged'
 echo "PASS $HOSTNAME: native multi-account booking requires explicit delegation and charges combined stake"
 # The registry is a test double with the upstream getter signatures and validator box layout.
 rkey=$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)
@@ -152,7 +196,7 @@ reti_grant=$(private_grant "$tiny" "$delegate" "$reti_scope")
 reti() {
     local sender=$1 node=$2
     res=(--access --foreign-app "$registry" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$registry,$vbox"
-        --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" --app-account "$pool" --box str:calendar)
+        --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(prefixed_box m "$rkey")" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" --app-account "$pool" --box str:calendar)
     goal app method --app-id "$app" --from "$sender" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
         --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg 1 --arg "$node" --arg "\"$slots\"" \
         --arg "$(json_bytes "$(delegation_key "$reti_grant")")" --arg 0 --arg 0 "${res[@]}" --fee 100000 --out "$lab/book" || return 1
@@ -165,7 +209,7 @@ reti "$delegate" 1
 echo 'PASS bookReti logs RetiGateOpened(validator, node, target, expiry) with the same bytes as before the booking event moved into book()'
 # Read the real receipt with the production decoder and a scoped participation inventory.
 source "$root/lib/booking.sh"
-tmp=$lab/view; mkdir "$tmp"; reti_validator=1; reti_node=1; cycle=0; gate_format=2
+tmp=$lab/view; mkdir "$tmp"; reti_validator=1; reti_node=1; cycle=0; gate_format=3
 die() { echo "$*" >&2; exit 1; }
 hex_b64() { printf '%s' "$1" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'; }
 hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }

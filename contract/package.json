@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run build:gate && bun run build:registry",
-    "build:gate": "bun node_modules/@algorandfoundation/puya-ts/bin/run-cli.mjs updater.algo.ts --out-dir out --target-avm-version 13 --no-output-arc32 --no-output-source-map --output-bytecode",
+    "build:gate": "bun node_modules/@algorandfoundation/puya-ts/bin/run-cli.mjs updater.algo.ts --optimization-level 2 --out-dir out --target-avm-version 13 --no-output-arc32 --no-output-source-map --output-bytecode",
     "build:registry": "bun node_modules/@algorandfoundation/puya-ts/bin/run-cli.mjs delegation/registry.algo.ts --out-dir ../out --target-avm-version 13 --no-output-arc32 --no-output-source-map --output-bytecode"
   },
   "devDependencies": {

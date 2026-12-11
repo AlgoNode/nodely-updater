@@ -13,11 +13,11 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 - **Automatic upgrades by level (next gate).** Your delegate picks a level once: manual, critical, no-consensus or all. Anyone can then book each approved release your level covers, and your node installs it. The admin majority must still approve every release.
 - **Binary-only releases (next gate).** A critical fix that Algorand publishes as signed files before its source code. Your node installs it only with Algorand's signature checked against keys built into NodeUp. Windows never installs one.
 - **Separate approval account.** A separate low-value account, the delegate, approves each upgrade for your node by booking it. Your validator's owner wallet stays off the node.
-- **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this.
-- **Staggered upgrades.** Hourly caps limit how many nodes and how much stake restart at once.
+- **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this. Only use accounts whose outgoing payments you control. A customer-directed withdrawal could grant or revoke access.
+- **Upgrade windows.** Hourly caps stagger scheduled starts. The format 3 gate built here gives nodes below 30,000 online ALGO an immediate five-minute window without reserving a slot. Testnet gate 781362887 still uses format 2.
 - **Checks before and after.** Approved hashes and a local list of allowed download sources before the swap (DEB and RPM also check Algorand's release signature), a health check after it. If a standalone or FUNC swap fails before the new `algod` runs, the old files are put back automatically.
 - **Emergency pause.** The guardian or any single admin can stop all new upgrades. Resuming takes a majority vote, and every node books again.
-- **Contract changes in the open.** On the next gate, a majority can upgrade the contracts, but only after a public wait set when the gate is created: at least 15 minutes, and at least 3 days on a mainnet gate. Your node shows the pending change during the wait. The testnet gate cannot change ([can the rules change?](#can-the-rules-change)).
+- **Public contract upgrades.** An admin majority approves the change. Your node shows it during the gate's wait, which is at least 15 minutes. Format 3 lets a majority permanently [enable a three-day delay](docs/GOVERNANCE.md#upgrade-the-contracts) under this program.
 - **Works with what you run.** DEB, RPM, Homebrew, FUNC, NodeKit and standalone installs on Linux, macOS, Windows and WSL. [One-line installers](#install-copy-and-paste) for Ubuntu/Debian, macOS and Windows FUNC.
 - **Shell scripts only.** Bash on Linux and macOS, Windows PowerShell on Windows. No Python, nothing to compile.
 - **Post-quantum option.** The delegate can be a Falcon-1024 account. Admins can sign with Falcon-1024 too.
@@ -57,7 +57,7 @@ flowchart LR
 | Automated attester | A key the admins name that can only publish verdicts and propose releases. |
 | Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once; the current gate program never changes it (an executed [contract upgrade](#can-the-rules-change) could). |
 | Guardian | One key that can only pause new upgrades. |
-| Gate | The on-chain application that stores approvals and bookings. It cannot be deleted. The testnet gate cannot be changed; the next gate can be upgraded by a majority after a public wait. |
+| Gate | The application that stores approvals and bookings. It cannot be deleted. Gate 781362887 supports upgrades after a public wait. |
 | Owner wallet (A) | Your validator account, in Pera Wallet on your phone. |
 | Delegate (B) | A separate small account that may book upgrades for this one node. |
 | Escrow (D) | A one-time address the installer shows for your payment. Nobody holds a key for it. |
@@ -202,13 +202,13 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 | Can the gate send my node to a fake download? | No. The gate stores only hashes, never addresses. Download sources come from a whitelist file on your node. |
 | Does my owner wallet key go on the node? | No. The owner wallet only sends plain payments from your phone. |
 | Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. On the next gate, an upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
-| Can the gate be changed later? | Testnet gate: no. Next gate: yes, but only by an admin majority and only after a public wait set at creation (at least 15 minutes; at least 3 days on a mainnet gate). See [can the rules change?](#can-the-rules-change) |
+| Can the gate be changed later? | Yes, for gate 781362887 and newer gates, after a majority vote and the public wait. See [Can the rules change?](#can-the-rules-change) |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
 | Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
 | What if the upgrade fails? | Standalone and FUNC installs: if the swap fails before the new `algod` runs, NodeUp puts the old files back. DEB, RPM and Homebrew: NodeUp restarts the old version when the package manager left it intact, otherwise it stops and asks you to repair the package. If the new `algod` starts but fails the health check, NodeUp keeps it, logs why and waits for you. See [roll back](docs/USER-GUIDE.md#roll-back). |
 | What if a release turns out bad? | The guardian or any single admin can pause the gate. Resuming needs a majority, and you book again. |
-| Will every validator restart at the same time? | No. Hourly caps spread the starts. |
+| Will every validator restart at the same time? | Hourly caps spread scheduled starts. Format 3 exempts nodes below 30,000 online ALGO. |
 
 What a stolen key can do:
 
@@ -233,7 +233,7 @@ The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Wi
 How an upgrade works on the next gate:
 
 - A majority of the admins approves the exact new program on-chain.
-- Then everyone waits. The wait is set when the gate is created: at least 15 minutes. A mainnet gate uses at least 3 days; the gate's `wait` shows the value.
+- Check the gate’s `wait`. Mainnet is planned to start at 15 minutes. The format 3 majority can raise that to three days once, invalidating pending upgrades. The installed program cannot lower it.
 - After the wait, anyone can install exactly the approved program. Nobody can install another one.
 - There is no veto. Only the admin majority can cancel.
 - The admins can also give up upgrades for good.
@@ -262,8 +262,8 @@ At the 0.001 ALGO minimum network fee:
 | Action | Who pays | Amount |
 |---|---|---|
 | Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 11 bookings. |
-| Each booking | Delegate (B) | 0.257 ALGO. The first booking for a node also needs a deposit of about 0.11 ALGO (next gate: 0.1314 ALGO, paid once per node, never again). |
-| Automatic upgrades, once (next gate) | Delegate (B) | About 0.2 ALGO the first time (0.1999 for a node with one participation account, 0.0685 if it was booked before), plus the 0.02 ALGO fee. Each automatic booking: nothing for you; whoever books pays the fee. Not refunded when you lower the level. |
+| Each booking | Delegate (B) | 0.257 ALGO. A first booking for one native account also deposits 0.1314 on format 2 or 0.1535 on format 3. See [fees and deposits](docs/USER-GUIDE.md#what-it-costs). |
+| Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.1999 ALGO on format 2 or 0.222 on format 3, plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 
 Grant length: the installer offers `90d`, `1y` and `2y`. These are fixed round counts (7,776,000 / 31,536,000 / 63,072,000 rounds), counted as one round per second. Rounds take longer than one second, so the grant lasts longer than the label says.

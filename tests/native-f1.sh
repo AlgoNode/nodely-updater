@@ -152,6 +152,7 @@ signed_booking() {
     local sender=$1 operation=$2 expected=$3; shift 3
     local id refs=(--access --box str:calendar --foreign-app "$delegation" --app-account "$parent" --app-account "$validator"
         --box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
+    refs+=(--box "b64:$(unhex "6d${membership:0:64}" | openssl base64 -A)" --box "b64:$(unhex "6d${membership:64}" | openssl base64 -A)")
     while IFS= read -r id; do refs+=(--box "$delegation,addr:$id"); done < "$lab/grants-$sender"
     local args=(--arg "$encoded_members" --arg "$(cat "$lab/ids-$sender")")
     if [[ $operation == cancel ]]; then
@@ -506,7 +507,8 @@ mapfile -t sigs < <(jq -r '.methods[] | "\(.name)(\(.args | map(.type) | join(",
 for sig in "${sigs[@]}"; do
     why='not a current admin'; args=()
     case ${sig%%(*} in
-      create|attestRelease) continue;;
+      create|attestRelease|resources) continue;;
+      enableUpgradeDelay) why='three-day delay already enabled'; args=(--arg "$seq");;
       proposeRelease) continue;; # Allowed: the pipeline key proposed above.
       resume) continue;; # Refused below while paused; unpaused it refuses 'not paused' first.
       hold) hold_group "$lab/pipe.key" "$pipe" "$t1" 31700 "$why"; continue;;
@@ -552,12 +554,12 @@ seq=$(sequence)
 reject 'not a current admin' "$lab/pipe.key" "$pipe" method --method 'resume(uint64)void' --arg "$seq"
 for i in 0 1 2; do seat_tx "$i" 'resume(uint64)void' --arg "$seq"; done
 [[ $(sequence) == $((seq + 1)) ]]
-# A new list replaces the slots. Seat precedence (lead's ruling on decision 8): a
-# seat that is also listed attests as itself, automated = 0, and is marked active.
+# A seat cannot also occupy a vouch slot. Clearing the list removes all slots.
 seq=$(sequence)
-for i in 0 1 2; do seat_tx "$i" "$auto" --arg "$seq" --arg "$(roster_of 3)" --arg 1; done
-[[ $(global_hex "75$(word_hex 0)") == "$(pk "${S[3]}")" ]]
-for k in 1 2 3 4; do [[ -z $(global_hex "75$(word_hex "$k")") ]]; done
+for i in 0 1; do seat_tx "$i" "$auto" --arg "$seq" --arg "$(roster_of 3)" --arg 1; done
+seat_refused 'attester is an admin' 2 "$auto" --arg "$seq" --arg "$(roster_of 3)" --arg 1
+for i in 0 1 2; do seat_tx "$i" "$auto" --arg "$seq" --arg '[]' --arg 0; done
+for k in 0 1 2 3 4; do [[ -z $(global_hex "75$(word_hex "$k")") ]]; done
 for k in 0 4; do
     reject 'not a current admin' "${key_files[k]}" "${keys[k]}" method --method "$attest" --arg "$t1" --arg "$manifest_arg" --arg 0 --arg 0 --arg "$report"
 done

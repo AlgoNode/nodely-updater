@@ -585,6 +585,20 @@ function Add-RequestContext($Ctx,$Gate,[string]$Work,[uint64]$Until) {
     if ($Gate.tiers) {
         if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+17) }
     } elseif (!$terms.exists) { $Ctx.permitRent=2500+400*($terms.key.Length/2+$bytes) }
+    $Ctx.markerRefs=@()
+    if ($Gate.accountMarkers) {
+        $markerRent=16100
+        if ($cfg.reti_validator) {
+            $Ctx.refs+=@('--box',(Get-GoalBytes ('6d'+$terms.key)))
+        } else {
+            $markerRent=22100*($terms.members.Length/64)
+            for ($i=0;$i -lt $terms.members.Length;$i+=64) {
+                $Ctx.markerRefs+=@('--box',(Get-GoalBytes ('6d'+$terms.members.Substring($i,64))))
+            }
+            if ($terms.members.Length -le 3*64) { $Ctx.refs+=$Ctx.markerRefs; $Ctx.markerRefs=@() }
+        }
+        if ($Ctx.permitRent) { $Ctx.permitRent+=$markerRent }
+    }
     $network=Get-AlgodJson '/v2/transactions/params'
     $Ctx.fee=Get-UInt $network.'min-fee'
     Assert-That ($network.'genesis-hash' -ceq $cfg.genesis_hash -and $Ctx.fee -gt 0 -and $Ctx.fee -le 1000000) 'Invalid network fee'
@@ -599,15 +613,25 @@ function New-RequestWork([string]$Output) {
     $null=[IO.Directory]::CreateDirectory($work)
     return $work
 }
-# Write [deposit payment +] application call as one unsigned group.
+# Write [resources +] [deposit payment +] application call as one unsigned group.
 function Write-UnsignedGroup($Ctx,[string]$Selector,$Values,[uint64]$Deposit,[uint64]$CallFee,[string]$Output,[string]$Work) {
     $call=@('app','call','--from',$Ctx.delegate,'--app-id',"$($cfg.app_id)",'--app-arg',$Selector)
     foreach ($v in $Values) { $call+=@('--app-arg',$v) }
     $null=Invoke-EnrollmentGoal ($call+$Ctx.refs+@('--fee',"$CallFee",'--out',"$Work/book"))
     $group="$Work/book"
+    [byte[]]$prefix=@()
+    if ($Ctx.markerRefs.Count) {
+        # resources()void supplies the extra boxes before any deposit.
+        $null=Invoke-EnrollmentGoal (@('app','call','--from',$Ctx.delegate,'--app-id',"$($cfg.app_id)",'--app-arg','b64:ZPDX0g==','--access')+$Ctx.markerRefs+@('--fee',"$($Ctx.fee)",'--out',"$Work/markers"))
+        $prefix=[IO.File]::ReadAllBytes("$Work/markers")
+        "Additional box references in a resources call, fee $($Ctx.fee) microAlgos"
+    }
     if ($Deposit) {
         $null=Invoke-EnrollmentGoal @('clerk','send','-f',$Ctx.delegate,'-t',$Ctx.escrow,'-a',"$Deposit",'--fee',"$($Ctx.fee)",'--out',"$Work/rent")
-        [IO.File]::WriteAllBytes("$Work/members",([IO.File]::ReadAllBytes("$Work/rent")+[IO.File]::ReadAllBytes("$Work/book")))
+        $prefix+=[IO.File]::ReadAllBytes("$Work/rent")
+    }
+    if ($prefix.Length) {
+        [IO.File]::WriteAllBytes("$Work/members",($prefix+[IO.File]::ReadAllBytes("$Work/book")))
         $group="$Work/group"
         $null=Invoke-EnrollmentGoal @('clerk','group','-i',"$Work/members",'-o',$group)
     }
@@ -768,12 +792,16 @@ function New-UnsignedLevel($Gate,[string]$Level,[string]$Target,[string]$Output)
         $ctx.refs+=@('--box',(Get-GoalBytes $lkey))
         "Gate $($cfg.app_id), delegate $($ctx.delegate), automatic level $number ($($AutomaticLevels[$number])), platform windows-$arch-func (bit $bit), declined $declined"
         # What this call changes besides the level.
-        if ($current -and $current.Substring(4,64) -cne $zero -and $current.Substring(4,64) -cne $declined) {
+        if ($current -and $number -eq 0 -and $declined -ceq $zero) {
+            'This deletes the level record and automatic booking history. Restoring a level requires a new level deposit.'
+        } elseif ($current -and $current.Substring(4,64) -cne $zero -and $current.Substring(4,64) -cne $declined) {
             "Replaces the earlier declined binary $($current.Substring(4,64)); that binary becomes automatically bookable again"
         } elseif (!$decline -and $declined -cne $zero) { "Keeps the declined binary $declined; it is never booked automatically" }
+        $moved=$Gate.accountMarkers -and $current -and $bit -ne [Convert]::ToByte($current.Substring(2,2),16)
+        if ($moved) { 'Changing platform resets automatic booking history' }
         $permit=[string]$ctx.terms.permit
         if ($permit.Length -gt 226 -and $permit.Substring(224,2) -ceq '03' -and
-            (($current -and $number -lt [Convert]::ToByte($current.Substring(0,2),16)) -or $number -eq 0 -or $declined -ceq $permit.Substring(0,64))) {
+            ($moved -or ($current -and $number -lt [Convert]::ToByte($current.Substring(0,2),16)) -or $number -eq 0 -or $declined -ceq $permit.Substring(0,64))) {
             "This deletes your pending automatic booking of $($permit.Substring(0,64))"
         }
         if ($number -ge 1) {

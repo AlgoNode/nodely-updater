@@ -189,4 +189,4 @@ An ordinary new installation requires every applicable check through final healt
 
 ## How many nodes can start at once
 
-The booking calendars limit how many validators and how much stake can start an upgrade in the same hour. The limits and their reasoning are in [Upgrade calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
+Format 3 opens a five-minute window immediately below 30,000 online ALGO. At or above that floor the calendars limit scheduled starts. Overlapping native rosters share a reservation limit for each participation account. The limits and their reasoning are in [Upgrade calendar policy](GOVERNANCE.md#upgrade-calendar-policy).

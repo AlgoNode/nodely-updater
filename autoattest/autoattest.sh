@@ -194,7 +194,7 @@ tap_version() {
 
 # ---- one set ----
 process_set() {
-    local version published highest age tap_args=() proposal manifest count digests_hex masks_hex deposit major minor patch
+    local version published highest age tap_args=() proposal manifest count digests_hex masks_hex deposit call_fee major minor patch
     local expected code value box enc gate_account amount minimum fees need txid round src pending lastvalid now_round
     sd=$st/sets/$set w=$work/$set
     mkdir -p "$sd/done" "$sd/manifests" "$w"
@@ -270,7 +270,7 @@ process_set() {
     manifest=$(jq -r .manifest "$proposal")
     [[ $manifest =~ ^[0-9a-f]{64}$ && -f $w/out/$manifest.json && $(sha < "$w/out/$manifest.json") == "$manifest" ]] ||
         fail "the build manifest is not named by its digest"
-    jq -e --arg v "$version" --arg s "$set" '.version==$v and .set==$s and (.digests|type=="array" and length>=1 and length<=8
+    jq -e --arg v "$version" --arg s "$set" '.version==$v and .set==$s and (.digests|type=="array" and length>=1 and length<=8 and (unique|length)==length
         and all(.[]; type=="string" and test("^[0-9a-f]{64}$")))' "$proposal" > /dev/null || fail "the build proposal does not match $set $version"
     count=$(jq -r '.digests|length' "$proposal"); digests_hex=$(jq -r '.digests|join("")' "$proposal")
     jq -e --argjson n "$count" '.masks|type=="array" and length==$n and all(.[]; type=="string" and test("^[0-9a-f]{16}$"))' \
@@ -334,8 +334,10 @@ process_set() {
     rm -f "$w"/propose*
     g clerk send -f "$attester" -t "$gate_account" -a "$deposit" --out "$w/propose-pay.txn" > "$w/goal.log" 2>&1 ||
         fail "goal clerk send: $(last_line "$w/goal.log")"
-    # Fee 2,000: group fee credit for the contract's opcode top-up in the digest and mask loops.
-    g app method --app-id "$app" --from "$attester" --box "b64:$box" --fee 2000 --method "$propose_abi" \
+    # Larger lists need extra budget for pairwise digest checks.
+    call_fee=2000
+    if ((count > 3)); then call_fee=4000; fi
+    g app method --app-id "$app" --from "$attester" --box "b64:$box" --fee "$call_fee" --method "$propose_abi" \
         --arg "$major" --arg "$minor" --arg "$patch" --arg "$(jq -Rn --arg x "$(b64hex "$manifest")" '$x')" \
         --arg "$(jq -Rn --arg x "$(b64hex "$digests_hex")" '$x')" --arg "$flags" \
         --arg "$(jq -Rn --arg x "$(b64hex "$masks_hex")" '$x')" --out "$w/propose-call.txn" > "$w/goal.log" 2>&1 ||

@@ -376,7 +376,7 @@ public class RangeFixture : HttpMessageHandler {
         }
         return ,$list
     }
-    # The current program is upgradable: it reports interface 2 and is bound to its registry.
+    # The shared upgradable gate fixture defaults to format 2 and is bound to its registry.
     function Add-FollowChain($Vector,$Case) {
         $Vector.approved=Set-StateEntries (Set-StateEntries $Vector.approved $vectors.upgrades.state) $Case.state
         $Vector | Add-Member -Force -NotePropertyName registry -NotePropertyValue (Set-StateEntries (Set-StateEntries @() $vectors.upgrades.registry) $Case.registry)
@@ -634,7 +634,7 @@ public class RangeFixture : HttpMessageHandler {
         Expect-Failure { Wait-StagedBooking $staged } '\AGate program changed during this pass; the next pass starts fresh\z'
     }
     'PASS Follow-the-chain gate checks'
-    # Release tiers on a format 2 gate: the cases of tests/fixtures/gates.json "tiers", built as tests/gates.sh
+    # Release tiers on format 2 and 3 gates: the cases of tests/fixtures/gates.json "tiers", built as tests/gates.sh
     # tier_case builds them: permit kinds 0-3, the 97-byte release record, the early record and the level record.
     function ConvertTo-Bytes([string]$Byte,[int]$Count=32) { return ,(ConvertFrom-Hex ($Byte*$Count)) }
     function Get-Field($Object,[string]$Name,$Default) {
@@ -648,6 +648,10 @@ public class RangeFixture : HttpMessageHandler {
         $permit=$v.boxes | Where-Object role -eq 'permit'
         $grant=$v.boxes | Where-Object role -eq 'grant'
         $legacy=[Convert]::FromBase64String($vectors.proposals.permit)
+        if ($Case.immediate) {
+            $start=[uint64]4102444799
+            $legacy=[byte[]]($legacy[0..143]+(Get-WordBytes $start)+(Get-WordBytes ($start+$Case.immediate))+(Get-WordBytes 1000000)+$legacy[168..($legacy.Length-1)])
+        }
         # grant_expiry: the expiry round of the grant; grant_revoked: the grant is no longer active.
         $expiry=Get-Field $Case 'grant_expiry' $null
         if ($null -ne $expiry -or (Get-Field $Case 'grant_revoked' $false)) {
@@ -699,7 +703,7 @@ public class RangeFixture : HttpMessageHandler {
             $lastId=New-Object byte[] 32; if (Get-Field $level 'last_id' $null) { $lastId=ConvertTo-Bytes $level.last_id }
             $lastVersion=[byte[]]@(); foreach ($w in @(Get-Field $level 'last_version' @(0,0,0))) { $lastVersion+=Get-WordBytes ([uint64]$w) }
             Add-TierBox ([byte[]](@([byte]0x6c)+$key)) ([byte[]](@([byte](Get-Field $level 'level' 2),[byte](Get-Field $level 'platform' 4))+$declinedBytes+$lastId+$lastVersion+
-                (Get-WordBytes ([uint64](Get-Field $level 'last_cycle' 0)))+@([byte]0)+[Convert]::FromBase64String($grant.name)))
+                (Get-WordBytes ([uint64](Get-Field $level 'last_cycle' 0)))+@([byte](Get-Field $level 'history' 0))+[Convert]::FromBase64String($grant.name)))
         }
         $globals=@{'ZWFybHk='=1;'YXR0ZXN0ZXJz'=1}
         $set=Get-Field $Case 'globals' $null
@@ -709,6 +713,7 @@ public class RangeFixture : HttpMessageHandler {
         $v.approved=$approved
         $v.boxes=$list.ToArray()
         Add-FollowChain $v
+        if ($Case.format) { ($v.approved | Where-Object key -ceq 'Zm9ybWF0').value.uint=$Case.format }
         return $v
     }
     # Run a block with the console's error stream captured: the decision prints its skip reasons there.
@@ -722,6 +727,7 @@ public class RangeFixture : HttpMessageHandler {
     foreach ($case in $vectors.tiers.cases) { & {
         $programs=$vectors.upgrades.programs
         $vector=New-TierVector $case
+        if ($case.balance) { $fixtureBalance=$case.balance }
         foreach ($stalled in $false,$true) {
             $script:unsupported=$stalled; $cfg.mainnet_recovery=$stalled
             $script:fixtureRound=if ($stalled) {5} else {10}
@@ -1152,6 +1158,11 @@ public class RangeFixture : HttpMessageHandler {
         Assert-That ((Get-Row $e[5] 5).automatic -ceq 'no (same version already booked this cycle)') "Same-version binary-only row: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
         $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"cycle":2,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4]}}'
         Assert-That ((Get-Row $e[5] 5).automatic -ceq 'yes') "Same version in a later cycle: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
+        foreach ($history in 0,7) {
+            $rows=Get-ReleaseRowsFor ('{"format":3,"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4],"history":'+$history+'}}')
+            $expected=if ($history) { 'yes' } else { 'no (same version already booked this cycle)' }
+            Assert-That ((Get-Row $e[4] 1).automatic -ceq $expected) "Unexpected same-version transition for history $history"
+        }
         # Level 2 (no-consensus): critical releases and every release without a consensus upgrade. Flags 0, 1 and 3
         # are booked automatically; flags 2 is not.
         $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":2,"platform":14}}'

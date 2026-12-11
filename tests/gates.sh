@@ -106,7 +106,7 @@ fixture_api() {
             addr=${addr%%\?*}
             if [[ $source == "${recovery_endpoints[1]}" ]]; then fault=$second_fault; fi
             jq --argjson amount "$fixture_balance" --arg a "$addr" --arg f "$fault" --arg status "$account_status" --slurpfile suspended "$root/tests/fixtures/suspended-account.json" '
-              {address:$a,round:10,amount:$amount,status:(.accountStatus // $status),participation:
+              {address:$a,round:10,amount:(.balance // $amount),status:(.accountStatus // $status),participation:
                 (if .accounts[$a] then .registration else null end)} as $info |
               (if $status=="Offline" and .accounts[$a] then $info+$suspended[0] else $info end) |
               if $f=="future" then .round+=1 elif $f=="partial" then del(.address) else . end' "$view";;
@@ -138,10 +138,10 @@ for box in boxes:
     box["name"], box["value"] = base64.b64encode(name).decode(), base64.b64encode(value).decode()
 json.dump(boxes, sys.stdout)'
 }
-# The current program is upgradable: it reports interface 2 and is bound to its registry.
+# The shared upgradable gate fixture defaults to format 2 and is bound to its registry.
 follow_chain() {
     jq --slurpfile v "$root/tests/fixtures/gates.json" '$v[0].upgrades as $u |
-      .approved += ($u.state|to_entries|map({key,value})) | .registry = ($u.registry|to_entries|map({key,value}))'
+      . as $view | .approved += ($u.state|.Zm9ybWF0.uint=($view.format // .Zm9ybWF0.uint)|to_entries|map({key,value})) | .registry = ($u.registry|to_entries|map({key,value}))'
 }
 while IFS= read -r item; do
     echo "$item" > "$tmp/case"
@@ -292,6 +292,7 @@ import base64, json, sys
 fixture = json.load(open(sys.argv[1]))
 case, tiers = json.loads(sys.argv[2]), fixture["tiers"]
 base = fixture["base"]
+base.update({k: case[k] for k in ("format", "balance") if k in case})
 b64 = lambda raw: base64.b64encode(raw).decode()
 fill = lambda byte: bytes.fromhex(byte * 32)
 manifest, target = bytes.fromhex(tiers["manifest"]), bytes(32)
@@ -299,6 +300,9 @@ word = lambda n: n.to_bytes(8, "big")
 version = word(5) + word(1) + word(2)
 permit = next(box for box in base["boxes"] if box["role"] == "permit")
 legacy = base64.b64decode(fixture["proposals"]["permit"])
+if "immediate" in case:
+    start = 4102444799  # Last second of a UTC hour. Immediate permits span the boundary.
+    legacy = legacy[:144] + word(start) + word(start + case["immediate"]) + word(1000000) + legacy[168:]
 boxes = [box for box in base["boxes"] if box["role"] == "grant"]
 def add(name, value):
     boxes.append({"app": 1, "layout": "tiers", "name": b64(name), "value": b64(value)})
@@ -337,7 +341,7 @@ level = case.get("level", {})
 if level is not None:
     add(b"l" + key, bytes([level.get("level", 2), level.get("platform", 4)]) + (fill(level["declined"]) if "declined" in level else bytes(32)) +
         (fill(level["last_id"]) if "last_id" in level else bytes(32)) + b"".join(word(v) for v in level.get("last_version", [0, 0, 0])) +
-        word(level.get("last_cycle", 0)) + bytes(1) + base64.b64decode(grant["name"]))
+        word(level.get("last_cycle", 0)) + bytes([level.get("history", 0)]) + base64.b64decode(grant["name"]))
 # running: the early record of the installed build (digest fill), with its marks.
 if case.get("running"):
     run = case["running"]
@@ -573,6 +577,8 @@ ROWS
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,1]}}|d2|no (same version already booked this cycle)
 {"kind":0,"no_permit":true,"cycle":2,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,1]}}|d2|yes
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,0]}}|d1|yes
+{"format":3,"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,0]}}|d1|no (same version already booked this cycle)
+{"format":3,"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"history":7,"last_id":"ee","last_version":[5,2,0]}}|d1|yes
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1,"platform":5}}|d2|no (level set for platform bit 5; run set-level here)
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1}}|d2|no (grants expire too soon)
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34010,"level":{"level":1}}|d2|yes
@@ -830,7 +836,7 @@ REGISTRIES
 $off_host|2|2|2
 $off_host|3|2|refused
 $off_host|2|1|refused
-$off_host|2|3|refused
+$off_host|2|4|refused
 $(jq -c '(.[]|select(.key=="Zm9ybWF0").value.uint)=2' <<< "$off_host")|2|2|refused
 $(jq -c '(.[]|select(.key=="Z2F0ZQ==").value.uint)=0' <<< "$off_host")|2|2|refused
 OFFHOST

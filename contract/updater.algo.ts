@@ -58,7 +58,7 @@ export class Updater extends Contract {
   format = GlobalState<uint64>({ key: 'format' })
   // Seconds between an approved upgrade and its earliest execution.
   wait = GlobalState<uint64>({ key: 'wait' })
-  // Advances when the keys change; decisions made under earlier keys lapse.
+  // Changing keys or raising the wait invalidates earlier upgrade decisions.
   epoch = GlobalState<uint64>({ key: 'epoch' })
   renounced = GlobalState<uint64>({ key: 'renounced' })
   // Automated vouches that open a release early; 0 closes the early path.
@@ -71,38 +71,11 @@ export class Updater extends Contract {
     // Check arity before the ABI decoder reads any arguments beyond the selector.
     const n = Txn.numAppArgs
     if (n > 0) {
-      // Selector (4) and argument count (1, with the selector) of each method that
-      // does not take 3 (removeRelease, replaceAdmins, rotateGuardian, setGrowthReserve,
-      // setHoldRounds, cancelUpgrade, cancel); upgrade and bookings first, as they need the budget.
-      const table = arc4.methodSelector(Updater.prototype.upgrade).concat(Bytes.fromHex('01'))
-        .concat(arc4.methodSelector(Updater.prototype.bookNative).concat(Bytes.fromHex('09')))
-        .concat(arc4.methodSelector(Updater.prototype.bookAuto).concat(Bytes.fromHex('06')))
-        .concat(arc4.methodSelector(Updater.prototype.bookReti).concat(Bytes.fromHex('0b')))
-        .concat(arc4.methodSelector(Updater.prototype.setLevel).concat(Bytes.fromHex('09')))
-        .concat(arc4.methodSelector(Updater.prototype.approveRelease).concat(Bytes.fromHex('05')))
-        .concat(arc4.methodSelector(Updater.prototype.proposeRelease).concat(Bytes.fromHex('08')))
-        .concat(arc4.methodSelector(Updater.prototype.attestRelease).concat(Bytes.fromHex('06')))
-        .concat(arc4.methodSelector(Updater.prototype.reject).concat(Bytes.fromHex('05')))
-        .concat(arc4.methodSelector(Updater.prototype.hold).concat(Bytes.fromHex('02')))
-        .concat(arc4.methodSelector(Updater.prototype.setSmallPolicy).concat(Bytes.fromHex('05')))
-        .concat(arc4.methodSelector(Updater.prototype.cancelReti).concat(Bytes.fromHex('05')))
-        .concat(arc4.methodSelector(Updater.prototype.setAutoAttesters).concat(Bytes.fromHex('04')))
-        .concat(arc4.methodSelector(Updater.prototype.resume).concat(Bytes.fromHex('02')))
-        .concat(arc4.methodSelector(Updater.prototype.withdrawVote).concat(Bytes.fromHex('02')))
-        .concat(arc4.methodSelector(Updater.prototype.abstain).concat(Bytes.fromHex('02')))
-        .concat(arc4.methodSelector(Updater.prototype.pause).concat(Bytes.fromHex('01')))
-        .concat(arc4.methodSelector(Updater.prototype.checkIn).concat(Bytes.fromHex('01')))
-        .concat(arc4.methodSelector(Updater.prototype.renounce).concat(Bytes.fromHex('01')))
-        .concat(arc4.methodSelector(Updater.prototype.create).concat(Bytes.fromHex('06')))
-        .concat(arc4.methodSelector(Updater.prototype.approveUpgrade).concat(Bytes.fromHex('0a')))
-      let expected: uint64 = 3
-      for (let at: uint64 = 0; at < table.length; at += 5) {
-        if (op.extract(table, at, 4).equals(Txn.applicationArgs(0))) {
-          expected = op.getByte(table, at + 4)
-          break
-        }
-      }
-      assert(n === expected, 'wrong argument count')
+      // Only methods of equal arity share a slot. Counts include the
+      // selector. artifacts.py checks every entry against ARC-56. The
+      // router still matches the complete selector and completion type below.
+      const counts = Bytes.fromHex('00050b0004030002020900010905050308010006000303000203000a06000000060100000002010501')
+      assert(n === op.getByte(counts, op.btoi(Txn.applicationArgs(0)) % 6003 % counts.length), 'wrong argument count')
     } else {
       // A bare call of any kind but NoOp (delete, opt-in, close-out, update) stops here.
       assert(Txn.onCompletion === OnCompleteAction.NoOp)
@@ -115,8 +88,11 @@ export class Updater extends Contract {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     assert(wait >= upgradeWaitFloor, 'upgrade wait below 15 minutes')
     assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
-    assert(Txn.globalNumByteSlice === 44 && Txn.globalNumUint === 17 && Txn.extraProgramPages === 3 &&
-      Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')
+    assert(Txn.globalNumByteSlice === 44, 'invalid schema')
+    assert(Txn.globalNumUint === 17, 'invalid schema')
+    assert(Txn.extraProgramPages === 3, 'invalid schema')
+    assert(Txn.localNumByteSlice === 0, 'invalid schema')
+    assert(Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
     }
@@ -124,10 +100,11 @@ export class Updater extends Contract {
     assert(delegation !== 0, 'unrecognized delegation registry')
     const [approval, exists] = op.AppParams.appApprovalProgram(delegation)
     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
-    assert(exists && hasClear &&
-      Bytes(op.sha256(approval)).equals(Bytes.fromHex('1b7df5474a43baa1621da1b7dd564be6119d7fc5ab27686ed7ff5a7b31aa19fa')) &&
-      // The pinned registry clear program is 4 bytes (sha256 ebf590a0...c011de33): compared whole.
-      clear.equals(Bytes.fromHex('0d810143')), 'unrecognized delegation registry')
+    assert(exists, 'unrecognized delegation registry')
+    assert(hasClear, 'unrecognized delegation registry')
+    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('1b7df5474a43baa1621da1b7dd564be6119d7fc5ab27686ed7ff5a7b31aa19fa')), 'unrecognized delegation registry')
+    // The pinned registry clear program is 4 bytes (sha256 ebf590a0...c011de33): compared whole.
+    assert(clear.equals(Bytes.fromHex('0d810143')), 'unrecognized delegation registry')
     this.delegationRegistry.value = delegation
     this.registry.value = registry
     this.guardian.value = guardian.bytes
@@ -141,11 +118,11 @@ export class Updater extends Contract {
     this.cycle.value = 0
     this.releases.value = 0
     this.holdRounds.value = 30900
-    this.format.value = 2
+    this.format.value = 3
     this.wait.value = wait
     this.epoch.value = 0
     this.renounced.value = 0
-    this.early.value = 1
+    this.early.value = 0
     this.attesters.value = 0
     this.setRoster(admins)
     // The registry accepts one gate, once: the one whose creation binds it.
@@ -154,7 +131,9 @@ export class Updater extends Contract {
 
   private setRoster(admins: Roster): void {
     const n = admins.length
-    assert(n >= 3 && n <= 11 && n % 2 === 1, 'expected 3 to 11 odd seats')
+    assert(n >= 3, 'expected 3 to 11 odd seats')
+    assert(n <= 11, 'expected 3 to 11 odd seats')
+    assert(n % 2 === 1, 'expected 3 to 11 odd seats')
     // Kept addresses carry their last active round to their new seat. A removed
     // address loses its hold pointer; its hold runs on in the hold table.
     let seen: bytes = op.bzero(88)
@@ -234,8 +213,11 @@ export class Updater extends Contract {
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })
   setSmallPolicy(sequence: uint64, ordinary: uint64, maximum: uint64, threshold: uint64): void {
-    assert(ordinary > 0 && ordinary <= 60 && maximum >= ordinary, 'invalid hourly limits')
-    assert(threshold > 0 && threshold <= 100000, 'invalid small stake threshold')
+    assert(ordinary > 0, 'invalid hourly limits')
+    assert(ordinary <= 60, 'invalid hourly limits')
+    assert(maximum >= ordinary, 'invalid hourly limits')
+    assert(threshold > 0, 'invalid small stake threshold')
+    assert(threshold <= 100000, 'invalid small stake threshold')
     const policy = op.itob(ordinary).concat(op.itob(maximum)).concat(op.itob(threshold))
     if (this.majority(sequence, policy)) {
       this.ordinaryLimit.value = ordinary
@@ -339,7 +321,8 @@ export class Updater extends Contract {
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })
   setHoldRounds(sequence: uint64, rounds: uint64): void {
-    assert(rounds >= 1300 && rounds <= 216000, 'invalid hold length')
+    assert(rounds >= 1300, 'invalid hold length')
+    assert(rounds <= 216000, 'invalid hold length')
     if (this.majority(sequence, op.itob(rounds))) {
       this.holdRounds.value = rounds
       emit('HoldRoundsChanged', sequence, rounds)
@@ -360,9 +343,29 @@ export class Updater extends Contract {
         if (i < keys.length) op.AppGlobal.put(seatKey('u', i), keys.at(i).bytes)
         else op.AppGlobal.delete(seatKey('u', i))
       }
+      this.checkAttesters()
       this.early.value = early
       this.attesters.value++
       emit('AutoAttestersChanged', sequence, op.sha256(keys.bytes), early)
+    }
+  }
+
+  // Called on both roster changes. An address can occupy only one slot
+  // across both roles, so every configured threshold is attainable.
+  private checkAttesters(): void {
+    for (const i of urange(5)) {
+      const [address, present] = op.AppGlobal.getExBytes(0, seatKey('u', i))
+      if (!present) break
+      budget(800)
+      assert(!address.equals(Global.zeroAddress.bytes), 'zero attester')
+      for (const j of urange(i)) {
+        const [other, ] = op.AppGlobal.getExBytes(0, seatKey('u', j))
+        assert(!address.equals(other), 'duplicate attester')
+      }
+      for (const j of urange(this.seats.value)) {
+        const [seat, ] = op.AppGlobal.getExBytes(0, seatKey('a', j))
+        assert(!address.equals(seat), 'attester is an admin')
+      }
     }
   }
 
@@ -415,6 +418,7 @@ export class Updater extends Contract {
     if (slot === seatSlot) return
     const [proposal, ] = op.Box.get(Bytes('p').concat(manifest).concat(flags.bytes))
     this.listed(proposal, target)
+    budget(200) // The final slot and digest can exhaust the initial 700 opcodes.
     assert((flags.asUint64() & 4) === 0, 'binary-only release has no early path')
     // early record: manifest (32) | flags | vouch (bit i = slot i) | marks | generation (8)
     const key = Bytes('e').concat(target)
@@ -441,18 +445,28 @@ export class Updater extends Contract {
   @abimethod()
   proposeRelease(major: uint64, minor: uint64, patch: uint64, manifest: bytes<32>, digests: bytes, flags: arc4.Uint8, masks: bytes): void {
     const slot = this.attester()
-    assert(digests.length !== 0 && digests.length <= 256 && digests.length % 32 === 0, 'expected 1 to 8 digests')
+    assert(digests.length !== 0, 'expected 1 to 8 digests')
+    assert(digests.length <= 256, 'expected 1 to 8 digests')
+    assert(digests.length % 32 === 0, 'expected 1 to 8 digests')
     assert(flags.asUint64() <= 7, 'invalid release flags')
     assert(masks.length * 4 === digests.length, 'overlapping platform masks')
     let platforms: uint64 = 0
     for (const i of urange(masks.length / 8)) {
-      budget(200)
+      budget(400)
+      const digest = op.extract(digests, i * 32, 32)
+      for (const j of urange(i)) {
+        assert(!digest.equals(op.extract(digests, j * 32, 32)), 'duplicate digest')
+      }
       const mask = op.extractUint64(masks, i * 8)
-      assert(mask !== 0 && (platforms & mask) === 0, 'overlapping platform masks')
+      assert(mask !== 0, 'overlapping platform masks')
+      assert((platforms & mask) === 0, 'overlapping platform masks')
       platforms = platforms | mask
     }
     const binaryOnly = (flags.asUint64() & 4) !== 0
-    if (binaryOnly) assert((flags.asUint64() & 1) !== 0 && slot === seatSlot, 'binary-only needs a critical flag and an admin seat')
+    if (binaryOnly) {
+      assert((flags.asUint64() & 1) !== 0, 'binary-only needs a critical flag and an admin seat')
+      assert(slot === seatSlot, 'binary-only needs a critical flag and an admin seat')
+    }
     const key = Bytes('p').concat(manifest).concat(flags.bytes)
     const [, exists] = op.Box.length(key)
     assert(!exists, 'manifest already proposed')
@@ -507,6 +521,7 @@ export class Updater extends Contract {
   replaceAdmins(sequence: uint64, admins: Roster): void {
     if (this.majority(sequence, admins.bytes)) {
       this.setRoster(admins)
+      this.checkAttesters()
       this.epoch.value++
       emit('RosterChanged', sequence, op.sha256(admins.bytes))
     }
@@ -522,6 +537,22 @@ export class Updater extends Contract {
     }
   }
 
+  // One-way transition out of the short deployment wait. Invalidate all
+  // earlier decisions, including the registry's, so none can use a short wait.
+  @abimethod({ validateEncoding: 'unsafe-disabled' })
+  enableUpgradeDelay(sequence: uint64): void {
+    assert(this.wait.value < 259200, 'three-day delay already enabled')
+    if (this.majority(sequence, Bytes(''))) {
+      this.wait.value = 259200
+      this.epoch.value++
+      emit('UpgradeDelayEnabled', sequence)
+    }
+  }
+
+  // Supply additional box references in a group for larger native rosters.
+  @abimethod()
+  resources(): void {}
+
   // Target 0 replaces the gate's programs, 1 its registry's, 2 gives up upgrades
   // for good (hashes, sizes and format zero). The deciding vote starts the wait
   // and replaces an earlier pending decision for the same target.
@@ -533,7 +564,10 @@ export class Updater extends Contract {
     const decision = approval.concat(clear).concat(commit).concat(pages.bytes).concat(uints.bytes).concat(slices.bytes).concat(format.bytes)
     if (target === 2) assert(decision.equals(op.bzero(100)), 'renounce takes no program')
     // The protocol bounds the pages; global state has at most 64 entries.
-    else assert(format.asUint64() !== 0 && uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
+    else {
+      assert(format.asUint64() !== 0, 'invalid upgrade sizes')
+      assert(uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
+    }
     if (this.majority(sequence, op.itob(target).concat(decision))) {
       const ready: uint64 = Global.latestTimestamp + this.wait.value
       op.AppGlobal.put(upgradeKey(target), decision.concat(op.itob(ready)).concat(op.itob(this.epoch.value)))
@@ -606,7 +640,8 @@ export class Updater extends Contract {
 
   private approval(target: bytes<32>, approvalId: bytes<32>, consent: bytes<32>, until: uint64, mode: arc4.Uint8): bytes {
     assert(this.cycle.value % 2 === 0, 'paused')
-    assert(until > Global.round && until <= Global.round + 60000, 'invalid expiry')
+    assert(until > Global.round, 'invalid expiry')
+    assert(until <= Global.round + 60000, 'invalid expiry')
     assert(this.consent.value.equals(consent), 'consent predates resume')
     assert(mode.asUint64() <= 2, 'invalid booking mode')
     const [release, approved] = op.Box.get(Bytes('t').concat(target))
@@ -615,14 +650,13 @@ export class Updater extends Contract {
       assert(!approved, 'release approved, book it without early')
       assert(Bytes(approvalId).equals(op.bzero(32)), 'release approval changed')
       const [record, exists] = op.Box.get(Bytes('e').concat(target))
-      let open = false
-      if (exists) {
-        let vouches: uint64 = 0
-        for (const i of urange(5)) vouches += op.shr(op.getByte(record, 33), i) & 1
-        open = op.getByte(record, 34) === 0 && op.extractUint64(record, 35) === this.attesters.value &&
-          this.early.value !== 0 && vouches >= this.early.value
-      }
-      assert(open, 'release not open early')
+      assert(exists, 'release not open early')
+      let vouches: uint64 = 0
+      for (const i of urange(5)) vouches += op.shr(op.getByte(record, 33), i) & 1
+      assert(op.getByte(record, 34) === 0, 'release not open early')
+      assert(op.extractUint64(record, 35) === this.attesters.value, 'release not open early')
+      assert(this.early.value !== 0, 'release not open early')
+      assert(vouches >= this.early.value, 'release not open early')
       binding = approvalId.concat(op.extract(record, 0, 32))
     } else {
       assert(approved, 'unknown release')
@@ -636,23 +670,22 @@ export class Updater extends Contract {
   }
 
   private weight(members: bytes): uint64 {
-    assert(members.length !== 0 && members.length % 32 === 0, 'invalid membership')
+    assert(members.length !== 0, 'invalid membership')
+    assert(members.length % 32 === 0, 'invalid membership')
     let previous: bytes = Bytes('')
     let total: uint64 = 0
     for (const i of urange(members.length / 32)) {
       budget(350)
       const member = op.extract(members, i * 32, 32)
-      assert(i === 0 || BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
+      if (i !== 0) assert(BigUint(member) > BigUint(previous), 'unsorted or duplicate member')
       previous = member
       const [balance, online] = op.VoterParams.voterBalance(Account(member))
       if (online) total += balance
     }
-    const supply = op.onlineStake()
-    const weight = stakeUnits(total, supply)
-    const threshold = this.smallThreshold.value
-    // Compare the unrounded share at the boundary, including exactly 1%.
-    if (BigUint(total) * BigUint(1_000_000) < BigUint(supply) * BigUint(threshold)) return smallMarker + threshold
-    return weight
+    // No calendar charge below 30,000 online ALGO. Clients recheck the
+    // absolute threshold at activation, including for all-offline rosters.
+    if (total < 30_000_000_000) return smallMarker
+    return stakeUnits(total, op.onlineStake(), this.smallThreshold.value)
   }
 
   private scope(key: bytes): bytes {
@@ -664,21 +697,24 @@ export class Updater extends Contract {
   private grant(id: bytes, owner: bytes, scope: bytes, until: uint64): bytes {
     const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
       appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
-    assert(reply.length === 109 && op.extract(reply, 0, 4).equals(Bytes.fromHex('151f7c75')) &&
-      op.extract(reply, 4, 32).equals(owner) && op.extract(reply, 68, 32).equals(scope) &&
-      op.extractUint64(reply,100) >= until && op.getByte(reply,108) === 1, 'invalid delegation')
+    assert(reply.length === 109, 'invalid delegation')
+    assert(op.extract(reply, 0, 4).equals(Bytes.fromHex('151f7c75')), 'invalid delegation')
+    assert(op.extract(reply, 4, 32).equals(owner), 'invalid delegation')
+    assert(op.extract(reply, 68, 32).equals(scope), 'invalid delegation')
+    assert(op.extractUint64(reply,100) >= until, 'invalid delegation')
+    assert(op.getByte(reply,108) === 1, 'invalid delegation')
     return op.extract(reply, 36, 72)
   }
 
   // One grant per owner (32 bytes each, same order), all naming the delegate (the
   // first grant's when empty): returns that delegate (32) and the earliest expiry (8).
   private delegateOf(owners: bytes, grants: bytes, scope: bytes, until: uint64, delegate: bytes): bytes {
-    assert(grants.length !== 0 && grants.length === owners.length, 'invalid delegation')
-    let found = this.grant(op.extract(grants, 0, 32), op.extract(owners, 0, 32), scope, until)
-    if (delegate.length === 0) delegate = op.extract(found, 0, 32)
+    assert(grants.length !== 0, 'invalid delegation')
+    assert(grants.length === owners.length, 'invalid delegation')
     let expiry: uint64 = Global.round + 60000
     for (let at: uint64 = 0; at < grants.length; at += 32) {
-      if (at !== 0) found = this.grant(op.extract(grants, at, 32), op.extract(owners, at, 32), scope, until)
+      const found = this.grant(op.extract(grants, at, 32), op.extract(owners, at, 32), scope, until)
+      if (delegate.length === 0) delegate = op.extract(found, 0, 32)
       assert(op.extract(found, 0, 32).equals(delegate), 'invalid delegation')
       if (op.extractUint64(found, 64) < expiry) expiry = op.extractUint64(found, 64)
     }
@@ -702,16 +738,44 @@ export class Updater extends Contract {
 
   // Rent of a permit (head and window 169 bytes, then the tail) and its receipt b||key.
   private permitRent(key: bytes, tail: uint64): uint64 {
-    return 5000 + 400 * (2 * key.length + 186 + tail)
+    // Prepay a marker per native account or one for the Réti node.
+    const markers: uint64 = key.length === 33 ? (tail / 32 - 1) * 22100 : 16100
+    return 5000 + 400 * (2 * key.length + 186 + tail) + markers
   }
 
   // The preceding group payment covers new box rent exactly.
   private deposit(amount: uint64): void {
     assert(Txn.groupIndex > 0)
     const deposit = gtxn.PaymentTxn(Txn.groupIndex - 1)
-    assert(deposit.receiver === Global.currentApplicationAddress && deposit.sender === Txn.sender &&
-      deposit.rekeyTo === Global.zeroAddress && deposit.closeRemainderTo === Global.zeroAddress &&
-      deposit.amount === amount, 'missing permit storage deposit')
+    assert(deposit.receiver === Global.currentApplicationAddress, 'missing permit storage deposit')
+    assert(deposit.sender === Txn.sender, 'missing permit storage deposit')
+    assert(deposit.rekeyTo === Global.zeroAddress, 'missing permit storage deposit')
+    assert(deposit.closeRemainderTo === Global.zeroAddress, 'missing permit storage deposit')
+    assert(deposit.amount === amount, 'missing permit storage deposit')
+  }
+
+  // m||account for native rosters, m||permitKey for a Réti node. Each
+  // marker stores a start and the last hour already charged. Only a future
+  // start with the matching receipt can be moved or released. Once opened,
+  // remember its hour through cancellation and any future replacements.
+  private markStarts(key: bytes, members: bytes, previous: uint64, start: uint64): void {
+    if (start === 0 && previous <= Global.latestTimestamp) return
+    const native = key.length === 33
+    const count: uint64 = native ? members.length / 32 : 1
+    for (const i of urange(count)) {
+      budget(300)
+      const marker = Bytes('m').concat(native ? op.extract(members, i * 32, 32) : key)
+      const [old, exists] = op.Box.get(marker)
+      let charged: uint64 = 0
+      if (exists) {
+        const prior = op.extractUint64(old, 0)
+        charged = op.extractUint64(old, 8)
+        if (prior > Global.latestTimestamp) assert(prior === previous, 'member already booked')
+        else if (prior !== 0) charged = prior / 3600
+      }
+      assert(start === 0 || start / 3600 > charged, 'member already charged this hour')
+      op.Box.put(marker, op.itob(start).concat(op.itob(charged)))
+    }
   }
 
   // Reserves a window and writes the permit head | sha256(members) | start | end |
@@ -722,12 +786,17 @@ export class Updater extends Contract {
   private book(key: bytes, members: bytes, head: bytes, requested: uint64, tail: bytes): void {
     const receipt = Bytes('b').concat(key)
     const [old, exists] = op.Box.get(receipt)
-    if (exists) refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
+    const previous: uint64 = exists ? op.extractUint64(old, 0) : 0
+    if (exists) refund(previous, op.extractUint64(old, 8))
     else this.deposit(this.permitRent(key, tail.length))
     let weight = this.weight(members)
     let start: uint64
     let end: uint64
-    if (weight > smallMarker) {
+    if (weight === smallMarker) {
+      assert(requested <= 1, 'below scheduling floor')
+      start = Global.latestTimestamp
+      end = start + 300
+    } else if (weight > smallMarker) {
       start = allocateSmall(requested, this.ordinaryLimit.value, this.priorityLimit.value)
       const hourEnd: uint64 = (start / 3600 + 1) * 3600
       end = start + 300 < hourEnd ? start + 300 : hourEnd
@@ -738,6 +807,7 @@ export class Updater extends Contract {
       weight = reservation[1]
       end = start + 300
     }
+    this.markStarts(key, members, previous, weight === smallMarker ? 0 : start)
     budget(450) // Persist the receipt and complete permit validation after the search.
     op.Box.put(receipt, op.itob(start).concat(op.itob(weight)))
     op.Box.put(key, head.concat(op.sha256(members)).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight)).concat(tail))
@@ -755,11 +825,13 @@ export class Updater extends Contract {
   }
 
   // Returns an unstarted reservation, deletes the permit and empties its receipt.
-  private cancelBooking(key: bytes): void {
+  private cancelBooking(key: bytes, members: bytes): void {
     const receipt = Bytes('b').concat(key)
     const [old, exists] = op.Box.get(receipt)
     if (exists) {
-      refund(op.extractUint64(old, 0), op.extractUint64(old, 8))
+      const start = op.extractUint64(old, 0)
+      refund(start, op.extractUint64(old, 8))
+      this.markStarts(key, members, start, 0)
       op.Box.put(receipt, op.bzero(16))
     }
     op.Box.delete(key)
@@ -792,9 +864,11 @@ export class Updater extends Contract {
   }
 
   private retiMembers(validator: uint64, node: uint64, expected: bytes): bytes {
-    assert(node >= 1 && node <= 8)
+    assert(node >= 1)
+    assert(node <= 8)
     const assignments = this.registryRead(arc4.methodSelector('getNodePoolAssignments(uint64)((uint64[3])[8])'), validator)
-    assert(assignments.length === 192 && op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
+    assert(assignments.length === 192, 'assignment changed')
+    assert(op.extract(assignments, (node - 1) * 24, 24).equals(expected), 'assignment changed')
     let members: bytes = Bytes('')
     for (const i of urange(3)) {
       const pool = op.extractUint64(expected, i * 8)
@@ -817,7 +891,7 @@ export class Updater extends Contract {
   }
 
   // Level record l||permitKey: level | platform bit | declined digest (32) |
-  // last booked approval txid (32) | version (24) | cycle (8) | rebooks (1) |
+  // last booked approval txid (32) | version (24) | cycle (8) | binary bit 2 + rebooks (1) |
   // grants (32 each). Levels: 0 manual, 1 critical, 2 critical and every release
   // without a consensus upgrade, 3 all. The delegate's first setLevel also pays
   // for the permit and its receipt, so that anyone can book it automatically.
@@ -825,14 +899,19 @@ export class Updater extends Contract {
   setLevel(validator: uint64, node: uint64, expected: bytes<24>, members: bytes, grants: bytes, level: arc4.Uint8, platform: arc4.Uint8, declined: bytes<32>): void {
     const [key, owners, scope, , prefix] = this.validatorKey(validator, node, expected, members)
     this.delegateOf(owners, grants, scope, Global.round, Txn.sender.bytes)
-    assert(level.bytes.length === 1 && level.asUint64() <= 3 && platform.bytes.length === 1 && platform.asUint64() <= 63 && declined.length === 32, 'invalid level')
+    assert(level.bytes.length === 1, 'invalid level')
+    assert(level.asUint64() <= 3, 'invalid level')
+    assert(platform.bytes.length === 1, 'invalid level')
+    assert(platform.asUint64() <= 63, 'invalid level')
+    assert(declined.length === 32, 'invalid level')
     const levelKey = Bytes('l').concat(key)
     const [record, exists] = op.Box.get(levelKey)
     const [permit, booked] = op.Box.get(key)
-    // Level 0, a lower level or declining the booked binary cancels the automatic booking
+    // A platform change, level 0, a lower level or a decline cancels the automatic booking
     // (an automatic permit exists only with its level record).
-    if (booked && op.getByte(permit, 112) === 3 && (level.asUint64() === 0 || op.extract(permit, 0, 32).equals(declined) ||
-        level.asUint64() < op.getByte(record, 0))) this.cancelBooking(key)
+    const moved = exists && platform.asUint64() !== op.getByte(record, 1)
+    if (booked && op.getByte(permit, 112) === 3 && (moved || level.asUint64() === 0 || op.extract(permit, 0, 32).equals(declined) ||
+        level.asUint64() < op.getByte(record, 0))) this.cancelBooking(key, members)
     emit('LevelSet', key, level, platform, declined)
     if (level.asUint64() === 0 && Bytes(declined).equals(op.bzero(32))) {
       op.Box.delete(levelKey)
@@ -840,8 +919,9 @@ export class Updater extends Contract {
     }
     let rent: uint64 = 0
     let last: bytes = op.bzero(65)
-    if (exists) last = op.extract(record, 34, 65)
-    else rent = 2500 + 400 * (levelKey.length + 99 + grants.length)
+    // The delegate may need the same version on the newly selected platform.
+    if (exists && !moved) last = op.extract(record, 34, 65)
+    if (!exists) rent = 2500 + 400 * (levelKey.length + 99 + grants.length)
     const receipt = Bytes('b').concat(key)
     const [, paid] = op.Box.length(receipt)
     if (!paid) {
@@ -853,7 +933,8 @@ export class Updater extends Contract {
   }
 
   // Anyone may book the automatic upgrade of a validator to an approved release its
-  // level covers. The caller chooses nothing: the first free window, an expiry from
+  // level covers. The caller selects the build and time of the call. The gate
+  // selects the first free window, an expiry from
   // the grants and the grants' delegate. The level record stops re-rolls; a
   // finished automatic booking of the same approval and cycle is rebooked at most 3 times.
   @abimethod({ validateEncoding: 'unsafe-disabled' })
@@ -873,18 +954,21 @@ export class Updater extends Contract {
     const id = op.extract(release, 0, 32)
     const booking = id.concat(op.extract(release, 65, 24)).concat(op.itob(this.cycle.value))
     const [permit, booked] = op.Box.get(key)
+    const history = op.getByte(record, 98)
     let tries: uint64 = 0
     if (booking.equals(op.extract(record, 34, 64))) {
-      tries = op.getByte(record, 98) + 1
-      assert(tries <= 3 && booked && op.getByte(permit, 112) === 3 && op.extract(permit, 32, 32).equals(id) &&
-        this.finished(permit), 'already booked or older')
+      tries = (history & 3) + 1
+      assert(tries <= 3, 'already booked or older')
+      assert(booked, 'already booked or older')
+      assert(op.getByte(permit, 112) === 3, 'already booked or older')
+      assert(op.extract(permit, 32, 32).equals(id), 'already booked or older')
+      assert(this.finished(permit), 'already booked or older')
     } else {
-      // last version (24) | last cycle (8) | the new release's flags, against version |
-      // cycle | 0x04: a higher version, or the same version in a later cycle (a rebook
-      // after resume), or in the same cycle only a release that is not binary-only
-      // (the one-way move from a binary-only build to its public build).
-      assert(BigUint(op.extract(record, 66, 32).concat(op.extract(release, 64, 1))) <
-        BigUint(op.extract(booking, 32, 32).concat(Bytes.fromHex('04'))), 'already booked or older')
+      // Order by version, cycle, then binary-only before public. An
+      // earlier release or a second public approval cannot reset the counter.
+      assert(op.extract(record, 34, 32).equals(op.bzero(32)) ||
+        BigUint(op.extract(record, 66, 32).concat(byte(flags & 4))) <
+        BigUint(op.extract(booking, 32, 32).concat(byte(history & 4))), 'already booked or older')
       assert(!booked || op.getByte(permit, 112) === 3 || op.extractUint64(permit, 104) !== this.cycle.value || this.finished(permit),
         'manual booking pending')
     }
@@ -893,7 +977,7 @@ export class Updater extends Contract {
     const until = op.extractUint64(authority, 32)
     assert(until >= Global.round + 34000, 'grant expires too soon')
     this.book(key, pool, this.head(target, op.extract(release, 0, 64), until, 3), 0, prefix.concat(op.extract(authority, 0, 32)).concat(grants))
-    op.Box.replace(levelKey, 34, booking.concat(byte(tries)))
+    op.Box.replace(levelKey, 34, booking.concat(byte(tries | (flags & 4))))
     emit('AutoBooked', key, target)
   }
 
@@ -904,13 +988,14 @@ export class Updater extends Contract {
     if (owner.equals(Txn.sender.bytes)) {
       // A Réti permit (289 bytes): expected at 169, the grant at 257.
       const [permit, exists] = op.Box.get(key)
-      assert(exists && op.extract(permit, 169, 24).equals(expected) &&
-        op.extract(permit, 257, 32).equals(grant), 'reservation changed')
+      assert(exists, 'reservation changed')
+      assert(op.extract(permit, 169, 24).equals(expected), 'reservation changed')
+      assert(op.extract(permit, 257, 32).equals(grant), 'reservation changed')
     } else {
       const members = this.retiMembers(validator,node,expected)
       this.delegateOf(owner, grant, this.scope(key.concat(expected).concat(op.sha256(members))), Global.round, Txn.sender.bytes)
     }
-    this.cancelBooking(key)
+    this.cancelBooking(key, Bytes(''))
   }
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })
@@ -925,9 +1010,10 @@ export class Updater extends Contract {
         if (op.extract(members,i*32,32).equals(Txn.sender.bytes)) ownsMember = true
       }
       const [, exists] = op.Box.length(key)
-      assert(ownsMember && exists, 'current booking owner required')
+      assert(ownsMember, 'current booking owner required')
+      assert(exists, 'current booking owner required')
     } else this.delegateOf(owners, grants, scope, Global.round, Txn.sender.bytes)
-    this.cancelBooking(key)
+    this.cancelBooking(key, members)
     emit('GateCancelled', Txn.sender)
   }
 }

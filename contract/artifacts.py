@@ -26,7 +26,7 @@ def check_inner_transactions(teal):
     grant = [
         ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
         ("pushbytes", '"grant"'), ("itxn_field", "ApplicationArgs"),
-        ("frame_dig", "-4"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
+        ("uncover", "2"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     # The gate's creation binds its own delegation registry, once.
@@ -77,6 +77,25 @@ def check_inner_transactions(teal):
         raise SystemExit("Unexpected inner transaction shape")
 
 
+def check_arity_table(spec, teal):
+    """Check the dispatcher's compact length table against every ARC-56 method."""
+    counts = bytearray(41)
+    for method in spec["methods"]:
+        signature = "{}({}){}".format(method["name"], ",".join(a["type"] for a in method["args"]),
+                                      method["returns"]["type"])
+        selector = hashlib.new("sha512_256", signature.encode()).digest()[:4]
+        slot = int.from_bytes(selector, "big") % 6003 % len(counts)
+        arity = len(method["args"]) + 1
+        if counts[slot] not in (0, arity):
+            raise SystemExit(f"Select a new arity table modulus for {signature}")
+        counts[slot] = arity
+    operations = [line.partition("//")[0].strip() for line in teal.splitlines()]
+    lookup = ["txna ApplicationArgs 0", "btoi", "pushint 6003", "%", "pushint 41", "%",
+              f"pushbytes 0x{counts.hex()}", "swap", "getbyte", "==", "assert"]
+    if "\n".join(lookup) not in "\n".join(filter(None, operations)):
+        raise SystemExit(f"Expected ABI argument counts: {counts.hex()}")
+
+
 # Events the gate logs by hand (log, not emit), so Puya leaves them out of the ARC-56 file:
 # name, argument types, the event they follow in the list, and the methods that log them.
 HAND_LOGGED = (
@@ -90,6 +109,7 @@ def declare_hand_logged(arc56, teal):
     """Add the hand-logged events to the ARC-56 description, after checking that the program logs their selectors."""
     spec = json.loads(arc56)
     constants = teal.decode()
+    check_arity_table(spec, constants)
     for name, types, after, methods in HAND_LOGGED:
         signature = f"{name}({','.join(types)})"
         selector = "0x" + hashlib.new("sha512_256", signature.encode()).hexdigest()[:8]
@@ -117,6 +137,8 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
+if sum((out / f"Updater.{name}.bin").stat().st_size for name in ("approval", "clear")) > 8192:
+    raise SystemExit("Gate exceeds the three-extra-page program allocation")
 # The immutable program that preceded upgradable contracts was never deployed and has no pin.
 pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
         "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",

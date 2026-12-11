@@ -216,7 +216,7 @@ book() {
     local refs=(--app-account "$owner" --foreign-app "$app" --box "$app,addr:$grant"
         --box "b64:$(release_box "$target")" --box "b64:$(unhex "$nodekey" | openssl base64 -A)"
         --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
-    refs+=(--access --box str:calendar)
+    refs+=(--access --box str:calendar --box "b64:$(unhex "6d$members" | openssl base64 -A)")
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
@@ -227,7 +227,7 @@ book() {
         return
     fi
     # A new permit pays for itself and its receipt b||key.
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+16)))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+16) + 22100))" --out rent
     sign_booking
 }
 sign_booking() {
@@ -617,9 +617,9 @@ reti_booking() {
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 --arg 1 --arg 1 \
         --arg "\"$(unhex "$slots" | openssl base64 -A)\"" --arg "\"$(printf '%s\n' "$d" | address_hex | { read -r h; unhex "$h"; } | openssl base64 -A)\"" --arg 0 --arg 0 \
         --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
-        --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(release_box "$target")" \
+        --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(unhex "6d$reti_key" | openssl base64 -A)" --box "b64:$(release_box "$target")" \
         --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 20000 --out book
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+16)))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+16) + 16100))" --out rent
     sign_booking
 }
 assign_pool "$owner" "$grant_delegate" "$reti"

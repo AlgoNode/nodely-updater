@@ -7,7 +7,7 @@ This guide is for validators who run NodeUp 0.5.8 or plan to install it. The [RE
 | Word | Plain meaning |
 |---|---|
 | NodeUp | These scripts. They run on your node every five minutes and install a new `algod` only when every check passes. |
-| gate | The on-chain application that records approved releases and bookings. It cannot be deleted. The testnet gate cannot be changed; the next gate can be upgraded after a public wait ([can the rules change?](#can-the-rules-change)). |
+| gate | The on-chain application that records approved releases and bookings. It cannot be deleted. The older testnet gate 781261064 cannot change. Gate 781362887 and newer gates can be upgraded after a public wait ([can the rules change?](#can-the-rules-change)). |
 | admins | The holders of the gate's seats. A majority of them approves a release; in the current contract, rejects can raise that majority and one admin can hold a release for a while ([voting](GOVERNANCE.md#voting)). Also called governors. |
 | guardian | A key that can only pause new installations. |
 | pending upgrade | A contract change the admin majority approved that waits for its ready time. NodeUp prints it. |
@@ -58,7 +58,7 @@ flowchart LR
 | Approve or withdraw a release | Majority vote | No | No | No | No |
 | Pause new installations | Any one admin | Yes | No | No | No |
 | Resume after a pause | Majority vote | No | No | No | No |
-| Upgrade the gate's or registry's program (next gate only) | Majority vote, then the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate) | No | No | No | Shows it during the wait, follows it after |
+| Upgrade the gate's or registry's program (next gate only) | Majority vote, then the gate's wait (at least 15 minutes, three days once enabled on format 3) | No | No | No | Shows it during the wait, follows it after |
 | Grant or revoke B's authority | No | No | Yes, one PAY each | No | Builds the request |
 | Book or replace a booking | No | No | No | Yes, approved releases only | Builds the unsigned file |
 | Install a release | No | No | No | No | Yes, after every check |
@@ -77,11 +77,12 @@ What the gate can and cannot do:
 | Gate | Answer |
 |---|---|
 | Older testnet gate 781362887 and its registry | No. Their programs can never change. |
-| Next gate and its registry (testnet gate 781362887, wait 15 minutes) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+| Next gate and its registry (testnet gate 781362887, wait 15 minutes) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes, three days once enabled on format 3). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
 
 - An upgrade keeps the gate's ID and address, your grant and your bookings. You do nothing if you agree.
 - A new program could change every rule, including writing bookings for your node. It still cannot make your node install anything but an official, newer release from your local whitelist.
 - During the wait your node prints the pending change ([watch an upgrade](#watch-an-upgrade)). That wait is your time to decide.
+- Read `wait` on your gate. Mainnet deployment is planned to start with a 15-minute wait. Under format 3 a majority can raise this once to three days, which invalidates pending decisions for both applications. See [Upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
 - Full rules and risks: [governance: upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
 
 You still trust the upstream maintainers, GitHub's release records, and whoever installs NodeUp on your node. All checks are listed in [verification steps](REFERENCE.md#verification-steps).
@@ -179,7 +180,9 @@ sequenceDiagram
     N->>You: Delegated authority is live
 ```
 
-Steps you perform:
+**Choose an owner wallet whose outgoing payments only you control.** The registry accepts proof of an exact plain payment. A customer who can direct a withdrawal from an exchange, faucet or payout wallet may be able to grant or revoke access in that wallet's name. This matters for both native participation and Réti ownership. During scheduled checks your node accepts a booking from any delegate with valid grants for the node, even if your profile lists another delegate.
+
+Follow these steps to establish the grant.
 
 1. Read the list of participation accounts. Accounts marked `matched` must each pay. On a Réti node the validator owner pays.
 2. If NodeUp creates a new B, it prints 25 words and a QR. Anyone who sees them can sign as B.
@@ -259,7 +262,7 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
 
    On Windows the output folder must be writable only by Administrators and SYSTEM. A folder under your user profile is refused.
 
-2. Check what it printed: gate, delegate, SHA-256, expiry, accounts, owners, deposit and fee. Copy the file to B's signing machine and inspect it with `goal clerk inspect booking.txn`.
+2. Check what it printed: gate, delegate, SHA-256, expiry, accounts, owners, deposit and fee. Copy the file to B's signing machine and inspect it with `goal clerk inspect booking.txn`. On format 3, four or five native accounts add a `resources()void` call first to provide account box references. Expect the optional deposit immediately before the final booking call. Sign every transaction in order.
 3. Sign it as B.
 
    ```sh
@@ -269,14 +272,14 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
    ```
 
    ```sh
-   # Falcon-1024 B, first booking (a group of two): sign each member, join in order
+   # Falcon-1024 B, two-member group. Use a fresh directory for each request.
    goal clerk split -i booking.txn -o member.txn
    algokey pq sign --keyfile B.key --txfile member-0.txn --outfile sig-0
    algokey pq sign --keyfile B.key --txfile member-1.txn --outfile sig-1
    cat sig-0 sig-1 > booking.signed
    ```
 
-   A replacement booking is one transaction. For Falcon, sign it directly: `algokey pq sign --keyfile B.key --txfile booking.txn --outfile booking.signed`.
+   For a three-member group, also sign `member-2.txn` as `sig-2` and join all three with `cat sig-0 sig-1 sig-2 > booking.signed`. For a single transaction use `algokey pq sign --keyfile B.key --txfile booking.txn --outfile booking.signed`.
 
 4. Copy `booking.signed` back to the validator (into `/var/tmp` on Linux), or submit it from the signing machine if its `goal` reaches a synced node on the same network. Look for `committed in round`.
 
@@ -292,7 +295,9 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
 
 Limits on signing today: NodeUp has no command that imports B's 25 words into a goal wallet, so use your own goal wallet tooling. For a new Falcon-1024 B the installer keeps only the 25 words, not a key file, and NodeUp has no command that turns the words into one.
 
-Pick a start window:
+**Check your gate before picking a time.** Testnet gate 781362887 uses format 2. On format 3, if the node has **less than 30,000 ALGO online** in total, the window opens immediately for five minutes without using a calendar slot. Offline accounts contribute zero. Use the default or priority option and submit only when ready. An explicit hour fails. At exactly 30,000 ALGO the calendars below apply.
+
+For scheduled upgrades, choose a start window.
 
 | Option | Unix | Windows | Result |
 |---|---|---|---|
@@ -331,7 +336,7 @@ A booking stops working when:
 - the gate is paused (after a resume, book again);
 - the admins withdraw or re-approve that release;
 - a grant is revoked or expires, or the set of accounts on the node changes;
-- the node's stake crosses the 1% line, or grows past its reserved share;
+- an immediate booking reaches 30,000 online ALGO, a small node reaches the share threshold, or a stake-weighted node grows past its reserved share, or
 - you rolled that booking back (see [roll back](#roll-back)).
 
 | Error at submission | Meaning |
@@ -339,6 +344,9 @@ A booking stops working when:
 | `requested hour full` | That hour has no free start. Pick another hour. |
 | `calendar full` | No free start in the next 24 hours |
 | `hour outside calendar` | The hour is not within the next 24 hours |
+| `below scheduling floor` | Under 30,000 online ALGO, omit the hour for an immediate window |
+| `member already booked` | Cancel the other roster's future reservation before using one of its accounts |
+| `member already charged this hour` | A member already used a scheduled start this UTC hour. Choose a later hour. Cancellation and replacement keep an opened charge |
 | `priority requires a small validator` | Your node is at or above 1% of online stake |
 | `node exceeds hourly capacity` | The node holds more than 10% of online stake |
 | `paused` | The gate is paused |
@@ -349,7 +357,7 @@ Cancel or change a booking:
 - NodeUp has no cancel command today. The gate's cancel methods can be signed by B, by any participation account in the booked set (native node), or by the current Réti validator owner (Réti node), as a hand-built application call. Simulate it first; the tests use a 100,000 microAlgo fee.
   - Native: `cancel(byte[],byte[])void`. `members` is the raw 32-byte public keys of every booked account, sorted in unsigned byte order and joined. `grants` is the 32-byte grant keys in the same order when B signs, or empty when an owner in the set signs.
   - Réti: `cancelReti(uint64,uint64,byte[24],byte[32])void` with the validator ID, the node slot, the three pool app IDs as big-endian uint64 in registry slot order (0 for an empty slot), and the grant ID.
-  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name) and `calendar`. Réti also needs the Réti registry app and its resources for the owner lookup.
+  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name) and `calendar`. Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
   - Before the start the reservation returns to the calendar. From the start onward the hour keeps its charge.
 - Revoking the grant makes your node ignore the booking, but does not free its calendar seat.
 
@@ -436,7 +444,7 @@ Releases for linux-amd64-archive at round 277 (installed 5.1.1)
 | `no (level void)` | Your level record names other grants than your profile. Run `set-level` again |
 | `no (level set for platform bit N; run set-level here)` | Your level was set on a node of another platform, and this release has no build for that platform. Run `set-level` on this node |
 | `no (older than your last automatic booking)` | Your last automatic booking was a newer version |
-| `no (same version already booked this cycle)` | A binary-only build of the version booked for you in this pause cycle ([same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto)) |
+| `no (same version already booked this cycle)` | Format 3 allows only a binary-only to public change at the same version in a cycle. See the [same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto) |
 | `no (your pending booking)` | A booking of yours that is not automatic holds the slot. Also a booking that cannot install ([below](#what-the-preview-and-the-log-show)) |
 | `no (grants expire too soon)` | A grant named in your level record expires within 34,000 rounds, or is no longer live. [Renew the grant](#renew-revoke-or-refund-a-grant), then run `set-level` |
 
@@ -523,12 +531,12 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 | 3 | `all` | Every approved release |
 
 - The admin majority must approve every release first. Early releases are never booked automatically.
-- Whoever books chooses nothing: the release must fit your level and platform, the window is the first free one, the expiry is your earliest grant expiry, at most 60,000 rounds ahead.
+- Whoever books chooses an eligible release and when to submit. The gate checks your level and platform. It assigns the first available window or an immediate start below the format 3 scheduling floor. Expiry is the earliest grant expiry capped at 60,000 rounds ahead.
 - Your grants must stay valid for at least 34,000 more rounds (about 24 hours). Otherwise nobody can book for you (`grant expires too soon`): [renew the grant](#renew-revoke-or-refund-a-grant).
 - Your own booking always replaces an automatic one.
 - While a booking of yours that is not automatic is pending in this cycle, nobody can book for you automatically (`manual booking pending`). That includes a booking your node skips, such as an early booking that an admin closed: cancel it, or book the approved release by hand.
 - An automatic booking that ended without an upgrade can be booked again, up to 3 times per approval. After that, book by hand.
-- A newer version replaces your automatic booking. The same version is booked again only after a pause and resume, or for another build of it in the same cycle: the public build of a binary-only release (or a second public build, a state the admins avoid). Never from a public build back to the binary-only build in the same cycle.
+- A newer version can replace your automatic booking. Within one pause cycle on format 3, the only switch at the same version is from binary-only to public. A different public approval cannot reset the retry count. A pause and resume allows the same version again.
 - Nodes with more than 5 participation accounts cannot be booked automatically. `set-level` warns: `Automatic bookings cover nodes with up to 5 participation accounts; this node has more.`
 - No service sends automatic bookings yet, and NodeUp has no command for it: any account can send the call ([governance](GOVERNANCE.md#automatic-upgrades)).
 
@@ -550,20 +558,20 @@ Set the level:
 
    ```text
    Gate 1017, delegate ADDRESS, automatic level 1 (critical), platform linux-amd64-archive (bit 4), declined 0000…0000
-   Deposit 199900 microAlgos to GATE_ADDRESS (level record 68500, permit and receipt 131400), application call fee 20000 microAlgos
+   Deposit 222000 microAlgos to GATE_ADDRESS (level record 68500, permit and receipt 153500), application call fee 20000 microAlgos
    Unsigned transaction file /var/tmp/level.txn
    ```
 
    | Deposit line | When |
    |---|---|
-   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node that was never booked: 0.1999 ALGO for one participation account |
+   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node that was never booked: 0.222 ALGO on format 3 or 0.1999 on format 2 for one participation account |
    | `Deposit N microAlgos to GATE (level record L), ...` | The first level of a node that was booked before: 0.0685 ALGO for one account |
    | `Deposit 0 microAlgos to GATE, ...` | Any later change. You pay only the 0.02 ALGO fee |
 
    - Nothing is refunded: not when you lower the level, decline a release or go back to manual.
    - The request uses the grants in your profile (`delegation_grants`), like `booking-request`. It works with no booking, after a cancel, and after a decline.
 
-3. Sign it as B and send it, exactly like a booking ([booking](#when-a-new-release-is-approved-booking) steps 2 to 4). With a deposit the file is a group of two; without one, a single transaction.
+3. Sign and submit the whole file as B, as for a [booking](#when-a-new-release-is-approved-booking). On format 3 a group for four or five native accounts includes an extra `resources()void` call costing 0.001 ALGO.
 4. The preview and the log now show `Automatic upgrades: critical`.
 
 Other lines `set-level` and `decline-release` can print:
@@ -580,7 +588,7 @@ Change your mind at any time:
 | You want | Command | Effect |
 |---|---|---|
 | A higher level | `set-level --level all` | A pending automatic booking stays |
-| A lower level | `set-level --level critical` | A pending automatic booking is deleted at once, even when the new level covers it. Anyone can book again under the new level |
+| A lower level | `set-level --level critical` | A pending automatic booking is deleted at once, even when the new level covers it. Future automatic bookings must meet the new level and version rules |
 | Manual | `set-level --level manual` | A pending automatic booking is deleted at once. With nothing declined, the level record is deleted (no refund). With a declined binary, the record stays at level manual and keeps it declined |
 | Skip one release | `decline-release --target SHA256` | That binary is never booked automatically. A pending automatic booking of it is deleted. Your level stays. One declined binary at a time: a new decline replaces the old one |
 
@@ -599,7 +607,17 @@ Sign and send `decline.txn` as B, like the level file.
 - `decline-release` needs a level record first (`no automatic level: run set-level first`).
 - Windows refuses other options: `-ExpiryRound` or `-Window` with `set-level` or `decline-release` (`Use -ExpiryRound and -Window with booking-request`), `-Window` with any other command (`Use -Window with booking-request`), `-TargetDigest` with `set-level` (`Set-level takes only -Level and -OutputFile`).
 - If the ledger moves while the file is prepared: `ledger moved during preparation, retry` (Windows: `Ledger moved during preparation, retry`). Run the command again.
-- A declined binary can still come back in one case: when the admins approved two public builds of the same version, anyone can book the other build for you. Admins avoid that state ([same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto)).
+- On format 3, editing the platform cancels a pending automatic booking and clears its history, even if the level stays the same. A future reservation is returned. A manual booking stays in place. A decline covers a single digest.
+
+### Reset automatic booking history
+
+If the admins approved an overstated version and then corrected it, the old version can still block automatic bookings. You can book the corrected approval manually. To restore automatic booking for a lower version, have the delegate reset the level record.
+
+1. Save your current level and any declined digest. Confirm the bad approval was removed and the replacement version matches the manifest.
+2. Run `set-level --level manual` and sign and submit the file. This cancels an automatic booking. If a decline remains, run `decline-release` with a target of 64 zeroes while still manual and submit that file too. Level zero with no decline deletes the record and its history.
+3. Recreate your desired level. The level deposit is due again, 0.0685 ALGO for one native account or 0.0621 for Réti. Your receipt stays paid. To preserve a decline without a gap, submit a single `setLevel` call with both your restored level and the saved digest using the [contract interface](GOVERNANCE.md#automatic-upgrades). The CLI's separate `decline-release` call leaves the digest eligible until confirmed.
+
+The same steps on Windows use `-Level manual` and `-TargetDigest`. Cancelling a booking or pausing the gate alone leaves the version history intact.
 
 ### What the preview and the log show
 
@@ -679,9 +697,10 @@ At the 0.001 ALGO minimum fee:
 | Grant, per participating account (native) or per node (Réti) | 3.2813 ALGO | Owner (A) | No. 3.208 goes to B as its booking budget, 0.0573 stays locked in the registry, and 0.016 pays the settlement fees. |
 | Revocation | 0.1317 ALGO | Owner (A) | 0.1 returns to A. Net cost 0.0317. |
 | Booking fee | 0.257 ALGO each | Delegate (B) | No |
-| First booking permit deposit | Testnet gate: native 0.1085 for one account, plus 0.0128 per extra account; Réti 0.1245. Next gate: native 0.1314 for one account, plus 0.0128 per extra account; Réti 0.141. Plus a 0.001 fee. | Delegate (B) | No. Testnet gate: a replacement reuses it, a cancel deletes it. Next gate: paid once per node; later bookings, also after a cancel, pay nothing. |
+| First booking deposit | For native nodes, 0.1535 ALGO plus 0.0349 per extra account on format 3, or 0.1314 plus 0.0128 per extra account on format 2. Réti costs 0.1571 on format 3 or 0.141 on format 2. Add 0.001 for the payment. | Delegate (B) | Paid once per node on formats 2 and 3. A replacement or cancellation keeps the receipt. |
 | Automatic level, first `set-level` (next gate) | Native: 0.0685 for one account, plus 0.0128 per extra account; Réti 0.0621. Plus the booking deposit above if the node was never booked. Plus a 0.02 fee | Delegate (B) | No, also not after level manual |
 | Later `set-level` or `decline-release` (next gate) | 0.02 fee | Delegate (B) | No |
+| Extra `resources` call for four or five native accounts on format 3 | 0.001 per group | Caller | No |
 | Automatic booking (next gate) | Nothing for you | Whoever books | - |
 | Refund of an unsettled request | 0.001 ALGO fee | Taken from the refund | The rest returns to A |
 
