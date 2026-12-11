@@ -152,13 +152,13 @@ main_bool_merge@127:
     intc_1 // 0
     bury 7
 
-main_for_header@131:
+main_for_header@137:
     // upgrade.algo.ts:17
     // for (const i of urange(Txn.numApprovalProgramPages)) pages = pages.concat(op.sha512_256(Txn.approvalProgramPages(i)))
     dig 6
     dig 6
     <
-    bz main_after_for@133
+    bz main_after_for@139
     dig 6
     dup
     txnas ApprovalProgramPages
@@ -170,14 +170,14 @@ main_for_header@131:
     intc_0 // 1
     +
     bury 7
-    b main_for_header@131
+    b main_for_header@137
 
-main_after_for@133:
+main_after_for@139:
     // upgrade.algo.ts:18
     // return op.sha512_256(pages)
     swap
     sha512_256
-    // upgrade.algo.ts:40
+    // upgrade.algo.ts:58
     // assert(approvalHash().equals(op.extract(record, 0, 32)), 'not the approved approval program')
     dig 1
     extract 0 32
@@ -196,13 +196,13 @@ main_after_for@133:
     intc_1 // 0
     bury 8
 
-main_for_header@134:
+main_for_header@142:
     // upgrade.algo.ts:23
     // for (const i of urange(Txn.numClearStateProgramPages)) pages = pages.concat(op.sha512_256(Txn.clearStateProgramPages(i)))
     dig 7
     dig 7
     <
-    bz main_after_for@136
+    bz main_after_for@144
     dig 7
     dup
     txnas ClearStateProgramPages
@@ -214,14 +214,14 @@ main_for_header@134:
     intc_0 // 1
     +
     bury 8
-    b main_for_header@134
+    b main_for_header@142
 
-main_after_for@136:
+main_after_for@144:
     // upgrade.algo.ts:24
     // return op.sha512_256(pages)
     swap
     sha512_256
-    // upgrade.algo.ts:41
+    // upgrade.algo.ts:59
     // assert(clearHash().equals(op.extract(record, 32, 32)), 'not the approved clear program')
     dig 1
     dup
@@ -231,44 +231,44 @@ main_after_for@136:
     cover 4
     ==
     assert // not the approved clear program
-    // upgrade.algo.ts:43
+    // upgrade.algo.ts:61
     // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
     txn ExtraProgramPages
     swap
     pushint 96
     getbyte
     ==
-    bz main_bool_false@140
+    bz main_bool_false@134
     txn GlobalNumUint
     dig 1
     pushint 97
     getbyte
     ==
-    bz main_bool_false@140
-    // upgrade.algo.ts:44
+    bz main_bool_false@134
+    // upgrade.algo.ts:62
     // Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
     txn GlobalNumByteSlice
     dig 1
     pushint 98
     getbyte
     ==
-    // upgrade.algo.ts:43-44
+    // upgrade.algo.ts:61-62
     // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
     //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
-    bz main_bool_false@140
+    bz main_bool_false@134
     intc_0 // 1
 
-main_bool_merge@141:
-    // upgrade.algo.ts:43-44
+main_bool_merge@135:
+    // upgrade.algo.ts:61-62
     // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
     //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
     assert // not the approved sizes
-    // upgrade.algo.ts:45
-    // const format = op.getByte(record, 99)
+    // upgrade.algo.ts:63
+    // return op.getByte(record, 99)
     dup
     pushint 99
     getbyte
-    // upgrade.algo.ts:46
+    // upgrade.algo.ts:41
     // emit('Upgraded', op.extract(record, 0, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
     uncover 3
     dup
@@ -277,7 +277,7 @@ main_bool_merge@141:
     intc_2 // 32
     ==
     assert // invalid size
-    // upgrade.algo.ts:47
+    // upgrade.algo.ts:42
     // op.extract(record, 32, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
     uncover 3
     dup
@@ -286,7 +286,7 @@ main_bool_merge@141:
     intc_2 // 32
     ==
     assert // invalid size
-    // upgrade.algo.ts:48
+    // upgrade.algo.ts:43
     // op.extract(record, 64, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }), new arc4.Uint8(format))
     swap
     extract 64 32
@@ -303,7 +303,7 @@ main_bool_merge@141:
     <=
     assert // overflow
     extract 7 1
-    // upgrade.algo.ts:46-48
+    // upgrade.algo.ts:41-43
     // emit('Upgraded', op.extract(record, 0, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
     //   op.extract(record, 32, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
     //   op.extract(record, 64, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }), new arc4.Uint8(format))
@@ -332,9 +332,9 @@ main_bool_merge@141:
     // if (Txn.onCompletion === OnCompleteAction.UpdateApplication) return this.upgrade()
     return
 
-main_bool_false@140:
+main_bool_false@134:
     intc_1 // 0
-    b main_bool_merge@141
+    b main_bool_merge@135
 
 main_bool_false@126:
     intc_1 // 0

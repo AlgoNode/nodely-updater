@@ -112,32 +112,6 @@ for case_line in 'off - off' 'on - on' 'off y on' 'on n off' 'off N off'; do
 done
 echo 'PASS installer custom setup keeps --telemetry as the default'
 
-# Homebrew keeps openssl@3 under /opt/homebrew on Apple silicon and /usr/local on Intel: either is found, and an
-# openssl without sha512-256 is skipped.
-real_openssl=$(command -v openssl || :)
-if [[ -n $real_openssl ]] && printf '' | "$real_openssl" dgst -sha512-256 >/dev/null 2>&1; then
-    mkdir -p "$scratch/arm/bin" "$scratch/intel/bin" "$scratch/weak/bin"
-    ln -s "$real_openssl" "$scratch/intel/bin/openssl"
-    printf '#!/bin/sh\nexit 1\n' > "$scratch/weak/bin/openssl"; chmod +x "$scratch/weak/bin/openssl"
-    found=$(
-        eval "$(installer_functions homebrew_openssl)"
-        # shellcheck disable=SC2034 # read by homebrew_openssl
-        openssl_candidates=("$scratch/arm/bin/openssl" "$scratch/weak/bin/openssl" "$scratch/intel/bin/openssl")
-        homebrew_openssl
-    ) || { echo 'FAIL openssl@3 under the Intel Homebrew prefix was not found'; exit 1; }
-    [[ $found == "$scratch/intel/bin/openssl" ]] || { echo "FAIL wrong openssl chosen: $found"; exit 1; }
-    if (
-        eval "$(installer_functions homebrew_openssl)"
-        # shellcheck disable=SC2034 # read by homebrew_openssl
-        openssl_candidates=("$scratch/arm/bin/openssl" "$scratch/weak/bin/openssl")
-        homebrew_openssl
-    ) >/dev/null; then echo 'FAIL an openssl without sha512-256 was accepted'; exit 1; fi
-    grep -qF '/usr/local/opt/openssl@3/bin/openssl' "$installer" || { echo 'FAIL Intel openssl@3 path missing'; exit 1; }
-    echo 'PASS installer finds openssl@3 on Apple silicon and Intel Homebrew'
-else
-    echo 'SKIP openssl candidate check needs an openssl with sha512-256'
-fi
-
 # Setup installs a missing jq with Homebrew. curl, tar and shasum come with macOS (Homebrew's curl is keg-only and would
 # not reach PATH), so a PATH without them stops with a pointer to /usr/bin instead of a Homebrew install.
 tools_farm=$scratch/tools; mkdir "$tools_farm"
@@ -149,7 +123,7 @@ if [[ -e $tools_farm/tar && -e $tools_farm/shasum && -e $tools_farm/curl ]] && c
     real_jq=$(command -v jq) real_ln=$(command -v ln)
     missing_tools() (
         eval "$(installer_functions ensure_tools)"
-        step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }; find_brew() { :; }; ensure_openssl() { :; }
+        step() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }; find_brew() { :; }; ensure_sha512_256() { :; }
         brew_as_owner() { # install TOOL
             printf 'brew %s\n' "$*"
             [[ $2 != jq ]] || "$real_ln" -s "$real_jq" "$tools_farm/jq"
@@ -243,6 +217,63 @@ else
     echo 'SKIP node refusal checks need python3, jq and curl'
 fi
 
+# (4.4) The "Binary-only releases" step reports gpgv: found, or missing with the package to install
+# (--plan installs nothing; setup offers it). Run with a PATH that has no gpgv.
+binary_only_step() { # $1 plan_only, $2 reply
+    (
+        eval "$(grep -E '^(say|step)\(\) \{.*\}$' "$installer"; awk '/^ask\(\) \{/,/^}$/' "$installer")"
+        eval "$(awk '/^binary_only_releases\(\) \{$/,/^}$/' "$installer")"
+        # shellcheck disable=SC2034
+        plan_only=$1 no_prompt=false prompt_fd=0
+        # shellcheck disable=SC2123
+        PATH=$scratch/step-bin
+        binary_only_releases <<< "$2"
+    ) 2>&1
+}
+mkdir -p "$scratch/step-bin"
+for tool in dirname awk; do ln -sf "$(command -v "$tool")" "$scratch/step-bin/$tool"; done
+out=$(binary_only_step true '')
+# shellcheck disable=SC2015
+grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install gnupg (Homebrew) to verify them' <<< "$out" ||
+    { echo 'FAIL the plan does not report the missing gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+
+printf '#!/bin/sh\n' > "$scratch/step-bin/gpgv"; chmod 755 "$scratch/step-bin/gpgv"
+out=$(binary_only_step true '')
+grep -qF 'gpgv found: binary-only releases are verified with the pinned Algorand keys' <<< "$out" ||
+    { echo 'FAIL the step does not report gpgv'; printf '%s\n' "$out" >&2; exit 1; }
+echo 'PASS installer step "Binary-only releases" reports gpgv or the package to install'
+
+# A root job's PATH gets only a root-owned gpgv: the user-owned one above is refused (Homebrew's belongs to the
+# Homebrew user); on macOS the system's root-owned /usr/bin/true, with only /usr/lib libraries, passes.
+(
+    eval "$(awk '/^root_owned_tool\(\) \{$/,/^}$/; /^root_owned_chain\(\) \{$/,/^}$/' "$installer")"
+    if root_owned_tool "$scratch/step-bin/gpgv"; then echo 'FAIL a user-owned gpgv passed as root-owned'; exit 1; fi
+    if [[ $(uname -s) == Darwin ]] && command -v otool >/dev/null; then root_owned_tool /usr/bin/true || { echo 'FAIL /usr/bin/true refused'; exit 1; }; fi
+) || exit 1
+grep -qF 'is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs' "$installer" || { echo 'FAIL no warning for a gpgv a root job cannot use'; exit 1; }
+echo 'PASS a root job (FUNC) gets only a root-owned gpgv on its PATH'
+
+# The updater's own rule (lib/sources.sh) agrees: a root job refuses a gpgv it does not own for the pinned keys.
+# On a macOS runner the copy is Homebrew's gpgv, checked with stat -f and otool; elsewhere the system's.
+if gpgv_path=$(type -P gpgv); then
+    mkdir "$scratch/user-gpgv"; cp "$gpgv_path" "$scratch/user-gpgv/gpgv"
+    for tool in uname stat dirname readlink otool awk; do
+        if command -v "$tool" >/dev/null; then ln -sf "$(command -v "$tool")" "$scratch/user-gpgv/$tool"; fi
+    done
+    problem=$(
+        # shellcheck source=lib/sources.sh
+        source "$root/lib/sources.sh"
+        # shellcheck disable=SC2329 # Called by pinned_verification_problem.
+        privileged() { return 0; }
+        PATH=$scratch/user-gpgv
+        pinned_verification_problem
+    )
+    [[ $problem == 'gpgv is not root-owned;'* ]] || { echo "FAIL the updater accepted a gpgv a root job does not own: '$problem'"; exit 1; }
+    echo 'PASS the updater refuses a gpgv that a root job does not own'
+else
+    echo 'SKIP no gpgv for the updater root-owned gpgv check'
+fi
+
 if [[ $(uname -s) != Darwin ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-macOS host'; exit 1
@@ -292,6 +323,10 @@ echo 'PASS installer plan installs nothing'
 out=$(plan on) || true
 if grep -q -- '--plan installs nothing' <<< "$out"; then
     echo 'SKIP plan scenarios need the tools that setup installs; --plan installs nothing'
+    exit 0
+fi
+if grep -q 'no running algod' <<< "$out"; then
+    echo 'SKIP no running node; start one and rerun for the plan scenarios'
     exit 0
 fi
 # A plan with jq outside the system directories must not copy it onto the root job PATH. Only a job that runs

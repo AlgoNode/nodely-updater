@@ -78,12 +78,18 @@ send_booking() {
 book_members() {
     local requested=$1; shift
     prepare_native "$@" || return 1
-    goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
+    local digest early=(); digest=$(jq -r . <<< "$targ")
+    # An early booking (mode 1) reads the early record e||digest.
+    if [[ ${book_mode:-0} == 1 ]]; then early=(--box "b64:$(early_box "$digest")"); fi
+    goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
         --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-10000}" --arg "$(json_bytes "$members_hex")" \
-        --arg "$(json_bytes "$grants_hex")" --arg "$requested" "${refs[@]}" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" \
-        --fee 100000 --out "$lab/book" || return 1
-    send_booking "$delegate" "$((2500+400*(33+200+32*$#)))"
+        --arg "$(json_bytes "$grants_hex")" --arg "$requested" --arg "${book_mode:-0}" "${refs[@]}" --box "b64:$(release_box "$digest")" \
+        "${early[@]}" --fee 100000 --out "$lab/book" || return 1
+    send_booking "$delegate" "$(native_permit_rent $#)"
 }
+# A new native permit of n members pays for itself and for its receipt b||key.
+native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+16))); }
+reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+16)))
 book() { book_members "$2" "$1"; }
 cancel() {
     prepare_native "$@" || return 1

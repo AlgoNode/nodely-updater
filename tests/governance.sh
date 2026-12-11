@@ -9,6 +9,10 @@ consent_arg() { state_field Y29uc2VudA== bytes | jq -R .; }
 prefixed_box() { { printf '%s' "$1"; printf '%s' "$2" | openssl base64 -A -d; } | openssl base64 -A; }
 release_box() { prefixed_box t "$1"; }
 hold_box() { prefixed_box H "$1"; }
+early_box() { prefixed_box e "$1"; }
+# The rent of a new early record e||digest (43 bytes), charged to a hold, a concern,
+# a first vouch or a binary-only proposal.
+early_rent=32900
 booking_box() { { printf b; printf '%s======' "$1" | base32 -d | head -c 32; } | openssl base64 -A; }
 # The sourcing suite sets app and lab.
 # shellcheck disable=SC2154
@@ -20,35 +24,41 @@ approval_arg() {
 }
 # Populate refs for the method-specific resources without changing its signed arguments.
 method_refs() {
-    local sender=$1 sig=$2 arg='' held='' proposal=''
+    local sender=$1 sig=$2 arg='' held='' proposal='' flags=0 early=''
     shift 2; refs=()
     local values=()
     while (($#)); do if [[ $1 == --arg ]]; then values+=("$2"); shift 2; else shift; fi; done
     case "$sig" in
-      approveRelease*) arg=${values[1]:-}; held=$arg; proposal=${values[2]:-};;
-      proposeRelease*) proposal=${values[3]:-};;
-      removeRelease*) arg=${values[1]:-};;
+      approveRelease*) arg=${values[1]:-}; held=$arg; proposal=${values[2]:-}; flags=${values[3]:-0};;
+      proposeRelease*) proposal=${values[3]:-}; flags=${values[5]:-0};;
+      removeRelease*) arg=${values[1]:-}; early=$arg;;
       reject\(*) held=${values[1]:-};;
-      hold\(*) held=${values[0]:-};;
+      hold\(*) held=${values[0]:-}; early=$held;;
+      attestRelease*) early=${values[0]:-}; proposal=${values[1]:-}; flags=${values[2]:-0};;
       gate\(*|bookNative*) arg=${values[0]:-}; refs+=(--box "b64:$(booking_box "$sender")");;
       cancel\(\)void) refs+=(--box "b64:$(booking_box "$sender")");;
     esac
     if [[ -n $arg ]]; then refs+=(--box "b64:$(release_box "$(jq -r . <<< "$arg")")"); fi
     if [[ -n $held ]]; then refs+=(--box "b64:$(hold_box "$(jq -r . <<< "$held")")"); fi
-    if [[ -n $proposal ]]; then refs+=(--box "b64:$(proposal_box "$(plain_b64 "$proposal")")"); fi
+    if [[ -n $proposal ]]; then refs+=(--box "b64:$(proposal_box "$(plain_b64 "$proposal")" "$flags")"); fi
+    if [[ -n $early ]]; then refs+=(--box "b64:$(early_box "$(plain_b64 "$early")")"); fi
 }
-# Release proposals: box p || manifest = itob(major) || itob(minor) || itob(patch) || digests.
-proposal_box() { prefixed_box p "$1"; }
+# Release proposals: box p || manifest || flags = itob(major) || itob(minor) || itob(patch) ||
+# digests || platform masks (8 bytes per digest).
+proposal_box() { { printf p; printf '%s' "$1" | openssl base64 -A -d; unhex "$(printf %02x "${2:-0}")"; } | openssl base64 -A; }
 # A digest given as b64:..., a goal JSON string or plain base64, as plain base64.
 plain_b64() { local v=${1#b64:}; v=${v#\"}; printf '%s' "${v%\"}"; }
 # Concatenated raw digests as one base64 byte[] value.
 digests_b64() { local d; for d; do plain_b64 "$d" | openssl base64 -A -d; done | openssl base64 -A; }
 # The documented proposal deposit for a digest list of this many bytes.
-proposal_deposit() { echo $((2500 + 400 * (57 + $1))); }
+proposal_deposit() { echo $((2500 + 400 * (58 + $1 * 5 / 4))); }
+# Disjoint default platform masks, bit i for digest i, as hex.
+default_masks() { local i; for ((i=0; i<$1; i++)); do word_hex $((1 << i)); done; }
 # Build the unsigned [deposit, proposeRelease] group in $lab/propose.grp:
 #   propose_group <sender> <major.minor.patch> <manifest> <digests_b64> [goal args]
-# propose_app (default app), propose_fee, propose_pay_fee, propose_payer and
-# propose_pay (an amount, or none for the call alone) override the defaults.
+# propose_app (default app), propose_fee, propose_pay_fee, propose_payer,
+# propose_flags (0), propose_masks (hex, default_masks) and propose_pay (an amount,
+# or none for the call alone) override the defaults.
 # shellcheck disable=SC2154
 propose_group() {
     local sender=$1 major minor patch manifest digests=$4 size gate_app=${propose_app:-$app} address
@@ -58,7 +68,9 @@ propose_group() {
     size=$(printf '%s' "$digests" | openssl base64 -A -d | wc -c)
     address=$(goal app info --app-id "$gate_app" | awk '/Application account:/{print $NF}')
     goal app method --app-id "$gate_app" --from "$sender" --method "$propose_abi" --arg "$major" --arg "$minor" --arg "$patch" \
-        --arg "\"$manifest\"" --arg "\"$digests\"" --box "b64:$(proposal_box "$manifest")" --fee "${propose_fee:-20000}" \
+        --arg "\"$manifest\"" --arg "\"$digests\"" --arg "${propose_flags:-0}" \
+        --arg "\"$(unhex "${propose_masks-$(default_masks $((size / 32)))}" | openssl base64 -A)\"" \
+        --box "b64:$(proposal_box "$manifest" "${propose_flags:-0}")" --fee "${propose_fee:-20000}" \
         "$@" --out "$lab/propose-call" >/dev/null
     if [[ ${propose_pay:-} == none ]]; then cp "$lab/propose-call" "$lab/propose.grp"; return; fi
     goal clerk send -f "${propose_payer:-$sender}" -t "$address" -a "${propose_pay:-$(proposal_deposit "$size")}" \
@@ -86,18 +98,19 @@ propose_release() {
 # The proposal box value as hex, empty when the manifest has no proposal.
 # shellcheck disable=SC2154
 proposal_hex() {
-    local encoded; encoded=$(proposal_box "$(plain_b64 "$1")" | jq -sRr @uri)
+    local encoded; encoded=$(proposal_box "$(plain_b64 "$1")" "${2:-0}" | jq -sRr @uri)
     { api "/v2/applications/${propose_app:-$app}/box?name=b64:$encoded" 2>/dev/null || :; } | jq -r '.value // empty' | b64hex
 }
 # Expected ReleaseProposed fields: sender, automated, major, minor, patch,
-# manifest, then the byte[] digests at offset 98.
+# manifest, flags 0, then the byte[] digests at offset 101 and the default masks.
 proposed_hex() {
-    local sender=$1 automated=$2 manifest=$4 digests v
+    local sender=$1 automated=$2 manifest=$4 digests masks v
     IFS=. read -r -a v <<< "$3"
     shift 4
-    digests=$(digests_b64 "$@" | b64hex)
-    printf '%s%s%s%s%s%s0062%04x%s' "$(address_hex <<< "$sender")" "$(word_hex "$automated")" "$(word_hex "${v[0]}")" \
-        "$(word_hex "${v[1]}")" "$(word_hex "${v[2]}")" "$(plain_b64 "$manifest" | b64hex)" "$((${#digests} / 2))" "$digests"
+    digests=$(digests_b64 "$@" | b64hex); masks=$(default_masks $#)
+    printf '%s%s%s%s%s%s006500%04x%04x%s%04x%s' "$(address_hex <<< "$sender")" "$(word_hex "$automated")" "$(word_hex "${v[0]}")" \
+        "$(word_hex "${v[1]}")" "$(word_hex "${v[2]}")" "$(plain_b64 "$manifest" | b64hex)" "$((103 + ${#digests} / 2))" \
+        "$((${#digests} / 2))" "$digests" "$((${#masks} / 2))" "$masks"
 }
 # The proposed version read back from chain as major.minor.patch.
 proposal_version() {
@@ -144,9 +157,15 @@ assert_event() { event_hex "$1" >/dev/null; }
 # shellcheck disable=SC2034
 gate_abi='gate(byte[32],byte[32],byte[32],uint64)void'
 # shellcheck disable=SC2034
-approve_abi='approveRelease(uint64,byte[32],byte[32])void'
+approve_abi='approveRelease(uint64,byte[32],byte[32],uint8)void'
 # shellcheck disable=SC2034
 remove_abi='removeRelease(uint64,byte[32])void'
-propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[])void'
+propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[],uint8,byte[])void'
 # shellcheck disable=SC2034
-proposed_event='ReleaseProposed(address,uint64,uint64,uint64,uint64,byte[32],byte[])'
+proposed_event='ReleaseProposed(address,uint64,uint64,uint64,uint64,byte[32],byte[],uint8,byte[])'
+# shellcheck disable=SC2034
+reject_abi='reject(uint64,byte[32],byte[32],uint8)void'
+# shellcheck disable=SC2034
+attest_abi='attestRelease(byte[32],byte[32],uint8,uint8,byte[32])void'
+# shellcheck disable=SC2034
+auto_abi='setAutoAttesters(uint64,address[],uint64)void'

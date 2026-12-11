@@ -8,7 +8,10 @@ function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint)
     $path=Join-Path $fixture "$name.json"
     if (!(Test-Path -LiteralPath $path)) { throw "Uncaptured route $Route" }
     $json=[IO.File]::ReadAllText($path)
-    return ,(ConvertFrom-Json ('{"data":'+$json+'}')).data
+    $data=(ConvertFrom-Json ('{"data":'+$json+'}')).data
+    # The capture stores an absent box (404) as {}; the production reader returns nothing for it.
+    if ($Optional -and $Route.Contains('/box?') -and !@($data.PSObject.Properties).Count) { return $null }
+    return ,$data
 }
 $phases=if ($StakeDrift) { 'drift-booked','drift-at','drift-over' } else { 'booked','revoked' }
 foreach ($phase in $phases) {

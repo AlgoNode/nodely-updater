@@ -1,0 +1,47 @@
+# NodeUp autoattest: one service, no published ports. Copy .env.example to .env (mode 0600) and fill it in.
+# Host folder next to this file:
+#   keys/attester.key   algokey key file of the automated attester (0400, owned by uid 10001)
+#   keys/algorand.gpg   keyring with the two Algorand signing keys, fingerprints checked (README.md)
+#   algod/algod.net     host:port of an algod the service can reach
+#   algod/algod.token   its API token (0400, owned by uid 10001)
+services:
+  autoattest:
+    image: nodeup-autoattest:${AUTOATTEST_IMAGE_TAG:?set AUTOATTEST_IMAGE_TAG}
+    restart: unless-stopped
+    # An init process forwards docker stop to the pass; a send cut short is settled by the next pass.
+    init: true
+    env_file: .env
+    command: ["loop"]
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - state:/state
+      - files:/files
+      - ./keys:/keys:ro
+      - ./algod:/algod:ro
+      # With AUTOATTEST_PUBLISH_DIR=/publish:
+      # - ./publish:/publish
+      # AUTOATTEST_PUBLISH_CMD=/opt/nodeup/autoattest/publish-s3.sh is in the image and needs no mount.
+      # With your own AUTOATTEST_PUBLISH_CMD=/publish-cmd/publish.sh:
+      # - ./publish-cmd:/publish-cmd:ro
+    healthcheck:
+      # Fails when the last successful pass (or the start) is older than three AUTOATTEST_INTERVAL.
+      test: ["CMD", "/opt/nodeup/autoattest/autoattest.sh", "health"]
+      interval: 60s
+      timeout: 20s
+      retries: 1
+      start_period: 30m
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+volumes:
+  state:
+  files:

@@ -7,7 +7,8 @@ $script:endpoint='http://'+$Endpoint
 $cfg=@{app_id=$App;reti_node=1;reti_validator=1;token_file=$TokenFile}
 $localClient=New-HttpClient $false
 try {
-    $tip=@{round=$Round}
+    # The gate under test is on the format path: its permits carry the booking kind byte.
+    $tip=@{round=$Round;tiers=$true}
     $globals=@{'cmVnaXN0cnk='=@{type=2;uint=$Registry}}
     $permit=Get-DelegatedConsent $tip $globals 0 @($PoolKey) $Delegation
     Assert-That (!$tip.retry -and ([bool]$permit -eq [bool]$Expected)) 'Unexpected registry consent'

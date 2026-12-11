@@ -17,7 +17,7 @@ copy_exe() {
     while read -r dep; do mkdir -p "$fs/$(dirname "$dep")"; cp -L "$dep" "$fs/$dep"; done < <(ldd "$src" 2>/dev/null | awk '$2=="=>" && $3~/^\// {print $3} $1~/^\// {print $1}')
 }
 for cmd in bash jq curl openssl flock ps stat df readlink awk grep sed date; do copy_exe "$cmd" "$(type -P "$cmd")"; done
-cp "$root/updater.sh" "$root/release-sources.json" "$fs/opt/nodeup/"; cp "$root"/lib/{*.sh,*.json,BUILD,VERSION} "$fs/opt/nodeup/lib/"
+cp "$root/updater.sh" "$root/release-sources.json" "$fs/opt/nodeup/"; cp "$root"/lib/{*.sh,*.json,*.gpg,BUILD,VERSION} "$fs/opt/nodeup/lib/"
 mkdir "$disk/bin"
 for cmd in algod goal kmd; do
     exe=$(type -P "$cmd"); copy_exe "$cmd" "$exe"; mv "$fs/bin/$cmd" "$disk/bin/"

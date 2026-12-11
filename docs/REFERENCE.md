@@ -1,6 +1,6 @@
 # NodeUp reference
 
-Lookup tables for NodeUp 0.5.6. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+Lookup tables for NodeUp 0.5.8. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
 
 Paths in the examples are the ones the one-line installers create:
 
@@ -17,7 +17,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | Unix | Windows | What it does | Changes the node? |
 |---|---|---|---|
 | `updater.sh help` | none | Prints usage | No |
-| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.6`) | No |
+| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.8`) | No |
 | `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
 | `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
 | `updater.sh preview [node.json]` (also `apply --dry`, `upgrade --dry`, `--dry`) | `updater.ps1 preview [Config]` (also `apply -Dry`, `upgrade -Dry`) | Dry upgrade report. Same as `dry-upgrade.sh` | No |
@@ -26,7 +26,10 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | `updater.sh rollback node.json [--log-file LOG]` | `updater.ps1 rollback Config [-LogFile LOG]` | Restores the previous executables (archive and FUNC only) and declines that booking | Yes |
 | `updater.sh telemetry [node.json] [--public-name NAME]` | `updater.ps1 telemetry [Config] [-PublicName NAME]` | Points algod telemetry at Nodely as `anon` or `@NAME`. Takes effect at the next algod restart | Yes, `logging.config` |
 | `updater.sh enroll node.json --delegate ed25519\|falcon\|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out FILE]` | `updater.ps1 enroll Config -Delegate ... -ExpiryRound N [-AssumeYes] [-MnemonicOut FILE]` | Creates the grant: delegate key, escrow (D) and the owner's payment request. Needs an interactive terminal and a synchronized node | Chain, plus the profile (`delegation_grants`) and the saved grant request next to it |
-| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign | No. Writes one file |
+| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] [--early [--manifest SHA256] \| --binary-only] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] [-Early [-Manifest SHA256] \| -BinaryOnly] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign. `--early` and `--binary-only`: next gate only ([Release tiers](USER-GUIDE.md#release-tiers)). Windows refuses `-BinaryOnly` | No. Writes one file |
+| `updater.sh set-level [node.json] --level manual\|critical\|no-consensus\|all --out FILE` | `updater.ps1 set-level [Config] -Level manual\|critical\|no-consensus\|all -OutputFile FILE` (also 0-3) | Writes an unsigned `setLevel` group for B: the automatic upgrade level. Next gate only | No. Writes one file |
+| `updater.sh decline-release [node.json] --target SHA256 --out FILE` | `updater.ps1 decline-release [Config] -TargetDigest SHA256 -OutputFile FILE` | Writes an unsigned `setLevel` call for B that keeps the level and declines one binary. Next gate only | No. Writes one file |
+| `updater.sh releases [node.json] [--all] [--json]` | `updater.ps1 releases [Config] [-All] [-Json]` | Lists this platform's release proposals from the local node: version, digest, flags, state, and the booking command. Without `--all`, only versions newer than the installed one. Next gate only | No |
 | `updater.sh revoke-delegation node.json request.json` | `updater.ps1 revoke-delegation Config -Request FILE` | Revokes a grant. Needs an interactive terminal | Chain only |
 | `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
 | `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
@@ -48,27 +51,28 @@ Helper scripts:
 | `examples/windows/register.ps1` | `register.ps1 [-Updater PATH] [-Config PATH] [-Refresh] [-Uninstall] [-RemoteSigned]` | Installs, refreshes or removes the Windows task. Run elevated |
 | `examples/windows/register-wsl.ps1` | `register-wsl.ps1 -Distribution NAME -LinuxUser USER -Updater PATH -LogFile PATH [-Config PATH] [-Refresh] [-Uninstall] [-Force]` | Installs, refreshes or removes the two WSL tasks. Run as the Windows user that owns the distro |
 | `release.sh` | see [Prepare and publish a release](GOVERNANCE.md#prepare-and-publish-a-release) | Builds a release manifest. Used by publishers, not on nodes |
+| `release-version.sh` | `release-version.sh VERSION --set SET --files DIR --output DIR [--keyring ABSOLUTE_PATH] [--tap DIR] [--download]` | Builds the whole manifest of one version and set (`algorand` or `func-windows`) by running `release.sh` per platform key in byte order. Prints the `manifest`, `algod`, `digests` and `deposit` proposal values and writes `<digest>.proposal.json`. Gives its `release.sh` runs one new private state directory in `NODEUP_RELEASE_STATE`, internal: never set or reuse it by hand. See [One command per version](GOVERNANCE.md#one-command-per-version) |
 
 `--force` only turns a package auto-update conflict into a warning at registration. `apply` still refuses that conflict.
 
 ## Installer options
 
-The nup.run one-liners already pass the testnet gate (app `781261064`), its creator, the mirror `https://nup.run/m`, `--version 0.5.6` and a release base pinned to v0.5.6. Options you add override these defaults.
+The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. Options you add override these defaults.
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
-| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq`, `curl` or (macOS) `openssl@3` is missing it stops with `--plan installs nothing`. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
 | `--custom` | `-Custom` | off | Asks about telemetry, delegate type and expiry |
 | `--telemetry on\|off` | `-Telemetry on\|off` | `on` | `off` skips enabling Nodely telemetry. It does not turn off telemetry that is already on |
 | `--public-name NAME` | `-PublicName NAME` | `anon` | Telemetry name `@NAME`, up to 254 characters |
 | `--delegate ed25519\|falcon\|ADDRESS` | `-Delegate ...` | `ed25519` | New Ed25519 key (25 words for Pera), new Falcon-1024 key, or an existing delegate address |
 | `--expiry ROUND\|90d\|1y\|2y` | `-Expiry ...` | `1y` | Last round of the grant. See the preset table below |
-| `--app-id ID` | `-AppId ID` | nup.run: `781261064` | Gate application ID |
+| `--app-id ID` | `-AppId ID` | nup.run: `781362887` | Gate application ID |
 | `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
-| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.6` | Refuses any other NodeUp release |
-| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.6 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
+| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.8` | Refuses any other NodeUp release |
+| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.8 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
 
@@ -88,7 +92,7 @@ How to pass options through a one-liner:
 | Windows FUNC | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
 
 - The plain Windows form `irm https://nup.run/install.ps1 | iex` cannot take options.
-- `--version` with another value fails through nup.run (`latest release is 0.5.6, not X`) unless you also change `--release-base`.
+- `--version` with another value fails through nup.run (`latest release is 0.5.8, not X`) unless you also change `--release-base`.
 
 ## Profile (node.json)
 
@@ -135,7 +139,8 @@ The state directory must be owned by the account that runs the job and have mode
 | `official-records-v1/` | Saved GitHub release records that prove a release is official | Yes. Needs network to rebuild |
 | `official-channel-v1/` | Receipts of direct downloads from the Algorand release channel | Yes. Needs network to rebuild |
 | `vendor-keys/` | Cached Algorand package signing keys (Unix) | Yes. Fetched again |
-| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target`, and `pending_upgrades` while a contract upgrade is pending | Yes. Rewritten next poll |
+| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target`, `pending_upgrades` while a contract upgrade is pending, and on the next gate `booking` (`normal`, `early`, `binary-only` or `automatic`) and `flags` when a booking was decided, and `running_binary_only` | Yes. Rewritten next poll |
+| `installed-release.json` | Linux and macOS, next gate: the last release NodeUp installed (`target`, `version`, `manifest`, `binary_only`). Lets a public build replace a binary-only build of the same version | Yes, but then a binary-only build is kept until the next version |
 | `last-reported-heartbeat` | Time of the last accepted heartbeat | Yes. Sends a heartbeat next poll |
 | `last-reported-intent` | Approval already reported as `Intent` | Yes. Reports it again |
 | `last-reported-upgrades` | Pending contract upgrades already reported as `UpgradePending` | Yes. Reports them again |
@@ -231,12 +236,15 @@ Refused or unsupported:
 |---|---|
 | Linux, macOS | Bash 3.2+, `jq` 1.6+, `curl` 7.55+, `openssl`, `tar`, `gzip` |
 | Linux only | `flock` |
-| macOS only | `shlock`, `lsof` |
-| DEB, RPM, or any signature check | `gpgv` or `gpgv2`. DEB and RPM also need `gpg` |
+| macOS only | `shlock`, `lsof`, `/usr/bin/shasum` with SHA-512/256 (part of macOS) |
+| DEB, RPM, or any signature check | `gpgv` or `gpgv2`. DEB and RPM also need `gpg`. A check with the profile's own keyring (`--keyring`, `require_signature`) takes any executable one, also in a root job |
+| Binary-only releases, and early releases on a platform Algorand signs (next gate) | `gpgv` or `gpgv2`. A job that runs as root uses only a root-owned one: the file and every folder above it owned by root and not writable by others; on macOS also every library it loads outside `/usr/lib` and `/System` (otherwise `missing root-owned gpgv or gpgv2`) |
 | Grant enrollment | The node's own AVM 13 `goal`, and `contract/delegation/escrow.teal` next to the scripts |
-| Windows | 64-bit Windows PowerShell 5.1+, `tar.exe`. `gpgv.exe` only when signatures are required |
+| Windows | 64-bit Windows PowerShell 5.1+, `tar.exe`. `gpgv.exe` only when signatures are required: a native build such as GnuPG for Windows. The MSYS `gpgv.exe` of Git for Windows is refused (`gpgv.exe is the MSYS build from Git for Windows, ...`): it cannot read a keyring at a Windows path |
 
 - Interactive setup offers to install missing `jq`, `curl`, `gpg` and `gpgv` through APT, DNF or an existing Homebrew. On Windows it offers GnuPG through WinGet.
+- Step "Binary-only releases" (Linux, macOS): it accepts `gpgv` or `gpgv2`, offers `gpgv` (APT), `gnupg2` (DNF) or `gnupg` (Homebrew), and checks again after the install. If the tool is still missing: `gpgv is still missing after installing PACKAGE: this node will refuse binary-only releases and early releases that Algorand signs`. macOS FUNC: a `gpgv` that is not root-owned is left out of the root job's PATH, with a warning to install the GnuPG for macOS package.
+- macOS takes SHA-512/256 from `/usr/bin/shasum -a 512256`. The installer no longer installs Homebrew `openssl@3`.
 - If any other tool is missing, no offer is made and the run stops. Scheduled runs and dry runs never install packages.
 - NodeUp ships no binaries and needs no Python.
 
@@ -270,9 +278,16 @@ Refused or unsupported:
 | Choose among whitelisted URLs inside the manifest | Point a node at a fork, even with the right hash |
 | Set the version and package version in the manifest. Current program: the version is also on-chain in the release proposal, and the two must match | Approve a prerelease, a draft, a non-stable build or a downgrade |
 | Current program: approve only an `algod` SHA-256 listed in the manifest's proposal | Change or delete a proposal |
-| Pause new installations | Change recovery endpoints, key URLs or the Homebrew tap |
+| Pause new installations | Change recovery endpoints, key URLs, the pinned Algorand keys or the Homebrew tap |
 
 The right column holds for every program, including one installed by a [contract upgrade](GOVERNANCE.md#upgrade-the-contracts), because the node checks it against its own files. The one exception is "Change or delete a proposal": only the current program forbids it.
+
+Next gate keys in the same file:
+
+| Key | Meaning |
+|---|---|
+| `platform_index` | The bit of each platform key in the on-chain platform masks: `linux-amd64-deb` 0, `linux-arm64-deb` 1, `linux-amd64-rpm` 2, `linux-arm64-rpm` 3, `linux-amd64-archive` 4, `linux-arm64-archive` 5, `linux-amd64-func` 6, `linux-arm64-func` 7, `darwin-amd64-archive` 8, `darwin-arm64-archive` 9, `darwin-amd64-func` 10, `darwin-arm64-func` 11, `darwin-amd64-brew` 12, `darwin-arm64-brew` 13, `windows-amd64-func` 14. `set-level` stores the bit of this node |
+| `algorand_keys` | Pinned Algorand primary fingerprints, see [Pinned Algorand keys](#pinned-algorand-keys) |
 
 To change the whitelist, install a new NodeUp release. Each node trusts the upstream maintainers, GitHub's release records, and the administrator who protects the local file.
 
@@ -286,11 +301,14 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 2 | Lock | State directory private, one poll at a time | No | Exit 1 `another poll is running` |
 | 3 | Recovery | An unfinished journal is recovered and the run ends | No | Exit 1 if recovery fails |
 | 4 | Layout | `algod.pid`, executable, data lock, API port and service match the profile. No other unknown `algod`. Installation owner unchanged. No package auto-update or FUNC auto-update for algorand | Before stop, twice | Exit 1 |
-| 5 | Decision | Network and build, node synced, gate ID and creator, the gate program ([Contract programs](#contract-programs)), on an upgradable gate its registry bound to this gate with a `format` NodeUp knows (1), gate open, local keys match on-chain registration, live grant from each owner, booking for this node. Pending contract upgrades are read and reported | Before stop. The gate's and the registry's programs and formats must not change between the first read and the re-reads (`gate program changed during this pass; the next pass starts fresh`) | Exit 1, or exit 0 `No currently authorized release` |
+| 5 | Decision | Network and build, node synced, gate ID and creator, the gate program ([Contract programs](#contract-programs)), on an upgradable gate a gate `format` NodeUp knows (2) and its registry bound to this gate with a registry `format` NodeUp knows (1), gate open, local keys match on-chain registration, live grant from each owner, booking for this node. Pending contract upgrades are read and reported | Before stop. The gate's and the registry's programs and formats must not change between the first read and the re-reads (`gate program changed during this pass; the next pass starts fresh`) | Exit 1, or exit 0 `No currently authorized release` |
 | 6 | No-op | Approved daemon already installed, or this booking declined after a rollback | No | Exit 0 |
 | 7 | Manifest | Downloaded from your mirrors, SHA-256 equals the on-chain manifest hash, at most 1 MiB | No | Exit 1 |
 | 8 | Release rules | Entry for this platform, daemon hash equals the approved hash, channel `stable`, version strictly newer | No | Exit 1 `release mismatch or downgrade` |
-| 8a | Proposal | Gate on the format path only (the `approval-program` pin or an upgraded program with a known `format`): box `p` + manifest hash read under the same round rules as the other gate reads; value 24 + 32n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
+| 8a | Proposal | Gate on the format path only (the `approval-program` pin or an upgraded program with a known `format`): box `p` + manifest hash + flags byte read under the same round rules as the other gate reads; value 24 + 40n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
+| 8b | Release tier | Next gate. Booking kind 0 (normal) needs flags without binary-only; kind 2 (acknowledged) needs binary-only; kind 3 (automatic) takes either. Kind 1 (early): the early record is still open, or the majority approved the same manifest without binary-only. Binary-only on Windows: refused. A live booking that is not automatic (this pause cycle, window and expiry not passed) and cannot install is reported as holding the automatic slot until its window ends, whatever the reason it was skipped (release, stake above its share, other accounts, revoked grant). A booking whose window has ended is dropped without a message | With step 5 | Exit 0 with a `Booking skipped: ...` line, or exit 1 |
+| 8c | Same version | A release of the running version installs only when `installed-release.json` names the running build as binary-only, the gate marked it binary-only, the new flags are not binary-only, the booking is normal or automatic, and the install is archive or FUNC | No | Exit 1 `release mismatch or downgrade`, or `same-version replacement needs a newer package version` on DEB, RPM and Homebrew |
+| 9a | Pinned signature | Binary-only releases, and early releases on a platform Algorand signs (repository marked `signed` in the whitelist, asset not in `unsigned_assets`) or whose manifest entry has a signature: `gpgv` with [lib/algorand-keys.gpg](../lib/algorand-keys.gpg) only, before any byte is staged. Early releases also need the GitHub release record; the Algorand release channel shortcut is not used | No | Exit 1 (see [Pinned Algorand keys](#pinned-algorand-keys)) |
 | 9 | Source | Every URL in the local whitelist. Official GitHub record or direct channel download confirms the hash | No | Exit 1 |
 | 10 | Download | Artifact at most 512 MiB, SHA-256 equals the manifest | No | Each listed URL is tried in turn. Exit 1 `all mirrors failed verification or download` only when all fail. A partial download is kept and resumed next poll |
 | 11 | Window | Next booked start more than 300 s away: keep the file in cache | Before stop | Exit 0 `Release cached; outside booking window` |
@@ -302,7 +320,7 @@ Each poll runs these checks in order. The node keeps running until the stop step
 
 - Step 8a works the same on Linux, macOS and Windows. Where the preview (`apply --dry`, Windows `preview`) or `check` shows the release version from the manifest, it stops with the same `release proposal mismatch`.
 - The testnet gate runs the `v0.5.2-approval-program` pin, which has no proposals, so step 8a is skipped there. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
-- In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`).
+- In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`). Next gate: also on the early record (reported as `... on validator authorization at round N`) and the level record (`... on the level record at round N`; Windows: `Mainnet recovery endpoints disagree on the level record at round N`).
 
 ### Contract programs
 
@@ -315,7 +333,7 @@ flowchart TD
     L -- yes --> C{"Clear program equals clear-state-program?"}
     C -- no --> U["Stop: unrecognized contract"]
     C -- yes --> O["Legacy rules: no proposals, no upgrades"]
-    L -- "no (current pin or any other)" --> F{"format is a number NodeUp knows (1)?"}
+    L -- "no (current pin or any other)" --> F{"format is a number NodeUp knows (2)?"}
     F -- no --> U
     F -- yes --> R{"Registry gate equals this gate?"}
     R -- no --> B["Stop: delegation registry is bound to another gate"]
@@ -342,7 +360,7 @@ flowchart TD
 |---|---|
 | `approval-program` (upgradable), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
 | `v0.5.0-approval-program` | Clear program matches (version 1 requests) |
-| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 1 |
+| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 |
 
 Otherwise enrollment and revocation stop with `unrecognized delegation registry program`.
 
@@ -376,6 +394,7 @@ Version rules:
 | Channel | Manifest and running node `stable` | Running node `stable`, or `dev` with a verified hash |
 | GitHub tag | `vX.Y.Z-stable`, not draft, not prerelease | Same |
 | Release proposal (current program only) | Lists the approved daemon hash, and its version equals the manifest version | Same |
+| Same version (next gate) | Only a public build replacing a binary-only build, archive and FUNC installs ([step 8c](#verification-steps)) | Never: Windows never installs binary-only builds |
 | Staged daemon reports | `X.Y.Z.stable` | `X.Y.Z.stable` or `X.Y.Z.dev` |
 | DEB | Package version higher, installed with `--refuse-downgrade` | n/a |
 
@@ -415,6 +434,41 @@ Every mode checks the release origin, the manifest hash and the file hash. Detac
 - Expired, revoked or bad signatures stop the poll: `expired or invalid signing key` (Linux and macOS detached signature), `RPM signature invalid` (embedded RPM signature), `Release signature invalid` (Windows).
 - `configure --keyring` sets both `release_keyring` and `require_signature`. A keyring pins the allowed signers. When the vendor rotates its key, verify the new fingerprint yourself and replace the keyring file.
 - Algorand primary key fingerprints seen in testing: `611DE94A396F01359C72AF56EDACD29DA10A4EA6` (developers' key) and `1393C1B569ED363091FDBB6622999ED991A8BA41` (RPM). Compare with your own trusted records.
+- Binary-only and signed early releases use only the pinned keys below, never your keyring or a fetched key.
+
+### Pinned Algorand keys
+
+Next gate only. Used for binary-only releases on Linux and macOS, and for early releases on a platform Algorand signs or whose manifest entry has a signature.
+
+- [release-sources.json](../release-sources.json) marks the `algorand` repository `signed: true` and lists `unsigned_assets` (the per-architecture macOS archives). An early release of a signed asset needs the signature even when the manifest leaves it out.
+- Windows FUNC (GalaxyPay) stays unsigned: early releases there need only the GitHub release record.
+- `check`, `apply`, the preview and `booking-request` use the same rule.
+
+| Item | Value |
+|---|---|
+| Keyring | [lib/algorand-keys.gpg](../lib/algorand-keys.gpg), 3,679 bytes, SHA-256 `dedeb30f702d5f1ac89a19db80c3ebcc86659c772ce02a3a5c0778e16b926b27`. Root-owned like the scripts (trusted-path check) |
+| Release key | `611DE94A396F01359C72AF56EDACD29DA10A4EA6` (dev@algorand.com), signing subkey `A2696A69562A3F158F5DD446F1C9063D88DB5791`. Signs `.deb`, `.tar.gz` and the hashes files |
+| RPM key | `1393C1B569ED363091FDBB6622999ED991A8BA41` (rpm@algorand.com). Signs `.rpm` |
+| Pins | `algorand_keys` in [release-sources.json](../release-sources.json): `release` and `rpm` primary fingerprints |
+| Check | `gpgv --status-fd 1 --keyring lib/algorand-keys.gpg FILE.sig FILE`, with `gpgv` or `gpgv2`. Exactly one `VALIDSIG` whose primary fingerprint is pinned (the RPM key for `.rpm`, the release key otherwise), and no `BADSIG`, `ERRSIG`, `EXPSIG`, `EXPKEYSIG`, `REVKEYSIG` or `NO_PUBKEY` |
+| RPM packages | On the pinned path only the `rpm` fingerprints are tried and imported into a scratch RPM database, exported with `export-minimal` |
+| Root jobs | Only a root-owned `gpgv`: the resolved file and every folder above it owned by root and not writable by others; on macOS also every library from `otool -L` outside `/usr/lib` and `/System`. NodeUp runs the resolved file, not the link. Homebrew's `gpgv` fails this. Checks with the profile's own keyring are not affected |
+| Never | Fetches a key. Uses `release_keyring` from the profile |
+| Unsigned builds | Windows (GalaxyPay) and the per-architecture macOS archives have no Algorand signature. Binary-only releases there: Windows refuses; macOS needs the `darwin-universal` archive |
+
+How the keys were checked: each fingerprint was confirmed from at least two independent sources (Algorand's key URLs over TLS, a public key server, the Algorand developer portal and NodeKit for the release key; the RPM key URL, this repository's earlier records and go-algorand's signing scripts for the RPM key). Every signed file of release 5.1.1 was read for its issuer, and the ring verified the real 5.1.1 hashes signature. Evidence: [tests/results/algorand-keys-2026-12-10.md](../tests/results/algorand-keys-2026-12-10.md).
+
+| Refusal | Meaning |
+|---|---|
+| `binary-only release needs an Algorand signature` | The manifest entry has no signature |
+| `binary-only release needs gpgv and the pinned Algorand keyring (gpgv is missing; ...)` | Install `gpgv` (Debian, Ubuntu), `gnupg2` (Fedora) or `gnupg` (Homebrew). The installer step "Binary-only releases" offers it |
+| `binary-only release needs gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)` | `lib/algorand-keys.gpg` is gone. Reinstall NodeUp |
+| `binary-only release: signature not verified by the pinned Algorand keys`, `early release: signature not verified by the pinned Algorand keys` | Bad, expired or revoked signature, or another signer |
+| `binary-only release needs gpgv and the pinned Algorand keyring (gpgv is not root-owned; a root job uses only a root-owned gpgv and libraries, such as the GnuPG for macOS package)` | A root job (macOS FUNC) found only a `gpgv` that is not root-owned. Install the GnuPG for macOS package |
+| `missing root-owned gpgv or gpgv2` | Same, at the signature check itself |
+| `early release needs gpgv and the pinned Algorand keyring (...)` | An early release on a signed platform, on a host without `gpgv` or the ring |
+| `early release needs an Algorand signature` | An early release on a signed platform whose manifest entry has no signature |
+| `early release needs the GitHub release record` | Early installs need GitHub's release record of this version |
 
 ### NodeUp release key
 

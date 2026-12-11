@@ -140,7 +140,7 @@ root=$(cd -P -- "$(dirname -- "$0")" && pwd)
 os=$(uname -s)
 policy=$root/release-sources.json
 if (( EUID == 0 )); then
-    trusted_path "$root"; trusted_path "$policy"; trusted_path "$root/lib/contract-pins.json"
+    trusted_path "$root"; trusted_path "$policy"; trusted_path "$root/lib/contract-pins.json"; trusted_path "$root/lib/algorand-keys.gpg"
     for path in "$root/updater.sh" "$root"/lib/*.sh; do trusted_path "$path"; done
 fi
 # shellcheck source=lib/terminal.sh
@@ -200,7 +200,8 @@ cfg() { jq -er "$1" "$config"; }
 cleanup() {
     local rc=$?
     if [[ ${BASH_SUBSHELL:-0} == 0 && -n ${poll_time:-} ]]; then finish_poll "$rc" || :; fi
-    [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
+    # tmp_root, not tmp: a function may shadow tmp with a scratch subdirectory (verify_booking_release) and stop.
+    [[ -z ${tmp_root:-} ]] || rm -rf -- "$tmp_root"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
     return 0
 }
@@ -208,11 +209,14 @@ report_target=''; report_git_hash=''; report_tag=''
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-tmp=$(mktemp -d)
+tmp=$(mktemp -d); tmp_root=$tmp
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
-    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] --out /absolute/path/group.txn'
+    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] [--early [--manifest SHA256] | --binary-only] --out /absolute/path/group.txn'
+    echo '       updater.sh set-level [node.json] --level manual|critical|no-consensus|all --out /absolute/path/group.txn'
+    echo '       updater.sh decline-release [node.json] --target SHA256 --out /absolute/path/group.txn'
+    echo '       updater.sh releases [node.json] [--all] [--json]'
     echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
     echo '       updater.sh enroll /absolute/path/to/node.json --delegate ed25519|falcon|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out /absolute/path]'
     echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
@@ -223,7 +227,7 @@ usage() {
     echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
 }
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|set-level|decline-release|releases|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
     [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
@@ -245,7 +249,7 @@ if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-}
     manage_delegation "$saved_request"; exit 0
 fi
 
-if [[ $action == select-node || ( $action == booking-request && ${1:-} == --* ) || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
+if [[ $action == select-node || ( $action =~ ^(booking-request|set-level|decline-release|releases)$ && ${1:-} == --* ) || ( $action == releases && $# == 0 ) || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
     # shellcheck source=lib/discovery.sh
     source "$root/lib/discovery.sh"
     if [[ $action == select-node ]]; then
@@ -319,20 +323,47 @@ else
         if ((EUID==0)); then trusted_path "$saved_request"; fi
         set -- "$1"
     fi
-    if [[ $action == booking-request ]]; then
-        profile=${1:?supply profile or booking options}; shift
+    # Unsigned transaction groups: bookings (mode 0 normal, 1 early, 2 binary-only) and the automatic level.
+    if [[ $action == booking-request || $action == set-level || $action == decline-release ]]; then
+        profile=${1:?supply profile or options}; shift
         booking_target=''; booking_expiry=''; booking_window=0; booking_output=''; booking_priority=false
+        booking_mode=0; booking_manifest=''; level_name=''; given=''
         while (($#)); do
-            if [[ $1 == --priority ]]; then booking_priority=true; shift; continue; fi
+            given+=" $1"
+            case $1 in
+                --priority) booking_priority=true; shift; continue;;
+                --early|--binary-only)
+                    [[ $booking_mode == 0 ]] || die 'choose --early or --binary-only'
+                    if [[ $1 == --early ]]; then booking_mode=1; else booking_mode=2; fi
+                    shift; continue;;
+            esac
             [[ $# -ge 2 ]] || die "missing argument for $1"
-            case $1 in --target) booking_target=$2;; --expiry) booking_expiry=$2;; --window) booking_window=$2;; --out) booking_output=$2;; *) die "unknown booking argument: $1";; esac
+            case $1 in --target) booking_target=$2;; --expiry) booking_expiry=$2;; --window) booking_window=$2;; --out) booking_output=$2;;
+                --manifest) booking_manifest=$2;; --level) level_name=$2;; *) die "unknown booking argument: $1";; esac
             shift 2
         done
-        if ! hex64 "$booking_target" || ! [[ $booking_expiry =~ ^[1-9][0-9]{0,14}$ && $booking_window =~ ^(0|[1-9][0-9]{0,11})$ &&
-            $booking_output == /* && ! -e $booking_output && ! -L $booking_output ]] || ((booking_window%3600!=0)); then
-            die 'supply a SHA-256, expiry round, aligned UTC hour and new absolute output path'
-        fi
-        [[ $booking_priority == false || $booking_window == 0 ]] || die 'choose priority or a requested hour'
+        [[ $booking_output == /* && ! -e $booking_output && ! -L $booking_output ]] || die 'supply a new absolute output path'
+        case $action in
+            booking-request)
+                if ! hex64 "$booking_target" || ! [[ $booking_expiry =~ ^[1-9][0-9]{0,14}$ && $booking_window =~ ^(0|[1-9][0-9]{0,11})$ ]] ||
+                    ((booking_window%3600!=0)) || [[ $given == *' --level'* ]]; then
+                    die 'supply a SHA-256, expiry round, aligned UTC hour and new absolute output path'
+                fi
+                [[ $booking_priority == false || $booking_window == 0 ]] || die 'choose priority or a requested hour'
+                [[ -z $booking_manifest ]] || { [[ $booking_mode == 1 ]] && hex64 "$booking_manifest"; } || die '--manifest takes the SHA-256 of an early release manifest and needs --early';;
+            set-level)
+                case $level_name in manual) level_number=0;; critical) level_number=1;; no-consensus) level_number=2;; all) level_number=3;;
+                    *) die 'supply --level manual|critical|no-consensus|all';; esac
+                [[ $given == ' --level --out' || $given == ' --out --level' ]] || die 'set-level takes only --level and --out';;
+            decline-release)
+                hex64 "$booking_target" || die 'supply --target SHA256'
+                [[ $given == ' --target --out' || $given == ' --out --target' ]] || die 'decline-release takes only --target and --out';;
+        esac
+        set -- "$profile"
+    fi
+    if [[ $action == releases ]]; then
+        profile=$1; shift; releases_all=false; releases_json=false
+        for arg; do case $arg in --all) releases_all=true;; --json) releases_json=true;; *) die "unknown releases argument: $arg";; esac; done
         set -- "$profile"
     fi
     onboarding=false
@@ -580,11 +611,19 @@ case $action in
         fi
         report_line '✅' "Scheduler preflight passed ($adapter / $controller)"
         exit 0;;
-    booking-request)
+    booking-request|set-level|decline-release)
         layout; decision
         source "$root/lib/delegation.sh"
         source "$root/lib/booking-request.sh"
-        build_booking_request; exit 0;;
+        if [[ $action == booking-request ]]; then build_booking_request; else build_level_request; fi
+        exit 0;;
+    releases)
+        # The local algod only: never the recovery endpoints.
+        mainnet_recovery=false
+        layout; decision
+        # shellcheck source=lib/releases.sh
+        source "$root/lib/releases.sh"
+        list_releases; exit 0;;
     preview) preview_upgrade; exit 0;;
 esac
 lock_update_state
@@ -630,7 +669,8 @@ oldpid=$pid; selected_install=$(installation_id); decision
 poll_target=$target
 # The poll status lists the decisions of the pass's first decision, as on Windows.
 cp "$tmp/upgrades" "$tmp/poll-upgrades"
-if [[ $terminal == true ]]; then report_decision; else report_upgrades; fi
+if [[ $terminal == true ]]; then report_decision; else report_upgrades; report_tiers; fi
+if [[ -n $target ]]; then poll_booking=$(booking_kind_name "$booking_kind"); poll_flags=$release_flags; fi
 report_upgrade_events || :
 if [[ -z $target ]]; then log "No currently authorized release"; exit 0; fi
 old=$(hash_file "$bin/algod")
@@ -648,13 +688,18 @@ terminal_line '📦' "Verifying the approved release for $platform-$arch-$adapte
 manifest=${binding:64}
 fetch "$manifest" "$(jq -c --arg m "$manifest" '[.manifest_mirrors[]|rtrimstr("/")+"/"+$m+".json"]' "$config")" 1048576
 jq -se --arg k "$platform-$arch-$adapter" 'select(length==1)|.[0]|select(.schema==1)|.artifacts[$k] // error("missing platform")' "$cache/$manifest" > "$tmp/item"
-jq -e --arg t "$target" --arg c "$channel" --arg old "$version" '
-  .algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")) and
-  ((.version|split(".")|map(tonumber))>($old|split(".")|map(tonumber)))' "$tmp/item" >/dev/null || die "release mismatch or downgrade"
+order=$(jq -er --arg t "$target" --arg c "$channel" --arg old "$version" '
+  select(.algod_sha256==$t and .channel=="stable" and $c=="stable" and (.version|test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z"))) |
+  (.version|split(".")|map(tonumber)) as $new | ($old|split(".")|map(tonumber)) as $installed |
+  if $new>$installed then "newer" elif $new==$installed then "same" else empty end' "$tmp/item") || die "release mismatch or downgrade"
+# The same version is installed only to replace a binary-only build by its majority-approved public build.
+if [[ $order == same ]]; then same_version_replacement || die "release mismatch or downgrade"; fi
 newver=$(jq -er .version "$tmp/item"); sum=$(jq -er .sha256 "$tmp/item")
 check_proposal "$newver"
 source_paths "$platform-$arch-$adapter" "$newver"
-official_record
+release_checks "$release_flags" "$booking_kind"
+if [[ -n $pinned_reason ]]; then pinned_ready "$pinned_reason"; fi
+official_record "$record_source"
 fetch "$sum" "$(jq -c .urls "$tmp/item")" 536870912 asset; artifact=$cache/$sum
 if [[ $action == apply ]]; then
     # Verified bytes stay in the content-addressed cache during a long wait.
@@ -686,8 +731,9 @@ layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || 
 wait_for_staged_booking
 [[ $(hash_file "$bin/algod") == "$old" ]] || die "authorization or installation changed during staging"
 jq -n --arg boot "$(boot_identity)" --arg installation "$selected_install" --arg booking "$booking_digest" --arg identity "$(profile_identity "$config")" --arg c "$(hash_file "$config")" --arg t "$target" --arg o "$old" --arg v "$newver" --arg p "$previous" \
-  --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" \
-  '{native:2,boot:$boot,installation:$installation,config:$c,profile_identity:$identity,booking:$booking,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv}' > "$work/plan"
+  --argjson r "$local_round" --arg pv "$(jq -r '.package_version // "-"' "$tmp/item")" --arg m "$manifest" --argjson bo "$(( (release_flags & 4) != 0 ))" \
+  '{native:2,boot:$boot,installation:$installation,config:$c,profile_identity:$identity,booking:$booking,target:$t,old:$o,version:$v,previous:$p,round:$r,package_version:$pv,
+    manifest:$m,binary_only:($bo==1)}' > "$work/plan"
 layout; [[ $pid == "$oldpid" && $(installation_id) == "$selected_install" ]] || die "algod PID changed before stop"
 if ! booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then log "Outside authorized start window"; exit 0; fi
 poll_phase=apply

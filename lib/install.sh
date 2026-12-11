@@ -316,7 +316,20 @@ fetch() {
     done < "$tmp/mirrors"
     die "all mirrors failed verification or download"
 }
+# An installed binary-only build (its receipt names the running daemon and the ledger's early record of that
+# digest carries the lasting binary-only mark) may be replaced by the same version's majority-approved public
+# build, booked as a normal or automatic booking. Archive and FUNC only: packages need a newer package version.
+# The early record was read by the decision at its round (ledger.sh running_early), from the same receipt.
+same_version_replacement() {
+    local receipt=$state/installed-release.json running
+    [[ -f $receipt && ! -L $receipt ]] && jq -e --arg t "$old" '.target==$t and .binary_only==true' "$receipt" >/dev/null || return 1
+    running=$(cat "$tmp/running-early" 2>/dev/null) || return 1
+    [[ ${#running} == 86 ]] && (( (16#${running:68:2} & 2) && (release_flags & 4) == 0 )) && [[ $booking_kind == 0 || $booking_kind == 3 ]] || return 1
+    [[ $adapter == archive || $adapter == func ]] || die 'same-version replacement needs a newer package version'
+}
 verify_release_signature() {
+    # Set by the caller for a binary-only release or a signed early release: only the pinned Algorand keys count.
+    if [[ -n ${pinned_reason:-} ]]; then verify_pinned_signature "$pinned_reason"; return; fi
     if [[ $adapter =~ ^(rpm|deb)$ || -n ${ring:-} ]] || jq -e '.require_signature==true' "$config" >/dev/null; then verify_sig; fi
 }
 verify_sig() {
@@ -393,15 +406,18 @@ rpm_signature_ok() {
         grep -Eiq 'signature.*: OK' "$tmp/rpm-status"
 }
 
+# With a third argument (space-separated primary fingerprints) only those keys of the ring are tried and imported:
+# the pinned path imports only the pinned RPM key, never Algorand's deb/tar release key.
 stage_rpm_signer() {
-    local pkg=$1 keyring=$2 fingerprint db
+    local pkg=$1 keyring=$2 allowed=${3:-} fingerprint db
     [[ -s $keyring ]] || return 1
     mkdir -p -m 700 "$tmp/rpm-gpg"
     local gpg_args=(--no-options --batch --homedir "$tmp/rpm-gpg" --no-default-keyring --keyring "$keyring")
     while IFS= read -r fingerprint; do
         [[ $fingerprint =~ ^[[:xdigit:]]{40,64}$ ]] || continue
+        [[ -z $allowed || " $allowed " == *" $fingerprint "* ]] || continue
         db=$(mktemp -d "$tmp/rpmdb.XXXXXXXX") || return 1
-        gpg "${gpg_args[@]}" --armor --export "$fingerprint" > "$tmp/rpm-key.asc" || return 1
+        gpg "${gpg_args[@]}" --armor --export-options export-minimal --export "$fingerprint" > "$tmp/rpm-key.asc" || return 1
         # Discover the actual embedded signer in a disposable RPM database.
         if rpmkeys --dbpath "$db" --import "$tmp/rpm-key.asc" && rpm_signature_ok "$pkg" --dbpath "$db"; then
             cp "$tmp/rpm-key.asc" "$work/rpm-key.asc" || return 1
@@ -412,16 +428,20 @@ stage_rpm_signer() {
 }
 
 check_rpm_transaction() {
-    local pkg=$1
-    if [[ -n $ring ]]; then
-        stage_rpm_signer "$pkg" "$ring" || die "RPM signature not verified by configured keyring"
+    local pkg=$1 trusted=${pinned_ring:-$ring} signer='configured keyring' allowed=''
+    if [[ -n ${pinned_ring:-} ]]; then
+        signer='the pinned Algorand keys'
+        allowed=$(jq -er '.algorand_keys.rpm | select(type=="array" and length>0) | join(" ")' "$policy") || die 'missing pinned Algorand key fingerprints'
+    fi
+    if [[ -n $trusted ]]; then
+        stage_rpm_signer "$pkg" "$trusted" "$allowed" || die "RPM signature not verified by $signer"
     fi
     if rpm_signature_ok "$pkg"; then
         rm -f "$work/rpm-key.asc"
         rpm -U --test "$pkg"; return
     fi
     grep -Eiq 'NOKEY|NOTFOUND|public key.*not (available|found)' "$tmp/rpm-status" || die "RPM signature invalid"
-    if [[ -z $ring ]] && ! stage_rpm_signer "$pkg" "${verified_ring:-}"; then
+    if [[ -z $trusted ]] && ! stage_rpm_signer "$pkg" "${verified_ring:-}"; then
         fetch_vendor_key "$(jq -er .signing_keys.rpm "$policy")"
         stage_rpm_signer "$pkg" "$tmp/vendor.gpg" || die "vendor key does not verify RPM signature"
     fi

@@ -21,12 +21,12 @@ while IFS= read -r part; do goal account deletepartkey --partkeyid "$part" >/dev
 nodehash=$(openssl dgst -sha256 -binary "$(command -v algod)" | openssl base64 -A)
 targ="\"$nodehash\""
 propose_release "$tiny" 5.1.1 "$targ" "$targ"
-for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 3 --arg "$targ" --arg "$targ"; done
+for addr in "$tiny" "$medium"; do call "$addr" "$approve_abi" --arg 3 --arg "$targ" --arg "$targ" --arg 0; done
 approval=$(approval_arg "$nodehash")
 reti_grant=$(private_grant "$tiny" "$delegate" "$reti_scope")
 reti "$delegate" 1
 raw=$(api "/v2/applications/$app/box?name=b64:$(printf '%s' "$rkey" | jq -sRr @uri)" | jq -er .value)
-read -r rstart rend rweight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[144:168]))' "$raw")
+read -r rstart rend rweight < <(python3 -c 'import struct,sys,base64;print(*struct.unpack(">QQQ",base64.b64decode(sys.argv[1])[145:169]))' "$raw")
 ((rweight>=21000 && rweight<=21002 && rend==rstart+300))
 genesis=$(api /versions | jq -er .genesis_hash_b64)
 "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/reti-updater" \

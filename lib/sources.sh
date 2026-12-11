@@ -23,8 +23,9 @@ check_source_urls() {
       (.signature==null or (.signature.urls|allowed($rules[0].signatures)))' "$1" >/dev/null ||
         die "asset or signature URL is outside the local release whitelist"
 }
+# An early release needs the GitHub release record: pass "github" to skip the release channel.
 official_record() {
-    local channel blob channel_url digest limit marker name github_urls
+    local channel blob channel_url digest limit marker name github_urls github_only=${1:-}
     check_source_urls "$tmp/item"
     channel=$(jq -er .channel "$tmp/paths")
     echo '[]' > "$tmp/repository-blobs"
@@ -32,7 +33,8 @@ official_record() {
         digest=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}\\z"))' <<< "$blob") || die "invalid release digest"
         limit=$(jq -r .limit <<< "$blob")
         github_urls=$(jq -c --arg c "$channel" '[.urls[]|select(startswith($c)|not)]' <<< "$blob")
-        while IFS= read -r channel_url; do
+        [[ -z $github_only || $github_urls != '[]' ]] || die 'early release needs the GitHub release record'
+        while [[ -z $github_only ]] && IFS= read -r channel_url; do
             name=$(printf '%s' "$channel_url" | openssl dgst -sha256 -r | cut -d' ' -f1)
             mkdir -p "$state/official-channel-v1" "$state/cache"
             marker="$state/official-channel-v1/$name"
@@ -134,12 +136,62 @@ fetch_vendor_key() {
     [[ -s $tmp/vendor.gpg ]] || die "empty vendor signing key"
 }
 
+# A root job trusts the pinned-signature verdict (binary-only and signed early releases) only from a root-owned
+# gpgv: its resolved path and every directory above it root-owned and not writable by others, and on macOS every
+# library it loads outside /usr/lib and /System too (Homebrew's gpgv belongs to the Homebrew user). The resolved
+# path is the one that runs, so a link in a directory another user can write cannot be repointed after the check.
+privileged() { ((EUID == 0)); }
+root_owned_chain() {
+    local p=$1 owner mode
+    while [[ -n $p && $p != / ]]; do
+        [[ -e $p && ! -L $p ]] || return 1
+        if [[ $(uname -s) == Darwin ]]; then owner=$(stat -f %u "$p"); mode=$(stat -f %Lp "$p")
+        else owner=$(stat -c %u "$p"); mode=$(stat -c %a "$p"); fi
+        [[ $owner == 0 ]] || return 1
+        (( (8#$mode & 022) == 0 )) || [[ -d $p && -k $p ]] || return 1
+        p=${p%/*}
+    done
+}
+# A tool's path with every symlink followed.
+resolved_tool() {
+    local p=$1 dir
+    while [[ -L $p ]]; do dir=$(cd -P "$(dirname "$p")" && pwd); p=$(readlink "$p"); [[ $p == /* ]] || p=$dir/$p; done
+    printf '%s\n' "$p"
+}
+root_owned_tool() {
+    local p lib
+    p=$(resolved_tool "$1")
+    root_owned_chain "$p" || return 1
+    [[ $(uname -s) == Darwin ]] || return 0
+    type -P otool >/dev/null || return 1
+    while read -r lib; do
+        case $lib in /usr/lib/*|/System/*) continue;; esac
+        root_owned_chain "$lib" || return 1
+    done < <(otool -L "$p" | awk 'NR>1 {print $1}')
+}
+# gpgv for a profile keyring (require_signature or --keyring): any executable gpgv or gpgv2, as before release tiers.
 signature_verifier() {
     local tool path
     for tool in gpgv gpgv2; do
         path=$(type -P "$tool") || continue
-        if [[ -f $path && -x $path ]]; then printf '%s\n' "$path"; return 0; fi
+        [[ -f $path && -x $path ]] || continue
+        printf '%s\n' "$path"; return 0
     done
+    die 'missing executable gpgv or gpgv2'
+}
+# gpgv for the pinned Algorand keys: a root job takes only a root-owned one and runs its resolved path.
+pinned_verifier() {
+    local tool path
+    for tool in gpgv gpgv2; do
+        path=$(type -P "$tool") || continue
+        [[ -f $path && -x $path ]] || continue
+        if privileged; then
+            path=$(resolved_tool "$path")
+            root_owned_tool "$path" || continue
+        fi
+        printf '%s\n' "$path"; return 0
+    done
+    if privileged; then die 'missing root-owned gpgv or gpgv2'; fi
     die 'missing executable gpgv or gpgv2'
 }
 verify_detached_signature() {
@@ -165,4 +217,72 @@ verify_detached_signature() {
     staged=$(mktemp "$dir/.key.XXXXXXXX")
     cp "$tmp/vendor.gpg" "$staged"; mv -f "$staged" "$file"
     verified_ring=$file
+}
+
+# Binary-only releases, and early releases whose manifest entry is signed, are verified with gpgv against the
+# Algorand keys pinned in this tree (lib/algorand-keys.gpg and the algorand_keys fingerprints of the local
+# whitelist). No key is ever fetched and the profile's keyring is not used.
+pinned_keyring() { printf '%s\n' "$root/lib/algorand-keys.gpg"; }
+# Why this host cannot verify a binary-only release, or nothing when it can.
+pinned_verification_problem() {
+    [[ -f $(pinned_keyring) && -r $(pinned_keyring) ]] || { echo 'the pinned Algorand keyring is missing'; return; }
+    local tool path found=''
+    for tool in gpgv gpgv2; do
+        path=$(type -P "$tool") || continue
+        found=1
+        if ! privileged || root_owned_tool "$path"; then return 0; fi
+    done
+    if [[ -n $found ]]; then echo 'gpgv is not root-owned; a root job uses only a root-owned gpgv and libraries, such as the GnuPG for macOS package'
+    else echo 'gpgv is missing; install gpgv (Debian, Ubuntu), gnupg2 (Fedora) or gnupg (Homebrew)'; fi
+}
+# Whether local policy says this platform's chosen asset carries an Algorand signature: its repository is
+# marked signed and none of the item's URLs names an asset listed in unsigned_assets. The manifest cannot
+# switch the signature check off by leaving .signature out.
+signed_platform() {
+    jq -e --arg k "$platform-$arch-$adapter" --slurpfile item "$tmp/item" '. as $p | $item[0] as $i | .platforms[$k] as $e |
+        ($e|type=="array") and $p.repositories[$e[0]].signed==true and
+        ([($p.unsigned_assets // [])[] | split("{version}") | join($i.version|tostring)] as $unsigned |
+         all($i.urls[]; (split("/")|last) as $n | $unsigned | index($n) == null))' "$policy" >/dev/null
+}
+# The same rule without a manifest entry (the releases list): this platform's repository is marked signed and its
+# first listed asset is not an unsigned one.
+signed_policy_platform() {
+    jq -e --arg k "$platform-$arch-$adapter" '.platforms[$k] as $e | ($e|type=="array") and .repositories[$e[0]].signed==true and
+        ((.unsigned_assets // []) | index($e[1]) == null)' "$policy" >/dev/null
+}
+# The checks a release needs beyond the whitelist, from its flags, the booking kind (or booking mode) and local
+# policy. pinned_reason: the pinned Algorand signature is required (a binary-only release; an early release
+# whose platform is signed or whose entry has a signature). record_source: github when the GitHub release
+# record is mandatory (early releases; no release channel shortcut). Used by the installation and by
+# booking-request, so both decide alike.
+release_checks() {
+    local flags=$1 kind=$2
+    pinned_reason=''; record_source=''
+    if ((flags & 4)); then pinned_reason='binary-only release'
+    elif [[ $kind == 1 ]]; then
+        if signed_platform || jq -e '.signature != null' "$tmp/item" >/dev/null; then pinned_reason='early release'; fi
+    fi
+    if [[ $kind == 1 ]]; then record_source=github; fi
+}
+# Refuse before any download when the release cannot be verified here.
+pinned_ready() {
+    local problem
+    jq -e '.signature.sha256' "$tmp/item" >/dev/null || die "$1 needs an Algorand signature"
+    problem=$(pinned_verification_problem)
+    [[ -z $problem ]] || die "$1 needs gpgv and the pinned Algorand keyring ($problem)"
+}
+verify_pinned_signature() {
+    local what=$1 sig verifier keys rc=0
+    pinned_ready "$what"
+    sig=$(jq -er '.signature.sha256' "$tmp/item")
+    fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
+    verifier=$(pinned_verifier)
+    keys=$(jq -c --arg a "$adapter" '.algorand_keys[if $a=="rpm" then "rpm" else "release" end] | select(type=="array" and length>0)' "$policy") || die 'missing pinned Algorand key fingerprints'
+    "$verifier" --status-fd 1 --keyring "$(pinned_keyring)" "$cache/$sig" "$artifact" > "$tmp/pinned-status" 2>/dev/null || rc=$?
+    # gpgv status: [GNUPG:] VALIDSIG <signing key> <date> <time> <expiry> <version> <reserved> <algorithm> <hash> <class> <primary key>
+    ((rc == 0)) && ! grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|NO_PUBKEY) ' "$tmp/pinned-status" &&
+        awk '$1=="[GNUPG:]" && $2=="VALIDSIG" {n++; p=$12} END {if (n!=1) exit 1; print p}' "$tmp/pinned-status" |
+        jq -Re --argjson k "$keys" '. as $p | $k | index($p) != null' >/dev/null ||
+        die "$what: signature not verified by the pinned Algorand keys"
+    verified_ring=$(pinned_keyring); pinned_ring=$verified_ring
 }

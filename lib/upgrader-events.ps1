@@ -34,6 +34,9 @@ function Write-PollStatus([string]$Outcome) {
         $item
     })
     if ($pending.Count) { $record.pending_upgrades=$pending }
+    # The booking kind and release flags of the first decision. Windows never installs a binary-only build.
+    if ($pollBooking) { $record.booking=$pollBooking; $record.flags=$pollFlags }
+    $record.running_binary_only=$false
     Write-AtomicJson (Join-Path $state 'last-poll.json') $record
     return $record
 }

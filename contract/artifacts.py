@@ -77,6 +77,39 @@ def check_inner_transactions(teal):
         raise SystemExit("Unexpected inner transaction shape")
 
 
+# Events the gate logs by hand (log, not emit), so Puya leaves them out of the ARC-56 file:
+# name, argument types, the event they follow in the list, and the methods that log them.
+HAND_LOGGED = (
+    ("Upgraded", ("byte[32]", "byte[32]", "byte[32]", "uint8"), "UpgradeCancelled", ("upgrade",)),
+    ("GateOpened", ("address", "byte[32]", "uint64", "uint64"), "Resumed", ("bookNative", "bookAuto")),
+    ("RetiGateOpened", ("uint64", "uint64", "byte[32]", "uint64"), "GateOpened", ("bookReti", "bookAuto")),
+)
+
+
+def declare_hand_logged(arc56, teal):
+    """Add the hand-logged events to the ARC-56 description, after checking that the program logs their selectors."""
+    spec = json.loads(arc56)
+    constants = teal.decode()
+    for name, types, after, methods in HAND_LOGGED:
+        signature = f"{name}({','.join(types)})"
+        selector = "0x" + hashlib.new("sha512_256", signature.encode()).hexdigest()[:8]
+        if f'// method "{signature}"' not in constants or selector not in constants:
+            raise SystemExit(f"Hand-logged event not in the program: {signature}")
+        if any(event["name"] == name for event in spec["events"]):
+            raise SystemExit(f"Event declared twice: {name}")
+        event = {"name": name, "args": [{"type": t, "name": f"field{i + 1}"} for i, t in enumerate(types)]}
+        names = [e["name"] for e in spec["events"]]
+        spec["events"].insert(names.index(after) + 1, event)
+        for method in spec["methods"]:
+            if method["name"] in methods:
+                listed = method.setdefault("events", [])
+                at = 0
+                while at < len(listed) and listed[at]["name"] in [h[0] for h in HAND_LOGGED]:
+                    at += 1
+                listed.insert(at, event)
+    return (json.dumps(spec, indent=4)).encode()
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
@@ -97,7 +130,8 @@ for name, field in (("approval", "approval-program"), ("clear", "clear-state-pro
     teal = (out / f"Updater.{name}.teal").read_bytes()
     check_inner_transactions(teal)
     outputs[contract / f"{name}.teal"] = teal
-outputs[contract / "Updater.arc56.json"] = (out / "Updater.arc56.json").read_bytes()
+outputs[contract / "Updater.arc56.json"] = declare_hand_logged((out / "Updater.arc56.json").read_bytes(),
+                                                              (out / "Updater.approval.teal").read_bytes())
 for path, data in ((root / "lib/contract-pins.json", pins),
                    (root / "tests/fixtures/programs.json", fixtures)):
     outputs[path] = (json.dumps(data, indent=2) + "\n").encode()

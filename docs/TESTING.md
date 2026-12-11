@@ -4,7 +4,7 @@ This file is mainly for contributors and reviewers. If you run a validator and w
 
 ## Status at a glance
 
-- Current NodeUp version: 0.5.6.
+- Current NodeUp version: 0.5.8.
 - Every node upgrade below ran on a **private test ledger**. The only public-network run (Algorand testnet) installed NodeUp and a grant, but did not upgrade the node.
 - The upgrade exercised everywhere is algod 5.0.5 → 5.1.1. Compatible rollback 5.0.5 → 5.0.4 works. Rollback 5.1.1 → 5.0.5 fails because 5.1.1 migrates the participation database. The updater then keeps its journal and the node stays stopped.
 
@@ -28,10 +28,11 @@ How tested: **real host** = a physical or rented machine; **VM** = a KVM/QEMU gu
 | Windows 11 native FUNC 5.5.4, x64, default and relocated root | Real host | 2026-12-04, 12-05 | Passed after the December 5 retest. [Native host acceptance](#native-host-acceptance) |
 | Windows one-line installer on FUNC, x64 | Real host, private ledger | 2026-12-09 | Passed on a hand-built FUNC layout: no Algorand installation was present, so the GalaxyPay go-algo-win 5.1.1 package was unpacked to `%ProgramData%\func`. gpg was absent, so the release signature was skipped and only the digest was checked. Three installer defects found by the run were fixed in the same session. [Windows installer run](../tests/results/windows-installer-2026-12-09.md). On 2026-12-10 the download-and-verify step alone ran with GnuPG 2.5.19: 0.5.6 stopped there, the fixed installer accepted the good signature and refused an altered checksum list. [Signature check](../tests/results/windows-signature-2026-12-10.md) |
 | Windows Server | CI only (`windows-2022`) | Every push | PowerShell logic suite and installer arguments |
+| Windows 11 x64, Windows PowerShell 5.1, next-gate clients | Real host, no NodeUp installed | 2026-12-11 | `tests/windows-logic.ps1` passed (27 checks). `tests/install-windows.ps1`: argument checks passed, the plan stopped (no registered participation key). Signature cases not run (no `gpgv.exe`). [Final verification](#final-verification-2026-12-11) |
 | WSL2: Ubuntu DEB, AlmaLinux RPM, archive, Linux FUNC layout | WSL2 | 2026-12-04, 12-05 only | Passed then. Not retested since v0.5.0. [WSL2 results](#wsl2-on-the-windows-11-x64-host) |
 | Linux one-line installer on a real testnet node (Ubuntu 26.04) | Real host, Algorand testnet | 2026-12-09 | NodeUp 0.5.3 install and grant passed twice. No node upgrade. [Testnet run](../tests/results/testnet-2026-12-09.md) |
 
-Continuous integration runs on every push and pull request: offline suites, private ledgers and a QEMU reboot test on `ubuntu-24.04`, the launchd lifecycle on `macos-15`, and the PowerShell logic suite on `windows-2022`. A daily job checks the live release sources. [Workflows](../.github/workflows/)
+Continuous integration runs on every push and pull request: offline suites, private ledgers and a QEMU reboot test on `ubuntu-24.04`, the two early-upgrade runs on two more `ubuntu-24.04` runners in parallel, the macOS installer checks and the launchd lifecycle on `macos-15`, and the PowerShell logic suite, the installer checks and the signature check with GnuPG for Windows on `windows-2022`. A daily job checks the live release sources. [Workflows](../.github/workflows/)
 
 ### Not tested yet
 
@@ -39,7 +40,9 @@ Continuous integration runs on every push and pull request: offline suites, priv
 - An algod upgrade on the public testnet. The testnet run installed NodeUp and a grant only.
 - Release proposals on a public network. No deployed gate runs the current program yet.
 - Contract upgrades on a public network. The upgradable gate and registry are not deployed. See [Contract upgrades](#contract-upgrades).
-- The follow-the-chain client under Windows PowerShell 5.1. Its logic suite ran under PowerShell 7 only.
+- Release tiers (early, binary-only, automatic) on a public network. On private ledgers only the early path installed a real `algod` ([tests/early-upgrade.sh](#release-tiers)); no binary-only or automatic booking installed one. See [Release tiers](#release-tiers).
+- The release pipeline (automated vouch, flags, booking pass): not built.
+- Under Windows PowerShell 5.1: the installer plans (no registered participation key on the test PC), the signature cases (no `gpgv.exe` there), the Docker data-directory case, and every PowerShell chain suite. Only `tests/windows-logic.ps1` passed under 5.1 ([final verification](#final-verification-2026-12-11)).
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.
 - Real ARM64 Linux hardware.
 - A physical Intel Mac.
@@ -118,6 +121,8 @@ flowchart LR
 
 Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerShell, TEAL compilation and the loopback configure fixture).
 
+- It needs a host with no other running `algod`, and a root-owned `/usr/bin` (the `paths` case of `tests/failures.sh`). Inside a user namespace `/usr/bin` shows another owner: run `bash tests/failures.sh paths` on the host instead.
+
 **Booking lag:** run `TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh` with Algorand 5.1.1 tools and PowerShell on PATH.
 
 - The fixture reserves a five-minute window for a 6% validator and captures a block one second before its start.
@@ -135,7 +140,7 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 
 | Command | What it checks |
 |---|---|
-| `bash tests/install-macos.sh` | <ul><li>The one-line installer's argument handling on every platform.</li><li>The closing lines name only steps that exist.</li><li>On macOS, `--plan` with `jq` hidden stops and installs nothing. On the FUNC layout, whose job runs as root, a plan also must not copy `jq` to `/usr/local/bin`.</li><li>On macOS, plans both telemetry choices against the running node, verifying the detected adapter, delegate and expiry.</li><li>Run it once per running installation (Homebrew and FUNC).</li></ul> |
+| `bash tests/install-macos.sh` | <ul><li>The one-line installer's argument handling on every platform.</li><li>The closing lines name only steps that exist.</li><li>On macOS, `--plan` with `jq` hidden stops and installs nothing. On the FUNC layout, whose job runs as root, a plan also must not copy `jq` to `/usr/local/bin`.</li><li>On macOS, plans both telemetry choices against the running node, verifying the detected adapter, delegate and expiry.</li><li>Run it once per running installation (Homebrew and FUNC).</li><li>Also: a root job refuses a `gpgv` that is not root-owned. CI runs it on `macos-15`.</li></ul> |
 | `bash tests/install-linux.sh` | <ul><li>The same for Ubuntu/Debian: argument handling and the closing lines everywhere.</li><li>With `jq` hidden, `--plan` stops without calling APT, and a run without `--plan` does call it (a stub records the call).</li><li>Both telemetry choices against the running node, checking the adapter and controller.</li></ul> |
 | `tests/install-windows.ps1` | <ul><li>The Windows installer's arguments and closing lines everywhere.</li><li>No PowerShell script in the repository assigns a read-only automatic variable such as `$HOME`, or names a parameter after one.</li><li>Plans both telemetry choices on a host running FUNC.</li></ul> |
 | `tests/enroll-windows.ps1 -Config PROFILE -LastRound R -MnemonicOut FILE` | Drives the PowerShell non-interactive enrollment against a private ledger with the owner funding the escrow. Any prompt fails the run. |
@@ -151,6 +156,8 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 ```sh
 bash tests/failures.sh
 bash tests/sources.sh
+bash tests/release-version.sh
+bash tests/autoattest.sh
 pwsh -NoProfile -File tests/windows-logic.ps1
 goal clerk compile -n contract/approval.teal
 goal clerk compile -n contract/clear.teal
@@ -163,6 +170,29 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 - insecure URLs, pacman ownership and lock inheritance;
 - an interrupted file replacement and a configuration change during recovery;
 - the expired-key case, which signs a blob with a short-lived disposable OpenPGP key in the past and uses the real local verifier.
+
+**Release manifest builder** (`bash tests/release-version.sh`, offline, about 45 s):
+
+- Fixture DEB, RPM and tarballs signed with a disposable key; an exported `curl` answers the release record and downloads, as in `tests/sources.sh`; an exported `rpm` answers package queries.
+- Keys in byte order; two builds (other file order, fresh work directory) and the manual `release.sh --extend` chain give the same digest.
+- Refusals: missing file (with its URL), DEB or RPM without `.sig`, archive `.sig` without `--keyring`, unknown set, Homebrew tap with another origin, a dirty formula (also hidden by `skip-worktree`, in `release-version.sh` and `release.sh`), a commit outside the official `main` (also with a hand-set `origin/main`), a formula for another version, URL or sha256, one entry of many with another version, 9 digests (8 accepted).
+- Homebrew: the official branch is a local bare repository named in a policy copy; a later tap commit that does not touch the formula gives the same manifest, and `tap_commit` is the commit that changed the formula.
+- `-brew` keys skipped without `--tap`; the summary lines and `proposal.json`; release-record calls per set: 1 without `--download`, 2 with it.
+- `--download` resumes a partial file and never rewrites a complete one; a complete or resumed file that differs from the record's SHA-256 (a `node.tar.gz` of another version) is refused.
+- `NODEUP_RELEASE_STATE`: refused when missing, a link, or group or world writable. Unset, `release.sh` prints the same bytes as the recorded output of the script before the change (`tests/fixtures/release-version/`, fixed tarball).
+- A failed build prints the collected `release.sh` diagnostics.
+- Real 5.1.1 run: [release-version-2026-12-10](../tests/results/release-version-2026-12-10.md).
+
+**Autoattest service** ([autoattest/README.md](../autoattest/README.md)):
+
+| Command | Time | What it checks |
+|---|---|---|
+| `bash tests/autoattest.sh` | about 8 s, offline | <ul><li>An exported `curl` answers GitHub, the mirror and algod; a fake builder (`AUTOATTEST_BUILDER`, tests only) writes the manifest.</li><li>Missing or invalid configuration names each variable and calls nothing. A plain HTTP mirror needs the test switch and loopback. A key file readable by group or others is refused.</li><li>Latest release: drafts, prereleases and other tag shapes ignored; the highest `vX.Y.Z-stable` wins.</li><li>The stored ETag is sent; HTTP 304 builds nothing. HTTP 403 and 429 skip the set without failing the pass, but leave the last success unchanged, so `health` fails. `AUTOATTEST_SETS` takes commas.</li><li>A version lower than one already done is refused.</li><li>Homebrew: waits while the tap names another version, builds with `--tap` once it names this one, and without it after `AUTOATTEST_BREW_WAIT`.</li><li>A mirror that does not serve the exact bytes stops the set before the gate is read.</li><li>A different proposal already on the gate is reported and not recorded; the next pass fails again without building. A failed build records nothing.</li><li>A deb version other than the tag, or an `algorand` entry without a signature, stops the set before publishing.</li><li>`AUTOATTEST_PUBLISH_CMD` gets the manifest path as its only argument; when it fails, nothing is checked or recorded.</li><li>The algod token never appears in the log. When the service shells are killed during a build, the builder does not keep the state lock.</li><li>A second instance on the same state directory exits. `loop` goes on after a failed pass; `health` fails after three intervals.</li></ul> |
+| `bash tests/autoattest.sh ledger` | about 20 s, private ledger | <ul><li>The gate from `contract/approval.teal` with three seats; two of them make a fresh `algokey` key the automated attester.</li><li>The service gets a read-only folder with only `algod.net` and `algod.token`, and runs with `ALGORAND_DATA` removed.</li><li>Unfunded attester: refused before signing or sending.</li><li>A send that never confirms, and a send that fails, are not recorded; the next pass logs `pending` and neither builds nor sends until the last valid round passes.</li><li>Funded: one pass proposes 5.1.1 as automated = 1; the box and the `ReleaseProposed` event equal the expected bytes; the attester paid the deposit and two 1,000 fees; neither the algod token nor the attester mnemonic is in the log.</li><li>A second pass sends nothing. A seat's earlier proposal of the same manifest with other digests is reported and not recorded.</li><li>Two of three seats approve a digest from the automated proposal.</li><li>A send that reached the chain but was not recorded: the next pass, whose build would give another manifest, records the sent one without building or paying again.</li></ul> |
+| `bash tests/autoattest.sh container IMAGE` | about 2 min | One real pass in the image on a private ledger. Needs `AUTOATTEST_RUN_VERSION`, `AUTOATTEST_RUN_FILES`, `AUTOATTEST_RUN_KEYRING`, `AUTOATTEST_RUN_TAP`. Record: [autoattest-2026-12-10](../tests/results/autoattest-2026-12-10.md). |
+| `bash tests/publish-s3.sh` | under 1 s, offline | <ul><li>A stubbed `curl` checks `autoattest/publish-s3.sh`: object name `<sha256>.json`, signed request, `If-None-Match: *`, credentials on standard input only.</li><li>An existing object is accepted only with the same bytes.</li><li>Refusals: HTTP errors, missing or invalid configuration, config injection, a file over 1 MiB.</li><li>Run by hand once against a real R2 bucket with a bucket-scoped token: stored, already stored, other bytes refused; test objects deleted.</li></ul> |
+
+Mutation check: single changes to `autoattest.sh`, one at a time in scratch copies, each make the suite fail. Offline: no draft filter, no `If-None-Match`, no mirror comparison, no lower-version refusal, no lock, no Homebrew wait, no key file mode check, commas not split, rate limit counted as success, no known-conflict check, lock open in the builder, no package version check, no signature check, publish command failure ignored, algod token logged. Ledger: no balance check, record before confirmation, no pending record, no pending wait, no `ALGORAND_DATA` for `goal`. Not covered: the box read-back after a confirmed send (a confirmed send always writes the expected box on a private ledger).
 
 **PowerShell suite** checks bounded downloads, HTTPS policy, cached content, journal writes, and expired and revoked gates. Pass `-Archive PATH` to include the GalaxyPay 5.1.1 archive check.
 
@@ -357,7 +387,7 @@ docker run --rm -v "$fixtures:/fixtures:ro" rockylinux/rockylinux:9-minimal sh /
 
 | Date | Host | Network | What ran | Record |
 |---|---|---|---|---|
-| 2026-12-09 | Ubuntu 26.04 | Algorand testnet, gate 781261064 | Linux installer twice (telemetry on and off): NodeUp 0.5.3 install, delegate created, owner payment, grant settled, timer active. No node upgrade. | [Testnet run](../tests/results/testnet-2026-12-09.md) |
+| 2026-12-09 | Ubuntu 26.04 | Algorand testnet, gate 781362887 | Linux installer twice (telemetry on and off): NodeUp 0.5.3 install, delegate created, owner payment, grant settled, timer active. No node upgrade. | [Testnet run](../tests/results/testnet-2026-12-09.md) |
 | 2026-12-09 | Rented Apple M2 Mac, macOS 26.7.3 | Private ledger | macOS installer, NodeUp 0.5.3, Homebrew and FUNC layouts (FUNC: `/usr/local/share/func` root with the Homebrew binaries); two installer defects fixed in the same session | [macOS installer run](../tests/results/macos-installer-2026-12-09.md) |
 | 2026-12-09 | Windows 11 Home, PowerShell 5.1 | Private ledger | Windows installer on FUNC, default and relocated roots, telemetry on and off; hand-built FUNC layout; signature skipped (no gpg); three installer defects fixed in the same session | [Windows installer run](../tests/results/windows-installer-2026-12-09.md) |
 | 2026-12-10 | Windows 11 Home, PowerShell 5.1, GnuPG 2.5.19 | None (release download only) | The installer's download-and-verify step with `gpg.exe` present: 0.5.6 stops, the fixed installer verifies the signature and refuses an altered checksum list | [Signature check](../tests/results/windows-signature-2026-12-10.md) |
@@ -578,6 +608,10 @@ Console evidence distinguishes real service, package and ledger operations from 
 | 2026-12-07 | Delegated authorization readers, Ed25519 and Falcon-1024 | [Delegated readers](../tests/results/delegated-readers-2026-12-07.txt) |
 | 2026-12-10 | Release proposals on private ledgers | [Release proposals](../tests/results/release-proposals-2026-12-10.md) |
 | 2026-12-10 | Upgradable gate and registry, follow-the-chain clients | [Updatable contracts](../tests/results/updatable-contracts-2026-12-10.md) |
+| 2026-12-10 | Pinned Algorand keys for binary-only releases | [Algorand keys](../tests/results/algorand-keys-2026-12-10.md) |
+| 2026-12-10 | One-command release manifests for 5.1.1 (`release-version.sh`) | [Release manifests](../tests/results/release-version-2026-12-10.md) |
+| 2026-12-10 | Autoattest service: one pass in its image proposes both 5.1.1 sets on a private ledger | [Autoattest](../tests/results/autoattest-2026-12-10.md) |
+| 2026-12-11 | Release tiers on private ledgers | [Release tiers](../tests/results/release-tiers-2026-12-10.md) |
 
 ## Contract and decision tests
 
@@ -610,7 +644,7 @@ The same test covers the governor methods, signed with F1 keys:
 
 Release proposals (current program only; the testnet gate runs the 0.5.2 program and has none). They are tested only on private test ledgers:
 
-- Contract: a seat proposes with automated = 0 and an automated attester with automated = 1; any other address gets `not a current admin`. No digests, nine digests, or a length that is not a multiple of 32 bytes get `expected 1 to 8 digests`, a second proposal of the same manifest gets `manifest already proposed`, a deposit (2,500 + 400 × (57 + 32n) microAlgo, 38,100 for one digest) that is one microAlgo short, one over, or paid by another account gets `missing permit storage deposit`, and a call with no payment before it fails the `Txn.groupIndex > 0` assert. The box value and every `ReleaseProposed` field are decoded.
+- Contract: a seat proposes with automated = 0 and an automated attester with automated = 1; any other address gets `not a current admin`. No digests, nine digests, or a length that is not a multiple of 32 bytes get `expected 1 to 8 digests`, a second proposal of the same manifest gets `manifest already proposed`, a deposit (next gate: 2,500 + 400 × (58 + 40n) microAlgo, 41,700 for one digest) that is one microAlgo short, one over, or paid by another account gets `missing permit storage deposit`, and a call with no payment before it fails the `Txn.groupIndex > 0` assert. The box value and every `ReleaseProposed` field are decoded.
 - Approval: `approveRelease` of a digest that the manifest's proposal does not list, or of a manifest without a proposal, gets `release not proposed`. One vote still approves one digest and raises the sequence.
 - Node check, Bash and PowerShell alike (`tests/gates.sh`, `tests/windows-logic.ps1`; healthy and stalled ledgers): on a gate running the current program, a missing or malformed proposal, a proposal without the booked digest, or a version that differs from the manifest entry fails with `release proposal mismatch`. Two recovery endpoints that disagree on the proposal are refused. On the 0.5.2 program the proposal box is not read.
 - Node entry points (`tests/scheduled-ledger.sh proposals` for `updater.sh check`, the systemd suite for `apply`, and `Invoke-Update` from `updater.ps1` in `tests/windows-logic.ps1`): a manifest that says 5.1.3 under a 5.1.2 proposal stops with `release proposal mismatch` and leaves the daemon, work folder and journal untouched; with 5.1.2 the run passes that check.
@@ -623,15 +657,15 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 
 ### Contract upgrades
 
-`bash tests/upgrades.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It moves block time forward with the dev-mode timestamp offset, so a 3-day wait and a 30-day window take seconds. The gate under test waits 3 days and 1 hour, so a check that used the 3-day floor in place of the stored wait would show. It runs in CI right after `tests/governor-limits.sh`, in about 140 to 170 s (`tests/governor-limits.sh` about 175 to 215 s). [Upgrade test](../tests/upgrades.sh)
+`bash tests/upgrades.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It moves block time forward with the dev-mode timestamp offset, so a multi-day wait and a 30-day window take seconds. The gate under test waits 15 minutes and 1 hour, so a check that used the 15-minute floor in place of the stored wait would show. It runs in CI right after `tests/governor-limits.sh`, in about 140 to 170 s (`tests/governor-limits.sh` about 175 to 215 s). [Upgrade test](../tests/upgrades.sh)
 
 | Case | What it proves |
 |---|---|
-| Creation | A wait below 3 days or above 1 year is refused, 1 year is accepted. The gate's creation binds its registry. A second gate on the same registry, a direct `bind` and a `bind` from an application of another creator are refused |
+| Creation | A wait below 15 minutes or above 1 year is refused, 1 year is accepted. The gate's creation binds its registry. A second gate on the same registry, a direct `bind` and a `bind` from an application of another creator are refused |
 | NodeUp client | A real `updater.sh check` (its clock follows the ledger through a `date` shim) reads the new gate, shows a pending gate and registry upgrade and proceeds, proceeds after executed upgrades to other programs with `format` 1, stops with `unrecognized contract` after one to `format` 3 and with `unrecognized delegation registry program` after a registry upgrade to `format` 2 |
 | Every decision | One admin's vote (a minority) changes neither the stored decision nor the sequence |
 | Before any upgrade | Delete, opt-in, close-out, a bare update, an update through another method, and `upgrade()` as delete or NoOp are refused |
-| (a) | An approved upgrade is refused at once, after the 3-day floor, and 1 s before its ready time |
+| (a) | An approved upgrade is refused at once, after the 15-minute floor, and 1 s before its ready time |
 | (b), (c) | After the wait, another approval or clear program, or other sizes, are refused |
 | (m) | The guardian cannot cancel, and the upgrade runs while the gate is paused, at exactly its ready time |
 | (d) | Anyone carries out the upgrade. ID, address, global state, release, proposal and permit boxes stay. A booking with the grant from before works. `program-hash.sh` gives the hash the contract accepts |
@@ -646,11 +680,114 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 | (i) | `renounce()` needs its own ready decision: ready gate and registry decisions and a cancelled renounce decision do not renounce. After `renounce`, every upgrade path is refused for good |
 
 - Mutation check: each of 11 single checks removed from the contracts (ready time, approval hash, clear hash, sizes, epoch, 30-day window, deleting `upg0`, renounced, registry replay, registry already bound, the bare non-NoOp assert) makes the test fail. So do 12 more: the `bind` creator check, the 1-year ceiling, a decision on any vote, the floor in place of the stored wait (twice), the registry's epoch check, the registry reading the decision from the sender's foreign application, format 0, `renounce()` on `upg0`, the 64-entry cap, `>` for `>=` at the ready time and `<` for `<=` at the window's end.
-- `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 15 integers), and measures `approveUpgrade` with 11 seats.
+- `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 17 integers), and measures `approveUpgrade` with 11 seats.
 - Clients: `tests/gates.sh` and `tests/windows-logic.ps1` run the shared `upgrades` cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) on healthy and stalled ledgers: known and unknown `format`, legacy pins, registry binding, each pending line, voided, lapsed and given-up decisions, recovery disagreements, a program change during staging, the registry pin table and `UpgradePending` telemetry, a registry with an unknown or missing `format`, a registry program change during staging, ready times after the year 9999 (`unix time N` in both clients), off-host revocation through the registry's own gate, no event on `check`, and a failed delivery sent again. `tests/scheduled-ledger.sh proposals` and `Invoke-Update` in `tests/windows-logic.ps1` also run `apply` with telemetry on: one `UpgradePending` event per decision, none on the next pass, and `pending_upgrades` in `last-poll.json`. 12 Bash and 16 PowerShell single-line mutants each made their suite fail, and 13 Bash and 6 PowerShell more for these cases.
 - Not tested: a PowerShell client against a gate after a real on-chain upgrade, rekeying the application account, `tests/booked-upgrade.sh`, `tests/private-chain.sh`, `tests/windows-delegation.ps1` and the other PowerShell chain suites with the new programs, and anything on a public network.
 
 To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check`.
+
+### Release tiers
+
+[Results and numbers](../tests/results/release-tiers-2026-12-10.md).
+
+| Suite | How it runs | What it proves |
+|---|---|---|
+| [tests/tiers.sh](../tests/tiers.sh) | Private dev-mode ledger, Ed25519 accounts, Algorand 5.1.1 tools. Build the contract first: without `contract/out` it stops at once (exit 2, `Build the contract first ...`). CI runs it after the upgrade test | The contract rules: table below, and client checks against the live gate |
+| [tests/early-upgrade.sh](../tests/early-upgrade.sh) | Private two-node ledger in real time, the official 5.0.5 and 5.1.1 `linux-amd64` archives. Modes `early` and `blocked`. CI downloads both archives, checks their SHA-256 and runs the two modes on two runners in parallel | A real `algod` upgrade through an early booking, with no majority vote, and a blocked one that installs nothing |
+
+`tests/tiers.sh`:
+
+| Area | What it proves |
+|---|---|
+| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 1, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,097 + 4 of 8,192, 91 free) |
+| Proposals | Flags above 7, wrong mask lengths, a zero mask and overlapping masks are refused; binary-only needs critical and a seat; the box and event carry flags and masks; one proposal per manifest and flags |
+| Early path | One automated "official" vouch opens a release for an early booking with no majority vote, for a native node and a Réti node (`bookReti` mode 1: permit kind 1, binding zero and manifest; mode 0 of the same release refused with `unknown release`). The threshold counts vouches; `early` 0 closes the path; a new attester set voids earlier vouches. A concern, a hold, a removal, a binary-only proposal and disagreeing attesters each block the binary for good; only the majority approval makes it bookable again, and the approval never clears the block |
+| No cap | Two 6% validators both book early in consecutive hours. An 11% node gets the calendar's own refusal, early or normal |
+| Flags | A seat's corrected bundle (flags 3) is approved and the release box carries flags 3 |
+| Binary-only | Never early. A normal booking needs mode 2 after approval. One call marks 8 binaries |
+| Levels | `setLevel` only by the grants' delegate, with exact payments; the full matrix of levels 0-3 against flags 0, 1, 2, 3 and 5; platform masks; declining; lowering deletes the automatic booking, raising keeps it; the same level keeps the booking and the level record byte for byte, with no rent moved; while the gate is paused a level is set, raised and lowered |
+| `bookAuto` | A third account books in one transaction with no payment; the booking names the grants' delegate; `GateOpened` (native and Réti) before `AutoBooked`; no re-roll; at most 3 rebooks per approval and cycle, none after a cancel or decline; refusals while paused, for a revoked grant and for grants expiring within 34,000 rounds (20,000 and 33,500 tried; 34,040 booked); a manual booking past its expiry with its window ahead no longer blocks; 5-account nodes and Réti pools |
+| Same version | Binary-only build then public build of 7.0.4: the public build is booked in the same cycle (counter 0), the binary-only build after the public one is refused; after a cancel neither is booked again in that cycle; after a pause and resume the binary-only build is booked again (counter 0); a re-roll in the new cycle is refused and the 3-rebook rule holds |
+| Money | The gate sends no ALGO in any call; no path charges the booking rent twice; nothing is refunded |
+| Client runs | A real `updater.sh check` accepts an early booking, skips it after a concern, accepts it again after the majority approves the same manifest, refuses a binary-only booking without acknowledgement, accepts the keeper's automatic booking; `updater.sh releases` lists approved, early, blocked and binary-only rows, and `automatic booked`; `updater.sh set-level` on a paused gate writes a group the gate accepts |
+
+`tests/early-upgrade.sh OLD NEW [early|blocked]`:
+
+| Mode | Steps | Proves |
+|---|---|---|
+| `early` | A 6% validator runs 5.0.5 (archive layout). The pipeline's automated attester proposes 5.1.1 and publishes one "official" verdict. The manifest lists an unreachable Algorand release-channel URL first. The delegate writes the booking with `updater.sh booking-request --early`, signs it off the node and sends it. `updater.sh apply` polls as the five-minute job does | Permit kind 1; `Starting scheduled upgrade`; the daemon is 5.1.1 and the ledger advances; `installed-release.json` names the target, version and manifest with `binary_only` false; the GitHub record was used, never the release-channel shortcut (`state/official-channel-v1` absent). Passed in 385 s on 2026-12-11 |
+| `blocked` | The same, but an `apply` poll first stages the release (`Booking     early (1 of 1 vouches)`) and sleeps until the window. A seat's concern lands while it sleeps | That poll stops with `authorization or installation changed during staging` and never prints `Starting scheduled upgrade`. Every later poll says `Booking skipped: the early release is closed (blocked).` Nothing installs; `algod` and its PID stay. Passed in 899 s on 2026-12-11 |
+
+- The archive carries an Algorand-style signature made with a throwaway key that a copy of the tree pins. The real keyring is checked against Algorand's real 5.1.1 signature by `tests/archive-signatures.sh`.
+- The GitHub release record is a local fixture. A `curl` shim refuses every public URL.
+- Run it in a private PID namespace when other `algod` processes run on the host:
+
+  ```sh
+  unshare --user --map-current-user --pid --fork --mount-proc bash tests/early-upgrade.sh node_stable_linux-amd64_5.0.5.tar.gz node_stable_linux-amd64_5.1.1.tar.gz early
+  ```
+
+Other suites changed for the tiers:
+
+- `tests/gates.sh` and `tests/windows-logic.ps1`: 27 tier cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) (every booking kind, open and closed early records, binary-only marks, paused gates, an unknown kind, bookings whose window ended, silent in both clients), each with the local node and both recovery endpoints, plus endpoint disagreement on the early record, the running build's early record and the level record. Also:
+  - the gate interface: `format` 2 accepted, a format-1 gate (`pre_tiers_format_1`) refused with `unrecognized contract`;
+  - request grants: `set-level` and `decline-release` with no booking, with a booking naming an old grant, and `apply` keeping the booking's grant;
+  - the release check rule shared by `check`, `apply`, the preview and `booking-request`, including an unsigned early entry on a signed platform (`early release needs an Algorand signature`);
+  - status lines (level without a booking, `manual`, `level void`, `Declined binary`, a held slot) and the `releases` states and `automatic` values, with a two-page box listing;
+  - the held slot in both clients also for a booking skipped for stake above its share and for a revoked grant (`no (your pending booking)` and the status line);
+  - level 2 (`no-consensus`) in `releases`, in both clients: approved releases of flags 0, 1 and 3 show `automatic yes`, flags 2 shows `no`;
+  - `bookAuto`'s other refusals as `releases` shows them, in both clients: the same binary-only version in the same cycle (`no (same version already booked this cycle)`; cycle 0 no, cycle 2 yes, a public build yes), a level set for platform bit 5, and grants expiring at round 34,009 (`no (grants expire too soon)` and the status line) against 34,010 (`yes`);
+  - an early row on a signed platform without the pinned keyring (`not bookable here: early releases need gpgv and the pinned Algorand keyring (...)`), and with a real keyring the booking command;
+  - the preview with a cached manifest refuses an unsigned early entry (`early release needs an Algorand signature`);
+  - the paused tier cases use pause cycle 1, so only the odd-cycle rule closes them;
+  - `Temporary directory checks`: a run that stops inside a function leaves no temporary files;
+  - 16 same-version cases (Bash), including binary-only rows for automatic, FUNC and normal bookings;
+  - the `BINARY ONLY` prompt under a terminal: `yes` books; `no`, `y` and an empty answer cancel;
+  - Windows: binary-only refused before download in `check` and `apply`; an early booking (kind 1) in `check` and `apply` refuses a manifest entry whose only URL is on the release channel (`Early release needs the GitHub release record`); `booking-request -Early` writes mode `01`, the all-zero approval ID and the early record reference, and checks the vouched manifest; `set-level -Level no-consensus` writes level `02`; `set-level` and `decline-release` are built on a paused gate; the argument refusals of `set-level` and `decline-release`; the receipt and the level record read before the release check, with the round advancing during the `goal` calls; the MSYS `gpgv.exe` of Git for Windows refused by name.
+- `tests/archive-signatures.sh` (and its PowerShell half, which also runs alone): the pinned ring verifies the real 5.1.1 hashes signature; refused without fetching a key: another key in the ring, an attacker key that the profile ring trusts, an unknown signer, two `VALIDSIG`s, `BADSIG`, an expired key, an expired signing subkey, a revoked key, a missing signature or keyring; a user-owned `gpgv` copy refused in a root job on the pinned path but accepted for the profile keyring, the root-owned system `gpgv` accepted, a link resolved to `/usr/bin/gpgv`; early installs need the GitHub release record.
+- `tests/unsigned-booking.sh`: the first `set-level` before any booking pays 68,500 + 131,400 with the `(level record L, permit and receipt P)` label, the next booking pays nothing; `decline-release`, a second decline (`Replaces the earlier declined binary`), a lowering to manual, a raise and a change to `no-consensus` (level byte `02` in both clients' files and on-chain), written by Bash and by PowerShell, signed off the node with `algokey sign` (Ed25519) and accepted on a private ledger.
+- `TEST_DELEGATION_WIZARD=1 tests/delegation-registry.sh f1`: the `set-level` and `decline-release` files `updater.sh` writes, signed member by member with `algokey pq sign` by the Falcon-1024 delegate, are accepted; the level record reads level 1, then the declined binary.
+- `tests/install-linux.sh`, `tests/install-macos.sh`: the installer step "Binary-only releases": without `gpgv` the node refuses binary-only releases and early releases that Algorand signs; `gpgv` found or offered, a `gpgv2`-only host, `gnupg2` with DNF, an install that provides nothing; on macOS no Homebrew `openssl@3`; `tests/install-macos.sh` also loads the updater as a root job with a `gpgv` that is not root-owned and expects `gpgv is not root-owned; ...`. `install-windows.ps1`: the Windows line, checked by the logic suite only.
+- `tests/key-rotation.sh --embedded`: the pinned RPM path imports only the pinned RPM key. CI, and once in an `ubuntu:24.04` container with `rpm` 4.18.2 (2026-12-11).
+- `tests/native-f1.sh`, `tests/governor-limits.sh`, `tests/upgrades.sh` (upgrades approved with format 2; one-character marker programs), `tests/bookings.sh` (manual bookings log the same events as before), `tests/stake-drift.sh`: moved to the new layouts and signatures.
+- Mutation checks: 15 + 17 single checks removed from the contract each made `tests/tiers.sh` fail; after the review, the same-version rule (3 mutants), the grant floor, the clear-program check and both gate-opened logs too. Client mutants of the repairs (request grants, the running build's early record, recovery status, the release check rule, same-version rows, the held slot, signature refusals) each made their suite fail. One survives: removing `BADSIG` from the refusal pattern, because `gpgv`'s own exit code already refuses that case. In the final verification, 4 of 5 client mutants run against `tests/early-upgrade.sh` and 4 of 5 `tests/gates.sh` vacuity mutants failed at once; the two survivors (no GitHub record needed, the odd-cycle rule) failed after the fixes above. Spec check: each new test failed against its mutant (16 of 16, [results](../tests/results/release-tiers-2026-12-10.md#spec-check-additions-2026-12-11)).
+
+Not tested:
+
+- Any of it on a public network.
+- A real `algod` install through a binary-only or automatic booking. Only the early path installed one.
+- A full `booking-request --binary-only` with a real signed release: it needs a GitHub release record and a signed archive of a newer real version. The prompt and the refusals are tested; the success path is not.
+- Under Windows PowerShell 5.1: the installer plans, the signature cases and the Docker data-directory case ([final verification](#final-verification-2026-12-11)).
+- The changed CI jobs on hosted runners: GnuPG for Windows from Chocolatey, the parallel early-upgrade job, `tests/install-macos.sh` on `macos-15`.
+- The macOS-only parts of `tests/install-macos.sh` (`otool` and the root-owned check on a real Mac).
+- A real root run of the root-owned `gpgv` rule on Linux: inside a user namespace root's files show another owner, so the tests force the root check instead.
+- `tests/booked-upgrade.sh`: changed for the tiers, not run, and no CI step calls it.
+- The `set-level` warning about binary-only releases: no test of its own; the rule behind it is tested.
+- A client-written early booking for a Réti node (`booking-request --early` on a Réti profile): the contract call is tested, the client's Réti request in mode 1 is not.
+- Level files written by PowerShell and signed by a Falcon-1024 delegate: only the Bash files are signed with `algokey pq`.
+- Contract mutants of the last three contract cases (a manual booking past its expiry, the same level, the 34,040-round grant).
+- A validator near 9.3% of online stake in `tests/tiers.sh`.
+- The release pipeline and any `bookAuto` sender other than the test's keeper account.
+
+#### Final verification (2026-12-11)
+
+Run on the code of commit `0c14666`, then again for the suites the last client fixes touched.
+
+| Where | Suites | Result |
+|---|---|---|
+| Linux workstation, clean clone of `0c14666`, each ledger suite in a private PID namespace | Every step of the CI `ubuntu-24.04` job that needs no root: contract build and `artifacts.py --check`, both QR decoders, every line of `tests/check.sh`, `tests/delegation-registry.sh` in all its CI modes, `tests/native-f1.sh`, `tests/governor-limits.sh`, `tests/upgrades.sh`, `tests/tiers.sh`, `tests/bookings.sh` | Passed. `tests/check.sh` as one command cannot pass on that workstation: other sessions' `algod` processes are visible on the host, and inside the namespace `/usr/bin` is not owned by root. Run in two parts (all of it in the namespace without the `paths` case, then `failures.sh paths` on the host), both passed |
+| Same, both modes | `tests/early-upgrade.sh` with the real 5.0.5 and 5.1.1 archives | Passed (`early` 262 s, `blocked` 637 s) |
+| Same | `tests/key-rotation.sh --embedded` in an `ubuntu:24.04` container with `rpm` | Passed |
+| Linux workstation, after the last client fixes | `tests/gates.sh`, `tests/windows-logic.ps1` (PowerShell 7), `tests/tiers.sh`, `tests/archive-signatures.sh`, `tests/install-macos.sh` (Linux part), `tests/early-upgrade.sh` both modes, `tests/check.sh` in the same two parts | Passed (`early` 385 s, `blocked` 899 s) |
+| Windows 11 x64 PC: Windows PowerShell 5.1.26100.9818 (Desktop), culture pl-PL, a real FUNC testnet node (algod 5.1.1), no NodeUp, no Docker, no `gpgv.exe` | `tests/windows-logic.ps1`, from a folder under Program Files as in CI | First run: 21 checks passed, then the new argument-refusal block failed in the test itself (5.1 turns a child's error output into an exception, and the message wraps). After the test fix: all 27 checks passed, `PowerShell logic checks passed`, exit 0 |
+| Same PC | `tests/install-windows.ps1` | Argument handling, read-only variables (30 scripts), closing lines and the Windows line of step "Binary-only releases" passed. The plan then stopped: `the running node is not synced with an active participation key` (the node has no participation key registered on chain). Plan scenarios not run |
+| Same PC | `tests/archive-signatures.ps1` | Not run: no `gpgv.exe` on the PC. CI covers it on `windows-2022` with GnuPG for Windows |
+
+Not run in the final verification:
+
+- Steps that need root: `tests/privileged-log.sh`, `tests/scheduler-lifecycle.sh`.
+- `TEST_ROLLBACK_POLLS=1 tests/delegation-registry.sh` (user `systemd` timers) and `tests/reboot-recovery.sh` (a guest VM).
+- The `macos-15` and `windows-2022` jobs, and any GitHub Actions run.
+- Under Windows PowerShell 5.1: the signature cases, the installer plans, the Docker data-directory case, `-LiveSources` and `-Archive`.
 
 ### Participation-key registration scenarios
 

@@ -55,6 +55,12 @@ if ((Get-Content -LiteralPath (Join-Path $root 'lib/windows.ps1') -Raw).Contains
 }
 Write-Output 'PASS installer closing lines'
 
+# The installer's "Binary-only releases" step says they are not available on Windows, before the plan exits.
+$step=$text.IndexOf("Step 'Binary-only releases'")
+$line=$text.IndexOf('Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build')
+if ($step -lt 0 -or $line -lt $step -or $line -gt $text.IndexOf('if ($Plan) {')) { throw 'FAIL installer lacks the Binary-only releases step before the plan' }
+Write-Output 'PASS installer step "Binary-only releases" says they are not available on Windows'
+
 if ($env:OS -ne 'Windows_NT') {
     & $installer -Yes -Plan 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { throw 'FAIL installer ran on a non-Windows host' }

@@ -191,7 +191,7 @@ create_gate() {
     goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$roster" --arg "\"$owner\"" --arg "$reti" --arg "$app" --arg 259200 --foreign-app "$app" --fee 10000 \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-        --extra-pages 3 --global-ints 15 --global-byteslices 44 --local-ints 0 --local-byteslices 0 > created-gate
+        --extra-pages 3 --global-ints 17 --global-byteslices 44 --local-ints 0 --local-byteslices 0 > created-gate
     gate=$(awk '/Created app with app index/{print $NF}' created-gate)
     gate_address=$(goal app info --app-id "$gate" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$owner" -t "$gate_address" -a "${gate_funding:-2500000}" >/dev/null
@@ -202,7 +202,7 @@ create_gate() {
     propose_app=$gate propose_release "$owner" 5.1.1 "$target" "$target"
     for voter in "$owner" "$second"; do
         goal app method --app-id "$gate" --from "$voter" --method "$approve_abi" --arg 1 \
-            --arg "\"$target\"" --arg "\"$target\"" --box "b64:$(release_box "$target")" --box "b64:$(hold_box "$target")" \
+            --arg "\"$target\"" --arg "\"$target\"" --arg 0 --box "b64:$(release_box "$target")" --box "b64:$(hold_box "$target")" \
             --box "b64:$(proposal_box "$target")" --fee 10000 >/dev/null
     done
     members=$(printf '%s\n' "$owner" | address_hex)
@@ -218,15 +218,16 @@ book() {
         --box "b64:$(unhex "62$nodekey" | openssl base64 -A)")
     refs+=(--access --box str:calendar)
     goal app method --app-id "$gate" --from "$grant_delegate" \
-        --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64)void' \
+        --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
-        --arg "${booking_hour:-0}" "${refs[@]}" --fee "${booking_fee:-12000}" --out book
+        --arg "${booking_hour:-0}" --arg 0 "${refs[@]}" --fee "${booking_fee:-12000}" --out book
     if [[ ${1:-} == reuse ]]; then
         algokey pq sign --keyfile "$lab/delegate.key" --txfile book --outfile signed
         return
     fi
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+232)))" --out rent
+    # A new permit pays for itself and its receipt b||key.
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+16)))" --out rent
     sign_booking
 }
 sign_booking() {
@@ -475,6 +476,36 @@ if [[ -f $lab/delegate.key ]]; then
     done
     [[ $(balance "$grant_delegate") == "$((remaining-11*12000))" ]]
     echo 'PASS twelve confirmed native Falcon approvals funded by one owner payment with no delegate top-up'
+    # (7.15) The set-level and decline-release files updater.sh writes, signed off the node with algokey pq by the
+    # Falcon-1024 delegate member by member, are accepted; the level record reads back.
+    "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/falcon-state" --creator "$owner" \
+        --app-id "$gate" --genesis-hash "$genesis" --mirror https://fixture.invalid |
+        jq --arg id "$granthex" '.delegation_grants=[$id]' > falcon.json
+    falcon_send() {
+        rm -f falcon-member-*.txn falcon-sig-*
+        goal clerk split -i "$1" -o falcon-member.txn >/dev/null
+        local count; count=$(find . -maxdepth 1 -name 'falcon-member-*.txn' | wc -l)
+        for ((index=0; index<count; index++)); do
+            algokey pq sign --keyfile "$lab/delegate.key" --txfile "falcon-member-$index.txn" --outfile "falcon-sig-$index" >/dev/null
+            cat "falcon-sig-$index"
+        done > falcon-signed
+        goal clerk rawsend -f falcon-signed > falcon-sent
+        grep -q 'committed in round' falcon-sent
+    }
+    falcon_level() {
+        api "/v2/applications/$gate/box?name=b64:$(unhex "6c$nodekey" | openssl base64 -A | jq -sRr @uri)" | jq -er .value |
+            openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'
+    }
+    declined_hex=$(printf 'ab%.0s' {1..32})
+    "$root/updater.sh" set-level falcon.json --level critical --out "$lab/falcon-level.txn" > falcon-display
+    grep -Fq "Deposit $((2500+400*(34+99+32))) microAlgos to " falcon-display
+    falcon_send "$lab/falcon-level.txn"
+    [[ $(falcon_level | cut -c1-2) == 01 && $(falcon_level | cut -c5-68) == "$(printf '%064d' 0)" ]]
+    "$root/updater.sh" decline-release falcon.json --target "$declined_hex" --out "$lab/falcon-decline.txn" > falcon-display
+    falcon_send "$lab/falcon-decline.txn"
+    [[ $(falcon_level | cut -c1-2) == 01 && $(falcon_level | cut -c5-68) == "$declined_hex" ]]
+    jq -e '.txn.pqsig.sch=="ZjE="' <(api "/v2/transactions/pending/$(awk '/^Raw transaction ID /{id=$4}END{print id}' falcon-sent)") >/dev/null
+    echo 'PASS (7.15) updater.sh set-level (paying the level record, 68500) and decline-release files signed with algokey pq by a Falcon-1024 delegate are accepted; the level record reads level 1, then the declined binary'
 fi
 snapshot booked
 if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then
@@ -582,13 +613,13 @@ reti_booking() {
     binding=$(api "/v2/applications/$gate/box?name=b64:$(release_box "$target" | jq -sRr @uri)" | jq -er .value)
     approval=$(printf '%s' "$binding" | openssl base64 -d -A | head -c 32 | openssl base64 -A)
     goal app method --app-id "$gate" --from "$grant_delegate" \
-        --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64)void' \
+        --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
         --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg 800 --arg 1 --arg 1 \
-        --arg "\"$(unhex "$slots" | openssl base64 -A)\"" --arg "\"$(printf '%s\n' "$d" | address_hex | { read -r h; unhex "$h"; } | openssl base64 -A)\"" --arg 0 \
+        --arg "\"$(unhex "$slots" | openssl base64 -A)\"" --arg "\"$(printf '%s\n' "$d" | address_hex | { read -r h; unhex "$h"; } | openssl base64 -A)\"" --arg 0 --arg 0 \
         --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
         --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(release_box "$target")" \
         --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 20000 --out book
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+288)))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+16)))" --out rent
     sign_booking
 }
 assign_pool "$owner" "$grant_delegate" "$reti"
