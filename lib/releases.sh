@@ -30,14 +30,19 @@ list_releases() {
         die 'this platform has no index in the local whitelist'
     threshold=$(global_uint "$tmp/app" ZWFybHk=) && generation=$(global_uint "$tmp/app" YXR0ZXN0ZXJz) || die 'invalid early release state'
     # The level record is keyed by the members: it is read with or without a booking.
-    local void=false configured last_version='' last_id='' last_cycle=''
+    local void=false configured last_version='' last_id='' last_cycle='' level_bit=0 cycle_now until=0 early_problem=''
+    cycle_now=$(cat "$tmp/cycle")
     if [[ -s $tmp/level ]]; then
         level=$(cat "$tmp/level")
         configured=$(jq -r '(.delegation_grants // []) | join("")' "$config")
         if [[ -n $configured && ${level:198} != "$configured" ]]; then void=true; fi
-        last_id=${level:68:64}; last_version=${level:132:48}; last_cycle=$((16#${level:180:16}))
+        last_id=${level:68:64}; last_version=${level:132:48}; last_cycle=$((16#${level:180:16})); level_bit=$((16#${level:2:2}))
+        until=$(cat "$tmp/level-until" 2>/dev/null || :); until=${until:-0}
     fi
     problem=$(pinned_verification_problem)
+    # Every early release on a signed platform needs the pinned signature (release_checks): without gpgv here,
+    # booking-request --early would refuse, so no request is offered.
+    if [[ -n $problem ]] && signed_policy_platform; then early_problem=$problem; fi
     list_boxes 70 "$tmp/proposals"; list_boxes 74 "$tmp/releases"; list_boxes 65 "$tmp/early-records"
     base="updater.sh booking-request $(printf '%q' "$config")"
     : > "$rows"
@@ -66,11 +71,17 @@ list_releases() {
                 automatic=no
                 if [[ $void == true ]]; then automatic='no (level void)'
                 elif [[ $state == approved && $declined == no ]] && level_covers "$((16#${level:0:2}))" "$flags"; then
-                    # What bookAuto refuses as well: a version below the last automatic booking, the same approval
-                    # already booked this cycle, and any booking of yours that has not ended.
-                    if [[ ${t:0:64} == "$last_id" && $last_cycle == "$(cat "$tmp/cycle")" ]]; then automatic=booked
+                    # What bookAuto refuses as well, in its order: a release not built for the level's platform, the
+                    # same approval already booked this cycle, a version below the last automatic booking (or the same
+                    # version in the same cycle for a binary-only release), any booking of yours that has not ended,
+                    # and grants that expire within 34000 rounds.
+                    if (( ((16#${t:178:16} >> level_bit) & 1) == 0 )); then automatic="no (level set for platform bit $level_bit; run set-level here)"
+                    elif [[ ${t:0:64} == "$last_id" && $last_cycle == "$cycle_now" ]]; then automatic=booked
                     elif [[ ${value:0:48} < "$last_version" ]]; then automatic='no (older than your last automatic booking)'
+                    elif [[ ${value:0:48} == "$last_version" && $last_cycle == "$cycle_now" ]] && ((flags & 4)); then
+                        automatic='no (same version already booked this cycle)'
                     elif [[ -s $tmp/held ]] || [[ -n $target && $booking_kind != 3 ]]; then automatic='no (your pending booking)'
+                    elif ((until < round+34000)); then automatic='no (grants expire too soon)'
                     else automatic=yes; fi
                 fi
             fi
@@ -83,6 +94,8 @@ list_releases() {
                 request="$base --target $digest --expiry ROUND"
                 if ((flags & 4)); then request+=' --binary-only'; fi
                 request+=' --out FILE'
+            elif [[ $state == early* ]] && ((vouches >= threshold)) && [[ -n $early_problem ]]; then
+                request="not bookable here: early releases need gpgv and the pinned Algorand keyring ($early_problem)"
             elif [[ $state == early* ]] && ((vouches >= threshold)); then
                 request="$base --target $digest --early --manifest $manifest --expiry ROUND --out FILE"
             fi

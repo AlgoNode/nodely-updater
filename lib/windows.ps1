@@ -401,9 +401,18 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
         } finally { $res.Dispose() }
     } finally { $req.Dispose(); $cancel.Dispose() }
 }
+# The MSYS gpgv that Git for Windows ships (usr\bin, beside msys-2.0.dll) is built without drive letters: it
+# refuses every keyring at a Windows path ('invalid key resource URL'). Only a native build such as GnuPG for
+# Windows can verify here, so the MSYS one is refused by name.
+$MsysGpgvProblem='gpgv.exe is the MSYS build from Git for Windows, which cannot read a keyring at a Windows path; install GnuPG for Windows'
+function Get-GpgvPath {
+    $verifier=(Get-Command gpgv.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    Assert-That (![IO.File]::Exists((Join-Path ([IO.Path]::GetDirectoryName($verifier)) 'msys-2.0.dll'))) "$MsysGpgvProblem ($verifier)"
+    return $verifier
+}
 # gpgv status lines for a detached signature checked against one keyring only, or $null when gpgv fails.
 function Invoke-Gpgv([string]$Keyring,[string]$Signature,[string]$File) {
-    $verifier=(Get-Command gpgv.exe -CommandType Application -ErrorAction Stop).Source
+    $verifier=Get-GpgvPath
     # Windows PowerShell 5.1 surfaces even gpgv's success diagnostics as errors.
     $preference=$ErrorActionPreference
     try {
@@ -452,6 +461,7 @@ function Assert-PinnedReady($Item,[string]$What,[string]$Keyring=$PinnedKeyring)
     Assert-That ($null -ne $Item.signature) "$What needs an Algorand signature"
     Assert-That ([IO.File]::Exists($Keyring)) "$What needs gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)"
     Assert-That ([bool](Get-Command gpgv.exe -CommandType Application -ErrorAction SilentlyContinue)) "$What needs gpgv and the pinned Algorand keyring (gpgv is missing; install GnuPG for Windows)"
+    try { $null=Get-GpgvPath } catch { throw "$What needs gpgv and the pinned Algorand keyring ($($_.Exception.Message))" }
 }
 function Confirm-PinnedSignature($Item,[string]$Archive,[string]$Cache,$Rules,[string]$What,
     [string]$Keyring=$PinnedKeyring,$Keys=$policy.algorand_keys.release) {
@@ -495,7 +505,7 @@ function Test-SchedulerTools($Config, [switch]$OfferInstall) {
                 }
             }
         }
-        $null=Get-Command gpgv.exe -CommandType Application -ErrorAction Stop
+        $null=Get-GpgvPath
         Assert-That ($Config.release_keyring -match '^[A-Za-z]:[\\/]' -and [IO.File]::Exists($Config.release_keyring)) 'Missing trusted release signing keyring at an absolute local path'
     }
 }
@@ -696,9 +706,6 @@ function Get-EarlyClosedReason($Tip,[string]$Record,[string]$Manifest) {
     if ((Get-PopCount ([Convert]::ToByte($Record.Substring(66,2),16))) -lt $Tip.earlyThreshold) { return 'too few vouches' }
     return ''
 }
-# A live booking of this validator that cannot install still stops automatic bookings until it ends (the gate's
-# 'manual booking pending'); status names it. For messages only.
-function Add-Held($Tip,$G,[uint64]$End) { if ($G.kind -ne 3) { $Tip.held=@{kind=$G.kind;end=$End;expiry=$G.expiry} } }
 function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $app = Get-AlgodJson "/v2/applications/$($cfg.app_id)" -PublicEndpoint $PublicEndpoint
     Assert-That ($app.id -eq $cfg.app_id -and $app.params.creator -ceq $cfg.creator) 'Unexpected application'
@@ -737,7 +744,7 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
         $tip.upgrades=Get-PendingUpgrades $app.params.'global-state' $done $tip.time
     }
     $accounts=Get-InRangeParticipation $keys $tip.round
-    $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.kind=0; $tip.flags=0; $tip.early='-'; $tip.level=''; $tip.held=$null; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
+    $tip.target=''; $tip.binding=''; $tip.proposal='-'; $tip.kind=0; $tip.flags=0; $tip.early='-'; $tip.level=''; $tip.levelUntil=$null; $tip.held=$null; $tip.retry=$false; $tip.windows=@(); $tip.receipts=''; $members=@(); [decimal]$balance=0
     $tip.keyCount=$keys.Count
     $tip.matchingAccounts=@()
     $tip.matchingRegistrations=@{}
@@ -818,29 +825,29 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
             if ($g.kind -eq 1) {
                 # Early (binding zero32||manifest): after a majority approval only that approval of the same manifest
                 # without bit2 counts; before it the early record must be open for the same manifest.
-                if ($g.binding.Substring(0,64) -cne ('0'*64)) { Add-Held $tip $g $end; continue }
+                if ($g.binding.Substring(0,64) -cne ('0'*64)) { continue }
                 if ($release) {
                     if ($release.Length -ne 194 -or $release.Substring(64,64) -cne $g.binding.Substring(64)) {
-                        [Console]::Error.WriteLine('Booking skipped: the majority approved another manifest of this early release.'); Add-Held $tip $g $end; continue
+                        [Console]::Error.WriteLine('Booking skipped: the majority approved another manifest of this early release.'); continue
                     }
                     $flags=[Convert]::ToByte($release.Substring(128,2),16)
                 } else {
                     $early=Get-BookingBox $cfg.app_id ('65'+$g.target) $tip $PublicEndpoint
                     if ($early.Length -ne 86 -or $early.Substring(0,64) -cne $g.binding.Substring(64) -or !(Test-EarlyOpen $tip $early)) {
                         [Console]::Error.WriteLine("Booking skipped: the early release is closed ($(Get-EarlyClosedReason $tip $early $g.binding.Substring(64))).")
-                        Add-Held $tip $g $end; continue
+                        continue
                     }
                     $flags=[Convert]::ToByte($early.Substring(64,2),16)
                 }
-                if ($flags -band 4) { Add-Held $tip $g $end; continue }
+                if ($flags -band 4) { continue }
                 $proposalKey='70'+$g.binding.Substring(64)+('{0:x2}' -f $flags)
             } else {
                 $size=128; $named=64
                 if ($tip.tiers) { $size=194; $named=66 }
-                if ($release.Length -ne $size -or $release.Substring(0,128) -cne $g.binding) { Add-Held $tip $g $end; continue }
+                if ($release.Length -ne $size -or $release.Substring(0,128) -cne $g.binding) { continue }
                 if ($tip.tiers) { $flags=[Convert]::ToByte($release.Substring(128,2),16) }
-                if ($g.kind -eq 0 -and ($flags -band 4)) { [Console]::Error.WriteLine('Booking skipped: binary-only release booked without acknowledgement.'); Add-Held $tip $g $end; continue }
-                if ($g.kind -eq 2 -and !($flags -band 4)) { Add-Held $tip $g $end; continue }
+                if ($g.kind -eq 0 -and ($flags -band 4)) { [Console]::Error.WriteLine('Booking skipped: binary-only release booked without acknowledgement.'); continue }
+                if ($g.kind -eq 2 -and !($flags -band 4)) { continue }
                 $proposalKey='70'+$release.Substring(64,$named)
             }
             if ($tip.target -and ($tip.target -cne $g.target -or $tip.binding -cne $g.binding)) { throw 'Conflicting validator gates' }
@@ -872,6 +879,18 @@ function Test-LevelCovers([int]$Level,[int]$Flags) {
     switch ($Level) { 1 { return [bool]($Flags -band 1) } 2 { return ($Flags -band 1) -or !($Flags -band 2) } 3 { return $true } }
     return $false
 }
+# What makes bookAuto refuse every release for this level, whatever the release: a level set on a node of another
+# platform, and grants that expire within the gate's floor of 34000 rounds. As report_level_refusals in preview.sh.
+function Get-LevelRefusals($Gate) {
+    $levelBit=[Convert]::ToByte($Gate.level.Substring(2,2),16)
+    $bit=$policy.platform_index."windows-$arch-func"
+    if (($bit -is [int] -or $bit -is [long]) -and $levelBit -ne $bit) {
+        "Automatic upgrades: level set for platform bit $levelBit, not this host's bit $bit; run set-level here"
+    }
+    if ($null -ne $Gate.levelUntil -and $Gate.levelUntil -lt $Gate.round+34000) {
+        "Automatic upgrades: refused, the level's grants expire before round $($Gate.round+34000); renew them and run set-level"
+    }
+}
 # Status lines: the booking's kind and flags, the automatic level (void when its grants are not the configured
 # ones) and the declined binary, shown with or without a booking, a booking that holds the automatic slot, and
 # that binary-only releases cannot be verified on Windows.
@@ -892,7 +911,10 @@ function Format-TierLines($Gate) {
     if ($Gate.level) {
         $configured=@($cfg.delegation_grants) -join ''
         if ($configured -and $Gate.level.Substring(198) -cne $configured) { 'Automatic upgrades: level void: run set-level' }
-        else { "Automatic upgrades: $($AutomaticLevels[[Convert]::ToByte($Gate.level.Substring(0,2),16)])" }
+        else {
+            "Automatic upgrades: $($AutomaticLevels[[Convert]::ToByte($Gate.level.Substring(0,2),16)])"
+            if ([Convert]::ToByte($Gate.level.Substring(0,2),16)) { Get-LevelRefusals $Gate }
+        }
         if ($Gate.level.Substring(4,64) -cne ('0'*64)) { "Declined binary: $($Gate.level.Substring(4,64))" }
     } elseif ($Gate.matchingAccounts.Count) { 'Automatic upgrades: manual' }
     if (!$Gate.target -and $Gate.held) {
@@ -924,11 +946,13 @@ function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$A
     Assert-That (($bit -is [int] -or $bit -is [long]) -and $bit -ge 0 -and $bit -lt 64) 'This platform has no index in the local whitelist'
     Assert-That ($null -ne $Gate.earlyThreshold -and $null -ne $Gate.attesters) 'Invalid early release state'
     # The level record is keyed by the members: it is read with or without a booking.
-    $level=[string]$Gate.level; $void=$false; $lastId=''; $lastVersion=''; $lastCycle=$null
+    $level=[string]$Gate.level; $void=$false; $lastId=''; $lastVersion=''; $lastCycle=$null; $levelBit=0; $until=[uint64]0
     if ($level) {
         $configured=@($cfg.delegation_grants) -join ''
         $void=$configured -and $level.Substring(198) -cne $configured
         $lastId=$level.Substring(68,64); $lastVersion=$level.Substring(132,48); $lastCycle=[Convert]::ToUInt64($level.Substring(180,16),16)
+        $levelBit=[Convert]::ToByte($level.Substring(2,2),16)
+        if ($null -ne $Gate.levelUntil) { $until=[uint64]$Gate.levelUntil }
     }
     $pending=$Gate.held -or ($Gate.target -and $Gate.kind -ne 3)
     $installed=@($Gate.version.Split('.') | ForEach-Object { [uint64]$_ })
@@ -963,11 +987,17 @@ function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$A
                 $automatic='no'
                 if ($void) { $automatic='no (level void)' }
                 elseif ($state -ceq 'approved' -and $declined -ceq 'no' -and (Test-LevelCovers ([Convert]::ToByte($level.Substring(0,2),16)) $flags)) {
-                    # What bookAuto refuses as well: a version below the last automatic booking, the same approval
-                    # already booked this cycle, and any booking of yours that has not ended.
-                    if ($t.Substring(0,64) -ceq $lastId -and $lastCycle -eq $Gate.cycle) { $automatic='booked' }
-                    elseif ([string]::CompareOrdinal($value.Substring(0,48),$lastVersion) -lt 0) { $automatic='no (older than your last automatic booking)' }
+                    # What bookAuto refuses as well, in its order: a release not built for the level's platform, the
+                    # same approval already booked this cycle, a version below the last automatic booking (or the same
+                    # version in the same cycle for a binary-only release), any booking of yours that has not ended,
+                    # and grants that expire within 34000 rounds. As in Bash.
+                    $order=[string]::CompareOrdinal($value.Substring(0,48),$lastVersion)
+                    if (!(([Convert]::ToUInt64($t.Substring(178,16),16) -shr $levelBit) -band 1)) { $automatic="no (level set for platform bit $levelBit; run set-level here)" }
+                    elseif ($t.Substring(0,64) -ceq $lastId -and $lastCycle -eq $Gate.cycle) { $automatic='booked' }
+                    elseif ($order -lt 0) { $automatic='no (older than your last automatic booking)' }
+                    elseif ($order -eq 0 -and $lastCycle -eq $Gate.cycle -and ($flags -band 4)) { $automatic='no (same version already booked this cycle)' }
                     elseif ($pending) { $automatic='no (your pending booking)' }
+                    elseif ($until -lt $Gate.round+34000) { $automatic='no (grants expire too soon)' }
                     else { $automatic='yes' }
                 }
             }

@@ -80,6 +80,27 @@ echo 'PASS installer step "Binary-only releases" reports gpgv or the package to 
 grep -qF 'is not root-owned: this root job will refuse binary-only releases' "$installer" || { echo 'FAIL no warning for a gpgv a root job cannot use'; exit 1; }
 echo 'PASS a root job (FUNC) gets only a root-owned gpgv on its PATH'
 
+# The updater's own rule (lib/sources.sh) agrees: a root job refuses a gpgv it does not own for the pinned keys.
+# On a macOS runner the copy is Homebrew's gpgv, checked with stat -f and otool; elsewhere the system's.
+if gpgv_path=$(type -P gpgv); then
+    mkdir "$scratch/user-gpgv"; cp "$gpgv_path" "$scratch/user-gpgv/gpgv"
+    for tool in uname stat dirname readlink otool awk; do
+        if command -v "$tool" >/dev/null; then ln -sf "$(command -v "$tool")" "$scratch/user-gpgv/$tool"; fi
+    done
+    problem=$(
+        # shellcheck source=lib/sources.sh
+        source "$root/lib/sources.sh"
+        # shellcheck disable=SC2329 # Called by pinned_verification_problem.
+        privileged() { return 0; }
+        PATH=$scratch/user-gpgv
+        pinned_verification_problem
+    )
+    [[ $problem == 'gpgv is not root-owned;'* ]] || { echo "FAIL the updater accepted a gpgv a root job does not own: '$problem'"; exit 1; }
+    echo 'PASS the updater refuses a gpgv that a root job does not own'
+else
+    echo 'SKIP no gpgv for the updater root-owned gpgv check'
+fi
+
 if [[ $(uname -s) != Darwin ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-macOS host'; exit 1

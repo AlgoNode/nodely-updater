@@ -311,19 +311,31 @@ grant = next(box for box in base["boxes"] if box["role"] == "grant")
 # window: [start, end] of the booking (an ended one, for example).
 if "window" in case:
     legacy = legacy[:144] + case["window"][0].to_bytes(8, "big") + case["window"][1].to_bytes(8, "big") + legacy[160:]
+# permit_cycle: the cycle stored in the permit (by default the gate's cycle 0).
+if "permit_cycle" in case:
+    legacy = legacy[:104] + word(case["permit_cycle"]) + legacy[112:]
+# grant_expiry: the expiry round of the grant; grant_revoked: the grant is no longer active.
+if "grant_expiry" in case or case.get("grant_revoked"):
+    record = bytearray(base64.b64decode(grant["value"]))
+    if "grant_expiry" in case:
+        record[96:104] = word(case["grant_expiry"])
+    if case.get("grant_revoked"):
+        record[104] = 0
+    grant = dict(grant, value=b64(bytes(record)))
+    boxes = [grant if box["name"] == grant["name"] else box for box in boxes]
 if not case.get("no_permit"):
     add(key, legacy[:32] + binding + legacy[96:112] + bytes([case["kind"]]) + legacy[112:])
 if case.get("extra_grant"):
     boxes.append(dict(grant, name=b64(fill(case["extra_grant"]))))
 if release:
-    add(b"t" + target, fill(release.get("id", "22")) + fill(release.get("manifest", "11")) + bytes([release["flags"]]) + version + word(16))
+    add(b"t" + target, fill(release.get("id", "22")) + fill(release.get("manifest", "11")) + bytes([release["flags"]]) + version + word(release.get("mask", 16)))
 if early:
     add(b"e" + target, fill(early.get("manifest", "11")) + bytes([early.get("flags", 0), early["vouch"], early.get("marks", 0)]) + word(early.get("gen", 1)))
 add(b"p" + manifest + bytes([case.get("proposal_flags", flags)]), version + target + word(16))
-# level: {level, declined, last_id, last_version [a,b,c], last_cycle}; null removes the level record.
+# level: {level, platform, declined, last_id, last_version [a,b,c], last_cycle}; null removes the level record.
 level = case.get("level", {})
 if level is not None:
-    add(b"l" + key, bytes([level.get("level", 2), 4]) + (fill(level["declined"]) if "declined" in level else bytes(32)) +
+    add(b"l" + key, bytes([level.get("level", 2), level.get("platform", 4)]) + (fill(level["declined"]) if "declined" in level else bytes(32)) +
         (fill(level["last_id"]) if "last_id" in level else bytes(32)) + b"".join(word(v) for v in level.get("last_version", [0, 0, 0])) +
         word(level.get("last_cycle", 0)) + bytes(1) + base64.b64decode(grant["name"]))
 # running: the early record of the installed build (digest fill), with its marks.
@@ -410,6 +422,28 @@ echo "Release tier checks passed: $(jq -r '[.tiers.cases[].name]|join(", ")' "$r
     status_lines '{"kind":1,"early":{"vouch":1,"marks":1}}' "$grant" > "$tmp/lines" 2> "$tmp/error"
     grep -q '^Your early booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it$' "$tmp/lines" &&
         grep -Fxq 'Booking skipped: the early release is closed (blocked).' "$tmp/error" || die "held booking status: $(cat "$tmp/lines" "$tmp/error")"
+    # A booking skipped for a stake above its booked share, or whose named grant was revoked, cannot install yet
+    # holds the automatic slot all the same (bookAuto: 'manual booking pending').
+    (
+        fixture_balance=200000000
+        status_lines '{"kind":0,"release":{"flags":1},"level":{"level":1}}' "$grant" > "$tmp/lines" 2> "$tmp/error"
+        grep -q '^Your normal booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it$' "$tmp/lines" &&
+            grep -Fq 'Booking skipped: current stake exceeds the authorized share' "$tmp/error" || die "stake-skipped held status: $(cat "$tmp/lines" "$tmp/error")"
+    )
+    action=apply; status_lines '{"kind":2,"release":{"flags":5},"grant_revoked":true,"level":{"level":1}}' "$grant" > "$tmp/lines"; action=''
+    grep -q '^Your binary-only booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it$' "$tmp/lines" ||
+        die "revoked-grant held status: $(cat "$tmp/lines")"
+    # bookAuto's refusals for every release: a level set on another platform, and grants that expire within 34000 rounds.
+    (
+        platform=linux; arch=amd64; adapter=archive
+        status_lines '{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1}}' "$grant" > "$tmp/lines"
+        grep -Fxq 'Automatic upgrades: critical' "$tmp/lines" && ! grep -q '^Automatic upgrades: \(level set\|refused\)' "$tmp/lines" ||
+            die "level without refusals: $(cat "$tmp/lines")"
+        status_lines '{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1,"platform":5}}' "$grant" > "$tmp/lines"
+        grep -Fxq "Automatic upgrades: level set for platform bit 5, not this host's bit 4; run set-level here" "$tmp/lines" &&
+            grep -Fxq "Automatic upgrades: refused, the level's grants expire before round 34010; renew them and run set-level" "$tmp/lines" ||
+            die "level refusals: $(cat "$tmp/lines")"
+    )
     # In mainnet recovery the gate state comes from the endpoints: the vouch threshold and the level are shown.
     # Nothing from earlier local decisions may stand in for the endpoints' replies.
     local_stalled=true; mainnet_recovery=true; gate_format=""; rm -f "$tmp/app" "$tmp/gate-program"
@@ -485,7 +519,8 @@ print(json.dumps(case))' > "$tmp/case"
     }
     row() { jq -c --arg d "$(printf "$1%.0s" {1..32})" '[.[]|select(.digest==$d)]|first|[.state,.declined,.automatic,.binary_only_verifiable,.booking_request]' "$tmp/rows"; }
     jq -n --arg g "$grant" '{delegation_grants:[$g]}' > "$config"
-    listing '{"kind":0,"no_permit":true,"release":{"flags":1},"level":{"level":1,"declined":"d1","last_id":"22","last_version":[5,1,2]}}'
+    # The grants outlive the gate's floor of 34000 rounds unless a row checks that refusal.
+    listing '{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1,"declined":"d1","last_id":"22","last_version":[5,1,2]}}'
     : > "$tmp/requests"; decision; list_releases > "$tmp/rows"
     base="updater.sh booking-request $(printf '%q' "$config")"
     unverifiable='no (the pinned Algorand keyring is missing)'
@@ -498,17 +533,49 @@ d2|["approved","no","yes","$unverifiable","not bookable here: binary-only releas
 d3|["approved","no","no (older than your last automatic booking)","-","$base --target $(printf 'd3%.0s' {1..32}) --expiry ROUND --out FILE"]
 d5|["proposed (binary-only, waiting for the majority)","no","no","$unverifiable","-"]
 d6|["blocked","no","no","-","-"]
-d7|["early 1 of 1","no","no","-","$base --target $(printf 'd7%.0s' {1..32}) --early --manifest $(printf 'a8%.0s' {1..32}) --expiry ROUND --out FILE"]
+d7|["early 1 of 1","no","no","-","not bookable here: early releases need gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)"]
 ROWS
     [[ $(jq 'length' "$tmp/rows") == 9 && $(jq -c '[.[]|select(.digest==("d8"*32))]|length' "$tmp/rows") == 0 ]] || die "releases rows: $(cat "$tmp/rows")"
     grep -q '&next=' "$tmp/requests" || die 'releases did not follow the next token'
     # Both bundles of d4 are listed; the approved one is the flags-3 bundle.
     [[ $(jq -c '[.[]|select(.digest==("d4"*32))|[.flags,.state]]' "$tmp/rows") == '[[3,"approved"],[0,"superseded (approved with flags critical,consensus)"]]' ]] ||
         die "superseded rows: $(jq -c '[.[]|select(.digest==("d4"*32))]' "$tmp/rows")"
+    # With gpgv and the pinned keyring here, an open early release offers its request on this signed platform.
+    (
+        # shellcheck disable=SC2329 # Called by pinned_verification_problem.
+        pinned_keyring() { echo "$root/lib/algorand-keys.gpg"; }
+        decision; list_releases > "$tmp/rows"
+        [[ $(row d7 | jq -r '.[4]') == "$base --target $(printf 'd7%.0s' {1..32}) --early --manifest $(printf 'a8%.0s' {1..32}) --expiry ROUND --out FILE" ]] ||
+            die "early request row: $(row d7)"
+    )
     # Another validator's booking pending, and a void level.
-    listing '{"kind":0,"release":{"flags":1},"level":{"level":1}}'
+    listing '{"kind":0,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1}}'
     decision; list_releases > "$tmp/rows"
     [[ $(row d2 | jq -r '.[2]') == 'no (your pending booking)' ]] || die "pending booking row: $(row d2)"
+    # A booking that cannot install here still holds the automatic slot (bookAuto: 'manual booking pending'): one
+    # skipped for a stake above its booked share, and one whose named grant was revoked.
+    (
+        fixture_balance=200000000
+        decision 2> "$tmp/error"; list_releases > "$tmp/rows"
+        grep -Fq 'Booking skipped: current stake exceeds the authorized share' "$tmp/error" && [[ -z $target ]] &&
+            [[ $(row d2 | jq -r '.[2]') == 'no (your pending booking)' ]] || die "stake-skipped booking row: $(row d2) $(cat "$tmp/error")"
+    )
+    listing '{"kind":0,"release":{"flags":1},"grant_revoked":true,"level":{"level":1}}'
+    action=apply; decision; action=releases; list_releases > "$tmp/rows"
+    [[ -z $target && $(row d2 | jq -r '.[2]') == 'no (your pending booking)' ]] || die "revoked-grant booking row: $(row d2)"
+    # bookAuto's other refusals: the same version again in the same cycle only for a release that is not
+    # binary-only, a level set on another platform, and grants that expire within 34000 rounds.
+    while IFS='|' read -r case digest want; do
+        listing "$case"; decision; list_releases > "$tmp/rows"
+        [[ $(row "$digest" | jq -r '.[2]') == "$want" ]] || die "automatic $case row $digest: $(row "$digest")"
+    done <<CASES
+{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,1]}}|d2|no (same version already booked this cycle)
+{"kind":0,"no_permit":true,"cycle":2,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,1]}}|d2|yes
+{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,0]}}|d1|yes
+{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1,"platform":5}}|d2|no (level set for platform bit 5; run set-level here)
+{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1}}|d2|no (grants expire too soon)
+{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34010,"level":{"level":1}}|d2|yes
+CASES
     jq -n '{delegation_grants:[("0a"*32)]}' > "$config"
     decision; list_releases > "$tmp/rows"
     [[ $(row d2 | jq -r '.[2]') == 'no (level void)' ]] || die "void level row: $(row d2)"
@@ -617,8 +684,28 @@ CHECKS
     item false "$linux"; release_checks 0 1
     if ( pinned_ready "$pinned_reason" ) > "$tmp/result" 2>&1; then die 'accepted an unsigned early entry on a signed platform'; fi
     grep -Fxq 'early release needs an Algorand signature' "$tmp/result" || die "unsigned early entry: $(cat "$tmp/result")"
+    # Preview refuses it as well once the manifest is cached; without the manifest only gpgv and the keyring count.
+    source "$root/lib/preview.sh"
+    if ( preview_pinned_refusal cached ) > "$tmp/result" 2>&1; then die 'preview accepted an unsigned early entry on a signed platform'; fi
+    grep -Fxq 'early release needs an Algorand signature' "$tmp/result" || die "preview of an unsigned early entry: $(cat "$tmp/result")"
+    ( preview_pinned_refusal uncached ) > "$tmp/result" 2>&1 || die "preview without the manifest: $(cat "$tmp/result")"
+    item true "$linux"; ( preview_pinned_refusal cached ) > "$tmp/result" 2>&1 || die "preview of a signed early entry: $(cat "$tmp/result")"
 )
 echo 'Release check rule passed'
+
+# A stop inside verify_booking_release, which shadows tmp with its scratch subdirectory, still removes the whole
+# temporary directory of the run (its account, app and box reads).
+mkdir "$tmp/leak"
+if TMPDIR=$tmp/leak bash -c 'set -euo pipefail
+    eval "$(awk "/^cleanup\\(\\) \\{\$/,/^tmp=\\\$\\(mktemp -d\\)/" "$1/updater.sh")"
+    source "$1/lib/booking-request.sh"
+    die() { echo "Stopped: $*" >&2; exit 1; }
+    state=$tmp/state; config=/dev/null; booking_target=x
+    echo account > "$tmp/account"
+    fetch() { die "manifest unavailable"; }
+    verify_booking_release m 0 p' _ "$root" 2> "$tmp/result"; then die 'verify_booking_release did not stop'; fi
+grep -Fxq 'Stopped: manifest unavailable' "$tmp/result" && [[ -z $(ls -A "$tmp/leak") ]] || die "a stopped booking-request left $(ls -A "$tmp/leak"): $(cat "$tmp/result")"
+echo 'Temporary directory checks passed'
 
 # A binary-only booking at a terminal prints the BINARY ONLY warning and goes on only after the typed word yes.
 if command -v script >/dev/null; then

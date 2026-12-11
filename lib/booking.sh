@@ -70,6 +70,10 @@ delegated_candidate() {
     grant_scope=$({ printf NodeUp/v1; unhex "$(word_hex "$app")$scope_input"; } | openssl dgst -sha256 -r | cut -d' ' -f1)
     box_read "$reader" "$app" "$key" "$tmp/delegated-permit" || return 2
     state=$(cat "$tmp/delegated-permit")
+    if [[ -n ${gate_format:-} ]]; then
+        if [[ ${#state} == "$expected_size" ]]; then held_permit "$state"; fi
+        level_grants_until "$reader" || return 2
+    fi
     # A previous booking may still name a revoked or renewed grant. Enrollment and every request the delegate
     # signs (bookings, the automatic level, a decline) use the operator's configured grants; a scheduled poll
     # checks the booked IDs. One list, the same as \$requests in booking.ps1.
@@ -113,6 +117,37 @@ delegated_candidate() {
         "$(unhex "${state:64:128}" | openssl base64 -A)" "$key-$delegate_hex-$summary" "$expires" \
         "$(unhex "${state:224+moved:112}" | openssl base64 -A)" "$kind" >> "$tmp/pending"
 }
+# A live booking that is not automatic stops automatic bookings until it ends (the gate's 'manual booking pending'
+# in bookAuto): a permit of another kind, of the current cycle, whose window has not ended and whose expiry round
+# has not passed, whether or not it can install here (a release that changed, a revoked grant, a stake above the
+# booked share). Status and releases name it. Kind, window end and expiry round, for messages only.
+held_permit() {
+    local state=$1 kind expiry end
+    kind=$((16#${state:224:2})); expiry=$((16#${state:192:16})); end=$((16#${state:306:16}))
+    if ((kind != 3 && end > ledger_time && expiry >= round)) && [[ ${state:208:16} == "$(word_hex "$cycle")" ]]; then
+        printf '%s\t%s\t%s\n' "$kind" "$end" "$expiry" > "$tmp/held"
+    fi
+}
+# The grants of the level record as bookAuto checks them (each owner's grant live for this scope, one delegate):
+# their earliest expiry round, or 0 when one does not check out. Status and releases compare it with the gate's
+# floor of 34000 rounds.
+level_grants_until() {
+    local reader=$1 level grants i record until=-1 delegate='' expires
+    level=$(cat "$tmp/level")
+    [[ -n $level ]] || return 0
+    grants=${level:198}
+    if ((${#grants} != 64*count)); then echo 0 > "$tmp/level-until"; return 0; fi
+    for ((i=0;i<count;i++)); do
+        box_read "$reader" "$delegation" "${grants:i*64:64}" "$tmp/level-grant" || return 2
+        record=$(cat "$tmp/level-grant")
+        if [[ ${#record} == 210 && ${record:0:64} == "${member_keys:i*64:64}" && ${record:128:64} == "$grant_scope" &&
+              ${record:208:2} == 01 && ${record:192:4} == 0000 && ( -z $delegate || ${record:64:64} == "$delegate" ) ]]; then
+            delegate=${record:64:64}; expires=$((16#${record:192:16}))
+            if ((until < 0 || expires < until)); then until=$expires; fi
+        else until=0; break; fi
+    done
+    echo "$until" > "$tmp/level-until"
+}
 # Number of set bits in a vouch byte.
 popcount() { local v=$1 n=0; while ((v)); do n=$((n+(v&1))); v=$((v>>1)); done; echo "$n"; }
 # An early record (manifest 32 | flags | vouch | marks | generation 8) is open: no marks, the gate's current
@@ -134,9 +169,6 @@ early_closed_reason() {
     elif ((threshold == 0)); then echo 'the early path is off'
     elif (($(popcount "$((16#${record:66:2}))") < threshold)); then echo 'too few vouches'; fi
 }
-# A live booking of this validator that cannot install still stops automatic bookings until it ends (the gate's
-# 'manual booking pending'); status names it. Kind, window end and expiry round, for messages only.
-held() { [[ $1 == 3 ]] || printf '%s\t%s\t%s\n' "$1" "$permit_end" "$expiry" >> "$tmp/held"; }
 # Decision rules per booking kind, re-read from the ledger at every poll:
 #   0 normal and 3 automatic: the release record T still holds the booked approval; a normal booking of a
 #     binary-only release (flags bit2) is refused, only kind 2 (acknowledged) takes one.
@@ -146,7 +178,7 @@ held() { [[ $1 == 3 ]] || printf '%s\t%s\t%s\n' "$1" "$permit_end" "$expiry" >> 
 verify_bookings() {
     local reader=$1 t b owner expiry encoded kind digest release proposal scope permit_scope permit_start permit_end permit_weight
     local key total=0 balance supply binding flags early pkey
-    : > "$tmp/gates"; : > "$tmp/held"
+    : > "$tmp/gates"
     [[ -s $tmp/pending && -s $tmp/members ]] || return 0
     scope=$(cut -f1 "$tmp/members" | address_hex | LC_ALL=C sort | tr -d '\n')
     scope=$(unhex "$scope" | openssl dgst -sha256 -r | cut -d' ' -f1)
@@ -178,26 +210,26 @@ verify_bookings() {
         # The binding is the first 64 bytes; a format gate's release record also holds flags, version and platform mask (97 bytes).
         release=$(cat "$tmp/approval-box"); binding=$(hex_b64 "$b"); flags=0; early=-
         if [[ $kind == 1 ]]; then
-            [[ ${binding:0:64} == "$(printf '%064d' 0)" ]] || { held "$kind"; continue; }
+            [[ ${binding:0:64} == "$(printf '%064d' 0)" ]] || continue
             if [[ -n $release ]]; then
-                [[ ${#release} == 194 && ${release:64:64} == "${binding:64}" ]] || { echo 'Booking skipped: the majority approved another manifest of this early release.' >&2; held "$kind"; continue; }
+                [[ ${#release} == 194 && ${release:64:64} == "${binding:64}" ]] || { echo 'Booking skipped: the majority approved another manifest of this early release.' >&2; continue; }
                 flags=$((16#${release:128:2}))
             else
                 box_read "$reader" "$app" "65$digest" "$tmp/early-box" || return 2
                 early=$(cat "$tmp/early-box")
                 if [[ ${early:0:64} != "${binding:64}" ]] || ! early_open "$early"; then
                     printf 'Booking skipped: the early release is closed (%s).\n' "$(early_closed_reason "$early" "${binding:64}")" >&2
-                    held "$kind"; continue
+                    continue
                 fi
                 flags=$((16#${early:64:2}))
             fi
-            (( (flags & 4) == 0 )) || { held "$kind"; continue; }
+            (( (flags & 4) == 0 )) || continue
             pkey=70${binding:64}$(printf '%02x' "$flags")
         else
-            [[ ${release:0:128} == "$binding" && ${#release} -eq $((${gate_format:+66}+128)) ]] || { held "$kind"; continue; }
+            [[ ${release:0:128} == "$binding" && ${#release} -eq $((${gate_format:+66}+128)) ]] || continue
             if [[ -n ${gate_format:-} ]]; then flags=$((16#${release:128:2})); fi
-            if [[ $kind == 0 ]] && ((flags & 4)); then echo 'Booking skipped: binary-only release booked without acknowledgement.' >&2; held "$kind"; continue; fi
-            [[ $kind != 2 ]] || ((flags & 4)) || { held "$kind"; continue; }
+            if [[ $kind == 0 ]] && ((flags & 4)); then echo 'Booking skipped: binary-only release booked without acknowledgement.' >&2; continue; fi
+            [[ $kind != 2 ]] || ((flags & 4)) || continue
             pkey=70${release:64:66}
         fi
         proposal=-

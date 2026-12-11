@@ -77,5 +77,14 @@ Assert-Refused { Test-Pinned $both $Other } 'Early release: signature not verifi
 Assert-Refused { Test-Pinned (Join-Path $Directory 'other.gpg') $Other } 'Early release: signature not verified by the pinned Algorand keys'
 Assert-Refused { Test-Pinned (Join-Path $Directory 'signer.gpg') $Signer (Read-JsonFile (Join-Path $Directory unsigned)) } 'Early release needs an Algorand signature'
 Assert-Refused { Test-Pinned (Join-Path $Directory 'missing.gpg') $Signer } 'Early release needs gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)'
+# Git for Windows' MSYS gpgv (beside msys-2.0.dll) cannot read a keyring at a Windows path: refused by name, before
+# any download, with the advice to install GnuPG for Windows.
+$msys=Join-Path $Directory 'msys-usr-bin'; $null=[IO.Directory]::CreateDirectory($msys)
+$null=New-Item -ItemType SymbolicLink -Path (Join-Path $msys 'gpgv.exe') -Target (Get-Command gpgv.exe -CommandType Application | Select-Object -First 1).Source
+[IO.File]::WriteAllBytes((Join-Path $msys 'msys-2.0.dll'),[byte[]]@())
+$savedPath=$env:PATH; $env:PATH=$msys+[IO.Path]::PathSeparator+$env:PATH
+try {
+    Assert-Refused { Test-Pinned (Join-Path $Directory 'signer.gpg') $Signer } "Early release needs gpgv and the pinned Algorand keyring ($MsysGpgvProblem ($(Join-Path $msys 'gpgv.exe')))"
+} finally { $env:PATH=$savedPath }
 Test-PinnedDefaults $cache
-'PASS PowerShell early releases: the pinned key verifies; another key in the pinned ring, an unknown signer, a missing signature or keyring are refused without fetching a key'
+'PASS PowerShell early releases: the pinned key verifies; another key in the pinned ring, an unknown signer, a missing signature or keyring, and the MSYS gpgv of Git for Windows are refused without fetching a key'

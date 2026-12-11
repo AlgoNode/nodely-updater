@@ -10,8 +10,8 @@
 - Your node is running, synchronized, and has an active participation key registered on chain.
 - Your node is on Algorand **testnet**. The one-liner targets testnet gate 781261064 and installs NodeUp v0.5.7. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
-- Homebrew is installed if your Mac lacks `jq`, `curl` or an OpenSSL with SHA-512/256. The installer adds them with Homebrew.
-- Intel Mac only: the installer finds `openssl@3` only under the Apple Silicon Homebrew path. Install `openssl@3` first and make sure an OpenSSL with SHA-512/256 is the first `openssl` on root's PATH.
+- Homebrew is installed if your Mac lacks `jq` or `curl`. The installer adds them with Homebrew. SHA-512/256 comes from the system `/usr/bin/shasum`: no OpenSSL from Homebrew is needed.
+- Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
 - FUNC only: FUNC node updates are set to manual or notify.
 - You run the command in Terminal. The install shows secret words and QR codes and waits for your payment.
 
@@ -78,7 +78,8 @@ All options: [installer options](../REFERENCE.md#installer-options).
 ## What the installer does
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
-2. Installs missing `jq`, `curl` and `openssl@3` with Homebrew, as the Homebrew owner.
+2. Installs missing `jq` and `curl` with Homebrew, as the Homebrew owner. Checks that `/usr/bin/shasum` has SHA-512/256.
+   - Step "Binary-only releases": finds `gpgv` or offers `gnupg` from Homebrew. On FUNC, a `gpgv` that is not root-owned is left out of the job's PATH, with the warning `gpgv in DIR is not root-owned: this root job will refuse binary-only releases; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv`.
 3. Finds the running `algod` and checks that it is synced and has an active participation key registered on chain. It stops if not.
 4. Detects the installation and picks how to stop and start the node:
 
@@ -133,7 +134,7 @@ Send the payment before the `Last settlement round` the installer prints, about 
 
 ### FUNC node
 
-This assumes a dedicated FUNC node that is running and synchronized, FUNC updates set to manual or notify, and a trusted `jq` 1.6 or newer for the root job. The grant setup also needs OpenSSL with SHA-512/256 (`brew install openssl@3`); the system `openssl` does not have it. Every directory on the root job's PATH must be writable only by administrators.
+This assumes a dedicated FUNC node that is running and synchronized, FUNC updates set to manual or notify, and a trusted `jq` 1.6 or newer for the root job. The grant setup takes SHA-512/256 from the system `/usr/bin/shasum`. Every directory on the root job's PATH must be writable only by administrators.
 
 1. Check the FUNC service (macOS):
 
@@ -193,7 +194,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/examples/launchd/register.sh
    ```
 
-   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), start its `EnvironmentVariables.PATH` with `/opt/homebrew/opt/openssl@3/bin` and add `jq`'s folder, then pass its absolute path to `register.sh`. Or use the one-liner, which does this for you.
+   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), add `jq`'s folder to its `EnvironmentVariables.PATH` (and the folder of a root-owned `gpgv`, for binary-only releases), then pass its absolute path to `register.sh`. Or use the one-liner, which does this for you.
 
 ### Homebrew or NodeKit node
 

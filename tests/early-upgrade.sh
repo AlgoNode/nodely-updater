@@ -96,12 +96,15 @@ jq -n --arg d "$ALGORAND_DATA" --arg b "$lab/bin" --arg pd "$net/Secondary" --ar
 PATH=$run_path "$updater" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --creator "$owner" \
     --app-id "$app" --genesis-hash "$genesis" --mirror https://fixture.invalid --installation-inventory "$lab/inventory.json" > "$lab/config"
 base=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
+# A release channel URL comes first: an early install must still take only the GitHub release record (no channel
+# shortcut), so it never tries the channel and never makes a channel marker.
+channel_url=$(jq -er '.release_channel' "$root/release-sources.json")/stable/node_stable_linux-amd64_5.1.1.tar.gz
 # The pipeline's manifest, as release.sh writes it (release.sh itself would fetch the real GitHub record).
 mkdir "$lab/algod-new"; tar -xzf "$new" -C "$lab/algod-new" bin/algod
 algod_sum=$(sha256sum < "$lab/algod-new/bin/algod" | cut -d' ' -f1)
-jq -n --arg t "$algod_sum" --arg sum "$(sha256sum < "$new" | cut -d' ' -f1)" --arg u "$base" \
+jq -n --arg t "$algod_sum" --arg sum "$(sha256sum < "$new" | cut -d' ' -f1)" --arg u "$base" --arg c "$channel_url" \
     --arg sig "$(sha256sum < "$lab/node_stable_linux-amd64_5.1.1.tar.gz.sig" | cut -d' ' -f1)" \
-    '{schema:1,artifacts:{"linux-amd64-archive":{version:"5.1.1",channel:"stable",algod_sha256:$t,sha256:$sum,urls:[$u],
+    '{schema:1,artifacts:{"linux-amd64-archive":{version:"5.1.1",channel:"stable",algod_sha256:$t,sha256:$sum,urls:[$c,$u],
       signature:{sha256:$sig,urls:[($u+".sig")]}}}}' > "$lab/manifest.json"
 manifest_sum=$(sha256sum < "$lab/manifest.json" | cut -d' ' -f1)
 mkdir "$lab/catalog"; cp "$lab/manifest.json" "$lab/catalog/$manifest_sum.json"
@@ -160,10 +163,19 @@ echo "Early booking (kind 1) window $start-$end, now $(date +%s)"
 original_digest=$(sha256sum "$lab/bin/algod" | cut -d' ' -f1); pid=$(cat "$ALGORAND_DATA/algod.pid")
 
 if [[ $mode == blocked ]]; then
+    # A poll that starts before the concern reads the open early booking, stages the release and sleeps until the
+    # window; the concern lands while it waits, so the decision it re-reads before the stop must refuse.
+    PATH=$run_path "$updater" apply "$lab/config" > "$lab/first-poll" 2>&1 &
+    first_poll=$!
+    for _ in $(seq 60); do grep -Fq 'Booking     early (1 of 1 vouches)' "$lab/first-poll" && break; sleep 1; done
+    grep -Fq 'Booking     early (1 of 1 vouches)' "$lab/first-poll" || { cat "$lab/first-poll" >&2; exit 1; }
     # A seat's concern (verdict 2) blocks the early record before the window opens.
     call "$owner" "$attest_abi" --arg "\"${t#b64:}\"" --arg "\"${m#b64:}\"" --arg 0 --arg 2 --arg "\"$(head -c 32 /dev/zero | tr '\0' 'c' | openssl base64 -A)\""
     early=$(box_hex "$(early_box "$(plain_b64 "$t")")")
     (( (16#${early:68:2} & 1) == 1 && $(date +%s) < start ))
+    wait "$first_poll" || :
+    cat "$lab/first-poll"
+    if grep -Fq 'Starting scheduled upgrade' "$lab/first-poll"; then exit 1; fi
 fi
 : > "$lab/polls"
 while (( $(date +%s) < end + 120 )); do
@@ -177,12 +189,12 @@ if [[ $mode == early ]]; then
     [[ $(sha256sum "$lab/bin/algod" | cut -d' ' -f1) == "$(awk '/^algod /{print $2}' "$lab/args")" && $(cat "$ALGORAND_DATA/algod.pid") != "$pid" ]]
     jq -e --arg t "$algod_sum" --arg m "$manifest_sum" '.target==$t and .version=="5.1.1" and .manifest==$m and .binary_only==false' \
         "$lab/state/installed-release.json" >/dev/null
-    [[ ! -e $lab/state/transaction.json ]]
+    [[ ! -e $lab/state/transaction.json && ! -e $lab/state/official-channel-v1 ]]
     "$lab/bin/algod" -v | grep -F '5.1.1'
-    echo "PASS (B086, end to end) \"approve an upgrade of their node even if it is no yet attested by majority. Just as soon as autoattestation publishes a vote\": one automated official verdict, no majority vote; booking-request --early built the booking, the delegate signed it off the node, and the updater installed 5.1.1 over 5.0.5 in the booked window ($((SECONDS - started)) s)"
+    echo "PASS (B086, end to end) \"approve an upgrade of their node even if it is no yet attested by majority. Just as soon as autoattestation publishes a vote\": one automated official verdict, no majority vote; booking-request --early built the booking, the delegate signed it off the node, and the updater installed 5.1.1 over 5.0.5 in the booked window through the GitHub release record only ($((SECONDS - started)) s)"
 else
     grep -Fq 'Booking skipped: the early release is closed (blocked).' "$lab/polls"
     if grep -Fq "Starting scheduled upgrade" "$lab/polls"; then exit 1; fi
     [[ $(sha256sum "$lab/bin/algod" | cut -d' ' -f1) == "$original_digest" && $(cat "$ALGORAND_DATA/algod.pid") == "$pid" ]]
-    echo "PASS (B086, end to end) a seat's concern before the window blocks the early record: the updater's polls through the whole booked window install nothing and say 'Booking skipped: the early release is closed (blocked).' ($((SECONDS - started)) s)"
+    echo "PASS (B086, end to end) a seat's concern before the window blocks the early record: a poll that read the open early booking before the concern re-reads the decision and does not install, and the polls through the whole booked window install nothing and say 'Booking skipped: the early release is closed (blocked).' ($((SECONDS - started)) s)"
 fi

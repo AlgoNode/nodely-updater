@@ -76,8 +76,8 @@ flowchart TD
 | Contract | Wrong application ID or creator, or invalid required state | Refuse | — | Refuse |
 | Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; the testnet gate) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | Same |
 | Contract | Legacy pin with another clear program | Refuse (`unrecognized contract`) | — | Refuse |
-| Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (1) | Continue with the current rules | — | Same |
-| Contract | Any other approval program with `format` missing, not an integer, or unknown | Refuse before any other state is read (`unrecognized contract`) | — | Refuse |
+| Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (2) | Continue with the current rules | — | Same |
+| Contract | Any other approval program with `format` missing, not an integer, or unknown, including 1 (the NodeUp 0.5.7 gate without release tiers) | Refuse before any other state is read (`unrecognized contract`; Windows `Unrecognized application code`) | — | Refuse |
 | Contract | Format path; the gate's delegation registry names another gate, or none | Refuse (`delegation registry is bound to another gate`) | — | Refuse |
 | Contract | Format path; the gate's delegation registry has `format` missing or unknown | Refuse (`unrecognized delegation registry program`) | — | Refuse |
 | Contract | Format path; a gate, registry or give-up decision is pending under the current epoch, not lapsed, not given up, and (registry) not yet executed | Continue; print one line per decision; on `apply` send `UpgradePending` once and write `pending_upgrades` | — | Same |
@@ -137,12 +137,18 @@ flowchart TD
 | Release tier | Acknowledged booking (kind 2) of a release that is not binary-only | Skip account | — | Same |
 | Release tier | Binary-only release on Windows | Refuse before download (`Binary-only releases: not verifiable here ...; waiting for the public build`) | — | Same |
 | Release tier | Binary-only release on a host without `gpgv` or the pinned keyring | Refuse before download (`binary-only release needs gpgv and the pinned Algorand keyring (...)`) | — | Same |
+| Release tier | Binary-only or signed early release in a root job whose only `gpgv` is not root-owned (macOS FUNC with Homebrew `gpgv`) | Refuse before download (`... needs gpgv and the pinned Algorand keyring (gpgv is not root-owned; ...)`) | — | Same |
+| Release tier | Early booking on a platform Algorand signs (Linux, the macOS universal archive), manifest entry without a signature | Refuse (`early release needs an Algorand signature`) | — | Same |
 | Release tier | Early booking (kind 1); early record open: no marks, current attester generation, enough vouches, same manifest | Continue; GitHub release record required, pinned signature when the entry is signed | — | Continue when both RPCs agree on the early record |
-| Release tier | Early booking; record blocked, new generation, threshold raised or set to 0, or vouches below it | Skip account (`Booking skipped: the early release is closed ...`) | — | Same |
+| Release tier | Early booking; record blocked, new generation, threshold raised or set to 0, or vouches below it | Skip account (`Booking skipped: the early release is closed (REASON).`, REASON `blocked`, `new attester set`, `the early path is off`, `too few vouches`, `the attesters vouched for another manifest` or `no early record`) | — | Same |
+| Release tier | Any skipped booking that is not automatic, of this pause cycle, window and expiry not passed (also one skipped for stake above its share, other accounts or a revoked grant) | Skip account. The report adds `Your KIND booking cannot install and holds the automatic slot until ...`: the gate refuses automatic bookings for this validator meanwhile (`manual booking pending`) | — | Same |
+| Release tier | Booking whose window has ended (any kind) | Dropped without a message | — | Same |
+| Release tier | Level 1 or higher set for another platform bit, or a level grant that expires within 34,000 rounds or is not live | Continue; the report warns (`Automatic upgrades: level set for platform bit N, not this host's bit M; run set-level here`, `Automatic upgrades: refused, the level's grants expire before round R; renew them and run set-level`). `releases` shows `automatic no (...)` | — | Same |
 | Release tier | Early booking; majority then approved the same manifest without the binary-only flag | Continue | — | Same |
 | Release tier | Early booking; majority approved another manifest of that binary | Skip account (`Booking skipped: the majority approved another manifest of this early release.`) | — | Same |
 | Release tier | Booking kind above 3 | Refuse (`malformed booking`) | — | Same |
 | Release tier | RPCs disagree on the early record or the level record | Use local ledger | — | Refuse (`... disagree on validator authorization at round N`, `... disagree on the level record at round N`) |
+| Same version | RPCs disagree on the early record of the running build | Use local ledger | — | Refuse (`mainnet recovery endpoints disagree on the running build's early record at round N`) |
 | Same version | Running build installed by NodeUp as binary-only and marked binary-only on-chain; booked release of the same version without the binary-only flag; normal or automatic booking; archive or FUNC install | Stage release | — | Same |
 | Same version | As above on DEB, RPM or Homebrew | Refuse before stop (`same-version replacement needs a newer package version`) | — | Same |
 | Same version | Any other release of the running version (no receipt, a public build, the new release binary-only, an early or acknowledged booking) | Refuse before stop (`release mismatch or downgrade`) | — | Same |

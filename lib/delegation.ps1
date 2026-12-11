@@ -738,11 +738,15 @@ function New-UnsignedLevel($Gate,[string]$Level,[string]$Target,[string]$Output)
     Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
     $work=New-RequestWork $Output
     try {
+        # The receipt and the level record are read at the decision round before any goal process runs (the
+        # addresses Add-RequestContext encodes), as New-UnsignedBooking reads its boxes; a block that passes
+        # during those runs does not refuse the request.
         $ctx=@{}
-        Add-RequestContext $ctx $Gate $work 0
-        $lkey='6c'+$ctx.terms.key
+        $lkey='6c'+$Gate.bookingTerms.key
+        $ctx.receipt=Get-BookingBox $cfg.app_id ('62'+$Gate.bookingTerms.key) $Gate ''
         $current=Get-BookingBox $cfg.app_id $lkey $Gate ''
         Assert-That (!$Gate.retry) 'Level record changed during preparation, retry'
+        Add-RequestContext $ctx $Gate $work 0
         $bit=$policy.platform_index."windows-$arch-func"
         Assert-That (($bit -is [int] -or $bit -is [long]) -and $bit -ge 0 -and $bit -lt 64) 'This platform has no automatic upgrade index in the local whitelist'
         $zero='0'*64

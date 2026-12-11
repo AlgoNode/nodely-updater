@@ -31,6 +31,32 @@ function Get-BookingBox($App,[string]$Key,$Tip,[string]$PublicEndpoint) {
     if ((Get-UInt $box.round) -ne $Tip.round) { $Tip.retry=$true; return '' }
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
+# A live booking that is not automatic stops automatic bookings until it ends (the gate's 'manual booking pending'
+# in bookAuto): a permit of another kind, of the current cycle, whose window has not ended and whose expiry round
+# has not passed, whether or not it can install here. Status and releases name it. As held_permit in booking.sh.
+function Set-HeldPermit($Tip,[string]$Raw,$Cycle) {
+    $kind=[Convert]::ToByte($Raw.Substring(224,2),16); $expiry=[Convert]::ToUInt64($Raw.Substring(192,16),16)
+    $end=[Convert]::ToUInt64($Raw.Substring(306,16),16)
+    if ($kind -ne 3 -and $end -gt $Tip.time -and $expiry -ge $Tip.round -and [Convert]::ToUInt64($Raw.Substring(208,16),16) -eq $Cycle) {
+        $Tip.held=@{kind=$kind;end=$end;expiry=$expiry}
+    }
+}
+# The grants of the level record as bookAuto checks them (each owner's grant live for this scope, one delegate):
+# their earliest expiry round, or 0 when one does not check out. As level_grants_until in booking.sh.
+function Get-LevelGrantsUntil($Tip,$Registry,[string[]]$Subjects,[string]$Scope,[string]$PublicEndpoint) {
+    $grants=$Tip.level.Substring(198)
+    if ($grants.Length -ne 64*$Subjects.Count) { return [uint64]0 }
+    $until=$null; $delegate=''
+    for ($i=0;$i -lt $Subjects.Count;$i++) {
+        $record=Get-BookingBox $Registry $grants.Substring(64*$i,64) $Tip $PublicEndpoint
+        if ($Tip.retry) { return [uint64]0 }
+        if ($record.Length -ne 210 -or $record.Substring(0,64) -cne $Subjects[$i] -or $record.Substring(128,64) -cne $Scope -or
+            $record.Substring(208) -cne '01' -or $record.Substring(192,4) -cne '0000' -or ($delegate -and $record.Substring(64,64) -cne $delegate)) { return [uint64]0 }
+        $delegate=$record.Substring(64,64); $expires=[Convert]::ToUInt64($record.Substring(192,16),16)
+        if ($null -eq $until -or $expires -lt $until) { $until=$expires }
+    }
+    return [uint64]$until
+}
 function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,[string]$PublicEndpoint) {
     [Array]::Sort($Members,[StringComparer]::Ordinal)
     $memberHash=Get-ScopeHash $Members
@@ -57,10 +83,15 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $expected=400+$moved+64*$Members.Count
         $offset=336+$moved
     }
+    $scope=Get-ProgramDigest ([Convert]::ToBase64String((ConvertFrom-Hex ('4e6f646555702f7631'+('{0:x16}' -f [uint64]$cfg.app_id)+$key+$suffix))))
     $raw=Get-BookingBox $cfg.app_id $key $Tip $PublicEndpoint
     # The level record l||key holds the delegate's automatic level; status shows it.
     if ($Tip.tiers) { $Tip.level=Get-BookingBox $cfg.app_id ('6c'+$key) $Tip $PublicEndpoint }
     if ($Tip.retry) { return }
+    if ($Tip.tiers) {
+        if ($raw.Length -eq $expected) { Set-HeldPermit $Tip $raw $Cycle }
+        if ($Tip.level) { $Tip.levelUntil=Get-LevelGrantsUntil $Tip $Registry $subjects $scope $PublicEndpoint; if ($Tip.retry) { return } }
+    }
     $requests='booking-request','set-level','decline-release'
     if ($Action -in $requests) {
         $Tip.bookingTerms=@{key=$key;slots=$slots;members=($Members -join '');registry=$Registry;reti=$Globals['cmVnaXN0cnk='].uint
@@ -78,7 +109,6 @@ function Get-DelegatedConsent($Tip,$Globals,$Cycle,[string[]]$Members,$Registry,
         $ids=($cfg.delegation_grants -join '')
         if ($ids.Length -ne 64*$subjects.Count -or $ids -cnotmatch '\A[0-9a-f]+\z') { return }
     }
-    $scope=Get-ProgramDigest ([Convert]::ToBase64String((ConvertFrom-Hex ('4e6f646555702f7631'+('{0:x16}' -f [uint64]$cfg.app_id)+$key+$suffix))))
     $summary=''
     for ($i=0;$i -lt $subjects.Count;$i++) {
         $id=$ids.Substring(64*$i,64)

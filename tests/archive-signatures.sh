@@ -149,16 +149,20 @@ done
 mkdir "$tmp/user-gpgv"; cp "$(type -P gpgv)" "$tmp/user-gpgv/gpgv"
 system=$(readlink -f "$(type -P -a gpgv | grep -v "^$tmp" | head -1)")
 (
-    # shellcheck disable=SC2329 # Called by signature_verifier and pinned_verification_problem.
+    # shellcheck disable=SC2329 # Called by pinned_verifier and pinned_verification_problem.
     privileged() { return 0; }
     PATH=$tmp/user-gpgv:$farm; pinned_refuse 'binary-only release needs gpgv and the pinned Algorand keyring (gpgv is not root-owned'
-    if (signature_verifier) > "$tmp/refusal" 2>&1; then die 'a root job accepted a gpgv it does not own'; fi
+    if (pinned_verifier) > "$tmp/refusal" 2>&1; then die 'a root job accepted a gpgv it does not own'; fi
+    # A profile keyring (require_signature or --keyring) keeps the rule it had before release tiers: any gpgv.
+    [[ $(signature_verifier) == "$tmp/user-gpgv/gpgv" ]] || die 'a root job refused its gpgv for the profile keyring'
     [[ $(stat -c %u "$system") == 0 ]] || { echo "SKIP root-owned gpgv case: $system is not root-owned" >&2; exit 0; }
     ln -s "$system" "$tmp/user-gpgv/gpgv2"; rm "$tmp/user-gpgv/gpgv"
     PATH=$tmp/user-gpgv:$farm; pinned > "$tmp/accepted" 2>&1 || die "root-owned gpgv refused: $(cat "$tmp/accepted")"
-    echo 'root-owned gpgv accepted for a root job'
+    # The link sits in a directory another user can write: the resolved root-owned gpgv runs, never the link.
+    [[ $(pinned_verifier) == "$system" ]] || die "a root job runs the link $(pinned_verifier), not $system"
+    echo 'root-owned gpgv accepted for a root job, by its resolved path'
 ) || die 'root job gpgv ownership'
-echo "PASS (7.7) B087 \"requires Algorand's signature with a key pinned in NodeUp\": the pinned key verifies; another key in the pinned ring is refused by fingerprint; an unknown signer (NO_PUBKEY) is refused without fetching a key, even when the profile keyring trusts it; two signatures, a bad signature, an expired key or signing subkey and a revoked key are refused; a missing signature, keyring or gpgv refuses, and a root job refuses a gpgv it does not own"
+echo "PASS (7.7) B087 \"requires Algorand's signature with a key pinned in NodeUp\": the pinned key verifies; another key in the pinned ring is refused by fingerprint; an unknown signer (NO_PUBKEY) is refused without fetching a key, even when the profile keyring trusts it; two signatures, a bad signature, an expired key or signing subkey and a revoked key are refused; a missing signature, keyring or gpgv refuses, and a root job refuses a gpgv it does not own for the pinned keys and runs the resolved path of a linked one"
 # (7.8) B087 "Files from Algorand's hosts": a binary-only entry with a signature or asset URL outside the whitelist is refused.
 jq '.signature.urls=["https://wrong.invalid/file.sig"]' "$tmp/signed" > "$tmp/item"; pinned_refuse 'outside the local release whitelist'
 jq '.urls=["https://wrong.invalid/node.tar.gz"]' "$tmp/signed" > "$tmp/item"; pinned_refuse 'outside the local release whitelist'

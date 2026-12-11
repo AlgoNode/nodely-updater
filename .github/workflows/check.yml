@@ -59,12 +59,6 @@ jobs:
         run: bash tests/tiers.sh
       - name: Exercise stake bookings and registry consent on a private ledger
         run: bash tests/bookings.sh
-      - name: Install 5.1.1 over 5.0.5 after one automated verdict and an early booking; a concern blocks it
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/old.tar.gz" https://github.com/algorand/go-algorand/releases/download/v5.0.5-stable/node_stable_linux-amd64_5.0.5.tar.gz
-          cp "$RUNNER_TEMP/node.tar.gz" "$RUNNER_TEMP/new.tar.gz"
-          bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" early
-          bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" blocked
       - name: Recheck a reserved window while the latest block catches up
         run: |
           TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh
@@ -87,11 +81,35 @@ jobs:
           kernel=$(ls -v /boot/vmlinuz-*-generic | tail -1)
           sudo install -m 644 "$kernel" "$RUNNER_TEMP/nodeup-guest-kernel"
           bash tests/reboot-recovery.sh "$RUNNER_TEMP/nodeup-guest-kernel"
+  # The two end-to-end early upgrade runs wait in real time for their booked windows: each gets its own runner,
+  # because the updater refuses to act while another run's algod is visible.
+  early-upgrade:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [early, blocked]
+    env:
+      INVOCATION_ID: ''
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the 5.0.5 and 5.1.1 archives
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o old.tar.gz https://github.com/algorand/go-algorand/releases/download/v5.0.5-stable/node_stable_linux-amd64_5.0.5.tar.gz
+          echo '312ce90bc4b1f5ded20b005ea8173209c2740f4ea84cfe14f79c050a874bc8b1  old.tar.gz' | sha256sum -c
+          curl -fsSL --retry 3 -o new.tar.gz https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node_stable_linux-amd64_5.1.1.tar.gz
+          echo 'd4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5  new.tar.gz' | sha256sum -c
+      - name: Install 5.1.1 over 5.0.5 after one automated verdict and an early booking (early); a concern blocks it (blocked)
+        run: bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" "${{ matrix.mode }}"
   macos:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - run: python3 tests/listener-scope.py
+      # Homebrew's gpgv belongs to the runner user: the installer and the updater must refuse it for a root job.
+      - name: Check the macOS installer and the root-owned gpgv rule
+        run: bash tests/install-macos.sh
       - name: Refresh and uninstall a managed launch daemon
         run: sudo bash tests/scheduler-lifecycle.sh
   windows:
@@ -109,8 +127,13 @@ jobs:
           } finally { Remove-Item -LiteralPath $dest -Recurse -Force }
       - shell: powershell
         run: powershell -NoProfile -File tests/install-windows.ps1
-      - name: Verify Algorand's official signature with the default pinned keyring (gpgv from Git for Windows)
+      # Native GnuPG for Windows, the gpgv NodeUp tells Windows users to install. Git for Windows' MSYS gpgv cannot
+      # read a keyring at a Windows path, and the client refuses it by name.
+      - name: Verify Algorand's official signature with the default pinned keyring (gpgv from GnuPG for Windows)
         shell: powershell
         run: |
-          $env:PATH="$env:PATH;$env:ProgramFiles\Git\usr\bin"
+          choco install gnupg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'GnuPG installation failed' }
+          $env:PATH="$env:ProgramFiles\GnuPG\bin;${env:ProgramFiles(x86)}\GnuPG\bin;$env:PATH"
+          (Get-Command gpgv.exe -CommandType Application).Source
           powershell -NoProfile -File tests/archive-signatures.ps1

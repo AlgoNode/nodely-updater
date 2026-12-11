@@ -82,6 +82,10 @@ try {
             Expect-Failure { Test-SchedulerTools @{require_signature=$true} } 'gpgv.exe'
             Copy-Item (Join-Path $env:SystemRoot 'System32/where.exe') (Join-Path $tmp 'gpgv.exe')
             Expect-Failure { Test-SchedulerTools @{release_keyring=(Join-Path $tmp 'absent')} } 'keyring'
+            # Git for Windows' MSYS gpgv cannot read a keyring at a Windows path: refused by name.
+            [IO.File]::WriteAllBytes((Join-Path $tmp 'msys-2.0.dll'),[byte[]]@())
+            try { Expect-Failure { Test-SchedulerTools @{release_keyring=(Join-Path $tmp 'absent')} } 'MSYS build from Git for Windows' }
+            finally { Remove-Item -LiteralPath (Join-Path $tmp 'msys-2.0.dll') }
         } finally { $env:Path=$oldPath }
         & {
             # Guard the real registration boundary. This test must never write a task.
@@ -644,6 +648,17 @@ public class RangeFixture : HttpMessageHandler {
         $permit=$v.boxes | Where-Object role -eq 'permit'
         $grant=$v.boxes | Where-Object role -eq 'grant'
         $legacy=[Convert]::FromBase64String($vectors.proposals.permit)
+        # grant_expiry: the expiry round of the grant; grant_revoked: the grant is no longer active.
+        $expiry=Get-Field $Case 'grant_expiry' $null
+        if ($null -ne $expiry -or (Get-Field $Case 'grant_revoked' $false)) {
+            $record=[Convert]::FromBase64String($grant.value)
+            if ($null -ne $expiry) { [Array]::Copy((Get-WordBytes ([uint64]$expiry)),0,$record,96,8) }
+            if (Get-Field $Case 'grant_revoked' $false) { $record[104]=0 }
+            $grant=[pscustomobject]@{app=$grant.app;role='grant';name=$grant.name;value=[Convert]::ToBase64String($record)}
+        }
+        # permit_cycle: the cycle stored in the permit (by default the gate's cycle 0).
+        $permitCycle=Get-Field $Case 'permit_cycle' $null
+        if ($null -ne $permitCycle) { $legacy=[byte[]]($legacy[0..103]+(Get-WordBytes ([uint64]$permitCycle))+$legacy[112..($legacy.Length-1)]) }
         $list=[Collections.Generic.List[object]]::new()
         $list.Add($grant)
         function Add-TierBox([byte[]]$Name,[byte[]]$Value) {
@@ -668,20 +683,20 @@ public class RangeFixture : HttpMessageHandler {
         $extra=Get-Field $Case 'extra_grant' $null
         if ($extra) { $list.Add([pscustomobject]@{app=$grant.app;role='grant';name=[Convert]::ToBase64String((ConvertTo-Bytes $extra));value=$grant.value}) }
         if ($release) {
-            Add-TierBox ([byte[]](@([byte]0x74)+$zero)) ([byte[]]((ConvertTo-Bytes (Get-Field $release 'id' '22'))+(ConvertTo-Bytes (Get-Field $release 'manifest' '11'))+@([byte]$release.flags)+$version+(Get-WordBytes 16)))
+            Add-TierBox ([byte[]](@([byte]0x74)+$zero)) ([byte[]]((ConvertTo-Bytes (Get-Field $release 'id' '22'))+(ConvertTo-Bytes (Get-Field $release 'manifest' '11'))+@([byte]$release.flags)+$version+(Get-WordBytes ([uint64](Get-Field $release 'mask' 16)))))
         }
         if ($early) {
             Add-TierBox ([byte[]](@([byte]0x65)+$zero)) ([byte[]]((ConvertTo-Bytes (Get-Field $early 'manifest' '11'))+
                 @([byte](Get-Field $early 'flags' 0),[byte]$early.vouch,[byte](Get-Field $early 'marks' 0))+(Get-WordBytes (Get-Field $early 'gen' 1))))
         }
         Add-TierBox ([byte[]](@([byte]0x70)+$manifest+@([byte](Get-Field $Case 'proposal_flags' $flags)))) ([byte[]]($version+$zero+(Get-WordBytes 16)))
-        # level: level, declined, last_id, last_version, last_cycle; $null (given) removes the level record.
+        # level: level, platform, declined, last_id, last_version, last_cycle; $null (given) removes the level record.
         $level=Get-Field $Case 'level' ([pscustomobject]@{})
         if ($null -ne $level) {
             $declinedBytes=New-Object byte[] 32; if (Get-Field $level 'declined' $null) { $declinedBytes=ConvertTo-Bytes $level.declined }
             $lastId=New-Object byte[] 32; if (Get-Field $level 'last_id' $null) { $lastId=ConvertTo-Bytes $level.last_id }
             $lastVersion=[byte[]]@(); foreach ($w in @(Get-Field $level 'last_version' @(0,0,0))) { $lastVersion+=Get-WordBytes ([uint64]$w) }
-            Add-TierBox ([byte[]](@([byte]0x6c)+$key)) ([byte[]](@([byte](Get-Field $level 'level' 2),[byte]4)+$declinedBytes+$lastId+$lastVersion+
+            Add-TierBox ([byte[]](@([byte]0x6c)+$key)) ([byte[]](@([byte](Get-Field $level 'level' 2),[byte](Get-Field $level 'platform' 4))+$declinedBytes+$lastId+$lastVersion+
                 (Get-WordBytes ([uint64](Get-Field $level 'last_cycle' 0)))+@([byte]0)+[Convert]::FromBase64String($grant.name)))
         }
         $globals=@{'ZWFybHk='=1;'YXR0ZXN0ZXJz'=1}
@@ -744,7 +759,9 @@ public class RangeFixture : HttpMessageHandler {
     & {
         $programs=$vectors.upgrades.programs
         $grant=ConvertTo-Hex ([Convert]::FromBase64String(($vectors.base.boxes | Where-Object role -eq 'grant').name))
+        # The grants outlive the gate's floor of 34000 rounds unless a case sets grant_expiry.
         function Get-StatusLines($Case,[string]$Grant) {
+            if ($null -eq $Case.PSObject.Properties['grant_expiry']) { $Case | Add-Member -NotePropertyName grant_expiry -NotePropertyValue 100000 }
             $vector=New-TierVector $Case; $cfg.delegation_grants=@($Grant)
             try { return ,@(Format-TierLines (Invoke-Captured { Get-Decision }).result) } finally { $cfg.Remove('delegation_grants') }
         }
@@ -767,8 +784,33 @@ public class RangeFixture : HttpMessageHandler {
         $vector=New-TierVector ('{"kind":1,"early":{"vouch":1,"marks":1}}' | ConvertFrom-Json); $cfg.delegation_grants=@($grant)
         try { $run=Invoke-Captured { Get-Decision } } finally { $cfg.Remove('delegation_grants') }
         $lines=@(Format-TierLines $run.result)
-        Assert-That ($lines.Count -eq 3 -and $lines[1] -cmatch '\AYour early booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it\z' -and
+        Assert-That ($lines.Count -eq 4 -and $lines[2] -cmatch '\AYour early booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it\z' -and
             $run.stderr.Contains('Booking skipped: the early release is closed (blocked).')) "Held booking status: $($lines -join ' | ') $($run.stderr)"
+        # A booking skipped for a stake above its booked share, or whose named grant was revoked, cannot install yet
+        # holds the automatic slot all the same (bookAuto: 'manual booking pending'). As tests/gates.sh.
+        $held='\AYour {0} booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it\z'
+        $fixtureBalance=200000000
+        $vector=New-TierVector ('{"kind":0,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1}}' | ConvertFrom-Json); $cfg.delegation_grants=@($grant)
+        try { $run=Invoke-Captured { Get-Decision } } finally { $cfg.Remove('delegation_grants'); $fixtureBalance=500000 }
+        $lines=@(Format-TierLines $run.result)
+        Assert-That (!$run.result.target -and @($lines -cmatch ($held -f 'normal')).Count -eq 1 -and
+            $run.stderr.Contains('Booking skipped: current stake exceeds the authorized share')) "Stake-skipped held status: $($lines -join ' | ') $($run.stderr)"
+        $Action='apply'
+        try {
+            $vector=New-TierVector ('{"kind":2,"release":{"flags":5},"grant_revoked":true,"level":{"level":1}}' | ConvertFrom-Json)
+            $lines=@(Format-TierLines (Invoke-Captured { Get-Decision }).result)
+        } finally { $Action=$null }
+        Assert-That (@($lines -cmatch ($held -f 'binary-only')).Count -eq 1) "Revoked-grant held status: $($lines -join ' | ')"
+        # bookAuto's refusals for every release: a level set on another platform (windows-amd64-func is bit 14), and
+        # grants that expire within 34000 rounds.
+        $arch='amd64'
+        try {
+            $lines=Get-StatusLines ('{"kind":0,"no_permit":true,"release":{"flags":1},"level":{"level":1,"platform":14}}' | ConvertFrom-Json) $grant
+            Assert-That (($lines -join "`n") -ceq (@('Automatic upgrades: critical',$unverifiable) -join "`n")) "Level without refusals: $($lines -join ' | ')"
+            $lines=Get-StatusLines ('{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1,"platform":5}}' | ConvertFrom-Json) $grant
+            Assert-That (($lines -join "`n") -ceq (@('Automatic upgrades: critical',"Automatic upgrades: level set for platform bit 5, not this host's bit 14; run set-level here",
+                "Automatic upgrades: refused, the level's grants expire before round 34010; renew them and run set-level",$unverifiable) -join "`n")) "Level refusals: $($lines -join ' | ')"
+        } finally { Remove-Variable arch }
         # The poll status records the booking kind and the flags, and that the running build is not binary-only;
         # the telemetry events send none of them.
         . (Join-Path $root 'lib/upgrader-events.ps1')
@@ -854,6 +896,32 @@ public class RangeFixture : HttpMessageHandler {
                 $run=Invoke-Captured { Invoke-Request @{kind=1;receipt=$true;early=@{vouch=1}} @{Early=$true} }
                 Assert-That ($run.failure -ceq 'context built after the verification') "Receipt read after the verification: $($run.failure)"
             } finally { $script:fixtureRound=10 }
+        }
+        # set-level and decline-release read the receipt and the level record at the decision round before any goal
+        # process runs (the addresses Add-RequestContext encodes); a block that passes during those runs does not
+        # refuse the request.
+        & {
+            $arch='amd64'
+            $fixtureAlgod=${function:Get-AlgodJson}
+            function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
+                if ($Route -ceq '/v2/transactions/params') { return @{'min-fee'=1000;'genesis-hash'=$cfg.genesis_hash} }
+                & $fixtureAlgod @PSBoundParameters
+            }
+            $cfg.delegation_grants=@(ConvertTo-Hex ([Convert]::FromBase64String(($vectors.base.boxes | Where-Object role -eq 'grant').name)))
+            foreach ($Action in 'set-level','decline-release') {
+                $vector=New-TierVector ('{"kind":0,"no_permit":true,"receipt":true,"release":{"flags":0},"level":{"level":1}}' | ConvertFrom-Json)
+                $g=(Invoke-Captured { Get-Decision }).result
+                $script:written=$false
+                function Get-EnrollmentAppAddress { 'A'*58 }
+                function Get-EnrollmentAddress { $script:fixtureRound++; 'B'*58 }
+                function Write-UnsignedGroup { $script:written=$true }
+                try {
+                    if ($Action -eq 'set-level') { $run=Invoke-Captured { New-UnsignedLevel $g 'all' '' $out } }
+                    else { $run=Invoke-Captured { New-UnsignedLevel $g '' ('3'*64) $out } }
+                } finally { $script:fixtureRound=10; Remove-Item function:Get-EnrollmentAddress,function:Get-EnrollmentAppAddress,function:Write-UnsignedGroup }
+                Assert-That (!$run.failure -and $script:written) "$Action with a round passing during goal runs: $($run.failure)"
+            }
+            $cfg.Remove('delegation_grants')
         }
         # A legacy pinned program has no early releases.
         $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/v051-programs.json')
@@ -962,7 +1030,7 @@ public class RangeFixture : HttpMessageHandler {
         $vector.boxes=$listing.ToArray()
         # The level record: level critical, binary 1 declined.
         $level=$vector.boxes | Where-Object { $_.name.StartsWith('bG') }
-        $levelBytes=[Convert]::FromBase64String($level.value); $levelBytes[0]=1; [Array]::Copy((ConvertFrom-Hex $d[1]),0,$levelBytes,2,32); $level.value=[Convert]::ToBase64String($levelBytes)
+        $levelBytes=[Convert]::FromBase64String($level.value); $levelBytes[0]=1; $levelBytes[1]=14; [Array]::Copy((ConvertFrom-Hex $d[1]),0,$levelBytes,2,32); $level.value=[Convert]::ToBase64String($levelBytes)
         $decided=(Invoke-Captured $readDecision).result
         $Action='releases'
         $printed=@(Invoke-Update 2>$null)
@@ -984,28 +1052,50 @@ public class RangeFixture : HttpMessageHandler {
         # proposal waiting for the majority, the booked approval, an older version and a void level, for a validator
         # without a booking (the level record is read all the same).
         $cfg.delegation_grants=@(ConvertTo-Hex ([Convert]::FromBase64String(($vectors.base.boxes | Where-Object role -eq 'grant').name)))
-        $vector=New-TierVector ('{"kind":0,"no_permit":true,"release":{"flags":1},"level":{"level":1,"last_id":"22","last_version":[5,1,4]}}' | ConvertFrom-Json)
-        $listing=[Collections.Generic.List[object]]::new(); foreach ($b in $vector.boxes) { $listing.Add($b) }
-        $e=@{}; foreach ($n in 1..5) { $e[$n]=('e'+[string]$n)*32 }; $f=@{}; foreach ($n in 1..5) { $f[$n]=('f'+[string]$n)*32 }
-        Add-ListedBox ('70'+$f[1]+'00') ((Get-Version 5 3 0)+$e[1]+$windows); Add-ListedBox ('70'+$f[2]+'03') ((Get-Version 5 3 0)+$e[1]+$windows)
-        Add-ListedBox ('74'+$e[1]) (('c'*64)+$f[2]+'03'+(Get-Version 5 3 0)+$windows)
-        Add-ListedBox ('70'+$f[3]+'05') ((Get-Version 5 4 0)+$e[2]+$windows); Add-ListedBox ('65'+$e[2]) ($f[3]+'05'+'00'+'03'+('{0:x16}' -f 1))
-        Add-ListedBox ('70'+$f[4]+'01') ((Get-Version 5 1 3)+$e[3]+$windows); Add-ListedBox ('74'+$e[3]) (('c'*64)+$f[4]+'01'+(Get-Version 5 1 3)+$windows)
-        Add-ListedBox ('70'+$f[5]+'01') ((Get-Version 5 1 4)+$e[4]+$windows); Add-ListedBox ('74'+$e[4]) (('c'*64)+$f[5]+'01'+(Get-Version 5 1 4)+$windows)
-        # The tier vector's own proposal lists the target for Linux only; this one lists the booked approval here.
-        Add-ListedBox ('70'+('11'*32)+'01') ((Get-Version 5 1 2)+('0'*64)+$windows)
-        $vector.boxes=$listing.ToArray()
-        $decided=(Invoke-Captured $readDecision).result
+        $e=@{}; foreach ($n in 1..6) { $e[$n]=('e'+[string]$n)*32 }; $f=@{}; foreach ($n in 1..6) { $f[$n]=('f'+[string]$n)*32 }
+        # The grants outlive the gate's floor of 34000 rounds unless a case sets grant_expiry.
+        function Get-ReleaseRowsFor([string]$Case) {
+            $vector=New-TierVector ($Case | ConvertFrom-Json)
+            $listing=[Collections.Generic.List[object]]::new(); foreach ($b in $vector.boxes) { $listing.Add($b) }
+            Add-ListedBox ('70'+$f[1]+'00') ((Get-Version 5 3 0)+$e[1]+$windows); Add-ListedBox ('70'+$f[2]+'03') ((Get-Version 5 3 0)+$e[1]+$windows)
+            Add-ListedBox ('74'+$e[1]) (('c'*64)+$f[2]+'03'+(Get-Version 5 3 0)+$windows)
+            Add-ListedBox ('70'+$f[3]+'05') ((Get-Version 5 4 0)+$e[2]+$windows); Add-ListedBox ('65'+$e[2]) ($f[3]+'05'+'00'+'03'+('{0:x16}' -f 1))
+            Add-ListedBox ('70'+$f[4]+'01') ((Get-Version 5 1 3)+$e[3]+$windows); Add-ListedBox ('74'+$e[3]) (('c'*64)+$f[4]+'01'+(Get-Version 5 1 3)+$windows)
+            Add-ListedBox ('70'+$f[5]+'01') ((Get-Version 5 1 4)+$e[4]+$windows); Add-ListedBox ('74'+$e[4]) (('c'*64)+$f[5]+'01'+(Get-Version 5 1 4)+$windows)
+            # A binary-only bundle of the same version 5.1.4, approved under its own approval.
+            Add-ListedBox ('70'+$f[6]+'05') ((Get-Version 5 1 4)+$e[5]+$windows); Add-ListedBox ('74'+$e[5]) (('d'*64)+$f[6]+'05'+(Get-Version 5 1 4)+$windows)
+            # The tier vector's own proposal lists the target for Linux only; this one lists the booked approval here.
+            Add-ListedBox ('70'+('11'*32)+'01') ((Get-Version 5 1 2)+('0'*64)+$windows)
+            $vector.boxes=$listing.ToArray()
+            $decided=(Invoke-Captured $readDecision).result
+            return ,@((@(Invoke-Update 2>$null) -join "`n") | ConvertFrom-Json | ForEach-Object { $_ })
+        }
         $Action='releases'; $All=$false; $Json=$true
-        $rows=@((@(Invoke-Update 2>$null) -join "`n") | ConvertFrom-Json | ForEach-Object { $_ })
+        $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4]}}'
         function Get-Row([string]$Digest,[int]$Flags) { @($rows | Where-Object { $_.digest -ceq $Digest -and $_.flags -eq $Flags })[0] }
         Assert-That ((Get-Row $e[1] 0).state -ceq 'superseded (approved with flags critical,consensus)' -and (Get-Row $e[1] 0).booking_request -ceq '-' -and (Get-Row $e[1] 3).state -ceq 'approved') "Superseded rows: $($rows | ConvertTo-Json -Compress)"
         Assert-That ((Get-Row $e[2] 5).state -ceq 'proposed (binary-only, waiting for the majority)') "Binary-only proposal row: $((Get-Row $e[2] 5) | ConvertTo-Json -Compress)"
         Assert-That ((Get-Row ('0'*64) 1).automatic -ceq 'booked' -and (Get-Row $e[3] 1).automatic -ceq 'no (older than your last automatic booking)' -and (Get-Row $e[4] 1).automatic -ceq 'yes') "Automatic column: $($rows | ConvertTo-Json -Compress)"
+        # bookAuto's other refusals, as tests/gates.sh: the same version again in the same cycle only for a release that
+        # is not binary-only, a level set on another platform, and grants that expire within 34000 rounds.
+        Assert-That ((Get-Row $e[5] 5).automatic -ceq 'no (same version already booked this cycle)') "Same-version binary-only row: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
+        $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"cycle":2,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4]}}'
+        Assert-That ((Get-Row $e[5] 5).automatic -ceq 'yes') "Same version in a later cycle: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
+        foreach ($c in @(@('"platform":5,"grant_expiry":100000','no (level set for platform bit 5; run set-level here)'),
+            @('"platform":14,"grant_expiry":34009','no (grants expire too soon)'),@('"platform":14,"grant_expiry":34010','yes'))) {
+            $parts=$c[0] -split ','
+            $rows=Get-ReleaseRowsFor ('{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},'+$parts[1]+',"level":{"level":1,'+$parts[0]+'}}')
+            Assert-That ((Get-Row $e[4] 1).automatic -ceq $c[1]) "Automatic $($c[0]): $((Get-Row $e[4] 1) | ConvertTo-Json -Compress)"
+        }
+        # A booking skipped for a stake above its booked share still holds the automatic slot.
+        $fixtureBalance=200000000
+        try { $rows=Get-ReleaseRowsFor '{"kind":0,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14}}' } finally { $fixtureBalance=500000 }
+        Assert-That ((Get-Row $e[4] 1).automatic -ceq 'no (your pending booking)') "Stake-skipped booking row: $((Get-Row $e[4] 1) | ConvertTo-Json -Compress)"
         $saved=[IO.File]::ReadAllText($profilePath)
         $renewed=Read-JsonFile $profilePath; $renewed | Add-Member -NotePropertyName delegation_grants -NotePropertyValue @('0a'*32)
         Write-AtomicJson $profilePath $renewed
-        try { $rows=@((@(Invoke-Update 2>$null) -join "`n") | ConvertFrom-Json | ForEach-Object { $_ }) } finally { [IO.File]::WriteAllText($profilePath,$saved) }
+        try { $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4]}}' }
+        finally { [IO.File]::WriteAllText($profilePath,$saved) }
         Assert-That ((Get-Row $e[4] 1).automatic -ceq 'no (level void)') "Void level row: $((Get-Row $e[4] 1) | ConvertTo-Json -Compress)"
         $cfg.Remove('delegation_grants')
     } } finally { if ($setArch) { Remove-Item Env:PROCESSOR_ARCHITECTURE } }
@@ -1225,8 +1315,12 @@ public class RangeFixture : HttpMessageHandler {
         @(@('decline-release','x.json','-TargetDigest','aa','-Window','0','-OutputFile','y'),'Use -ExpiryRound and -Window with booking-request'),
         @(@('set-level','x.json','-Level','all','-TargetDigest','aa','-OutputFile','y'),'Set-level takes only -Level and -OutputFile'),
         @(@('releases','x.json','-Window','3'),'Use -Window with booking-request'))) {
-        $out=(& $shell -NoProfile -File (Join-Path $root 'updater.ps1') @($case[0]) 2>&1 | Out-String)
-        Assert-That ($out.Contains("Stopped: $($case[1])")) "Arguments $($case[0] -join ' '): $out"
+        # Windows PowerShell 5.1 turns the child's first stderr line into a NativeCommandError, which throws under
+        # Stop, and wraps a redirected Write-Error at the console width: compare without any whitespace.
+        $out=& { $ErrorActionPreference='Continue'; & $shell -NoProfile -File (Join-Path $root 'updater.ps1') @($case[0]) 2>&1 | ForEach-Object { "$_" } }
+        $flat=(@($out) -join '') -replace '\s+',''
+        $want="Stopped: $($case[1])" -replace '\s+',''
+        Assert-That ($flat.Contains($want)) "Arguments $($case[0] -join ' '): $(@($out) -join "`n")"
     }
     'PASS set-level and decline-release refuse -ExpiryRound and -Window, set-level refuses -TargetDigest'
     'PowerShell logic checks passed'

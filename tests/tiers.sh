@@ -8,6 +8,8 @@ set -Eeuo pipefail
 trap 'echo "Release tiers test failed at line $LINENO" >&2' ERR
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
+# artifacts.py --check (near the end) reads the contract build output.
+[[ -f $root/contract/out/Updater.approval.bin ]] || { echo 'Build the contract first (cd contract && bun install --frozen-lockfile && bun run build)' >&2; exit 2; }
 lab=$(mktemp -d)
 net=$lab/network
 export ALGORAND_DATA=$net/Node

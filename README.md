@@ -107,7 +107,7 @@ On a node of another network the installer stops with `this installer targets an
 | Step | What you see | What you do |
 |---|---|---|
 | 1 | The plan, then `Automated setup [A] or custom [C]?` | Press Enter for automated: telemetry on, a new Ed25519 delegate, the `1y` grant length. Custom lets you change these three. |
-| 2 | Checks: tools, running node, sync, participation key | Nothing. If it stops, read the message and fix that one thing. |
+| 2 | Checks: tools, running node, sync, participation key. Linux and macOS also: `Binary-only releases`, which looks for `gpgv` (Algorand's signature checker) and offers to install it | Answer `Y` to install `gpgv`. Without it your node keeps running but skips binary-only releases and most early releases. macOS FUNC needs another `gpgv`: see [book a binary-only release](docs/USER-GUIDE.md#book-a-binary-only-release). If the installer stops, read the message and fix that one thing. |
 | 3 | Download of NodeUp, checked against its checksum list, and against the release signature when `gpg` is installed | Nothing |
 | 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. In Pera choose *Recover an account → Algo25*, then *Scan QR Code*. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
@@ -166,11 +166,11 @@ Commands: [user guide: release tiers](docs/USER-GUIDE.md#release-tiers). NodeUp 
 | Question | Answer |
 |---|---|
 | What does an early upgrade skip? | The community review: no admin has voted on the release. |
-| What does my node still check on an early upgrade? | The file's hash against the hash upstream published in its GitHub release, the local whitelist of download sites, a newer version, and Algorand's signature with keys built into NodeUp, but only when the release manifest lists one for your file. Algorand signs its DEB, RPM and Linux archives and the macOS universal archive; Windows and the per-architecture macOS builds have no signature. |
+| What does my node still check on an early upgrade? | The file's hash against the GitHub release. The download site against your node's list. That the version is newer. On Linux and macOS: Algorand's signature, with keys built into NodeUp, so the node needs `gpgv`. Windows builds and the per-architecture macOS builds carry no signature. |
 | Who can stop an early release? | Any single admin, with a concern or a hold, for good. Your node drops a pending early booking at its next check. |
 | Who can book for me at an automatic level? | Anyone. They choose nothing: not the release, the time or the expiry. The booking names your delegate, and your node treats it like your own. |
 | Can an automatic level install something the admins did not approve? | No. Automatic bookings need the admin majority's approval, every time. They never take the early path. |
-| Can I change my mind? | Yes. Your delegate can lower the level, go back to manual, or decline one release at any time. A pending automatic booking that no longer fits is deleted at once. Your own booking always replaces an automatic one. |
+| Can I change my mind? | Yes. Your delegate can lower the level, go back to manual, or decline one release at any time, with or without a booking. Lowering the level, going back to manual or declining the booked release deletes a pending automatic booking at once. Your own booking always replaces an automatic one. |
 | What does binary-only mean? | No source code is public yet, so nobody can rebuild the file and check it. Trust rests on Algorand's signature and on the admin majority. |
 | What happens when the source of a binary-only release comes out? | Standalone (archive) and FUNC installs replace it with the public build of the same version. DEB, RPM and Homebrew installs keep it until the next version. |
 | Does Windows take binary-only releases? | No. Windows builds carry no Algorand signature. Windows nodes wait for the public build. |
@@ -188,7 +188,7 @@ Commands: [user guide: release tiers](docs/USER-GUIDE.md#release-tiers). NodeUp 
 | `No currently authorized release` | Normal. Nothing is booked for this node. |
 | `Approved daemon already installed` | Up to date. |
 | `Release cached; outside booking window` | Downloaded and verified. Waiting for your start window. |
-| `Booking skipped: the early release is closed ...` | Next gate: an admin closed the early path of the release you booked early. Wait for the admins' approval and book again. |
+| `Booking skipped: the early release is closed ...` | Next gate: an admin closed the early path of the release you booked early. Wait for the admins' approval and book again. Until its window ends, that booking also stops automatic bookings for your node: cancel it if you use a level. |
 | `Starting scheduled upgrade at decision round ...` | The upgrade has started. |
 | `Stopped: ...` | The check refused or failed. Read the reason, then see [troubleshooting](docs/USER-GUIDE.md#troubleshooting). |
 

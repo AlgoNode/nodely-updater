@@ -176,7 +176,7 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
 | `u` + 8-byte slot number (0 to 4) | Automated attester address. A missing key is an empty slot |
 | `early` | Next gate: vouches needed to open a release early. 1 at creation, 0 = early path off ([Early releases](#early-releases)) |
 | `attesters` | Next gate: the attester generation. 0 at creation, +1 at every executed `setAutoAttesters`. Vouches of an older generation do not count |
-| `format` | Upgradable gate: the interface number nodes check. 1 at creation; an executed gate upgrade sets the approved number |
+| `format` | Upgradable gate: the interface number nodes check. 2 at creation (the release tiers program); an executed gate upgrade sets the approved number |
 | `wait` | Upgradable gate: seconds between the deciding upgrade vote and the earliest execution, fixed at creation (259,200 = 3 days to 31,536,000 = 1 year) |
 | `epoch` | Upgradable gate: 0 at creation, +1 at every executed `replaceAdmins` and `rotateGuardian`. A pending upgrade approved under an older epoch can no longer run |
 | `renounced` | Upgradable gate: 1 once upgrades are given up for good, else 0 |
@@ -541,7 +541,7 @@ Wrong flags change who gets a release automatically. A missing critical bit keep
 1. Do not approve the wrong bundle. A proposal can never be changed or deleted.
 2. One seat proposes the same manifest again with the right flags ([Propose a release](#propose-a-release), with `FLAGS` set). It costs a new deposit.
 3. Admins vote for that bundle: `approveRelease` with the corrected `FLAGS` ([Approve a release](#approve-a-release)).
-4. If the wrong bundle was already approved: approve the corrected bundle of the same digest. The new approval replaces the release box (new approval ID, new flags). Automatic bookings of the old approval stop counting on nodes, and the release can be booked again under the new flags.
+4. If the wrong bundle was already approved: approve the corrected bundle of the same digest. The new approval replaces the release box (new approval ID, new flags). Automatic bookings of the old approval stop counting on nodes, and the release can be booked again under the new flags. Exception: corrected flags with the binary-only bit are not booked automatically again in the same cycle for validators already booked for that version ([same-version rule](#same-version-rule-of-bookauto)).
 
 Tested: [tests/tiers.sh](../tests/tiers.sh) case 7.12 (a seat proposes the pipeline's manifest with flags 3; the majority approves that bundle; the release box carries flags 3).
 
@@ -605,7 +605,8 @@ The brakes:
 
 - After a block, only the majority's approval of the binary makes it bookable, and only with normal or automatic bookings.
 - The approval never reads or clears the early record. A later removal leaves the binary blocked.
-- Nodes check the early record again at every poll. A block, a new generation or too few vouches makes them drop an early booking before installing it: `Booking skipped: the early release is closed (blocked, new attester set, too few vouches or another manifest).`
+- Nodes check the early record again at every poll. A block, a new generation or too few vouches makes them drop an early booking before installing it: `Booking skipped: the early release is closed (REASON).` REASON is one of `blocked`, `new attester set`, `too few vouches`, `the attesters vouched for another manifest`, `the early path is off`, `no early record`.
+- A dropped early booking still holds the validator's automatic slot until its window ends ([Known limitations](#known-limitations-of-automatic-upgrades)). The delegate cancels it.
 - After the majority approves the same manifest without the binary-only flag, nodes keep accepting the early booking. Another manifest makes them drop it.
 - Early bookings have no stake cap of their own ("No cap"). They use the same calendar as every booking, so a single node above 10% of online stake is still refused (`node exceeds hourly capacity`).
 - Automatic bookings never take the early path.
@@ -656,6 +657,8 @@ Admin steps:
 5. The majority approves each digest with the same `FLAGS` ([Approve a release](#approve-a-release)).
 6. Tell validators. Level manual books with `booking-request --binary-only`. Levels critical and up are booked automatically by whoever calls `bookAuto`.
 7. When the source and the public build are out, propose the public build's manifest without the binary-only bit (keep critical) and approve it.
+   - In the same session, each admin also votes `removeRelease` for the binary-only build. Never resume a paused gate while both builds are approved ([same-version rule](#same-version-rule-of-bookauto)).
+   - Automatic bookings move from the binary-only build to the public build in the same cycle. The reverse is refused.
    - Archive and FUNC nodes running the binary-only build replace it with the public build of the same version.
    - DEB, RPM and Homebrew nodes keep the binary-only build until the next version (`same-version replacement needs a newer package version`).
    - A public build with the same digest is already installed: nodes report `Approved daemon already installed`.
@@ -669,7 +672,7 @@ The delegate (B) stores a level once. Anyone can then book each covered, majorit
 flowchart LR
     B["Delegate B<br/>setLevel: level, platform,<br/>declined binary"] --> L["Level record<br/>l + permit key"]
     M["Admin majority<br/>approves a release"] --> T["Release box<br/>flags, version, mask"]
-    K["Anyone<br/>bookAuto"] --> G{"Gate checks:<br/>level covers flags,<br/>platform, not declined,<br/>newer, grants live"}
+    K["Anyone<br/>bookAuto"] --> G{"Gate checks:<br/>level covers flags,<br/>platform, not declined,<br/>version rule, grants live"}
     L --> G
     T --> G
     G -- yes --> P["Booking kind 3<br/>delegate = grant delegate<br/>first free window"]
@@ -686,10 +689,18 @@ flowchart LR
 `setLevel(validator, node, expected, members, grants, level, platform, declined)`:
 
 - Only the delegate named by every live grant of the node can call it (`invalid delegation`). Native nodes pass validator 0, node 0, 24 zero bytes, the sorted members and the grant IDs. Réti nodes pass the validator, the node slot, its three pool IDs, no members and the owner's grant.
-- `level` 0 to 3, `platform` 0 to 63 (the node's `platform_index` bit), `declined` one daemon digest or 32 zero bytes (`invalid level`).
-- A lower level, level 0, or declining the booked binary deletes the node's automatic booking at once. Nothing is refunded.
-- Level 0 with no declined binary deletes the level record. Nothing is refunded.
-- The first `setLevel` of a node pays the level record. If the node never booked, it also pays the booking box and its receipt, so later automatic bookings need no payment: 199,900 microAlgo for a native node with one account (68,500 + 131,400), 203,100 for a Réti node (62,100 + 141,000). Later calls pay nothing.
+- No booking is needed: a node can set its first level before it ever booked, or after a cancel, a decline or a lower level.
+- `level` 0 to 3, `platform` 0 to 63 (the node's `platform_index` bit), `declined` one daemon digest or 32 zero bytes (`invalid level`). One declined digest per node: a new one replaces the old one.
+- The automatic booking (kind 3) is deleted at once by level 0, by a level lower than the stored one, or by declining its binary. Its unstarted window goes back to the calendar. A manual booking is never touched. Nothing is refunded.
+- Level 0 with no declined binary deletes the level record. Level 0 with a declined binary keeps it, so a later raise still refuses that binary. Nothing is refunded.
+- The record keeps the last automatic booking (approval, version, cycle, rebook counter) across level changes. A deleted and re-created record starts empty.
+- Payment, in a payment transaction right before the call, exact to the microAlgo (`missing permit storage deposit`):
+
+| Node state | Payment |
+|---|---|
+| No level record, never booked (no receipt) | Level record + booking box and receipt: 199,900 for a native node with one account (68,500 + 131,400), 203,100 for a Réti node (62,100 + 141,000). The empty receipt is written at once |
+| No level record, booked before (receipt exists) | Level record only: 68,500 (native, one account), 62,100 (Réti) |
+| Level record exists | Nothing: a single application call |
 
 `bookAuto(target, validator, node, expected, members)` checks, in order:
 
@@ -701,17 +712,53 @@ flowchart LR
 | 4 | The level covers the approved flags (table above) | `level does not cover release` |
 | 5 | The target is not the declined binary | `release declined` |
 | 6 | The approved mask has the level record's platform bit | `release is for another platform` |
-| 7 | Not the same approval and cycle as the last automatic booking, except a rebook; not an older version than the last one | `already booked or older` |
-| 8 | No manual booking of this cycle whose window has not ended | `manual booking pending` |
-| 9 | Every grant in the level record is live; all name one delegate | `invalid delegation` |
-| 10 | The earliest grant expiry is at least 31,000 rounds away | `grant expires too soon` |
+| 7 | Same approval and cycle as the last automatic booking: only a rebook (below) | `already booked or older` |
+| 8 | Otherwise: a higher version than the last automatic booking, or the same version in a later cycle, or the same version in the same cycle for a release that is not binary-only ([same version](#same-version-rule-of-bookauto)) | `already booked or older` |
+| 9 | Otherwise: no manual booking (kind 0, 1 or 2) of this cycle whose window has not ended and whose expiry has not passed | `manual booking pending` |
+| 10 | Every grant in the level record is live; all name one delegate | `invalid delegation` |
+| 11 | The earliest grant expiry is at least 34,000 rounds away (about 24 hours at 2.55 s per round) | `grant expires too soon` |
 
 - The caller chooses nothing: the expiry is the earliest grant expiry, at most 60,000 rounds ahead, and the window is the calendar's first free start. Priority is never used.
 - The booking names the grants' delegate from the registry's reply, never the caller, so nodes accept it.
-- Rebooks: a finished automatic booking of the same approval and cycle (its window ended or its expiry passed) can be booked again up to 3 times. A new approval, version or pause cycle starts over. A cancelled or declined booking is never rebooked.
+- Events: `GateOpened(delegate, target, expiry, cycle)` for a native node, or `RetiGateOpened(validator, node, target, expiry)` for a Réti node, then `AutoBooked(key, target)`. The delegate in `GateOpened` is the grants' delegate, not the caller. Manual bookings log the same gate-opened events as before.
+- Rebooks: a finished automatic booking of the same approval and cycle (its window ended or its expiry passed) can be booked again up to 3 times. A new approval, a new version, a new pause cycle or a switch to another build of the same version starts the counter over. A cancelled or declined booking of that approval is never rebooked in the same cycle.
 - A manual booking by the delegate replaces an automatic one at any time.
 - Automatic bookings cover native nodes with up to 5 participation accounts (16 references per call) and Réti nodes.
 - A revoked grant makes `bookAuto` fail in the registry. The level record stays until the delegate removes it; the gate cannot delete it without the delegate.
+
+#### Same-version rule of bookAuto
+
+`bookAuto` compares (last version, last cycle, flags of the new release) with (version, cycle, 4), byte by byte. It books only when the first is lower.
+
+| Last automatic booking of the node | New booking, same version | Same cycle | After a pause and resume |
+|---|---|---|---|
+| Binary-only build | Its public build | Booked: the one-way move to the public build | Booked |
+| Public build | The binary-only build | Refused (`already booked or older`) | Booked, unless the admins removed the binary-only build |
+| Binary-only build | The same binary-only build, approved again (new approval ID) | Refused until the next cycle or a newer version | Booked |
+| Public build A | Another public build B | Booked by anyone, even while A's window is open. The rebook counter goes back to 0 | Booked |
+| Any build, cancelled by the validator, declined, or deleted by a lower level | The same approval | Refused | Booked |
+| Public build A, cancelled, declined or deleted by a lower level | Another public build B | Booked by anyone: the validator's cancel does not stop it | Booked |
+
+What this means:
+
+- Re-approving a binary-only build in the same cycle stops its automatic booking until the next cycle or a newer version, for every validator whose last automatic booking was that version. Do not re-approve a binary-only build.
+- Two approved public builds of one version let anyone switch a validator between them, even while a window is open. Each switch resets the rebook counter. It can revive an automatic booking the validator cancelled, declined or lowered away. The pipeline does not produce this state.
+- After a pause and resume, anyone can move a validator from the public build back to the binary-only build of the same version, if both are still approved.
+- The pipeline's booking pass should book the public build when both builds of a version are approved.
+
+Admin procedure that prevents all of these:
+
+1. When the majority approves a build that supersedes another build of the same version (the public build of a binary-only release, or any second build), each admin also votes `removeRelease` for the superseded build in the same session ([Approve a release](#approve-a-release), the removal command).
+2. Before any `resume`, check that no version has two approved builds. Remove the binary-only build first.
+3. Never approve the same binary-only build twice.
+
+The node's `releases` list shows the binary-only case of this rule as `automatic no (same version already booked this cycle)`. It does not show the cases of two public builds.
+
+#### Known limitations of automatic upgrades
+
+- A manual booking that can no longer install still holds the validator's automatic slot until its window ends or its expiry passes (`manual booking pending`). Examples: an early booking whose early record was blocked after the booking, or a booking skipped for stake above its booked share, other accounts or a revoked grant. The delegate cancels it, or books the approved release by hand. The node's preview and log show `Your early booking cannot install and holds the automatic slot until ...` ([user guide](USER-GUIDE.md#what-the-preview-and-the-log-show)).
+- Rent paid at `setLevel` is not set aside. It goes into the gate account's balance like every other deposit. See [Gate account reserve](#gate-account-reserve).
+- Two approved public builds of one version can be switched by anyone (table above).
 
 NodeUp has no command that calls `bookAuto`. Any account can send it; the call and its references are in `auto_book` of [tests/tiers.sh](../tests/tiers.sh). See the planned pipeline in [Propose a release](#propose-a-release).
 
@@ -741,6 +788,7 @@ stateDiagram-v2
 - On-chain, a pause deletes no booking and frees no calendar capacity. The node ignores every booking made in an earlier cycle.
 - The node checks the ledger again right before it stops the daemon. A node that has already started the shutdown finishes or recovers its journal.
 - After a resume, each validator's delegate must book again, quoting the new `consent`. A rebooking for the same node returns the old unstarted reservation to the calendar.
+- Next gate: after a resume, anyone can book each validator's level again with `bookAuto`, including the same version as before. Before the vote to resume, remove every binary-only build whose public build is approved ([same-version rule](#same-version-rule-of-bookauto)).
 - A pause cannot be repeated while the gate is paused. Use the paused time to vote on `replaceAdmins` or `rotateGuardian` if the pause was misused.
 
 Commands. Linux or macOS:
@@ -846,7 +894,7 @@ The waiting time is the only protection. Use it.
 - If you do not accept the upgrade, act before the ready time:
   - Remove the five-minute job ([Stop it](../README.md#stop-it)). This works whatever any contract does.
   - Or revoke the grant ([renew, revoke or refund a grant](USER-GUIDE.md#renew-revoke-or-refund-a-grant)). This holds only while the registry program honours revocations. A registry upgrade shows as `registry upgrade pending`.
-- After an executed upgrade, NodeUp keeps working when the gate's `format` is a number it knows (1 today). Any other number stops every poll with `unrecognized contract` before the node is touched, until a NodeUp release knows that number. A registry `format` it does not know stops it with `unrecognized delegation registry program`.
+- After an executed upgrade, NodeUp keeps working when the gate's `format` is a number it knows (2 today). Any other number stops every poll with `unrecognized contract` before the node is touched, until a NodeUp release knows that number. A registry `format` it does not know stops it with `unrecognized delegation registry program`.
 - A gate that runs a legacy pinned program (the testnet gate) has no pending upgrades, and NodeUp shows none.
 
 ### What admins check and the contract checks
@@ -897,10 +945,17 @@ Effects:
 
 ### Interface number
 
-- `format` tells nodes how to read the gate. It is 1 at creation. NodeUp from this source knows 1.
-- An upgrade that keeps every global key, box layout, booking and grant record that nodes read keeps format 1.
+| Program | Gate `format` | Clients that accept it |
+|---|---|---|
+| Upgradable gate of NodeUp 0.5.7 (never deployed) | 1 | NodeUp 0.5.7 only |
+| Release tiers gate (this source) | 2 | NodeUp from this source |
+
+- `format` tells nodes how to read the gate. This program sets 2 at creation. NodeUp from this source knows only 2.
+- A gate that reports 1 stops every poll with `unrecognized contract` (Windows: `Unrecognized application code`). Its layouts differ: it has no booking modes, flags or level records.
+- An upgrade that installs this program on an existing gate must approve format 2: the last `approveUpgrade` argument is `2` ([step 3](#upgrade-step-by-step)).
+- An upgrade that keeps every global key, box layout, booking and grant record that nodes read keeps format 2.
 - An upgrade that changes any of them must use a new number. Ship a NodeUp release that knows the new number first, and give validators time to install it. Nodes without it stop with `unrecognized contract` and touch nothing.
-- The registry has its own `format`, also 1. NodeUp accepts an unpinned registry only when its `gate` is the node's gate and its `format` is 1.
+- The registry has its own `format`, still 1. NodeUp accepts an unpinned registry only when its `gate` is the node's gate and its `format` is 1.
 
 ### Upgrade step by step
 
@@ -928,12 +983,12 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
    - A `.teal` file is assembled by the local `goal`. Another `goal` version can assemble other bytes. Then the update fails with `not the approved approval program`.
    - `COMMIT` names the source. The contract stores it and checks nothing. The example uses the SHA-256 of the signed NodeUp release archive.
 
-3. Read the sequence ([Voting](#voting), step 1). Each voting admin approves. Target `0` is the gate, `1` the registry. The four numbers are extra pages, global integers, global byte slices and the new format. `0 0 0` keeps the sizes. Linux or macOS:
+3. Read the sequence ([Voting](#voting), step 1). Each voting admin approves. Target `0` is the gate, `1` the registry. The four numbers are extra pages, global integers, global byte slices and the new format. `0 0 0` keeps the sizes. The format of the release tiers program is `2` ([Interface number](#interface-number)). Linux or macOS:
 
    ```sh
    UP='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
    goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 --method "$UP" \
-     --arg "$SEQ" --arg 0 --arg "$APPROVAL" --arg "$CLEAR" --arg "$COMMIT" --arg 0 --arg 0 --arg 0 --arg 1
+     --arg "$SEQ" --arg 0 --arg "$APPROVAL" --arg "$CLEAR" --arg "$COMMIT" --arg 0 --arg 0 --arg 0 --arg 2
    ```
 
    The deciding vote emits `UpgradeApproved` and raises the sequence. A new approval for the same target replaces the pending one and restarts the wait.
@@ -1427,7 +1482,7 @@ flowchart LR
   - `approval-program` is the upgradable program of the next gate. NodeUp from this source accepts it, and any program an upgrade puts in its place, only by its `format` ([Interface number](#interface-number)).
   - `v0.5.2-approval-program` is the previous, immutable program, which the testnet gate runs. `fixed-reserve-calendar-approval-program`, `v0.5.1-approval-program` and `v0.5.0-approval-program` are older immutable programs. A gate with one of these pins keeps its rules for good and must also match `clear-state-program`.
   - The immutable program with proposals that preceded the upgradable one was never deployed and has no pin.
-  - NodeUp 0.5.6 and older refuse the upgradable gate. Moving the testnet to it means a new gate and new grants.
+  - NodeUp 0.5.6 and older refuse every upgradable gate. NodeUp 0.5.7 refuses this one too: it knows only `format` 1 ([Interface number](#interface-number)). Moving the testnet to it means a new gate and new grants.
 - The `--fee 20000` was tested on a private ledger at a 1,000 microAlgo base fee. Simulate on the target network.
 - Check a deployed gate. Save the application first ([Voting](#voting), step 1). `.params.creator` must be the published creator. Then hash the approval program. Linux or macOS:
 
@@ -1439,7 +1494,7 @@ flowchart LR
     "\(.key|@base64d) \(.value.uint)"' app.json
   ```
 
-  Read the registry the gate names. `gate` must equal `APP_ID` and `format` must be 1. Linux or macOS:
+  Read the registry the gate names. `gate` must equal `APP_ID` and the registry's `format` must be 1. Linux or macOS:
 
   ```sh
   REGISTRY=$(jq -er '.params."global-state"[] | select(.key=="ZGVsZWdhdGlvbg==") | .value.uint' app.json)
@@ -1448,7 +1503,7 @@ flowchart LR
   ```
 
   - Approval SHA-256 equal to a legacy pin (`v0.5.2-approval-program` or older): the clear-state SHA-256 must equal `clear-state-program`. No upgrade keys exist.
-  - Any other approval SHA-256: the gate must report `format` 1 and its registry's `gate` must be this gate. A fresh gate also matches the `approval-program` pin. After an upgrade it no longer does: compare its program hash with the approved one ([Upgrade the contracts](#upgrade-the-contracts)). Linux or macOS: `jq -er '.params."approval-program"' app.json | openssl base64 -A -d > gate.bin && contract/program-hash.sh gate.bin`.
+  - Any other approval SHA-256: the gate must report `format` 2 and its registry's `gate` must be this gate. A fresh gate also matches the `approval-program` pin. After an upgrade it no longer does: compare its program hash with the approved one ([Upgrade the contracts](#upgrade-the-contracts)). Linux or macOS: `jq -er '.params."approval-program"' app.json | openssl base64 -A -d > gate.bin && contract/program-hash.sh gate.bin`.
 
 ## Costs and funding
 
@@ -1479,28 +1534,84 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 - A hold deposit covers exactly the minimum balance its hold table entry adds. Hold tables are never deleted, so the deposits stay in the gate account: up to 527,700 microAlgo per held digest (32 entries).
 - A proposal deposit covers exactly its box. Proposals are never deleted, so the deposit stays in the gate account.
 - The automated attester is a funded account: keep its minimum balance plus the deposits and fees of the proposals it will send.
+
+### Gate account reserve
+
+Rent paid at `setLevel` is not set aside. It joins the gate account's balance, like every deposit. The gate account itself pays for:
+
+| What | Amount (microAlgo) |
+|---|---|
+| Each approved release box | 54,500 |
+| The early record that a `removeRelease` creates, when the binary had none | 32,900 |
+| The calendar box, at the first booking | 1,285,700 |
+| The booking box of a node that has a receipt but no booking box, when it is booked again (manual or automatic) | 108,900 for a native node with one account, + 12,800 per extra account. Réti: 124,900 |
+
+Keep the spendable balance (balance minus minimum balance) above the sum of the boxes you expect. Monitor it, and alert below that sum.
+
+Linux or macOS, with `goal` on `PATH` for the account address:
+
+```sh
+GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
+printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_URL/v2/accounts/$GATE_ACCOUNT?exclude=all" |
+  jq -r '"spendable \(.amount - ."min-balance") microAlgo"'
+printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_URL/v2/applications/$APP_ID/boxes" |
+  jq -r '.boxes[].name' | while read -r b; do printf '%s' "$b" | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'; echo; done |
+  awk '{has[$0]=1; if (substr($0,1,2)=="62") r[substr($0,3)]=1}
+    END {for (k in r) if (!has[k]) { if (substr(k,1,2)=="6e") n++; else m++ }
+      printf "receipts without a booking box: %d native, %d Reti; their booking boxes at one account each: %d microAlgo\n", n, m, n*108900+m*124900}'
+```
+
+- `spendable` must stay above the second line's amount, plus 54,500 per release you will approve, plus 1,285,700 while no booking was ever made.
+- Every `setLevel` of a node that never booked adds a receipt without a booking box. So does every cancel, decline or lowered level.
 - Validator costs (grant, revoke, booking) are in [What it costs](USER-GUIDE.md#what-it-costs).
 
 ### Measured calls
 
-Next gate program, simulated on a private ledger by [tests/tiers.sh](../tests/tiers.sh) and [tests/governor-limits.sh](../tests/governor-limits.sh) on 2026-12-11. A fee is 1,000 microAlgo per transaction and per inner call; "+ 1,000" is the deposit payment.
+Next gate program (8,098 bytes, format 2), simulated on a private ledger by [tests/tiers.sh](../tests/tiers.sh) and [tests/governor-limits.sh](../tests/governor-limits.sh) on 2026-12-11. A fee is 1,000 microAlgo per transaction and per inner call; "+ 1,000" is the deposit payment.
 
 | Call | Opcodes used (available) | Inner calls | Fee needed | Box references (all references) |
 |---|---|---|---|---|
 | `setLevel`, native, 1 account, new level record | 611 (1,400) | 1 | 2,000 + 1,000 | 5 (7) |
 | `setLevel`, Réti node, new level record | 924 (2,800) | 3 | 4,000 + 1,000 | 6 (9) |
-| `bookAuto`, native, 1 account, small validator | 1,373 (2,100) | 2 | 3,000 | 6 (8) |
-| `bookAuto`, native, 1 account, 6% of online stake | 9,055 (9,800) | 13 | 14,000 | 6 (8) |
-| `bookAuto`, native, 5 accounts (the most that fits 16 references) | 2,176 (4,200) | 5 | 6,000 | 10 (16) |
-| `bookAuto`, Réti node, one pool | 1,760 (2,800) | 3 | 4,000 | 7 (10) |
+| `bookAuto`, native, 1 account, small validator | 1,489 (2,100) | 2 | 3,000 | 6 (8) |
+| `bookAuto`, native, 1 account, 6% of online stake | 9,077 (9,800) | 13 | 14,000 | 6 (8) |
+| `bookAuto`, native, 5 accounts (the most that fits 16 references) | 2,359 (4,200) | 5 | 6,000 | 10 (16) |
+| `bookAuto`, Réti node, one pool | 1,943 (2,800) | 3 | 4,000 | 7 (10) |
 | Early `bookNative`, 1 account, small validator | 1,179 (2,100) | 2 | 3,000 + 1,000 | 6 |
-| Early `bookNative`, 1 account, 6% of online stake | 10,448 (11,200) | 15 | 16,000 + 1,000 | 6 |
-| Normal `bookNative`, 1 account, 6% of online stake | 10,332 (11,200) | 15 | 16,000 + 1,000 | 5 |
+| Early `bookNative`, 1 account, 6% of online stake | 10,464 (11,200) | 15 | 16,000 + 1,000 | 6 |
+| Normal `bookNative`, 1 account, 6% of online stake | 10,348 (11,200) | 15 | 16,000 + 1,000 | 5 |
 | Binary-only `proposeRelease`, 8 digests | 1,213 (1,400) | 1 | 2,000 + 1,000 (deposit 416,900) | 9, through the access list |
 | Deciding `approveRelease`, 11 seats, fullest tables | 3,344 (3,500) | 4 | 5,000 | - |
 | Deciding `approveUpgrade`, 11 seats | 1,276 (1,400) | 1 | 2,000 | - |
 
-Program size: 8,145 bytes of approval program and 4 of clear program, of 8,192 at 3 extra pages. 43 bytes are free.
+### Program size
+
+| Item | Value |
+|---|---|
+| Approval program | 8,098 bytes |
+| Clear program | 4 bytes (`0x0d810143`) |
+| Limit at 3 extra pages | 8,192 bytes, approval and clear together |
+| Free | 90 bytes |
+| `approval-program` pin (SHA-256) | `4fa9918ab8788be5fbcf699533064d3b604a393ea5e5fbb1e69e0a9e95d3ddaa` |
+| `clear-state-program` pin (SHA-256) | `ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33` |
+| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `4f791444c3b783c803b7f1d9bf607409de7c63ce0f3a82f041e2a0e964c1304e`, base64 `T3kURMO3g8gDt/HZv2B0Cd58Y84POoLwQeKg6WTBME4=` |
+| Upgrade program hash of `contract/clear.teal` | hex `a4a060e12f023d444bedf4233ac94bbf179d279169a1f081f6100c048c0f17d9`, base64 `pKBg4S8CPURL7fQjOslLvxedJ5FpofCB9hAMBIwPF9k=` |
+| Interface number | `format` 2 |
+
+Check them from the source checkout, with Algorand 5.1.1 `goal` on `PATH`. Linux:
+
+```sh
+goal clerk compile -o approval.bin contract/approval.teal && wc -c < approval.bin && sha256sum approval.bin
+contract/program-hash.sh contract/approval.teal
+```
+
+Why the gate stays at 3 extra pages:
+
+- The limit that matters is 8,192 program bytes (approval + clear), not the page count. Checked against the go-algorand 5.1.1 source and on a private ledger.
+- 3 extra pages already allow 4 × 2,048 = 8,192 bytes. The gate refuses 4 extra pages at creation (`invalid schema`).
+- A program above 8,192 bytes costs every caller. Every group that calls the gate, or lists it as a foreign app, then needs box references or empty references worth 2,048 bytes each, enough for the excess plus the box bytes it reads. A create or update also pays a fee of min fee × (1 + 0.0001 × excess bytes).
+- NodeUp's request files and the `goal` commands in this file add no such references.
+- So a future upgrade that grows the gate past 8,192 bytes needs a NodeUp release first, whose clients add those references, and extra references on every call, the registry upgrade included.
 
 ## Publish a NodeUp release
 
@@ -1566,7 +1677,9 @@ Daily source check:
 | A stranger spends a validator's three rebooks | After each window of an automatic booking ends, anyone who pays the fees can book the same approval again, three times. The calendar seats taken that way are lost to others, and the validator then books by hand or waits for a new approval or cycle | The gate cannot see whether the node upgraded. Each rebook costs the caller the fees. The delegate's own booking always replaces an automatic one |
 | Binary-only release | No source and no reproducible build: nobody outside Algorand can check what it does | Only a seat can propose it, it needs the critical flag and the majority's approval, every node checks Algorand's signature with keys pinned in NodeUp, level manual must acknowledge it, and Windows never installs it |
 | Stale level record | A level record whose grants were revoked stays on-chain. `bookAuto` then fails in the registry | Only the delegate can remove it (level 0). Nodes ignore bookings without live grants |
-| Gate account underfunded | Approvals or bookings fail on minimum balance | Fund ahead ([Costs and funding](#costs-and-funding)). |
+| Gate account underfunded | Approvals or bookings fail on minimum balance. Rent paid at `setLevel` is not set aside, so automatic bookings can fail too | Fund ahead and monitor the spendable balance ([Gate account reserve](#gate-account-reserve)). |
+| Two approved builds of one version | Anyone can switch a validator's automatic booking between two public builds, even while a window is open, and revive a cancelled one. After a pause and resume, anyone can move a validator from the public build back to the binary-only build. Re-approving a binary-only build stops its automatic booking for the cycle | Admins vote `removeRelease` of the superseded build in the same session as the approval of its successor, and before any resume ([same-version rule](#same-version-rule-of-bookauto)) |
+| A manual booking that cannot install | An early booking whose record was blocked, or another skipped manual booking, holds the validator's automatic slot until its window ends (`manual booking pending`) | The node's preview and log name it. The delegate cancels it or books the approved release by hand |
 | Contract bug | Testnet gate: cannot be fixed in place. Upgradable gate: fixed by an upgrade, but only after the wait | Audits in [audits/](../audits/). On the testnet gate a fix means a new gate. An upgradable gate keeps its ID, state and grants. |
 | No veto | Once approved, an upgrade runs after the wait whatever the minority, the guardian or the validators think. A pause does not stop it | The wait. Validators remove the job or revoke their grant before the ready time. The majority itself can cancel. |
 | An upgrade sets the rules for the next one | A program installed by an upgrade can shorten or drop the wait, or keep upgrades forever | Admins approve only programs whose upgrade rules they have read. The majority can give up upgrades for good (`renounce`). |
@@ -1594,7 +1707,7 @@ All methods are plain (NoOp) application calls, except `upgrade()`, which is an 
 
 | ABI signature | Caller | Effect | Event |
 |---|---|---|---|
-| `create(address[],address,uint64,uint64,uint64)void` | Creator, once | Sets admins, guardian, Réti registry, delegation registry, upgrade wait, default policy, `sequence` 1, `cycle` 0, `format` 1, `epoch` 0, `early` 1, `attesters` 0. Binds the registry with an inner call | - |
+| `create(address[],address,uint64,uint64,uint64)void` | Creator, once | Sets admins, guardian, Réti registry, delegation registry, upgrade wait, default policy, `sequence` 1, `cycle` 0, `format` 2, `epoch` 0, `early` 1, `attesters` 0. Binds the registry with an inner call | - |
 | `setSmallPolicy(uint64,uint64,uint64,uint64)void` | Admin vote | Sets ordinary starts, maximum starts, threshold | `Vote`, `SmallPolicyChanged` |
 | `setGrowthReserve(uint64,uint64)void` | Admin vote | Sets the growth reserve in basis points | `Vote`, `GrowthReserveChanged` |
 | `withdrawVote(uint64)void` | Admin | Deletes the sender's vote, ends its running hold | `HoldEnded`, `VoteWithdrawn` |
@@ -1618,8 +1731,8 @@ All methods are plain (NoOp) application calls, except `upgrade()`, which is an 
 | `resume(uint64)void` | Admin vote | `cycle` to even, new `consent`, `sequence` +1 | `Vote`, `Resumed` |
 | `bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void` | Delegate (B); a payment first when the node has no receipt yet | Books a native node: target, approval ID (32 zero bytes for early), consent, expiry, sorted accounts, grant IDs, requested hour, booking mode (0 normal, 1 early, 2 binary-only acknowledged) | `GateOpened(sender, target, expiry, cycle)` |
 | `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void` | Delegate (B) of the Réti owner | Books a Réti node slot (1-8), same modes | `RetiGateOpened(validator, node, target, expiry)` |
-| `setLevel(uint64,uint64,byte[24],byte[],byte[],uint8,uint8,byte[32])void` | Delegate (B) of every grant; a payment first when the level record is new | Validator (0 = native), node, pool IDs, members, grants, level 0-3, platform bit, declined digest. Writes or deletes the level record; deletes an automatic booking it no longer covers | `LevelSet(key, level, platform, declined)` |
-| `bookAuto(byte[32],uint64,uint64,byte[24],byte[])void` | Anyone, no payment | Target, validator, node, pool IDs, members. Books an approved release the node's level covers, as kind 3, for the grants' delegate | `AutoBooked(key, target)` |
+| `setLevel(uint64,uint64,byte[24],byte[],byte[],uint8,uint8,byte[32])void` | Delegate (B) of every grant; a payment first when the level record is new or the node has no receipt yet | Validator (0 = native), node, pool IDs, members, grants, level 0-3, platform bit, declined digest. No booking needed. Writes or deletes the level record; deletes the automatic booking on level 0, a lower level or a decline of its binary | `LevelSet(key, level, platform, declined)` |
+| `bookAuto(byte[32],uint64,uint64,byte[24],byte[])void` | Anyone, no payment | Target, validator, node, pool IDs, members. Books an approved release the node's level covers, as kind 3, for the grants' delegate | `GateOpened(delegate, target, expiry, cycle)` (native) or `RetiGateOpened(validator, node, target, expiry)` (Réti), then `AutoBooked(key, target)` |
 | `cancel(byte[],byte[])void` | Delegate with live grants, or any account of the booked node with empty grants | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | `GateCancelled` |
 | `cancelReti(uint64,uint64,byte[24],byte[32])void` | Current Réti owner, or the delegate with a live grant | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | - |
 

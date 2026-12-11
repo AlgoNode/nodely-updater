@@ -63,7 +63,10 @@ report_tiers() {
         # The level record is keyed by the members, not by a booking: it is shown with or without a permit.
         if [[ -n $level ]]; then
             if [[ -n $configured && ${level:198} != "$configured" ]]; then report_line '🤖' 'Automatic upgrades: level void: run set-level'
-            else report_line '🤖' "Automatic upgrades: ${names[16#${level:0:2}]}"; fi
+            else
+                report_line '🤖' "Automatic upgrades: ${names[16#${level:0:2}]}"
+                if ((16#${level:0:2})); then report_level_refusals "$level"; fi
+            fi
             if [[ ${level:4:64} != "$(printf '%064d' 0)" ]]; then report_line '🚫' "Declined binary: ${level:4:64}"; fi
         # No level record on a participating node: manual.
         elif [[ -s $snapshot/members ]]; then report_line '🤖' 'Automatic upgrades: manual'; fi
@@ -77,14 +80,36 @@ report_tiers() {
     problem=$(pinned_verification_problem)
     if [[ -n $problem ]]; then report_line '⚠️' "Binary-only releases: not verifiable here ($problem)"; fi
 }
+# What makes bookAuto refuse every release for this level, whatever the release: a level set on a node of another
+# platform, and grants that expire within the gate's floor of 34000 rounds.
+report_level_refusals() {
+    local level=$1 bit until
+    if bit=$(jq -er --arg k "${platform:-}-${arch:-}-${adapter:-}" '.platform_index[$k] | select(type=="number")' "$policy" 2>/dev/null) &&
+        ((16#${level:2:2} != bit)); then
+        report_line '⚠️' "Automatic upgrades: level set for platform bit $((16#${level:2:2})), not this host's bit $bit; run set-level here"
+    fi
+    until=$(cat "$tmp/level-until" 2>/dev/null || :)
+    if [[ -n $until ]] && ((until < round+34000)); then
+        report_line '⚠️' "Automatic upgrades: refused, the level's grants expire before round $((round+34000)); renew them and run set-level"
+    fi
+}
 # One line per pending contract upgrade decision read by the last decision.
 report_upgrades() {
     local line
     [[ -s $tmp/upgrades ]] || return 0
     while IFS= read -r line; do report_line '⏳' "$line"; done < <(upgrade_lines)
 }
+# pinned_ready's refusals without fetching anything, in its order: the entry's Algorand signature (only when the
+# manifest entry is cached), then gpgv and the pinned keyring.
+preview_pinned_refusal() {
+    local problem
+    [[ -n $pinned_reason ]] || return 0
+    if [[ $1 == cached ]]; then jq -e '.signature.sha256' "$tmp/item" >/dev/null || die "$pinned_reason needs an Algorand signature"; fi
+    problem=$(pinned_verification_problem)
+    [[ -z $problem ]] || die "$pinned_reason needs gpgv and the pinned Algorand keyring ($problem)"
+}
 preview_upgrade() {
-    local original_pid original_install current manifest file next_version window start end expiry
+    local original_pid original_install current manifest file next_version='' window start end expiry
     if [[ -e $state ]]; then
         [[ -d $state && -r $state && -x $state && $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || die 'cannot verify private updater state'
         if ((EUID==0)); then trusted_path "$state"; fi
@@ -128,10 +153,9 @@ preview_upgrade() {
         report_line '📦' "Target      $version → $next_version"
     else check_proposal; fi
     # The same rule as the installation: a release this host cannot verify is refused here too.
-    local pinned_reason record_source problem
+    local pinned_reason record_source
     release_checks "$release_flags" "$booking_kind"
-    problem=$(pinned_verification_problem)
-    if [[ -n $pinned_reason && -n $problem ]]; then die "$pinned_reason needs gpgv and the pinned Algorand keyring ($problem)"; fi
+    if [[ -n $next_version ]]; then preview_pinned_refusal cached; else preview_pinned_refusal uncached; fi
     report_line '  ' "SHA-256     $target"
     if booking_open "$(date +%s)" "$ledger_time" "$tmp/gates"; then window=open; else window=waiting; fi
     report_line '🕒' "Booking     $window"

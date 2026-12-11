@@ -136,9 +136,10 @@ fetch_vendor_key() {
     [[ -s $tmp/vendor.gpg ]] || die "empty vendor signing key"
 }
 
-# A root job trusts gpgv's verdict only from a root-owned gpgv: its resolved path and every directory above it
-# root-owned and not writable by others, and on macOS every library it loads outside /usr/lib and /System too
-# (Homebrew's gpgv belongs to the Homebrew user).
+# A root job trusts the pinned-signature verdict (binary-only and signed early releases) only from a root-owned
+# gpgv: its resolved path and every directory above it root-owned and not writable by others, and on macOS every
+# library it loads outside /usr/lib and /System too (Homebrew's gpgv belongs to the Homebrew user). The resolved
+# path is the one that runs, so a link in a directory another user can write cannot be repointed after the check.
 privileged() { ((EUID == 0)); }
 root_owned_chain() {
     local p=$1 owner mode
@@ -151,9 +152,15 @@ root_owned_chain() {
         p=${p%/*}
     done
 }
-root_owned_tool() {
-    local p=$1 dir lib
+# A tool's path with every symlink followed.
+resolved_tool() {
+    local p=$1 dir
     while [[ -L $p ]]; do dir=$(cd -P "$(dirname "$p")" && pwd); p=$(readlink "$p"); [[ $p == /* ]] || p=$dir/$p; done
+    printf '%s\n' "$p"
+}
+root_owned_tool() {
+    local p lib
+    p=$(resolved_tool "$1")
     root_owned_chain "$p" || return 1
     [[ $(uname -s) == Darwin ]] || return 0
     type -P otool >/dev/null || return 1
@@ -162,12 +169,26 @@ root_owned_tool() {
         root_owned_chain "$lib" || return 1
     done < <(otool -L "$p" | awk 'NR>1 {print $1}')
 }
+# gpgv for a profile keyring (require_signature or --keyring): any executable gpgv or gpgv2, as before release tiers.
 signature_verifier() {
     local tool path
     for tool in gpgv gpgv2; do
         path=$(type -P "$tool") || continue
         [[ -f $path && -x $path ]] || continue
-        if privileged && ! root_owned_tool "$path"; then continue; fi
+        printf '%s\n' "$path"; return 0
+    done
+    die 'missing executable gpgv or gpgv2'
+}
+# gpgv for the pinned Algorand keys: a root job takes only a root-owned one and runs its resolved path.
+pinned_verifier() {
+    local tool path
+    for tool in gpgv gpgv2; do
+        path=$(type -P "$tool") || continue
+        [[ -f $path && -x $path ]] || continue
+        if privileged; then
+            path=$(resolved_tool "$path")
+            root_owned_tool "$path" || continue
+        fi
         printf '%s\n' "$path"; return 0
     done
     if privileged; then die 'missing root-owned gpgv or gpgv2'; fi
@@ -223,6 +244,12 @@ signed_platform() {
         ([($p.unsigned_assets // [])[] | split("{version}") | join($i.version|tostring)] as $unsigned |
          all($i.urls[]; (split("/")|last) as $n | $unsigned | index($n) == null))' "$policy" >/dev/null
 }
+# The same rule without a manifest entry (the releases list): this platform's repository is marked signed and its
+# first listed asset is not an unsigned one.
+signed_policy_platform() {
+    jq -e --arg k "$platform-$arch-$adapter" '.platforms[$k] as $e | ($e|type=="array") and .repositories[$e[0]].signed==true and
+        ((.unsigned_assets // []) | index($e[1]) == null)' "$policy" >/dev/null
+}
 # The checks a release needs beyond the whitelist, from its flags, the booking kind (or booking mode) and local
 # policy. pinned_reason: the pinned Algorand signature is required (a binary-only release; an early release
 # whose platform is signed or whose entry has a signature). record_source: github when the GitHub release
@@ -249,7 +276,7 @@ verify_pinned_signature() {
     pinned_ready "$what"
     sig=$(jq -er '.signature.sha256' "$tmp/item")
     fetch "$sig" "$(jq -c '.signature.urls' "$tmp/item")" 1048576 asset
-    verifier=$(signature_verifier)
+    verifier=$(pinned_verifier)
     keys=$(jq -c --arg a "$adapter" '.algorand_keys[if $a=="rpm" then "rpm" else "release" end] | select(type=="array" and length>0)' "$policy") || die 'missing pinned Algorand key fingerprints'
     "$verifier" --status-fd 1 --keyring "$(pinned_keyring)" "$cache/$sig" "$artifact" > "$tmp/pinned-status" 2>/dev/null || rc=$?
     # gpgv status: [GNUPG:] VALIDSIG <signing key> <date> <time> <expiry> <version> <reserved> <algorithm> <hash> <class> <primary key>

@@ -644,7 +644,33 @@
           }
         }
       ],
-      "expect": "closed"
+      "expect": "closed",
+      "boxes": [
+        {
+          "app": 1,
+          "role": "permit",
+          "name": "bmZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXykl",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAWZoeq34Yr13bI/Bi46fjiAIlxSFbuIzs5AqWR0NXyklAAAAAAAAAAEAAAAAAAAAAAAAAAAAABOIwGxTtdXsUuRecfIQF1/Os4xviMO6qg7zTBtFBJgIlAbLGdq2MABZkbMFNaEHQwLQZk5j8eZ/kAj9Qv2QgUf/SA=="
+        },
+        {
+          "app": 1,
+          "role": "release",
+          "name": "dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        {
+          "app": 2,
+          "role": "grant",
+          "name": "yxnatjAAWZGzBTWhB0MC0GZOY/Hmf5AI/UL9kIFH/0g=",
+          "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAbFO11exS5F5x8hAXX86zjG+Iw7qqDvNMG0UEmAiUBjctsT8Wal2yKV8f5dRlvotub4EZSfTUd3sWt1zIfjZJAAAAAAAAABQB"
+        },
+        {
+          "app": 1,
+          "role": "proposal",
+          "name": "cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "value": "AAAAAAAAAAUAAAAAAAAAAQAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        }
+      ]
     },
     {
       "name": "consent_predates_pause",
@@ -1271,7 +1297,8 @@
           "flags": 1
         },
         "cycle": 1,
-        "expect": "closed"
+        "expect": "closed",
+        "permit_cycle": 1
       },
       {
         "name": "early_open",
@@ -1425,7 +1452,8 @@
           "vouch": 1
         },
         "cycle": 1,
-        "expect": "closed"
+        "expect": "closed",
+        "permit_cycle": 1
       },
       {
         "name": "unknown_kind",

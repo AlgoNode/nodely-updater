@@ -222,7 +222,7 @@ read_gates() {
     local delegation
     delegation=$(jq -er '[.params."global-state"[]|select(.key=="ZGVsZWdhdGlvbg==" and .value.type==2)] |
         select(length==1)|.[0].value.uint|select(.>0 and floor==. and .<=9007199254740991)' "$tmp/app") || die 'invalid delegation registry'
-    : > "$tmp/pending"; : > "$tmp/members"; : > "$tmp/level"
+    : > "$tmp/pending"; : > "$tmp/members"; : > "$tmp/level"; : > "$tmp/held"; : > "$tmp/level-until"
     : > "$tmp/registrations"
     while IFS= read -r acct; do
         registration=$(account_registration "$tmp/account-$acct" "$acct") || die "invalid ledger participation"
@@ -263,7 +263,7 @@ public_snapshot() {
     printf '%s %s %s\n' "$round" "$block_hash" "$ledger_time" > "$tmp/identity"
 }
 decision() {
-    local attempt primary_round primary_hash block_hash stable_snapshot rows first_pid second_pid failed
+    local attempt primary_round primary_hash block_hash stable_snapshot rows first_pid second_pid failed file
     for attempt in 1 2 3 4; do
         read_build
         probe_round api
@@ -302,7 +302,9 @@ decision() {
             cp "$tmp/second/running-early" "$tmp/running-early"
             # Status only: the gate's interface and a booking that holds the automatic slot.
             read -r _ gate_format _ < "$tmp/gate-program"; [[ $gate_format != legacy ]] || gate_format=''
-            if [[ -f $tmp/second/held ]]; then cp "$tmp/second/held" "$tmp/held"; else : > "$tmp/held"; fi
+            for file in held level-until; do
+                if [[ -f $tmp/second/$file ]]; then cp "$tmp/second/$file" "$tmp/$file"; else : > "$tmp/$file"; fi
+            done
             if [[ ${action:-} == scheduler-preflight ]]; then
                 cmp -s "$tmp/first/enrolled" "$tmp/second/enrolled" || die 'mainnet recovery endpoints disagree on contract enrollment'
                 cmp -s "$tmp/first/members" "$tmp/second/members" || die 'mainnet recovery endpoints disagree on node membership'

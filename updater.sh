@@ -200,7 +200,8 @@ cfg() { jq -er "$1" "$config"; }
 cleanup() {
     local rc=$?
     if [[ ${BASH_SUBSHELL:-0} == 0 && -n ${poll_time:-} ]]; then finish_poll "$rc" || :; fi
-    [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
+    # tmp_root, not tmp: a function may shadow tmp with a scratch subdirectory (verify_booking_release) and stop.
+    [[ -z ${tmp_root:-} ]] || rm -rf -- "$tmp_root"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
     return 0
 }
@@ -208,7 +209,7 @@ report_target=''; report_git_hash=''; report_tag=''
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-tmp=$(mktemp -d)
+tmp=$(mktemp -d); tmp_root=$tmp
 usage() {
     echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
     echo '       updater.sh select-node'
