@@ -93,13 +93,14 @@ if [[ -t 0 ]]; then prompt_fd=0
 elif { exec 3</dev/tty; } 2>/dev/null; then prompt_fd=3
 fi
 ask() { # $1 variable, $2 prompt, $3 default
-    local reply=''
+    # The local must not share a name with any caller's variable, or printf -v writes the answer into this local.
+    local ask_answer=''
     if [[ -n $prompt_fd ]]; then
         printf '%s' "$2" >&2
-        IFS= read -r -u "$prompt_fd" reply || reply=''
+        IFS= read -r -u "$prompt_fd" ask_answer || ask_answer=''
     fi
-    [[ -n $reply ]] || reply=$3
-    printf -v "$1" '%s' "$reply"
+    [[ -n $ask_answer ]] || ask_answer=$3
+    printf -v "$1" '%s' "$ask_answer"
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/private/tmp}/nodeup-install.XXXXXXXX") || die 'cannot create a temporary directory'
@@ -113,16 +114,20 @@ cleanup() {
 trap cleanup EXIT
 
 show_plan() {
-    cat >&2 <<'EOF'
+    local telemetry_line='Enable Nodely telemetry for remote upgrade monitoring'
+    [[ $telemetry == on ]] || telemetry_line='Leave Nodely telemetry off (--telemetry off)'
+    # The custom setup asks again, defaulting to this choice; --yes never asks.
+    [[ $no_prompt == true ]] || telemetry_line="$telemetry_line; the custom setup asks first"
+    sed "s/TELEMETRY_LINE/$telemetry_line/" >&2 <<'EOF'
 NodeUp · macOS setup
 
  1  Check jq, curl and the release tools; setup installs missing ones with Homebrew, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
- 3  Download NodeUp from GitHub and verify the signed release archive
+ 3  Download NodeUp and check its SHA-256 digest, and the maintainer signature when gpg is installed
  4  Replace any previous installation and write the node profile
- 5  Enable Nodely telemetry for remote upgrade monitoring
+ 5  TELEMETRY_LINE
  6  Create the upgrade delegate wallet and print its words and QR for Pera Wallet
- 7  Print the payment QR and wait while your validator owner wallet funds the grant
+ 7  Print the payment QR and wait while your validator owner wallet funds the grant (a few ALGO, shown first)
  8  Grant the scheduled account passwordless launchctl and install the five-minute job
  9  Remove the download and the scratch directory, keeping tools the job needs
 EOF
@@ -188,10 +193,11 @@ ensure_tools() {
         find_brew || die "missing$missing; install Homebrew or install the tools with your package manager"
         [[ $plan_only == false ]] ||
             die "missing$missing: --plan installs nothing; setup would install the missing tools with Homebrew"
-        case " $missing " in
-            *' jq '*) brew_as_owner install jq || die 'could not install jq';;
-            *' curl '*) brew_as_owner install curl || die 'could not install curl';;
+        # macOS ships curl, tar and shasum; Homebrew's curl is keg-only, so installing it would not put it on PATH.
+        case " $missing " in *' curl '*|*' tar '*|*' shasum '*)
+            die "missing$missing: curl, tar and shasum are part of macOS; check root's PATH includes /usr/bin";;
         esac
+        brew_as_owner install jq || die 'could not install jq'
         hash -r
         for tool in jq curl tar shasum; do
             command -v "$tool" >/dev/null 2>&1 || die "still missing $tool"
@@ -371,8 +377,9 @@ decide_node() {
 customize() {
     local reply=''
     [[ $setup == custom ]] || return 0
-    ask reply 'Enable Nodely telemetry? [Y/n]: ' y
-    case ${reply:0:1} in [nN]) telemetry=off;; *) telemetry=on;; esac
+    if [[ $telemetry == on ]]; then ask reply 'Enable Nodely telemetry? [Y/n]: ' y
+    else ask reply 'Enable Nodely telemetry? [y/N]: ' n; fi
+    case ${reply:0:1} in [yY]) telemetry=on;; [nN]) telemetry=off;; esac
     ask reply 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024: ' 1
     case $reply in 2) delegate=falcon;; *) delegate=ed25519;; esac
     ask reply 'Delegated authority for [1] 90 days  [2] 1 year  [3] 2 years: ' 2
