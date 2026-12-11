@@ -110,6 +110,31 @@ upgrade steps 2 to 4 with format 2 ran as printed against the `tests/tiers.sh` g
 `set-level` and `decline-release` commands of the user guide ran against the `tests/tiers.sh` gate; the signed
 `set-level` group was accepted.
 
+## Spec-check additions (2026-12-11)
+
+Tests added after a check against the operator's words. Each one was proved: its guarded line was changed in a
+scratch copy, the suite failed, and the copy was dropped.
+
+| Gap | Test | Mutant | Result |
+|---|---|---|---|
+| Installer text | `tests/install-linux.sh`, `tests/install-macos.sh`: without `gpgv` the node refuses binary-only releases and early releases that Algorand signs | The old text (binary-only only) | Both failed: `the plan does not report the missing gpgv` |
+| Réti early booking | `tests/tiers.sh`: the delegate's `bookReti` in mode 1 of a release with one automated vouch and no approval; mode 0 refused (`unknown release`); permit kind 1, binding zero and manifest | `bookReti` passes mode 0 to the approval check (TEAL) | Failed at the mode 1 booking |
+| `setLevel` while paused | `tests/tiers.sh`: at cycle 1 a level is set (1), raised (3) and lowered (2) | A pause check at the start of `setLevel` (TEAL) | Failed |
+| Client `set-level` while paused | `tests/tiers.sh`: `updater.sh set-level --level all` on the paused gate, signed and accepted | A pause check in `build_level_request` | Failed: `gate paused` |
+| | `tests/windows-logic.ps1`: `set-level` and `decline-release` built at cycle 1 | A pause check in `New-UnsignedLevel` | Failed: `Gate paused` |
+| `-Early` request bytes | `tests/windows-logic.ps1`: `New-UnsignedBooking -Early` from fixtures writes mode `01`, the all-zero approval ID and the `e` and `t` references, and verifies the vouched manifest | Mode 0 for `-Early` | Failed |
+| Early install checks (Windows) | `tests/windows-logic.ps1`: `Invoke-Update` (`check` and `apply`) with a kind 1 decision refuses an entry with only a release-channel URL (`Early release needs the GitHub release record`); `last-poll.json` says `early` | `$gate.kind` replaced by 0 in `updater.ps1` | Failed: `Release channel could not verify digest`. No refactor was needed |
+| Level 2 | `tests/gates.sh` and `tests/windows-logic.ps1`: `releases` at level 2 shows `yes` for flags 0, 1 and 3 and `no` for flags 2 | Case 2 of `level_covers` / `Test-LevelCovers` as `flags & 1`, and as always true | All 4 failed |
+| | `tests/unsigned-booking.sh`: `set-level --level no-consensus` in both clients writes level byte `02` (argument 6) and the gate stores 2. `tests/windows-logic.ps1`: the same argument from fixtures | `no-consensus` mapped to 1 (Bash); the level byte capped at 1 (PowerShell) | Both failed |
+| Signed level files | `tests/unsigned-booking.sh`: every level file signed with `algokey sign` (Ed25519), the Bash decline file among them. `TEST_DELEGATION_WIZARD=1 tests/delegation-registry.sh f1`: `updater.sh set-level` (68,500 deposit) and `decline-release` signed with `algokey pq sign` by the Falcon-1024 delegate, accepted, level record read back | The group step dropped from `write_unsigned_group` | Both failed (simulation, and the Falcon group refused by `algod`) |
+
+- No contract or client defect was found. Both clients build `set-level` and `decline-release` on a paused gate,
+  and the client files sign with `algokey` and `algokey pq` as the docs say.
+- Final run on this tree, each ledger suite in its own PID namespace: `tests/tiers.sh` 396 s, `tests/gates.sh` 94 s,
+  `tests/windows-logic.ps1` (PowerShell 7) 20 s, `TEST_UNSIGNED_BOOKING=1 tests/delegation-registry.sh` 54 s,
+  `TEST_DELEGATION_WIZARD=1 tests/delegation-registry.sh f1` 59 s, `tests/install-linux.sh` and
+  `tests/install-macos.sh` (Linux part): all passed. No new private network: each test reuses its suite's ledger.
+
 ## Mutation checks
 
 - Contract: 15 single checks (step 1) and 17 (step 2) removed one at a time; each made `tests/tiers.sh` fail. After
@@ -145,3 +170,7 @@ upgrade steps 2 to 4 with format 2 ran as printed against the `tests/tiers.sh` g
   34,040-round grant).
 - The release pipeline (automated vouch, the flags it sets, the booking pass that calls `bookAuto`): a separate
   change, not built.
+- A client-written early booking for a Réti node: the contract call is tested, the client's Réti request in mode 1
+  is not.
+- Level files written by PowerShell and signed by a Falcon-1024 delegate: only the Bash files are signed with
+  `algokey pq`.

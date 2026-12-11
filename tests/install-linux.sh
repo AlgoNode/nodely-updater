@@ -65,7 +65,7 @@ mkdir -p "$scratch/step-bin"
 for tool in dirname awk; do ln -sf "$(command -v "$tool")" "$scratch/step-bin/$tool"; done
 out=$(binary_only_step true '')
 # shellcheck disable=SC2015
-grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases; install gpgv to verify them' <<< "$out" ||
+grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install gpgv to verify them' <<< "$out" ||
     { echo 'FAIL the plan does not report the missing gpgv'; printf '%s\n' "$out" >&2; exit 1; }
 # Setup offers the package; a "n" keeps the node running without it.
 printf '#!/bin/sh\necho "apt-get $*" >&2\n' > "$scratch/step-bin/apt-get"; chmod 755 "$scratch/step-bin/apt-get"

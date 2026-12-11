@@ -226,7 +226,7 @@ If you close the terminal during setup:
 
 ## When a new release is approved (booking)
 
-An approval alone upgrades no node. Your node installs a release only after B books it for that node.
+An approval alone upgrades no node. Your node installs a release only after it is booked for that node: by B, or, at an automatic level (next gate), by anyone, admins too ([automatic upgrades](#automatic-upgrades)).
 
 - Booking is a command-line flow today: the node writes an unsigned file, B signs it, and you submit it.
 - There is no Pera, Lora or web page flow for booking today.

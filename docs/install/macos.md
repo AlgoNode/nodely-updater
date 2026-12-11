@@ -79,7 +79,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
 2. Installs missing `jq` and `curl` with Homebrew, as the Homebrew owner. Checks that `/usr/bin/shasum` has SHA-512/256.
-   - Step "Binary-only releases": finds `gpgv` or offers `gnupg` from Homebrew. On FUNC, a `gpgv` that is not root-owned is left out of the job's PATH, with the warning `gpgv in DIR is not root-owned: this root job will refuse binary-only releases; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv`.
+   - Step "Binary-only releases": finds `gpgv` or offers `gnupg` from Homebrew. On FUNC, a `gpgv` that is not root-owned is left out of the job's PATH, with the warning `gpgv in DIR is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv`.
 3. Finds the running `algod` and checks that it is synced and has an active participation key registered on chain. It stops if not.
 4. Detects the installation and picks how to stop and start the node:
 

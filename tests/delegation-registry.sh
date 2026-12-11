@@ -476,6 +476,36 @@ if [[ -f $lab/delegate.key ]]; then
     done
     [[ $(balance "$grant_delegate") == "$((remaining-11*12000))" ]]
     echo 'PASS twelve confirmed native Falcon approvals funded by one owner payment with no delegate top-up'
+    # (7.15) The set-level and decline-release files updater.sh writes, signed off the node with algokey pq by the
+    # Falcon-1024 delegate member by member, are accepted; the level record reads back.
+    "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/falcon-state" --creator "$owner" \
+        --app-id "$gate" --genesis-hash "$genesis" --mirror https://fixture.invalid |
+        jq --arg id "$granthex" '.delegation_grants=[$id]' > falcon.json
+    falcon_send() {
+        rm -f falcon-member-*.txn falcon-sig-*
+        goal clerk split -i "$1" -o falcon-member.txn >/dev/null
+        local count; count=$(find . -maxdepth 1 -name 'falcon-member-*.txn' | wc -l)
+        for ((index=0; index<count; index++)); do
+            algokey pq sign --keyfile "$lab/delegate.key" --txfile "falcon-member-$index.txn" --outfile "falcon-sig-$index" >/dev/null
+            cat "falcon-sig-$index"
+        done > falcon-signed
+        goal clerk rawsend -f falcon-signed > falcon-sent
+        grep -q 'committed in round' falcon-sent
+    }
+    falcon_level() {
+        api "/v2/applications/$gate/box?name=b64:$(unhex "6c$nodekey" | openssl base64 -A | jq -sRr @uri)" | jq -er .value |
+            openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'
+    }
+    declined_hex=$(printf 'ab%.0s' {1..32})
+    "$root/updater.sh" set-level falcon.json --level critical --out "$lab/falcon-level.txn" > falcon-display
+    grep -Fq "Deposit $((2500+400*(34+99+32))) microAlgos to " falcon-display
+    falcon_send "$lab/falcon-level.txn"
+    [[ $(falcon_level | cut -c1-2) == 01 && $(falcon_level | cut -c5-68) == "$(printf '%064d' 0)" ]]
+    "$root/updater.sh" decline-release falcon.json --target "$declined_hex" --out "$lab/falcon-decline.txn" > falcon-display
+    falcon_send "$lab/falcon-decline.txn"
+    [[ $(falcon_level | cut -c1-2) == 01 && $(falcon_level | cut -c5-68) == "$declined_hex" ]]
+    jq -e '.txn.pqsig.sch=="ZjE="' <(api "/v2/transactions/pending/$(awk '/^Raw transaction ID /{id=$4}END{print id}' falcon-sent)") >/dev/null
+    echo 'PASS (7.15) updater.sh set-level (paying the level record, 68500) and decline-release files signed with algokey pq by a Falcon-1024 delegate are accepted; the level record reads level 1, then the declined binary'
 fi
 snapshot booked
 if [[ ${TEST_ROLLBACK_POLLS:-0} == 1 ]]; then

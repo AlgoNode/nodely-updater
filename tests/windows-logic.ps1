@@ -686,7 +686,9 @@ public class RangeFixture : HttpMessageHandler {
             Add-TierBox ([byte[]](@([byte]0x74)+$zero)) ([byte[]]((ConvertTo-Bytes (Get-Field $release 'id' '22'))+(ConvertTo-Bytes (Get-Field $release 'manifest' '11'))+@([byte]$release.flags)+$version+(Get-WordBytes ([uint64](Get-Field $release 'mask' 16)))))
         }
         if ($early) {
-            Add-TierBox ([byte[]](@([byte]0x65)+$zero)) ([byte[]]((ConvertTo-Bytes (Get-Field $early 'manifest' '11'))+
+            # early.target: the digest the early record is stored under (by default the base case's all-zero target).
+            $earlyTarget=Get-Field $early 'target' $null
+            Add-TierBox ([byte[]](@([byte]0x65)+$(if ($earlyTarget) { ConvertFrom-Hex $earlyTarget } else { $zero }))) ([byte[]]((ConvertTo-Bytes (Get-Field $early 'manifest' '11'))+
                 @([byte](Get-Field $early 'flags' 0),[byte]$early.vouch,[byte](Get-Field $early 'marks' 0))+(Get-WordBytes (Get-Field $early 'gen' 1))))
         }
         Add-TierBox ([byte[]](@([byte]0x70)+$manifest+@([byte](Get-Field $Case 'proposal_flags' $flags)))) ([byte[]]($version+$zero+(Get-WordBytes 16)))
@@ -923,6 +925,53 @@ public class RangeFixture : HttpMessageHandler {
             }
             $cfg.Remove('delegation_grants')
         }
+        # Requests built from fixtures, with the goal runs stubbed: Write-UnsignedGroup receives the application
+        # call's selector, arguments and references. tests/unsigned-booking.sh and tests/tiers.sh check the same
+        # requests on a private ledger.
+        & {
+            $arch='amd64'
+            $fixtureAlgod=${function:Get-AlgodJson}
+            function Get-AlgodJson([string]$Route,[switch]$Optional,[string]$PublicEndpoint) {
+                if ($Route -ceq '/v2/transactions/params') { return @{'min-fee'=1000;'genesis-hash'=$cfg.genesis_hash} }
+                & $fixtureAlgod @PSBoundParameters
+            }
+            function Get-EnrollmentAppAddress { 'A'*58 }
+            function Get-EnrollmentAddress { 'B'*58 }
+            function Write-UnsignedGroup($Ctx,[string]$Selector,$Values,[uint64]$Deposit,[uint64]$CallFee,[string]$Output,[string]$Work) {
+                $script:group=@{selector=$Selector;values=@($Values);refs=@($Ctx.refs)}
+            }
+            function Confirm-BookingRelease($Gate,[string]$Target,[string]$Manifest,[string]$Proposal,[string]$Work) { $script:vouched=$Manifest }
+            $cfg.delegation_grants=@(ConvertTo-Hex ([Convert]::FromBase64String(($vectors.base.boxes | Where-Object role -eq 'grant').name)))
+            # setLevel's arguments: validator, node, expected slots, members, grants, level, platform bit, declined.
+            # (6) Level 2 (no-consensus) is level byte 02. (7.11) "whenever they want": set-level and decline-release
+            # are built while the gate is paused (cycle 1); no client check refuses them.
+            foreach ($c in @(@('set-level',0,'no-consensus','02',''),@('set-level',1,'all','03',''),@('decline-release',1,'','01',('3'*64)))) {
+                $Action=$c[0]
+                $vector=New-TierVector ('{"kind":0,"no_permit":true,"receipt":true,"cycle":'+$c[1]+',"release":{"flags":0},"level":{"level":1}}' | ConvertFrom-Json)
+                $g=(Invoke-Captured { Get-Decision }).result
+                $script:group=$null
+                $run=Invoke-Captured { New-UnsignedLevel $g $c[2] $c[4] $out }
+                $v=$script:group.values
+                Assert-That (!$run.failure -and $script:group.selector -ceq 'b64:EoTwpA==' -and $v.Count -eq 8 -and $v[5] -ceq (Get-GoalBytes $c[3]) -and
+                    $v[6] -ceq (Get-GoalBytes '0e') -and $v[7] -ceq (Get-GoalBytes ('0'*(64-$c[4].Length)+$c[4]))) "$Action $($c[2]) at cycle $($c[1]): $($run.failure) $($v -join ' ')"
+            }
+            # (7.1) booking-request -Early: mode byte 01 as the last argument, the all-zero approval ID (the gate binds
+            # it to the vouched manifest), the early record e||target among the references, and the release verified
+            # against the manifest the attesters vouched for.
+            $Action='booking-request'
+            $vector=New-TierVector ('{"kind":1,"receipt":true,"grant_expiry":100000,"early":{"vouch":1,"target":"'+('ab'*32)+'"}}' | ConvertFrom-Json)
+            $g=(Invoke-Captured { Get-Decision }).result
+            $script:group=$null; $script:vouched=$null
+            # The target is not all zeros here, so a client that sent the target as the approval ID fails.
+            $early='ab'*32
+            $run=Invoke-Captured { New-UnsignedBooking $g $early ($g.round+100) 0 $out -Early }
+            $v=$script:group.values
+            Assert-That (!$run.failure -and $script:group.selector -ceq 'b64:AZpNGA==' -and $v.Count -eq 8 -and $v[0] -ceq (Get-GoalBytes $early) -and
+                $v[1] -ceq (Get-GoalBytes ('0'*64)) -and $v[7] -ceq (Get-GoalBytes '01') -and $script:vouched -ceq $vectors.tiers.manifest -and
+                $script:group.refs -ccontains (Get-GoalBytes ('65'+$early)) -and $script:group.refs -ccontains (Get-GoalBytes ('74'+$early))) "booking-request -Early: $($run.failure) $($v -join ' ') refs $($script:group.refs -join ' ')"
+            $cfg.Remove('delegation_grants')
+        }
+        'PASS booking-request -Early writes mode 01, the zero approval and the early record reference; set-level no-consensus writes level 02; set-level and decline-release are built while the gate is paused'
         # A legacy pinned program has no early releases.
         $programs=Read-JsonFile (Join-Path $PSScriptRoot 'fixtures/v051-programs.json')
         $vector=$vectors.base
@@ -1008,6 +1057,25 @@ public class RangeFixture : HttpMessageHandler {
         $poll=Read-JsonFile (Join-Path $stateDir 'last-poll.json')
         Assert-That ($poll.outcome -ceq 'succeeded' -and $poll.booking -ceq 'binary-only' -and $poll.flags -eq 5 -and $poll.running_binary_only -eq $false) "Poll status: $($poll | ConvertTo-Json -Compress)"
         'PASS (7.7) B087 Windows refuses binary-only releases: no verification, download or install; status and poll status say so'
+        # (7.1) The scheduled install of an early booking (kind 1) takes the early release checks: a manifest entry
+        # whose only URL is on the release channel is refused before any download, in check and in apply.
+        & {
+            $vector=New-TierVector ([pscustomobject]@{kind=1;early=[pscustomobject]@{vouch=1}})
+            $decided=(Invoke-Captured $readDecision).result
+            Assert-That ($decided.target -and $decided.kind -eq 1) 'Early fixture lost the target'
+            $earlyManifest=Join-Path $node 'early-manifest.json'
+            [IO.File]::WriteAllText($earlyManifest,(@{schema=1;artifacts=@{'windows-amd64-func'=@{version='5.1.2';channel='stable';algod_sha256=$decided.target
+                sha256=('2'*64);urls=@($policy.release_channel+'/stable/node.tar.gz')}}} | ConvertTo-Json -Depth 6))
+            function Get-VerifiedFile($Cache,[string]$Digest) { if ($Digest -ceq $decided.binding.Substring(64)) { return $earlyManifest }; throw 'download' }
+            function Receive-Artifact { throw 'download' }
+            foreach ($Action in 'check','apply') {
+                Expect-Failure { $null=Invoke-Update 2>$null } '\AEarly release needs the GitHub release record\z'
+                Assert-That ([IO.File]::ReadAllText($binary) -ceq 'installed daemon' -and !(Test-Path -LiteralPath (Join-Path $stateDir 'work'))) "Early Invoke-Update $Action changed the installation"
+            }
+            $poll=Read-JsonFile (Join-Path $stateDir 'last-poll.json')
+            Assert-That ($poll.outcome -ceq 'failed' -and $poll.booking -ceq 'early') "Early poll status: $($poll | ConvertTo-Json -Compress)"
+        }
+        'PASS (7.1) an early booking (kind 1) installs only through the GitHub release record: check and apply refuse a manifest entry with only a release-channel URL'
         # Releases for windows-amd64-func (platform bit 14): approved, approved binary-only, open early with a
         # digest of another platform, blocked, and an older version that only -All lists.
         $vector=New-TierVector ([pscustomobject]@{kind=0;release=[pscustomobject]@{flags=0}})
@@ -1066,6 +1134,9 @@ public class RangeFixture : HttpMessageHandler {
             Add-ListedBox ('70'+$f[6]+'05') ((Get-Version 5 1 4)+$e[5]+$windows); Add-ListedBox ('74'+$e[5]) (('d'*64)+$f[6]+'05'+(Get-Version 5 1 4)+$windows)
             # The tier vector's own proposal lists the target for Linux only; this one lists the booked approval here.
             Add-ListedBox ('70'+('11'*32)+'01') ((Get-Version 5 1 2)+('0'*64)+$windows)
+            # Approved releases of flags 0 (no consensus upgrade) and 2 (a consensus upgrade, not critical), for level 2.
+            Add-ListedBox ('70'+('f7'*32)+'00') ((Get-Version 5 6 0)+('e7'*32)+$windows); Add-ListedBox ('74'+('e7'*32)) (('c'*64)+('f7'*32)+'00'+(Get-Version 5 6 0)+$windows)
+            Add-ListedBox ('70'+('f8'*32)+'02') ((Get-Version 5 6 1)+('e8'*32)+$windows); Add-ListedBox ('74'+('e8'*32)) (('c'*64)+('f8'*32)+'02'+(Get-Version 5 6 1)+$windows)
             $vector.boxes=$listing.ToArray()
             $decided=(Invoke-Captured $readDecision).result
             return ,@((@(Invoke-Update 2>$null) -join "`n") | ConvertFrom-Json | ForEach-Object { $_ })
@@ -1081,6 +1152,11 @@ public class RangeFixture : HttpMessageHandler {
         Assert-That ((Get-Row $e[5] 5).automatic -ceq 'no (same version already booked this cycle)') "Same-version binary-only row: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
         $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"cycle":2,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4]}}'
         Assert-That ((Get-Row $e[5] 5).automatic -ceq 'yes') "Same version in a later cycle: $((Get-Row $e[5] 5) | ConvertTo-Json -Compress)"
+        # Level 2 (no-consensus): critical releases and every release without a consensus upgrade. Flags 0, 1 and 3
+        # are booked automatically; flags 2 is not.
+        $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":2,"platform":14}}'
+        Assert-That ((Get-Row ('e7'*32) 0).automatic -ceq 'yes' -and (Get-Row $e[4] 1).automatic -ceq 'yes' -and (Get-Row ('e8'*32) 2).automatic -ceq 'no' -and
+            (Get-Row $e[1] 3).automatic -ceq 'yes') "Level 2 rows: $($rows | ConvertTo-Json -Compress)"
         foreach ($c in @(@('"platform":5,"grant_expiry":100000','no (level set for platform bit 5; run set-level here)'),
             @('"platform":14,"grant_expiry":34009','no (grants expire too soon)'),@('"platform":14,"grant_expiry":34010','yes'))) {
             $parts=$c[0] -split ','

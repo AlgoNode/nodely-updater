@@ -157,7 +157,8 @@ ensure_tools() {
 }
 
 # Binary-only releases install only after gpgv verifies Algorand's signature with the keys pinned in NodeUp.
-# Without gpgv the node keeps running and refuses those releases; setup offers the package, --plan names it.
+# Without gpgv the node keeps running and refuses those releases and early releases on platforms Algorand signs
+# (lib/sources.sh release_checks); setup offers the package, --plan names it.
 # The updater accepts gpgv or gpgv2 (lib/sources.sh signature_verifier); so does this step.
 have_gpgv() { command -v gpgv >/dev/null 2>&1 || command -v gpgv2 >/dev/null 2>&1; }
 binary_only_releases() {
@@ -166,14 +167,14 @@ binary_only_releases() {
     local package=gpgv manager=apt-get answer=Y
     if ! command -v apt-get >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then package=gnupg2; manager=dnf; fi
     if [[ $plan_only == true ]] || ! command -v "$manager" >/dev/null 2>&1; then
-        say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases; install $package to verify them"; return
+        say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install $package to verify them"; return
     fi
     [[ $no_prompt == true ]] || ask answer "Install $package to verify binary-only releases? [Y/n]: " Y
-    case ${answer:0:1} in [nN]) say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases; install $package to verify them"; return;; esac
+    case ${answer:0:1} in [nN]) say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install $package to verify them"; return;; esac
     if [[ $manager == dnf ]]; then dnf install -y "$package" >&2; else DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$package" >&2; fi ||
-        { say '⚠️ ' "could not install $package: this node will refuse binary-only releases"; return; }
+        { say '⚠️ ' "could not install $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; }
     hash -r
-    if ! have_gpgv; then say '⚠️ ' "gpgv is still missing after installing $package: this node will refuse binary-only releases"; return; fi
+    if ! have_gpgv; then say '⚠️ ' "gpgv is still missing after installing $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; fi
     say '✅' "Installed $package: binary-only releases are verified with the pinned Algorand keys"
 }
 

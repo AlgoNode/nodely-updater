@@ -850,6 +850,24 @@ goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64
     --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 >/dev/null
 [[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
 echo "PASS Réti pool validator: the delegate's setLevel pays the level record ($reti_level_rent) and the permit ($reti_permit_rent); the keeper's bookAuto writes the 289-byte permit (kind 3) naming the owner, the grant delegate and the grant, and logs RetiGateOpened(validator, node, target, expiry); the owner's cancelReti reads the new layout and keeps the emptied receipt"
+# (7.1, Réti) An early booking of a Réti node: D5 has one automated vouch and no majority approval. The node keeps
+# its receipt, so the call needs no payment: reti_book <mode> <target> <approval>.
+reti_book() {
+    reti_refs --box "b64:$(release_box "$(plain_b64 "$2")")" --box "b64:$(early_box "$(plain_b64 "$2")")"
+    goal app method --from "$delegate" --app-id "$app" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
+        --arg "$2" --arg "$3" --arg "$consent" --arg "$(($(last_round) + 1000))" --arg 1 --arg 1 --arg "\"$reti_slots\"" --arg "$reti_id" \
+        --arg 0 --arg "$1" "${refs[@]}" --fee 100000 > "$lab/out" 2>&1 || { cat "$lab/out"; return 1; }
+}
+[[ -z $(release_hex "$D5") && $(early_hex "$D5") == "$(early_record "$M5" 0 1 0 "$(generation)")" ]]
+deny 'unknown release' reti_book 0 "$D5" "$zero"
+reti_book 1 "$D5" "$zero"
+p=$(permit_hex)
+[[ ${#p} == 578 && ${p:224:2} == 01 && ${p:64:128} == "$(arg_hex "$zero")$(arg_hex "$M5")" && ${p:450:64} == "$(address_hex <<< "$delegate")" ]]
+reti_refs
+goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
+    --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 >/dev/null
+[[ -z $(permit_hex) ]]
+echo "PASS (7.1, Réti) B086 \"as soon as autoattestation publishes a vote\" for a Réti node: with one automated vouch and no majority approval, the delegate's bookReti in mode 1 is accepted (mode 0 is refused: 'unknown release'); the 289-byte permit stores kind 1, the binding zero||manifest and the grant delegate"
 
 # Spec 12, same-version rule: binary-only RB and public RP are both approved for 7.0.4 on platform 0.
 SV=$(member)
@@ -871,8 +889,17 @@ SB=$(member)
 set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 1 0 "$none" "$SB"
 auto_book "${R[b]}" "$SB"
 # Paused: no automatic booking; after the majority resumes, the same approval books again in the new cycle.
+PZ=$(member)
 call "${A[0]}" 'pause()void'
 deny 'paused' auto_book "${R[3]}" "$N1"
+# (7.11) B088 "whenever they want": the delegate sets, raises and lowers a level while the gate is paused.
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 1 0 "$none" "$PZ"
+[[ $(level_hex | cut -c1-2) == 01 ]]
+set_level 0 3 0 "$none" "$PZ"
+[[ $(level_hex | cut -c1-2) == 03 ]]
+set_level 0 2 0 "$none" "$PZ"
+[[ $(level_hex | cut -c1-2) == 02 && $(state_field Y3ljbGU= uint) == 1 ]]
+echo "PASS (7.11) B088 \"Validators can change the opt-in from their delegated admin account whenever they want\": while the gate is paused (cycle 1) setLevel sets level 1, raises it to 3 and lowers it to 2"
 decide 'resume(uint64)void'
 consent=$(consent_arg)
 auto_book "${R[3]}" "$N1"
@@ -986,5 +1013,16 @@ grep -E "^8.1.0  $(arg_hex "$BD")  " "$lab/client" | grep -Fq 'binary-only verif
 updater releases "$lab/node.json" --json
 jq -se '.[0]|length>=5 and (map(.state)|index("blocked")) and (map(.state)|index("early 1 of 1")) and any(.[]; .flags==5 and .state=="approved" and .binary_only_verifiable=="yes")' "$lab/client" >/dev/null || { cat "$lab/client" >&2; exit 1; }
 echo 'PASS (client) updater.sh releases lists approved, early (1 of 1), blocked and binary-only rows for this platform with their booking-request lines; --json gives the same rows'
+# (7.11, client) set-level while the gate is paused: updater.sh writes the group, the delegate signs it off the
+# node and the gate takes it.
+call "${A[0]}" 'pause()void'
+updater set-level "$lab/node.json" --level all --out "$lab/paused-level.txn"
+((client_rc == 0)) || { cat "$lab/client" >&2; exit 1; }
+goal clerk sign -i "$lab/paused-level.txn" -o "$lab/paused-level.stxn" >/dev/null
+goal clerk rawsend -f "$lab/paused-level.stxn" > "$lab/out" 2>&1 || { cat "$lab/out"; exit 1; }
+prepare_native "$parent"
+[[ $(level_hex | cut -c1-2) == 03 && $(($(state_field Y3ljbGU= uint) % 2)) == 1 ]]
+decide 'resume(uint64)void'
+echo 'PASS (7.11, client) updater.sh set-level --level all while the gate is paused: the signed group is accepted and the level record reads 3'
 echo "Attack rows stopped on-chain here: A1, A2, A3, A4, A5, A8, A9, A10, A16 (and A11, A13, A14 in step 1); client-side or pipeline rows: A12, A15, A17, A18, A19, A20; A6, A7 and A21 were dropped with the deposit refunds (section 9.1)"
 echo "Release tier tests passed in $((SECONDS - started)) s"

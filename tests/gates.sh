@@ -515,6 +515,7 @@ proposal("a6", 5, (5, 4, 0), "d5"); early("d5", "a6", 5, 0, 3)
 proposal("a7", 0, (5, 4, 1), "d6"); early("d6", "a7", 0, 1, 1)
 proposal("a8", 1, (5, 5, 0), "d7"); early("d7", "a8", 1, 1, 0)
 proposal("a9", 0, (5, 0, 1), "d8")
+proposal("b1", 2, (5, 6, 0), "d9"); release("d9", "b1", 2, (5, 6, 0))
 print(json.dumps(case))' > "$tmp/case"
     }
     row() { jq -c --arg d "$(printf "$1%.0s" {1..32})" '[.[]|select(.digest==$d)]|first|[.state,.declined,.automatic,.binary_only_verifiable,.booking_request]' "$tmp/rows"; }
@@ -535,7 +536,7 @@ d5|["proposed (binary-only, waiting for the majority)","no","no","$unverifiable"
 d6|["blocked","no","no","-","-"]
 d7|["early 1 of 1","no","no","-","not bookable here: early releases need gpgv and the pinned Algorand keyring (the pinned Algorand keyring is missing)"]
 ROWS
-    [[ $(jq 'length' "$tmp/rows") == 9 && $(jq -c '[.[]|select(.digest==("d8"*32))]|length' "$tmp/rows") == 0 ]] || die "releases rows: $(cat "$tmp/rows")"
+    [[ $(jq 'length' "$tmp/rows") == 10 && $(jq -c '[.[]|select(.digest==("d8"*32))]|length' "$tmp/rows") == 0 ]] || die "releases rows: $(cat "$tmp/rows")"
     grep -q '&next=' "$tmp/requests" || die 'releases did not follow the next token'
     # Both bundles of d4 are listed; the approved one is the flags-3 bundle.
     [[ $(jq -c '[.[]|select(.digest==("d4"*32))|[.flags,.state]]' "$tmp/rows") == '[[3,"approved"],[0,"superseded (approved with flags critical,consensus)"]]' ]] ||
@@ -576,6 +577,19 @@ ROWS
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1}}|d2|no (grants expire too soon)
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34010,"level":{"level":1}}|d2|yes
 CASES
+    # Level 2 (no-consensus): critical releases and every release without a consensus upgrade. Approved releases of
+    # flags 0 (d1), 1 (d3) and 3 (d4) are booked automatically; flags 2 (d9, a consensus upgrade only) is not.
+    listing '{"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":2}}'
+    decision; list_releases > "$tmp/rows"
+    while IFS='|' read -r digest flags want; do
+        got=$(jq -r --arg d "$(printf "$digest%.0s" {1..32})" --argjson f "$flags" '[.[]|select(.digest==$d and .flags==$f)]|first|.automatic' "$tmp/rows")
+        [[ $got == "$want" ]] || die "level 2 row $digest flags $flags: $got, want $want"
+    done <<LEVEL2
+d1|0|yes
+d3|1|yes
+d9|2|no
+d4|3|yes
+LEVEL2
     jq -n '{delegation_grants:[("0a"*32)]}' > "$config"
     decision; list_releases > "$tmp/rows"
     [[ $(row d2 | jq -r '.[2]') == 'no (level void)' ]] || die "void level row: $(row d2)"

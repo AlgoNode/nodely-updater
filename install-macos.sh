@@ -202,7 +202,8 @@ ensure_tools() {
 }
 
 # Binary-only releases install only after gpgv verifies Algorand's signature with the keys pinned in NodeUp.
-# Without gpgv the node keeps running and refuses those releases; setup offers Homebrew gnupg, --plan names it.
+# Without gpgv the node keeps running and refuses those releases and early releases on platforms Algorand signs
+# (lib/sources.sh release_checks); setup offers Homebrew gnupg, --plan names it.
 binary_only_releases() {
     step '🔏  Binary-only releases'
     local answer=Y
@@ -214,7 +215,7 @@ binary_only_releases() {
         gpgv_dir=$(dirname "$(command -v gpgv)")
         say '✅' 'gpgv found: binary-only releases are verified with the pinned Algorand keys'
     else
-        say '⚠️ ' 'gpgv is missing: this node will refuse binary-only releases; install gnupg (Homebrew) to verify them'
+        say '⚠️ ' 'gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install gnupg (Homebrew) to verify them'
     fi
 }
 
@@ -627,7 +628,7 @@ job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
 # A root job runs only a root-owned gpgv: Homebrew's belongs to the Homebrew user, who could fake its verdict.
 if [[ -n ${gpgv_dir:-} && $scheduled_uid == 0 ]] && ! root_owned_tool "$gpgv_dir/gpgv"; then
-    say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
+    say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
     gpgv_dir=''
 fi
 case ":$job_path:" in *":${gpgv_dir:-/usr/bin}:"*) ;; *) job_path="$job_path:$gpgv_dir";; esac

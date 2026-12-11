@@ -46,8 +46,11 @@ level_box() {
     key=6c6e$(unhex "$(delegation_key "$owner")" | openssl dgst -sha256 -r | cut -d' ' -f1)
     api "/v2/applications/$gate/box?name=b64:$(unhex "$key" | openssl base64 -A | jq -sRr @uri)" | jq -er .value | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n'
 }
-# The PowerShell client writes the same request where pwsh is installed; its file is the one sent for a decline
-# and a raise.
+# The PowerShell client writes the same request where pwsh is installed; its file is the one sent for a raise, a
+# change of level, a second decline and a lowering. Every level request is signed with algokey, as a delegate signs
+# off the node: algokey sign (Ed25519) here, algokey pq (Falcon-1024) in tests/delegation-registry.sh f1.
+# The delegate's words go from kmd into the key file without being printed.
+algokey import -f "$lab/delegate-ed25519.key" -m "$(goal account export -a "$grant_delegate" | sed -E 's/^[^"]*"([^"]*)".*$/\1/')" >/dev/null
 level_request() {
     local name=$1 expected=$2 sent ps_args=()
     shift 2
@@ -67,8 +70,8 @@ level_request() {
         goal clerk simulate --allow-empty-signatures -t "$tx" -o "$lab/simulation"
         jq -e '."txn-groups"|length==1 and all(.[];has("failure-message")|not)' "$lab/simulation" >/dev/null
     done
-    sent=${files[0]}; if [[ $name != set-level ]]; then sent=${files[-1]}; fi
-    goal clerk sign -i "$sent" -o signed
+    sent=${files[0]}; if [[ $name != set-level && $name != decline ]]; then sent=${files[-1]}; fi
+    algokey sign -k "$lab/delegate-ed25519.key" -t "$sent" -o signed >/dev/null
     goal clerk rawsend -f signed > booked
     grep -F 'committed in round' booked
 }
@@ -85,6 +88,12 @@ level_request decline "0" decline-release "$lab/native.json" --target "$target_h
 [[ $(level_box | cut -c1-2) == 01 && $(level_box | cut -c5-68) == "$target_hex" ]]
 level_request raise "0" set-level "$lab/native.json" --level all
 [[ $(level_box | cut -c1-2) == 03 && $(level_box | cut -c5-68) == "$target_hex" ]]
+# Level 2 (no-consensus): both clients write level byte 02 as setLevel's sixth argument, and the gate stores it.
+level_request middle "0" set-level "$lab/native.json" --level no-consensus
+for tx in "$lab/middle.txn" "$lab/middle.ps.txn"; do
+    [[ ! -e $tx ]] || goal clerk inspect "$tx" | sed '/^.*\[[0-9][0-9]*\]$/d' | jq -se 'last.txn.apaa[6]=="Ag=="' >/dev/null
+done
+[[ $(level_box | cut -c1-2) == 02 && $(level_box | cut -c5-68) == "$target_hex" ]]
 # One declined binary at a time: declining another says which one becomes bookable again.
 other_hex=$(printf 'ab%.0s' {1..32})
 level_request redecline "0" decline-release "$lab/native.json" --target "$other_hex"
@@ -96,7 +105,7 @@ done
 level_request lower "0" set-level "$lab/native.json" --level manual
 grep -F "Keeps the declined binary $other_hex" "$lab/lower-display"
 [[ $(level_box | cut -c1-2) == 00 && $(level_box | cut -c5-68) == "$other_hex" ]]
-echo 'PASS (7.15) B088 "no key on the node": unsigned set-level (the first opt-in, before any booking, paying the level record, permit and receipt) and decline-release groups signed off the node and accepted on ledger; a raise and a lowering to manual keep the declined binary'
+echo 'PASS (7.15) B088 "no key on the node": unsigned set-level (the first opt-in, before any booking, paying the level record, permit and receipt) and decline-release groups signed off the node with algokey (Ed25519) and accepted on ledger; a raise, a change to no-consensus (level byte 02) and a lowering to manual keep the declined binary'
 assign_pool() {
     goal app call --from "$owner" --app-id "$reti" --app-arg str:set --app-arg "addr:$owner" --app-arg "addr:$grant_delegate" \
         --app-arg "int:$reti" --box b64:dgAAAAAAAAAB >/dev/null

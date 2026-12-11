@@ -61,7 +61,7 @@ mkdir -p "$scratch/step-bin"
 for tool in dirname awk; do ln -sf "$(command -v "$tool")" "$scratch/step-bin/$tool"; done
 out=$(binary_only_step true '')
 # shellcheck disable=SC2015
-grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases; install gnupg (Homebrew) to verify them' <<< "$out" ||
+grep -qF 'Binary-only releases' <<< "$out" && grep -qF 'gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install gnupg (Homebrew) to verify them' <<< "$out" ||
     { echo 'FAIL the plan does not report the missing gpgv'; printf '%s\n' "$out" >&2; exit 1; }
 
 printf '#!/bin/sh\n' > "$scratch/step-bin/gpgv"; chmod 755 "$scratch/step-bin/gpgv"
@@ -77,7 +77,7 @@ echo 'PASS installer step "Binary-only releases" reports gpgv or the package to 
     if root_owned_tool "$scratch/step-bin/gpgv"; then echo 'FAIL a user-owned gpgv passed as root-owned'; exit 1; fi
     if [[ $(uname -s) == Darwin ]] && command -v otool >/dev/null; then root_owned_tool /usr/bin/true || { echo 'FAIL /usr/bin/true refused'; exit 1; }; fi
 ) || exit 1
-grep -qF 'is not root-owned: this root job will refuse binary-only releases' "$installer" || { echo 'FAIL no warning for a gpgv a root job cannot use'; exit 1; }
+grep -qF 'is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs' "$installer" || { echo 'FAIL no warning for a gpgv a root job cannot use'; exit 1; }
 echo 'PASS a root job (FUNC) gets only a root-owned gpgv on its PATH'
 
 # The updater's own rule (lib/sources.sh) agrees: a root job refuses a gpgv it does not own for the pinned keys.

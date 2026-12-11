@@ -242,7 +242,7 @@ Refused or unsupported:
 | Windows | 64-bit Windows PowerShell 5.1+, `tar.exe`. `gpgv.exe` only when signatures are required: a native build such as GnuPG for Windows. The MSYS `gpgv.exe` of Git for Windows is refused (`gpgv.exe is the MSYS build from Git for Windows, ...`): it cannot read a keyring at a Windows path |
 
 - Interactive setup offers to install missing `jq`, `curl`, `gpg` and `gpgv` through APT, DNF or an existing Homebrew. On Windows it offers GnuPG through WinGet.
-- Step "Binary-only releases" (Linux, macOS): it accepts `gpgv` or `gpgv2`, offers `gpgv` (APT), `gnupg2` (DNF) or `gnupg` (Homebrew), and checks again after the install. If the tool is still missing: `gpgv is still missing after installing PACKAGE: this node will refuse binary-only releases`. macOS FUNC: a `gpgv` that is not root-owned is left out of the root job's PATH, with a warning to install the GnuPG for macOS package.
+- Step "Binary-only releases" (Linux, macOS): it accepts `gpgv` or `gpgv2`, offers `gpgv` (APT), `gnupg2` (DNF) or `gnupg` (Homebrew), and checks again after the install. If the tool is still missing: `gpgv is still missing after installing PACKAGE: this node will refuse binary-only releases and early releases that Algorand signs`. macOS FUNC: a `gpgv` that is not root-owned is left out of the root job's PATH, with a warning to install the GnuPG for macOS package.
 - macOS takes SHA-512/256 from `/usr/bin/shasum -a 512256`. The installer no longer installs Homebrew `openssl@3`.
 - If any other tool is missing, no offer is made and the run stops. Scheduled runs and dry runs never install packages.
 - NodeUp ships no binaries and needs no Python.
