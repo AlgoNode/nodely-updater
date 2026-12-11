@@ -51,6 +51,7 @@ Helper scripts:
 | `examples/windows/register.ps1` | `register.ps1 [-Updater PATH] [-Config PATH] [-Refresh] [-Uninstall] [-RemoteSigned]` | Installs, refreshes or removes the Windows task. Run elevated |
 | `examples/windows/register-wsl.ps1` | `register-wsl.ps1 -Distribution NAME -LinuxUser USER -Updater PATH -LogFile PATH [-Config PATH] [-Refresh] [-Uninstall] [-Force]` | Installs, refreshes or removes the two WSL tasks. Run as the Windows user that owns the distro |
 | `release.sh` | see [Prepare and publish a release](GOVERNANCE.md#prepare-and-publish-a-release) | Builds a release manifest. Used by publishers, not on nodes |
+| `release-version.sh` | `release-version.sh VERSION --set SET --files DIR --output DIR [--keyring ABSOLUTE_PATH] [--tap DIR] [--download]` | Builds the whole manifest of one version and set (`algorand` or `func-windows`) by running `release.sh` per platform key in byte order. Prints the `manifest`, `algod`, `digests` and `deposit` proposal values and writes `<digest>.proposal.json`. Gives its `release.sh` runs one new private state directory in `NODEUP_RELEASE_STATE`, internal: never set or reuse it by hand. See [One command per version](GOVERNANCE.md#one-command-per-version) |
 
 `--force` only turns a package auto-update conflict into a warning at registration. `apply` still refuses that conflict.
 

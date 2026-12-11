@@ -57,6 +57,8 @@ jobs:
         run: bash tests/upgrades.sh
       - name: Open releases early, mark binary-only releases and book in each mode on a private ledger
         run: bash tests/tiers.sh
+      - name: Propose a release from the autoattest service on a private ledger
+        run: bash tests/autoattest.sh ledger
       - name: Exercise stake bookings and registry consent on a private ledger
         run: bash tests/bookings.sh
       - name: Recheck a reserved window while the latest block catches up

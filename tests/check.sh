@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-shellcheck -x updater.sh release.sh install-scheduler.sh examples/launchd/register.sh dry-upgrade.sh enable-nodely-telemery.sh
+shellcheck -x updater.sh release.sh release-version.sh tests/release-version.sh autoattest/autoattest.sh autoattest/publish-s3.sh tests/autoattest.sh tests/publish-s3.sh install-scheduler.sh examples/launchd/register.sh dry-upgrade.sh enable-nodely-telemery.sh
 bash tests/telemetry.sh
 bash tests/scheduler-tools.sh
 bash tests/scheduler-files.sh
@@ -11,6 +11,9 @@ bash tests/failures.sh
 bash tests/key-rotation.sh
 bash tests/archive-signatures.sh
 bash tests/sources.sh
+bash tests/release-version.sh
+bash tests/autoattest.sh
+bash tests/publish-s3.sh
 bash tests/discovery.sh
 python3 tests/listener-scope.py
 bash tests/process-scope.sh

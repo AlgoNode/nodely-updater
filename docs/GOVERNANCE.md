@@ -439,7 +439,7 @@ An approval stores one box per daemon digest:
 | Box value, next gate | Approval ID (32), manifest digest (32), flags (1), version major, minor, patch (8 each), the target's platform mask from the proposal (8): 97 bytes |
 | Limit | 64 boxes at once, shared by all platforms |
 
-1. Get the two `b64:` values from the publisher's `release.sh` output (lines `algod` and `manifest`). Check them and the proposal first: [Check a release before you vote](#check-a-release-before-you-vote).
+1. Get the two `b64:` values from the publisher's summary: the `manifest` line and one `algod` line after the `version` line of `release-version.sh` output (or `manifest` and `digests` in `<manifest-sha256>.proposal.json`, converted to base64). With the manual `release.sh` chain, use the lines of the last run only. Check them and the proposal first: [Check a release before you vote](#check-a-release-before-you-vote).
 
    ```sh
    TARGET_ARG=b64:...      # from the "algod" line
@@ -1123,6 +1123,97 @@ Publishers never build algod. They describe official upstream files in a manifes
 
 Tools on the publishing machine: `bash`, `jq`, `openssl`, `curl`, `tar`, `gpgv`; `dpkg-deb` for DEB, `rpm` for RPM, `git` for Homebrew, `gpg` when no `--keyring` is given.
 
+### One command per version
+
+`release-version.sh` builds the whole manifest of one version and one set. A pipeline and every admin run the same command and get the same digest.
+
+| Set | Repository | Platforms | Proposal |
+|---|---|---|---|
+| `algorand` | `algorand/go-algorand` | 14 with `--tap`, else 12 (Homebrew skipped) | One |
+| `func-windows` | `GalaxyPay/go-algo-win` | 1 (`windows-amd64-func`), usually published later | Its own |
+
+1. Get a keyring with the Algorand release and RPM keys and a checkout of the Homebrew tap whose formula names this version. Linux or macOS:
+
+   ```sh
+   v=5.1.1
+   mkdir -p "files/$v" catalog
+   git clone https://github.com/algorandfoundation/homebrew-node.git tap   # or: git -C tap pull --ff-only
+   git -C tap log --oneline -1 -- Formula/algorand.rb   # "Update Algorand version to $v"
+   ```
+
+   One files folder per version: `node.tar.gz` has the same name in every version.
+
+   `ALGORAND_KEYRING` is the absolute path of a keyring with the Algorand keys you trust. It needs both keys: the release key signs the DEB and tarball `.sig` files, the RPM key signs the RPM `.sig` files. Check the fingerprints out of band; these URLs are only TLS. Linux or macOS:
+
+   ```sh
+   mkdir -p -m 700 keys
+   curl -fsS -O https://releases.algorand.com/key.pub -O https://releases.algorand.com/rpm/rpm_algorand.pub
+   gpg --homedir keys --batch --import key.pub rpm_algorand.pub
+   gpg --homedir keys --fingerprint     # 611D E94A ... 4EA6 (release), 1393 C1B5 ... BA41 (RPM)
+   gpg --homedir keys --batch --export > algorand.gpg
+   ALGORAND_KEYRING=$PWD/algorand.gpg
+   ```
+
+2. Build the `algorand` set. `--download` fetches the missing files and their `.sig` into `files/$v` (1.74 GB for 5.1.1). Linux:
+
+   ```sh
+   ./release-version.sh "$v" --set algorand --files "files/$v" --output catalog \
+     --keyring "$ALGORAND_KEYRING" --tap tap --download
+   ```
+
+3. When GalaxyPay has published the Windows FUNC build, build its set. Linux or macOS:
+
+   ```sh
+   ./release-version.sh "$v" --set func-windows --files "files/$v" --output catalog --download
+   ```
+
+4. Publish each `catalog/<manifest-sha256>.json` on every HTTPS mirror. Each set's `catalog/<manifest-sha256>.proposal.json` holds the proposal arguments.
+5. Propose each manifest on-chain: [Propose a release](#propose-a-release).
+
+What it does:
+
+- Platform keys: the keys of `.platforms` in [release-sources.json](../release-sources.json) whose repository is the set, in byte order (`LC_ALL=C`). `-brew` keys only with `--tap`; otherwise one `skipped` line names them.
+- File per key: `<files>/<first asset name>`; URL: the official asset URL. A `<name>.sig` next to it is added as the signature. DEB and RPM without `.sig` stop the build. An archive with `.sig` needs `--keyring`.
+- `--download`: reads the official GitHub release record, downloads only missing or partial files (resumed), never rewrites a complete file, and fetches a `.sig` only when the record lists it. Every file must match the record's SHA-256; a file of another version under the same name stops the build: remove it.
+- `--tap`: refused unless its `origin` is `https://github.com/algorandfoundation/homebrew-node.git`, `Formula/algorand.rb` is committed (the file equals `HEAD:Formula/algorand.rb`), `HEAD` is on `main` fetched from that URL by the command itself (one `git fetch`, as nodes do), and the committed formula's version, `url` and `sha256` match this version and the macOS file.
+- `tap_commit` is the last commit that changed `Formula/algorand.rb`, not `HEAD`. Any checkout of `main` at or after it gives the same digest, until the formula changes again.
+- It runs `release.sh` once per key, each run extending the previous one, in a private work directory. Runs share one private state directory (`NODEUP_RELEASE_STATE`): the `release.sh` runs read the release record once per set. `--download` reads it once more, so 2 calls per set with `--download` and 1 without. Unauthenticated GitHub API allows 60 calls per hour.
+- `NODEUP_RELEASE_STATE` is internal to `release-version.sh`: one new private directory per run, never reused across releases. Records and keys cached there are not fetched again. `release.sh` refuses a directory that is not yours, is a link, or is group or world writable.
+- It refuses an entry with another version, and more than 8 distinct `algod_sha256`.
+
+Output (stdout), 5.1.1 shortened. `release.sh` prints its own two lines per key first; the summary starts at the `version` line:
+
+```text
+version 5.1.1
+set algorand
+platforms 14
+manifest a5356787b01c22c8ff67c84913a1770e69831a02da43bb2911dc556bf4430027 b64:pTVnh7Ac...
+algod 1a9bdb12... b64:GpvbEj/h... linux-arm64-archive,linux-arm64-deb,linux-arm64-func,linux-arm64-rpm
+algod 9b45c6d6... b64:m0XG1n+Z... linux-amd64-archive,linux-amd64-deb,linux-amd64-func,linux-amd64-rpm
+algod cdc9bcd8... b64:zcm82DbC... darwin-amd64-archive,darwin-amd64-brew,darwin-amd64-func,darwin-arm64-archive,darwin-arm64-brew,darwin-arm64-func
+digests b64:GpvbEj/h...
+deposit 63700
+```
+
+| Line | Use |
+|---|---|
+| `manifest` | Hex and base64 of the `byte[32]` manifest argument of `proposeRelease` and `approveRelease`. Quote the base64 with `jq -Rn` as in [Propose a release](#propose-a-release) step 2 before passing it to `goal` |
+| `algod` | One per distinct daemon digest, sorted by hex, with its platform keys. One approval each |
+| `digests` | Base64 of the `byte[]` digests argument of `proposeRelease`: the raw digests joined in that order. Quote it with `jq -Rn` too |
+| `deposit` | microAlgo of the payment grouped before `proposeRelease` |
+
+`<manifest-sha256>.proposal.json`: `version`, `major`, `minor`, `patch`, `set`, `manifest`, `digests` (hex list), `deposit`, `platforms`.
+
+Same digest, same inputs:
+
+- Same files, same `release-sources.json`, same formula commit (stored as `tap_commit` in the Homebrew entries). A tap checkout at or after it gives that commit; a later formula change gives another digest.
+- The same `jq` output format: `release.sh` writes the manifest with `jq`'s default indentation. The recorded 5.1.1 digests were built with jq 1.7.1; jq 1.8.1 rebuilt the Windows manifest and re-prints both manifests byte for byte ([results](../tests/results/release-version-2026-12-10.md)). Another jq version may change the bytes.
+- The command does not decide which formula is right: it checks that the committed formula names this version and file.
+
+### One file at a time (manual)
+
+The manual path, one platform key per run. It gives the same manifest as `release-version.sh` only if you run every key of the set in byte order (`LC_ALL=C`), pass each file's `.sig` when one exists (archive, FUNC and Homebrew too, with `--keyring`), and use one primary URL per file.
+
 1. Download the upstream file and its `.sig` from the official release. Linux:
 
    ```sh
@@ -1165,7 +1256,7 @@ Rules:
 - With `--extend`, the printed `algod` line belongs to this run's file only. Read the other digests from the `algod_sha256` fields of the final manifest. Each distinct daemon digest needs its own approval; all can point at the same final manifest.
 - Keep one version per manifest. A proposal names one version, and a node refuses its platform's entry if the `version` differs. `release.sh --extend` does not check this.
 - A proposal lists 1 to 8 daemon digests. Keep the distinct `algod_sha256` values of one manifest at 8 or fewer.
-- The manifest bytes depend on the order of `--extend` runs.
+- The manifest bytes depend on the order of `--extend` runs. `release-version.sh` uses byte order of the platform keys; run the keys in that order, with the same `.sig` files and URLs, to get its digest.
 - Windows FUNC builds come later, from GalaxyPay. Build a separate manifest with only `windows-amd64-func` for the same version, and propose it on its own.
 - Windows FUNC archives have no upstream detached signature. The approval vouches for their exact digest.
 
@@ -1184,7 +1275,7 @@ Manifest format (one entry shown):
 | `sha256`, `urls` | Digest of the whole file and its 1-8 HTTPS URLs |
 | `package_version` | DEB and RPM only |
 | `signature` | Digest and URLs of the detached signature |
-| `formula_sha256`, `tap_commit` | Homebrew only |
+| `formula_sha256`, `tap_commit` | Homebrew only: digest of the committed formula, and the last tap commit that changed it |
 
 Platform keys are `<os>-<arch>-<format>`. The node accepts the 15 keys listed in [release-sources.json](../release-sources.json): `linux-{amd64,arm64}-{deb,rpm,archive,func}`, `darwin-{amd64,arm64}-{archive,func,brew}` and `windows-amd64-func`. WSL uses its Linux key. See [Release sources](REFERENCE.md#release-sources).
 
@@ -1237,7 +1328,11 @@ A wrong proposal:
 - Wrong flags: propose the same manifest with the right flags ([Correct the flags with a second bundle](#correct-the-flags-with-a-second-bundle)).
 - A wrong version or digest takes its manifest digest for those flags. Publish a manifest with different bytes (for example another `--extend` order or URL list), and propose that one.
 
-Planned, not built: a release pipeline that builds the manifest of each new upstream release, proposes it as the automated attester with the critical and consensus flags it works out, vouches for it (verdict 3) a settle time after upstream publication, never for a binary-only release, raises concerns, and books automatic upgrades for every validator whose level covers an approved release. None of it is in this change. Today every proposal, vouch and `bookAuto` is a call someone sends by hand.
+Built: `release-version.sh` builds the manifest and the proposal arguments of a version with one command ([One command per version](#one-command-per-version)). The autoattest service runs it and proposes each new upstream release as the automated attester, with the flags set in `AUTOATTEST_FLAGS` (default 2, consensus upgrade; never critical unless configured) ([Automated proposals](#automated-proposals)); it is not deployed. The manifest mirror `https://nup.run/m` is served from a storage bucket; it is empty until the first proposal. Planned, not built yet: a nup.run governance page that groups voting sessions by version.
+
+Planned, not built: working out the critical and consensus flags from each release, a vouch (verdict 3) a settle time after upstream publication (never for a binary-only release), concerns, and automatic bookings for every validator whose level covers an approved release. Today every vouch and `bookAuto` is a call someone sends by hand.
+
+`release-version.sh` prints `manifest`, `digests`, `masks` and `deposit`, and writes them to `<manifest-sha256>.proposal.json`. Use them to cross-check, not instead of steps 1-2: steps 1-2 set the variables step 3 needs. Run them with `MANIFEST_FILE` set to the manifest `release-version.sh` wrote (`<output>/<manifest-sha256>.json`). `MANIFEST_B64`, the base64 strings inside `DIGESTS` and `MASKS`, and `DEPOSIT` must equal the `b64:` value of its `manifest` line, the `b64:` values of its `digests` and `masks` lines and its `deposit` line (a binary-only proposal adds the early-record rent of step 3).
 
 1. Set the manifest file and read the version, the distinct daemon digests and their platform masks. Run it in the NodeUp source checkout, which has `release-sources.json`. Linux or macOS:
 
@@ -1302,6 +1397,23 @@ Planned, not built: a release pipeline that builds the manifest of each new upst
 
 5. Read the proposal back ([Check a release before you vote](#check-a-release-before-you-vote), step 11).
 
+### Automated proposals
+
+The [autoattest service](../autoattest/README.md) does steps 1, 2 and 4 for each new upstream release, so the version on-chain comes from the release tag, not from a person.
+
+| Step | What it does |
+|---|---|
+| Find | Reads the latest stable `vX.Y.Z-stable` release of each set on GitHub (ETag reused) |
+| Wait | For `algorand`, waits up to 6 hours for the Homebrew tap to name the version; then builds without the `-brew` keys |
+| Build | `release-version.sh VERSION --set SET --download`, the same command admins run. The deb and rpm versions inside the signed packages must equal the tag; every `algorand` entry must carry its `.sig` |
+| Publish | Copies the manifest to the mirror and fetches it back; no proposal unless the mirror serves the exact bytes |
+| Propose | `[payment, proposeRelease]` built with `goal` as in step 4, with the platform masks from the build and the flags in `AUTOATTEST_FLAGS` (default 2), signed with `algokey` by a key in an automated attester slot (automated = 1) |
+| Record | Reads the box back; records version, manifest and transaction id. A second pass does nothing. A send is noted as pending first, so a crash after the send does not lead to a second paid proposal of the same version |
+
+- It never votes, never attests and calls no other method. Admins still approve each digest ([Approve a release](#approve-a-release)).
+- It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
+- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
+
 ## Check a release before you vote
 
 Recompute everything yourself. Do not rely on the publisher's output.
@@ -1315,7 +1427,7 @@ Recompute everything yourself. Do not rely on the publisher's output.
 6. Download each file, hash it, extract `algod` (`usr/bin/algod` in a DEB, `/usr/bin/algod` in an RPM, `bin/algod` or `bin/algod.exe` in a tarball) and hash it. It must equal `algod_sha256`.
 7. For DEB and RPM, verify the `.sig` with the Algorand key and hash the `.sig` file. The approval also covers the package's maintainer scripts, which run as root during install: review them (`dpkg-deb -e FILE`, `rpm -qp --scripts FILE`) and compare them with the previous approved release.
 8. For Homebrew, check `tap_commit` is on `main` of `algorandfoundation/homebrew-node` and `formula_sha256` matches `Formula/algorand.rb` at that commit.
-9. Or rerun `release.sh` with the same files, URLs, platforms and order. It does checks 2-7 and must print the same `manifest` line (the `algod` line is for the last file only). You still do check 1 yourself, comparing its output file with the mirror copy byte for byte. For Homebrew, check yourself that the tap checkout you passed is `main` of `algorandfoundation/homebrew-node` (check 8).
+9. Or rebuild the manifest with the same command: `release-version.sh VERSION --set SET --files DIR --output DIR --keyring "$ALGORAND_KEYRING" [--tap DIR] --download`, with the tap at or after the manifest's `tap_commit` ([One command per version](#one-command-per-version)). It does checks 2-7 and must print the same `manifest` line, and its `algod` and `digests` lines must match the proposal. A manual `release.sh` chain with the same files, URLs and key order gives the same result. You still do check 1 yourself, comparing its output file with the mirror copy byte for byte. For Homebrew, `release-version.sh` fetches `main` from `algorandfoundation/homebrew-node` itself and refuses a `HEAD` outside it; `tap_commit` is an ancestor of that `HEAD` and the formula is the committed one (check 8).
 10. Decode the `b64:` values and compare with the hex digests. Linux or macOS:
 
     ```sh

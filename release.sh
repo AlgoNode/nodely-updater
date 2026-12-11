@@ -25,6 +25,13 @@ while (($#)); do
 done
 [[ $platform =~ ^(linux|darwin|windows)-(amd64|arm64)-(deb|rpm|archive|brew|func)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $output && $urls != '[]' ]] || die "invalid release arguments"
 tmp=$(mktemp -d); state=$tmp; trap 'rm -rf "$tmp"' EXIT
+# A caller building several entries shares one state directory (official records, vendor keys).
+# Its cached records and keys are trusted as they are: only a private directory of this user, one per build.
+if [[ -n ${NODEUP_RELEASE_STATE:-} ]]; then
+    [[ -d $NODEUP_RELEASE_STATE && ! -L $NODEUP_RELEASE_STATE && -O $NODEUP_RELEASE_STATE ]] || die "NODEUP_RELEASE_STATE must be a directory owned by you"
+    [[ -z $(find "$NODEUP_RELEASE_STATE" -prune \( -perm -020 -o -perm -002 \)) ]] || die "NODEUP_RELEASE_STATE must not be group or world writable"
+    state=$NODEUP_RELEASE_STATE
+fi
 policy=$root/release-sources.json
 # shellcheck source=lib/sources.sh
 source "$root/lib/sources.sh"
@@ -53,9 +60,13 @@ if [[ $kind == rpm || $kind == deb || -n $signature ]]; then
 fi
 if [[ $kind == brew ]]; then
     [[ -f $formula ]] || die "pass --formula"
-    dir=$(dirname "$formula"); commit=$(git -C "$dir" rev-parse HEAD)
-    [[ -z $(git -C "$dir" status --porcelain -- "$(basename "$formula")") ]] || die "uncommitted formula"
-    recipe=$(sha < "$formula")
+    # The last commit that changed the formula: every checkout of the branch at or after it gives the same manifest.
+    dir=$(dirname "$formula"); base=$(basename "$formula"); commit=$(git -C "$dir" rev-list -1 HEAD -- "$base")
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "formula has no commit"
+    [[ -z $(git -C "$dir" status --porcelain -- "$base") ]] || die "uncommitted formula"
+    git -C "$dir" show "$commit:./$base" > "$tmp/formula" || die "formula has no commit"
+    recipe=$(sha < "$tmp/formula")
+    [[ $recipe == "$(sha < "$formula")" ]] || die "uncommitted formula"
 fi
 if [[ -n $extend ]]; then cp "$extend" "$tmp/base"; else echo '{"schema":1,"artifacts":{}}' > "$tmp/base"; fi
 jq -e --arg k "$platform" --arg v "$version" --arg t "$target" --arg sum "$(sha < "$file")" --argjson u "$urls" \
