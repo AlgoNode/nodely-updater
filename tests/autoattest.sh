@@ -49,7 +49,8 @@ jq -n --arg v "$v" --arg s "$s" --arg salt "${FAKE_SALT:-}" --arg pv "${FAKE_PKG
 m=$(openssl dgst -sha256 -r "$out/m" | cut -c1-64); mv "$out/m" "$out/$m.json"
 IFS=. read -r a b c <<< "$v"
 jq -n --arg v "$v" --arg s "$s" --arg m "$m" --argjson a "$a" --argjson b "$b" --argjson c "$c" --argjson n "${#d[@]}" \
-  '{version:$v,major:$a,minor:$b,patch:$c,set:$s,manifest:$m,digests:$ARGS.positional,deposit:(2500+400*(57+32*$n))}' --args "${d[@]}" \
+  --argjson k "$(for ((i = 0; i < ${#d[@]}; i++)); do printf '"%016x"' $((1 << i)); done | jq -s .)" \
+  '{version:$v,major:$a,minor:$b,patch:$c,set:$s,manifest:$m,digests:$ARGS.positional,masks:$k,deposit:(2500+400*(58+40*$n))}' --args "${d[@]}" \
   > "$out/$m.proposal.json"
 echo "version $v"; echo "set $s"; echo "manifest $m"
 SH
@@ -104,13 +105,15 @@ curl() {
     printf '%s' "$code"
 }
 export -f curl
-# The proposal box value of a fake build, base64, written where the algod stub serves it.
+# The proposal box value of a fake build, base64, written where the algod stub serves it: box name p||manifest||flags
+# (SEED_FLAGS, default 2 as the service), value version, digests and the fake builder's masks (bit i for digest i).
 seed_box() {
     local manifest=$1; shift
-    local v=$1 a b c d; shift
+    local v=$1 a b c d all='' i; shift
     IFS=. read -r a b c <<< "$v"
-    { printf '%016x%016x%016x' "$a" "$b" "$c"; for d; do printf '%s' "${d// /}"; done; } | sed 's/../\\x&/g' |
-        { IFS= read -r bytes || :; printf '%b' "$bytes"; } | openssl base64 -A > "$stub/boxes/$manifest"
+    for d; do all+=${d// /}; done
+    { printf '%016x%016x%016x%s' "$a" "$b" "$c" "$all"; for ((i = 0; i < ${#all} / 64; i++)); do printf '%016x' $((1 << i)); done; } |
+        sed 's/../\\x&/g' | { IFS= read -r bytes || :; printf '%b' "$bytes"; } | openssl base64 -A > "$stub/boxes/$manifest$(printf %02x "${SEED_FLAGS:-2}")"
 }
 releases() {
     local file=$stub/releases-$1.json; shift
@@ -173,6 +176,8 @@ SH
     has 'AUTOATTEST_TEST_HTTP_MIRROR allows only http://127.0.0.1 or http://localhost'
     no env AUTOATTEST_SETS=other "$script" once; has 'unknown set other in AUTOATTEST_SETS'
     no env AUTOATTEST_APP_ID=x "$script" once; has 'AUTOATTEST_APP_ID must be an application id'
+    # Binary-only (4 and up) needs an admin seat; the service only proposes with flags 0 to 3.
+    for f in 4 5 7 x; do no env AUTOATTEST_FLAGS=$f "$script" once; has 'AUTOATTEST_FLAGS must be 0, 1, 2 or 3'; done
     no env -u AUTOATTEST_STATE "$script" status; has 'missing configuration: AUTOATTEST_STATE'
     cp "$tmp/attester.key" "$tmp/open.key"; chmod 644 "$tmp/open.key"
     no env AUTOATTEST_KEYFILE="$tmp/open.key" "$script" once
@@ -239,7 +244,7 @@ SH
 
     # The mirror must serve the exact bytes before any proposal: not served, then other bytes.
     releases "$fw" "v5.1.1-stable x $old"
-    rm -f "$stub/boxes/$manifest" "$stub/mirror"/*
+    rm -f "$stub/boxes/$manifest"* "$stub/mirror"/*
     fresh mirror; mkdir -p "$tmp/elsewhere"
     : > "$stub/calls"
     no env AUTOATTEST_PUBLISH_DIR="$tmp/elsewhere" "$script" once
@@ -256,7 +261,7 @@ SH
     fresh conflict
     seed_box "$manifest" 5.1.1 "$(hash_text other)"
     no "$script" once
-    has "proposal-conflict manifest=$manifest expected=$(printf '%016x%016x%016x' 5 1 1)${digests// /} onchain=$(printf '%016x%016x%016x' 5 1 1)$(hash_text other): not recorded"
+    has "proposal-conflict manifest=$manifest expected=$(printf '%016x%016x%016x' 5 1 1)${digests// /}$(printf '%016x%016x' 1 2) onchain=$(printf '%016x%016x%016x' 5 1 1)$(hash_text other)$(printf '%016x' 1): not recorded"
     [[ ! -e $AUTOATTEST_STATE/sets/func-windows/done/5.1.1.json ]] || die "a conflicting proposal was recorded"
     # The conflict is remembered: the next pass fails again without building.
     local bc; bc=$(builds)
@@ -395,10 +400,10 @@ JSON
     source "$root/tests/private-grants.sh"
     delegation=$(private_registry "$parent")
     S=(); for i in 0 1 2; do S+=("$(goal account new | awk '{print $NF}')"); goal clerk send -f "$parent" -t "${S[i]}" -a 3000000 > /dev/null; done
-    app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64)void' \
-        --arg "$(jq -cn '$ARGS.positional' --args "${S[@]}")" --arg "\"$parent\"" --arg 0 --arg "$delegation" --foreign-app "$delegation" \
-        --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 2 \
-        --global-byteslices 41 --global-ints 11 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+    app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64,uint64)void' \
+        --arg "$(jq -cn '$ARGS.positional' --args "${S[@]}")" --arg "\"$parent\"" --arg 0 --arg "$delegation" --arg 900 --foreign-app "$delegation" \
+        --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 \
+        --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
     app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$parent" -t "$app_address" -a 2000000 > /dev/null
     app_state() { api "/v2/applications/$app"; }
@@ -415,12 +420,15 @@ JSON
     algokey generate -f "$lab/attester.key" -p "$lab/attester.pub" > /dev/null
     attester=$(cat "$lab/attester.pub")
     local s; s=$(sequence)
-    for i in 0 1; do gov "$i" 'setAutoAttesters(uint64,address[])void' --arg "$s" --arg "[\"$attester\"]"; done
+    for i in 0 1; do gov "$i" "$auto_abi" --arg "$s" --arg "[\"$attester\"]" --arg 0; done
     [[ $(global_hex "75$(word_hex 0)") == "$(address_hex <<< "$attester")" && $(sequence) == $((s + 1)) ]]
     # The service gets a read-only copy of only algod.net and algod.token, not the node's data directory.
     mkdir "$lab/client"; cp "$ALGORAND_DATA/algod.net" "$ALGORAND_DATA/algod.token" "$lab/client/"; chmod 500 "$lab/client"
 }
 balance() { api "/v2/accounts/$1?exclude=all" | jq -er .amount; }
+# The service proposes with AUTOATTEST_FLAGS, default 2 (consensus upgrade): its box is p||manifest||02.
+auto_hex() { proposal_hex "$1" 2; }
+auto_version() { local value; value=$(auto_hex "$1"); [[ -n $value ]] || return 1; echo "$((16#${value:0:16})).$((16#${value:16:16})).$((16#${value:32:16}))"; }
 
 ledger() {
     ledger_setup
@@ -442,8 +450,8 @@ ledger() {
 
     # Unfunded attester: refused before anything is signed or sent.
     no svc once
-    has "attester $attester has 0 microAlgo and cannot cover deposit 63700"; has 'nothing was sent'; lacks 'sending'
-    [[ -z $(proposal_hex "$(hex2b64 "$manifest")") && ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.1.json && ! -e $pending ]] || die "proposed while unfunded"
+    has "attester $attester has 0 microAlgo and cannot cover deposit 73700"; has 'nothing was sent'; lacks 'sending'
+    [[ -z $(auto_hex "$(hex2b64 "$manifest")") && ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.1.json && ! -e $pending ]] || die "proposed while unfunded"
     echo "PASS an unfunded attester is refused before sending"
 
     # A send that never confirms, or fails, is not recorded; the attempt stays pending until its last valid round.
@@ -462,7 +470,7 @@ SH
         local fail_env=(); [[ $variant == failed ]] && fail_env=(FAKE_SEND_FAIL=1)
         no env -u ALGORAND_DATA PATH="$lab/fakesend:$PATH" "${fail_env[@]}" "$script" once
         if [[ $variant == failed ]]; then has 'goal clerk rawsend: rawsend failed'; else has 'is not confirmed'; fi
-        [[ ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.1.json && -z $(proposal_hex "$(hex2b64 "$manifest")") ]] || die "recorded before confirmation"
+        [[ ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.1.json && -z $(auto_hex "$(hex2b64 "$manifest")") ]] || die "recorded before confirmation"
         jq -e --arg m "$manifest" '.manifest==$m and .last_valid>0' "$pending" > /dev/null || die "no pending record"
         # The next pass waits for the attempt instead of building and paying again.
         b0=$(builds)
@@ -488,12 +496,15 @@ SH
     txid=$(jq -er .txid "$AUTOATTEST_STATE/sets/algorand/done/5.1.1.json")
     api "/v2/transactions/pending/$txid" > "$lab/confirmed.json"
     local b64=() x; for x in "${d[@]}"; do b64+=("$(hex2b64 "$x")"); done
-    [[ $(event_hex "$proposed_event") == "$(proposed_hex "$attester" 1 5.1.1 "$(hex2b64 "$manifest")" "${b64[@]}")" ]] || die "ReleaseProposed event"
-    [[ $(proposal_hex "$(hex2b64 "$manifest")") == "$(word_hex 5)$(word_hex 1)$(word_hex 1)${d[0]}${d[1]}${d[2]}" ]] || die "proposal box"
-    [[ $(proposal_version "$(hex2b64 "$manifest")") == 5.1.1 ]]
-    [[ $(balance "$attester") == $((1000000 - 63700 - 2000)) ]] || die "attester paid more than the deposit and two minimum fees"
+    # proposed_hex expects flags 0: the flags byte follows the 96 fixed bytes and the 2-byte digests offset.
+    local want; want=$(proposed_hex "$attester" 1 5.1.1 "$(hex2b64 "$manifest")" "${b64[@]}"); want=${want:0:196}02${want:198}
+    [[ $(event_hex "$proposed_event") == "$want" ]] || die "ReleaseProposed event"
+    [[ $(auto_hex "$(hex2b64 "$manifest")") == "$(word_hex 5)$(word_hex 1)$(word_hex 1)${d[0]}${d[1]}${d[2]}$(default_masks 3)" ]] || die "proposal box"
+    [[ -z $(proposal_hex "$(hex2b64 "$manifest")" 0) ]] || die "proposed without the consensus flag"
+    [[ $(auto_version "$(hex2b64 "$manifest")") == 5.1.1 ]]
+    [[ $(balance "$attester") == $((1000000 - 73700 - 3000)) ]] || die "attester paid more than the deposit, the payment fee and the 2,000 call fee"
     ok svc status; has "set algorand version 5.1.1 manifest $manifest txid $txid round "
-    echo "PASS once proposes 5.1.1 with automated = 1; the box and the ReleaseProposed event carry the expected bytes; no secret is logged"
+    echo "PASS once proposes 5.1.1 with automated = 1 and flags 2; the box and the ReleaseProposed event carry the expected bytes and masks; no secret is logged"
 
     # A second pass does nothing.
     before=$(balance "$attester")
@@ -504,7 +515,7 @@ SH
     # A seat proposed the same manifest with other digests first: reported, not recorded.
     export AUTOATTEST_SETS=func-windows
     read -r m2 d2 <<< "$(fake_build 5.1.1 func-windows)"
-    propose_release "${S[2]}" 5.1.1 "$(hex2b64 "$m2")" "$(hex2b64 "$(hash_text 'a seat digest')")"
+    propose_flags=2 propose_release "${S[2]}" 5.1.1 "$(hex2b64 "$m2")" "$(hex2b64 "$(hash_text 'a seat digest')")"
     no svc once
     has "proposal-conflict manifest=$m2"; lacks 'sending'
     [[ ! -e $AUTOATTEST_STATE/sets/func-windows/done/5.1.1.json && $(balance "$attester") == "$before" ]] || die "a conflicting proposal was recorded"
@@ -512,8 +523,8 @@ SH
 
     # The proposal is usable: a seat majority approves one listed digest.
     local s; s=$(sequence)
-    for i in 0 1; do gov "$i" "$approve_abi" --arg "$s" --arg "\"${b64[1]}\"" --arg "\"$(hex2b64 "$manifest")\""; done
-    assert_event 'ReleaseApproved(uint64,byte[32],byte[32])'
+    for i in 0 1; do gov "$i" "$approve_abi" --arg "$s" --arg "\"${b64[1]}\"" --arg "\"$(hex2b64 "$manifest")\"" --arg 2; done
+    assert_event 'ReleaseApproved(uint64,byte[32],byte[32],uint8)'
     [[ $(sequence) == $((s + 1)) ]]
     approval_arg "${b64[1]}" > /dev/null
     echo "PASS two of three seats approve a digest listed in the automated proposal"
@@ -531,13 +542,13 @@ SH
     before=$(balance "$attester")
     no env -u ALGORAND_DATA PATH="$lab/fakesend:$PATH" "$script" once
     has 'killed after the send'
-    [[ ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.2.json && $(proposal_version "$(hex2b64 "$m3")") == 5.1.2 ]] || die "crash scenario"
+    [[ ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.2.json && $(auto_version "$(hex2b64 "$m3")") == 5.1.2 ]] || die "crash scenario"
     b0=$(builds)
     ok env -u ALGORAND_DATA FAKE_SALT=later "$script" once
     has "already-proposed set=algorand version=5.1.2 manifest=$m3: the earlier send confirmed; recorded"; lacks 'sending'
     [[ $(builds) == "$b0" ]] || die "built again after an unrecorded send"
     jq -e --arg m "$m3" '.manifest==$m' "$AUTOATTEST_STATE/sets/algorand/done/5.1.2.json" > /dev/null || die "the sent manifest was not recorded"
-    [[ $(balance "$attester") == $((before - 63700 - 2000)) ]] || die "paid twice for 5.1.2"
+    [[ $(balance "$attester") == $((before - 73700 - 3000)) ]] || die "paid twice for 5.1.2"
     echo "PASS a send that reached the chain but was not recorded is recorded by the next pass, which neither rebuilds nor pays again"
     echo "autoattest private-ledger checks passed"
 }
@@ -570,10 +581,10 @@ container() {
     for set in algorand func-windows; do
         m=$(jq -er .manifest "$tmp/c/state/sets/$set/done/$ver.json")
         n=$(jq -er .digests "$tmp/c/state/sets/$set/done/$ver.json")
-        [[ $(proposal_version "$(hex2b64 "$m")") == "$ver" ]] || die "$set: no on-chain proposal for $ver"
+        [[ $(auto_version "$(hex2b64 "$m")") == "$ver" ]] || die "$set: no on-chain proposal for $ver"
         api "/v2/transactions/pending/$(jq -er .txid "$tmp/c/state/sets/$set/done/$ver.json")" > "$lab/confirmed.json"
         [[ $(event_hex "$proposed_event" | cut -c65-80) == "$(word_hex 1)" ]] || die "$set: not automated = 1"
-        echo "on-chain $set version $(proposal_version "$(hex2b64 "$m")") manifest $m digests $n automated 1 txid $(jq -r .txid "$tmp/c/state/sets/$set/done/$ver.json")"
+        echo "on-chain $set version $(auto_version "$(hex2b64 "$m")") manifest $m digests $n automated 1 txid $(jq -r .txid "$tmp/c/state/sets/$set/done/$ver.json")"
     done
     t0=$SECONDS
     run_pass once > "$tmp/out" 2>&1 || { cat "$tmp/out" >&2; die "second pass"; }

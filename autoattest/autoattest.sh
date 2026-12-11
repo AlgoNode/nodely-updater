@@ -7,7 +7,7 @@ export LC_ALL=C
 umask 077
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
 policy=$root/release-sources.json
-propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[])void'
+propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[],uint8,byte[])void'
 usage='Usage: autoattest.sh once|loop|status|health'
 build_timeout=10800 publish_timeout=600 goal_timeout=120 send_timeout=300 git_timeout=600
 
@@ -60,6 +60,10 @@ config() {
     [[ -z $publish_cmd || ( $publish_cmd == /* && -f $publish_cmd && -x $publish_cmd ) ]] ||
         die "AUTOATTEST_PUBLISH_CMD must be the absolute path of an executable"
     [[ $brew_wait =~ ^[0-9]{1,9}$ ]] || die "AUTOATTEST_BREW_WAIT must be a number of seconds"
+    # Release flags of every proposal: 1 critical, 2 consensus upgrade. Default 2 until the flags are worked out per
+    # release (operator 2026-12-11). Binary-only (4) needs an admin seat, which this service never holds.
+    flags=${AUTOATTEST_FLAGS:-2}
+    [[ $flags =~ ^[0-3]$ ]] || die "AUTOATTEST_FLAGS must be 0, 1, 2 or 3 (1 critical, 2 consensus upgrade)"
     [[ -f $builder && -x $builder ]] || die "release builder $builder is not executable"
     mirror=${AUTOATTEST_MIRROR_URL%/} mirror_proto='=https'
     if [[ ${AUTOATTEST_TEST_HTTP_MIRROR:-} == 1 ]]; then
@@ -190,7 +194,7 @@ tap_version() {
 
 # ---- one set ----
 process_set() {
-    local version published highest age tap_args=() proposal manifest count digests_hex deposit major minor patch
+    local version published highest age tap_args=() proposal manifest count digests_hex masks_hex deposit major minor patch
     local expected code value box enc gate_account amount minimum fees need txid round src pending lastvalid now_round
     sd=$st/sets/$set w=$work/$set
     mkdir -p "$sd/done" "$sd/manifests" "$w"
@@ -216,9 +220,10 @@ process_set() {
     pending=$sd/pending/$version.json
     if [[ -f $pending ]]; then
         manifest=$(jq -er .manifest "$pending"); digests_hex=$(jq -er .digests_hex "$pending")
+        masks_hex=$(jq -er .masks_hex "$pending"); flags=$(jq -er .flags "$pending")
         count=$(jq -er .digests "$pending"); deposit=$(jq -er .deposit "$pending"); lastvalid=$(jq -er .last_valid "$pending")
         IFS=. read -r major minor patch <<< "$version"
-        expected=$(printf '%016x%016x%016x%s' "$major" "$minor" "$patch" "$digests_hex")
+        expected=$(printf '%016x%016x%016x%s%s' "$major" "$minor" "$patch" "$digests_hex" "$masks_hex")
         proposal_box
         if [[ $code == 200 ]]; then
             [[ $value == "$expected" ]] || conflict
@@ -268,7 +273,10 @@ process_set() {
     jq -e --arg v "$version" --arg s "$set" '.version==$v and .set==$s and (.digests|type=="array" and length>=1 and length<=8
         and all(.[]; type=="string" and test("^[0-9a-f]{64}$")))' "$proposal" > /dev/null || fail "the build proposal does not match $set $version"
     count=$(jq -r '.digests|length' "$proposal"); digests_hex=$(jq -r '.digests|join("")' "$proposal")
-    deposit=$((2500 + 400 * (57 + 32 * count)))
+    jq -e --argjson n "$count" '.masks|type=="array" and length==$n and all(.[]; type=="string" and test("^[0-9a-f]{16}$"))' \
+        "$proposal" > /dev/null || fail "the build proposal has no platform mask per digest"
+    masks_hex=$(jq -r '.masks|join("")' "$proposal")
+    deposit=$((2500 + 400 * (58 + 40 * count)))
     [[ $(jq -r .deposit "$proposal") == "$deposit" ]] || fail "the build deposit is not $deposit"
     # The proposed version comes from the release tag, never typed by a person.
     IFS=. read -r major minor patch <<< "$version"
@@ -285,7 +293,7 @@ process_set() {
     fi
     cp -f "$w/out/$manifest.json" "$sd/manifests/.$manifest.tmp"; mv -f "$sd/manifests/.$manifest.tmp" "$sd/manifests/$manifest.json"
     src=$sd/manifests/$manifest.json
-    log "built set=$set version=$version manifest=$manifest digests=$count deposit=$deposit"
+    log "built set=$set version=$version manifest=$manifest digests=$count flags=$flags deposit=$deposit"
 
     # Publish, then require the mirror to serve the exact bytes: no vote starts on a manifest nodes cannot fetch.
     if [[ -n $publish_dir ]]; then
@@ -306,7 +314,7 @@ process_set() {
     log "mirror-ok set=$set url=$mirror/$manifest.json"
 
     # An existing proposal of this manifest: equal means done, different is reported and not recorded.
-    expected=$(printf '%016x%016x%016x%s' "$major" "$minor" "$patch" "$digests_hex")
+    expected=$(printf '%016x%016x%016x%s%s' "$major" "$minor" "$patch" "$digests_hex" "$masks_hex")
     proposal_box
     if [[ $code == 200 ]]; then
         if [[ $value == "$expected" ]]; then
@@ -326,9 +334,11 @@ process_set() {
     rm -f "$w"/propose*
     g clerk send -f "$attester" -t "$gate_account" -a "$deposit" --out "$w/propose-pay.txn" > "$w/goal.log" 2>&1 ||
         fail "goal clerk send: $(last_line "$w/goal.log")"
-    g app method --app-id "$app" --from "$attester" --box "b64:$box" --method "$propose_abi" \
+    # Fee 2,000: group fee credit for the contract's opcode top-up in the digest and mask loops.
+    g app method --app-id "$app" --from "$attester" --box "b64:$box" --fee 2000 --method "$propose_abi" \
         --arg "$major" --arg "$minor" --arg "$patch" --arg "$(jq -Rn --arg x "$(b64hex "$manifest")" '$x')" \
-        --arg "$(jq -Rn --arg x "$(b64hex "$digests_hex")" '$x')" --out "$w/propose-call.txn" > "$w/goal.log" 2>&1 ||
+        --arg "$(jq -Rn --arg x "$(b64hex "$digests_hex")" '$x')" --arg "$flags" \
+        --arg "$(jq -Rn --arg x "$(b64hex "$masks_hex")" '$x')" --out "$w/propose-call.txn" > "$w/goal.log" 2>&1 ||
         fail "goal app method: $(last_line "$w/goal.log")"
     cat "$w/propose-pay.txn" "$w/propose-call.txn" > "$w/propose.txn"
     g clerk group -i "$w/propose.txn" -o "$w/propose.grouped" > "$w/goal.log" 2>&1 || fail "goal clerk group: $(last_line "$w/goal.log")"
@@ -348,11 +358,11 @@ process_set() {
         fail "algokey sign failed: $(last_line "$w/sign.log")"
     # Written before the send: a later pass settles this attempt instead of building and paying again.
     mkdir -p "$sd/pending"
-    jq -n --arg v "$version" --arg m "$manifest" --arg d "$digests_hex" --argjson n "$count" --argjson dep "$deposit" \
-        --argjson lv "$lastvalid" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{version:$v,manifest:$m,digests_hex:$d,digests:$n,deposit:$dep,last_valid:$lv,time:$t}' > "$sd/pending/.$version.tmp"
+    jq -n --arg v "$version" --arg m "$manifest" --arg d "$digests_hex" --arg k "$masks_hex" --argjson f "$flags" \
+        --argjson n "$count" --argjson dep "$deposit" --argjson lv "$lastvalid" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{version:$v,manifest:$m,digests_hex:$d,masks_hex:$k,flags:$f,digests:$n,deposit:$dep,last_valid:$lv,time:$t}' > "$sd/pending/.$version.tmp"
     mv -f "$sd/pending/.$version.tmp" "$pending"
-    log "sending set=$set version=$version manifest=$manifest from=$attester deposit=$deposit fees=$fees last-valid=$lastvalid"
+    log "sending set=$set version=$version manifest=$manifest flags=$flags from=$attester deposit=$deposit fees=$fees last-valid=$lastvalid"
     ALGORAND_DATA=$gd timeout "$send_timeout" goal clerk rawsend --filename "$w/propose.signed" -k "$gd/kmd" 9>&- > "$w/send.log" 2>&1 ||
         fail "goal clerk rawsend: $(last_line "$w/send.log")"
     txid=$(awk '/^Raw transaction ID /{id=$4} END{print id}' "$w/send.log")
@@ -367,9 +377,9 @@ process_set() {
     log "proposed set=$set version=$version manifest=$manifest txid=$txid round=$round"
     note "proposed $version"
 }
-# The gate's proposal box p||manifest: sets box, enc, code (200 or 404) and value (hex, empty when absent).
+# The gate's proposal box p||manifest||flags: sets box, enc, code (200 or 404) and value (hex, empty when absent).
 proposal_box() {
-    box=$({ printf p; unhex "$manifest"; } | openssl base64 -A)
+    box=$({ printf p; unhex "$manifest"; unhex "$(printf '%02x' "$flags")"; } | openssl base64 -A)
     enc=$(printf '%s' "$box" | jq -sRr @uri)
     value=''
     code=$(algod_get "/v2/applications/$app/box?name=b64:$enc" "$w/box.json") || fail "algod unreachable"
@@ -397,8 +407,8 @@ attester_in_slot() {
 # Record a set and version as done: one JSON file written atomically.
 record() {
     jq -n --arg set "$set" --arg v "$1" --arg m "$2" --argjson n "$3" --argjson d "$4" --arg tx "$5" --arg r "$6" --arg how "$7" \
-        --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg app "$app" \
-        '{set:$set,version:$v,manifest:$m,digests:$n,deposit:$d,app:($app|tonumber),txid:(if $tx=="" then null else $tx end),
+        --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg app "$app" --argjson f "$flags" \
+        '{set:$set,version:$v,manifest:$m,digests:$n,flags:$f,deposit:$d,app:($app|tonumber),txid:(if $tx=="" then null else $tx end),
           round:(if $r=="" then null else ($r|tonumber) end),how:$how,time:$t}' > "$sd/done/.$1.tmp"
     mv -f "$sd/done/.$1.tmp" "$sd/done/$1.json"
 }

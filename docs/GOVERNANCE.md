@@ -1399,7 +1399,7 @@ Planned, not built: working out the critical and consensus flags from each relea
 
 ### Automated proposals
 
-The [autoattest service](../autoattest/README.md) does steps 1-3 for each new upstream release, so the version on-chain comes from the release tag, not from a person.
+The [autoattest service](../autoattest/README.md) does steps 1, 2 and 4 for each new upstream release, so the version on-chain comes from the release tag, not from a person.
 
 | Step | What it does |
 |---|---|
@@ -1407,12 +1407,12 @@ The [autoattest service](../autoattest/README.md) does steps 1-3 for each new up
 | Wait | For `algorand`, waits up to 6 hours for the Homebrew tap to name the version; then builds without the `-brew` keys |
 | Build | `release-version.sh VERSION --set SET --download`, the same command admins run. The deb and rpm versions inside the signed packages must equal the tag; every `algorand` entry must carry its `.sig` |
 | Publish | Copies the manifest to the mirror and fetches it back; no proposal unless the mirror serves the exact bytes |
-| Propose | `[payment, proposeRelease]` built with `goal` as in step 3, signed with `algokey` by a key in an automated attester slot (automated = 1) |
+| Propose | `[payment, proposeRelease]` built with `goal` as in step 4, with the platform masks from the build and the flags in `AUTOATTEST_FLAGS` (default 2), signed with `algokey` by a key in an automated attester slot (automated = 1) |
 | Record | Reads the box back; records version, manifest and transaction id. A second pass does nothing. A send is noted as pending first, so a crash after the send does not lead to a second paid proposal of the same version |
 
 - It never votes, never attests and calls no other method. Admins still approve each digest ([Approve a release](#approve-a-release)).
 - It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
-- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077). The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
+- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
 
 ## Check a release before you vote
 

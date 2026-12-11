@@ -100,11 +100,16 @@ algod_line() {
     echo "algod $d b64:$(b64hex "$d") $keys"
 }
 concat=$(tr -d '\n' <<< "$sorted")
+# The masks argument as docs/GOVERNANCE.md "Propose a release" step 1 computes it, independent of release-version.sh.
+docs_masks=$(jq -er --slurpfile p "$policy" '.artifacts | to_entries | group_by(.value.algod_sha256)[] |
+    map($p[0].platform_index[.key] | pow(2; .)) | add' "$tmp/out/$manifest.json" | while read -r m; do printf '%016x' "$m"; done)
+[[ ${#docs_masks} -eq 48 ]] || die "expected three documented masks"
 {
     echo "version $v"; echo 'set algorand'; echo 'platforms 12'; echo 'skipped darwin-amd64-brew darwin-arm64-brew'
     echo "manifest $manifest b64:$(b64hex "$manifest")"
     while read -r d; do algod_line "$d"; done <<< "$sorted"
-    echo "digests b64:$(b64hex "$concat")"; echo "deposit $((2500 + 400 * (57 + 32 * 3)))"
+    echo "digests b64:$(b64hex "$concat")"; echo "masks $docs_masks b64:$(b64hex "$docs_masks")"
+    echo "deposit $((2500 + 400 * (58 + 40 * 3)))"
 } > "$tmp/want"
 summary "$tmp/stdout" | diff "$tmp/want" - || die "summary lines differ"
 grep -Fxq "algod $linux_amd64 b64:$(b64hex "$linux_amd64") linux-amd64-archive,linux-amd64-deb,linux-amd64-func,linux-amd64-rpm" "$tmp/stdout" ||
@@ -114,7 +119,8 @@ grep -Fxq "algod $linux_amd64 b64:$(b64hex "$linux_amd64") linux-amd64-archive,l
 docs_hex=$(jq -er '[.artifacts[].algod_sha256] | unique | join("")' "$tmp/out/$manifest.json")
 [[ $(grep '^digests ' "$tmp/stdout") == "digests b64:$(b64hex "$docs_hex")" ]] || die "digests differ from the documented computation"
 jq -e --arg m "$manifest" --argjson d "$(jq -R . <<< "$sorted" | jq -s .)" --argjson k "$(jq -R . <<< "$expected_keys" | jq -s .)" \
-    '.=={version:"5.1.1",major:5,minor:1,patch:1,set:"algorand",manifest:$m,digests:$d,deposit:63700,platforms:$k}' \
+    --argjson x "$(grep -oE '.{16}' <<< "$docs_masks" | jq -R . | jq -s .)" \
+    '.=={version:"5.1.1",major:5,minor:1,patch:1,set:"algorand",manifest:$m,digests:$d,masks:$x,deposit:73700,platforms:$k}' \
     "$tmp/out/$manifest.proposal.json" > /dev/null || die "unexpected proposal.json"
 [[ $(find "$tmp/out" -type f | wc -l) -eq 2 ]] || die "only the final manifest and its proposal land in the output"
 
@@ -151,7 +157,9 @@ refuse 'unknown set other' run --set other --files "$files" --output "$tmp/bad"
 # Windows FUNC: its own set, no signature, one digest.
 build --set func-windows --files "$files" --output "$tmp/win" > "$tmp/win-out"
 if ! grep -Fxq 'platforms 1' "$tmp/win-out" || grep -q '^skipped' "$tmp/win-out"; then die "unexpected Windows summary"; fi
-[[ $(summary "$tmp/win-out" | grep -c '^algod ') -eq 1 && $(grep '^deposit' "$tmp/win-out") == 'deposit 38100' ]] || die "unexpected Windows digests"
+[[ $(summary "$tmp/win-out" | grep -c '^algod ') -eq 1 && $(grep '^deposit' "$tmp/win-out") == 'deposit 41700' ]] || die "unexpected Windows digests"
+# windows-amd64-func is platform_index 14: mask bit 14 alone.
+[[ $(grep '^masks ' "$tmp/win-out" | cut -d' ' -f2) == 0000000000004000 ]] || die "unexpected Windows mask"
 summary "$tmp/win-out" | grep -q "^algod $(hash_text 'algod windows') b64:[^ ]* windows-amd64-func$" || die "Windows algod line"
 
 # --download: fetch into an empty folder, resume a partial file, never rewrite a complete one.
@@ -264,7 +272,7 @@ TAMPER=version KEY=windows-amd64-func refuse 'an entry does not carry version 5.
 TAMPER=digests MOD=9 refuse 'the manifest has 9 distinct algod digests' "$mix/release-version.sh" "$v" --set algorand --files "$files" --output "$tmp/bad" --keyring "$ring"
 TAMPER=digests MOD=8 "$mix/release-version.sh" "$v" --set algorand --files "$files" --output "$tmp/eight" --keyring "$ring" > "$tmp/eight.out" 2>> "$tmp/log" ||
     die "8 distinct digests must be accepted"
-[[ $(summary "$tmp/eight.out" | grep -c '^algod ') -eq 8 && $(grep '^deposit' "$tmp/eight.out") == "deposit $((2500 + 400 * (57 + 32 * 8)))" ]] || die "expected 8 algod lines"
+[[ $(summary "$tmp/eight.out" | grep -c '^algod ') -eq 8 && $(grep '^deposit' "$tmp/eight.out") == "deposit $((2500 + 400 * (58 + 40 * 8)))" ]] || die "expected 8 algod lines"
 [[ ! -e $tmp/bad ]] || die "a refused build wrote output"
 
 # NODEUP_RELEASE_STATE unset keeps release.sh as before: private state per run, same bytes.

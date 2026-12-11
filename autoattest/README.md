@@ -3,9 +3,9 @@
 The service that proposes each new upstream release on the gate, so the version is on-chain and nobody types it.
 
 - It reads the latest stable release on GitHub, builds the manifest with [release-version.sh](../release-version.sh), publishes it, and checks the mirror serves the exact bytes.
-- Then it calls `proposeRelease` as an automated attester: the version and the `algod` digests go on-chain. Admins still vote on each digest.
+- Then it calls `proposeRelease` as an automated attester: the version, the `algod` digests, their platform masks and the release flags (`AUTOATTEST_FLAGS`, default 2: consensus upgrade) go on-chain. Admins still vote on each digest.
 - It never votes, never attests and calls no other gate method.
-- Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. It needs a gate with `proposeRelease` (backlog B077). The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and [`publish-s3.sh`](publish-s3.sh) uploads to it.
+- Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and [`publish-s3.sh`](publish-s3.sh) uploads to it.
 
 ## One pass
 
@@ -50,7 +50,7 @@ flowchart TD
 | A host with Docker and the image | The service runs as one compose stack, no published ports |
 | An algod it can reach | Reads the gate and sends the proposal. Only `algod.net` and `algod.token` are mounted |
 | An attester key in an automated attester slot | Signs the proposal. Created with `algokey`, never in kmd |
-| ALGO on the attester account | Minimum balance 0.1 ALGO, plus 2,000 microAlgo fees and the deposit per proposal |
+| ALGO on the attester account | Minimum balance 0.1 ALGO, plus 3,000 microAlgo fees (1,000 for the payment, 2,000 for the call's opcode top-up) and the deposit per proposal |
 | A keyring with the two Algorand keys | Verifies the `.sig` files of the official packages |
 | A mirror and a way to write to it | Nodes fetch `<mirror>/<sha256>.json`; voting must not start on a manifest they cannot fetch |
 | About 2 GB of disk per version | The official files are kept in `AUTOATTEST_FILES/<version>` |
@@ -59,10 +59,10 @@ Deposits:
 
 | Set | Digests | Deposit (microAlgo) | With fees |
 |---|---|---|---|
-| `algorand` | 3 | 63,700 | 65,700 |
-| `func-windows` | 1 | 38,100 | 40,100 |
+| `algorand` | 3 | 73,700 | 76,700 |
+| `func-windows` | 1 | 41,700 | 44,700 |
 
-About 0.11 ALGO per upstream release. Fund 1 ALGO above the minimum for several releases.
+The deposit is 2,500 + 400 × (58 + 40 × digests). About 0.12 ALGO per upstream release. Fund 1 ALGO above the minimum for several releases.
 
 ## Configuration
 
@@ -81,6 +81,7 @@ Environment only. The service refuses to start, naming each missing variable.
 | `AUTOATTEST_PUBLISH_CMD` | One of the two | | Absolute path of an executable; run with the manifest path as its only argument |
 | `AUTOATTEST_TAP` | No | `AUTOATTEST_STATE/tap` | Homebrew tap clone; cloned from `release-sources.json` when missing |
 | `AUTOATTEST_SETS` | No | Every key of `.repositories` in `release-sources.json` | Sets, separated by spaces or commas (`algorand,func-windows`) |
+| `AUTOATTEST_FLAGS` | No | 2 | Release flags of every proposal: 0 none, 1 critical, 2 consensus upgrade, 3 both. Validators on the no-consensus level are not upgraded automatically by a release flagged 2. Binary-only (4 and up) needs an admin seat and is refused |
 | `AUTOATTEST_INTERVAL` | No | 300 | Seconds between passes |
 | `AUTOATTEST_BREW_WAIT` | No | 21600 | Seconds after publication to wait for the Homebrew tap |
 | `AUTOATTEST_TEST_HTTP_MIRROR` | Tests only | | `1` allows `http://127.0.0.1` or `http://localhost` as the mirror |

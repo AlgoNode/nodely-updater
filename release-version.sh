@@ -151,14 +151,21 @@ count=$(wc -l < "$tmp/algod")
 ((count >= 1 && count <= 8)) || die "the manifest has $count distinct algod digests; a proposal takes 1 to 8"
 manifest=$(sha < "$previous")
 digests=$(cut -d' ' -f1 "$tmp/algod" | tr -d '\n')
-deposit=$((2500 + 400 * (57 + 32 * count)))
+# One 8-byte platform mask per digest, in digest order: bit i set for each key with platform_index i in release-sources.json.
+masks=$(while read -r _ list; do
+    jq -er --arg l "$list" '[($l|split(","))[] as $k | .platform_index[$k] // error("no platform_index for \($k)") | pow(2;.)] | add' "$policy" |
+        { read -r m; printf '%016x' "$m"; }
+done < "$tmp/algod")
+[[ ${#masks} -eq $((16 * count)) ]] || die "could not build the platform masks"
+# Box rent of the proposal (docs/GOVERNANCE.md, Propose a release, step 2); a binary-only proposal adds early records.
+deposit=$((2500 + 400 * (58 + 40 * count)))
 IFS=. read -r major minor patch <<< "$version"
 mkdir -p "$output"
 cp "$previous" "$tmp/final"; mv -f "$tmp/final" "$output/$manifest.json"
 jq -n --arg v "$version" --argjson ma "$major" --argjson mi "$minor" --argjson pa "$patch" --arg s "$set_name" \
-    --arg m "$manifest" --rawfile d "$tmp/algod" --argjson dep "$deposit" --slurpfile man "$previous" \
+    --arg m "$manifest" --rawfile d "$tmp/algod" --arg k "$masks" --argjson dep "$deposit" --slurpfile man "$previous" \
     '{version:$v,major:$ma,minor:$mi,patch:$pa,set:$s,manifest:$m,digests:[$d|split("\n")[]|select(.!="")|split(" ")[0]],
-      deposit:$dep,platforms:($man[0].artifacts|keys)}' > "$tmp/proposal"
+      masks:[$k|scan(".{16}")],deposit:$dep,platforms:($man[0].artifacts|keys)}' > "$tmp/proposal"
 mv -f "$tmp/proposal" "$output/$manifest.proposal.json"
 terminal_line '✅' "Manifest saved to $output/$manifest.json"
 echo "version $version"
@@ -168,4 +175,5 @@ if ((${#skipped[@]})); then echo "skipped ${skipped[*]}"; fi
 echo "manifest $manifest b64:$(b64hex "$manifest")"
 while read -r hex list; do echo "algod $hex b64:$(b64hex "$hex") $list"; done < "$tmp/algod"
 echo "digests b64:$(b64hex "$digests")"
+echo "masks $masks b64:$(b64hex "$masks")"
 echo "deposit $deposit"
