@@ -2,7 +2,7 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.7 · Algorand **testnet only** today (gate application `781261064`) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The upgradable contracts and the [release tiers](#how-fast-do-i-get-a-release) for the next gate are built and tested on private networks only; none is deployed.
+> **Status:** v0.5.8 · Algorand **testnet only** today (gate application `781362887`, the next gate: upgradable, with [release tiers](#how-fast-do-i-get-a-release) and a 15-minute upgrade wait) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The older testnet gate `781261064` still exists; NodeUp 0.5.8 installs against the new one.
 
 ## Key features
 
@@ -226,7 +226,8 @@ The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Wi
 
 | Gate | Can its contract change? |
 |---|---|
-| Testnet gate `781261064` (today) | No. Nobody can change or delete it. |
+| Older testnet gate `781261064` | No. Nobody can change or delete it. |
+| Testnet gate `781362887` (today, next-gate program) | Yes, by an admin majority after a 15-minute public wait. |
 | Next gate (not deployed yet) | Yes, through an upgrade. The rules are below. |
 
 How an upgrade works on the next gate:

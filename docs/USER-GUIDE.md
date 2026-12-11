@@ -1,6 +1,6 @@
 # NodeUp user guide
 
-This guide is for validators who run NodeUp 0.5.7 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
+This guide is for validators who run NodeUp 0.5.8 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
 
 ## Words used in this guide
 
@@ -76,8 +76,8 @@ What the gate can and cannot do:
 
 | Gate | Answer |
 |---|---|
-| Testnet gate 781261064 and its registry | No. Their programs can never change. |
-| Next gate and its registry (not deployed yet) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+| Older testnet gate 781362887 and its registry | No. Their programs can never change. |
+| Next gate and its registry (testnet gate 781362887, wait 15 minutes) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
 
 - An upgrade keeps the gate's ID and address, your grant and your bookings. You do nothing if you agree.
 - A new program could change every rule, including writing bookings for your node. It still cannot make your node install anything but an official, newer release from your local whitelist.
@@ -98,7 +98,7 @@ You still trust the upstream maintainers, GitHub's release records, and whoever 
 
 Current status:
 
-- The nup.run one-line installers target **Algorand testnet** only (gate application 781261064) and install NodeUp v0.5.7.
+- The nup.run one-line installers target **Algorand testnet** only (gate application 781362887) and install NodeUp v0.5.8.
 - No mainnet gate is deployed yet. On a node of another network the installer stops with `this installer targets another network` and changes nothing.
 
 ## Install
@@ -119,7 +119,7 @@ What the installer does, in order:
 3. Finds the running `algod` and checks that it is in sync with an active registered key.
 4. Detects the installation type (package, FUNC, Homebrew or standalone) and how to stop and start it.
 5. Checks that the gate exists on your node's network. A dry run stops here.
-6. Downloads NodeUp v0.5.7 and checks its SHA-256. It checks the signature only when `gpg` is installed, and otherwise warns `verified the archive digest only`.
+6. Downloads NodeUp v0.5.8 and checks its SHA-256. It checks the signature only when `gpg` is installed, and otherwise warns `verified the archive digest only`.
 7. Copies the scripts and writes the profile.
 8. Debian package only: excludes `algorand` from unattended upgrades.
 9. Turns on Nodely telemetry, unless you chose off.
@@ -235,7 +235,7 @@ An approval alone upgrades no node. Your node installs a release only after it i
 
 | You need | Where it comes from |
 |---|---|
-| The `algod` SHA-256 for your platform | From the admins of the gate you use. On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 781261064` on testnet. |
+| The `algod` SHA-256 for your platform | From the admins of the gate you use. On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 781362887` on testnet. |
 | The current round | The preview line `App … round N`, see [Watch an upgrade](#watch-an-upgrade) |
 | An expiry round | After your window, at most 60,000 rounds ahead, not after the grant expiry |
 | B's signing key | A goal wallet (Ed25519) or a Falcon key file, on the signing machine |
@@ -355,7 +355,7 @@ Cancel or change a booking:
 
 ## Release tiers
 
-Next gate only. The testnet gate (`781261064`) runs an older program: these commands stop there (for example `this gate has no automatic upgrades`). Built and tested on private networks; not deployed.
+Next gate only: testnet gate `781362887`. The older testnet gate (`781362887`) runs an older program: these commands stop there (for example `this gate has no automatic upgrades`).
 
 | Path | What your delegate (B) does | When the node upgrades |
 |---|---|---|

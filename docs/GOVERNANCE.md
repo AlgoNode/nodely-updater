@@ -5,14 +5,14 @@ This document is for admins (governors), the guardian, release publishers and an
 - Upgrades come only from official upstream releases. A majority of admin seats must approve the exact build (two SHA-256 digests) on-chain.
 - In the current program, with 5 or more seats each reject raises that majority by one, and any single admin can hold a release once, for about 24 hours by default ([Voting](#voting)). The testnet gate runs the previous program, which has neither.
 - In the current program, a binary can be approved only if a release proposal lists it. A proposal puts the version and the `algod` digests of one manifest on-chain, and nodes refuse a manifest whose version differs (`release proposal mismatch`). See [Propose a release](#propose-a-release).
-- The testnet gate (application 781261064) runs the 0.5.2 program: no proposals, rejects or holds. The proposal flow applies from the next gate, once one is deployed.
+- The testnet gate (application 781362887) runs the next-gate program: proposals, rejects, holds, upgrades and release tiers. The older testnet gate 781261064 runs the 0.5.2 program, without any of these.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node, or opt in to automatic bookings by level.
 - From the next gate on, releases come in tiers ([Release tiers](#release-tiers)): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level. Built and tested on private ledgers only.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
 - The gate cannot be deleted. Its program never sends ALGO, never rekeys and stores no download locations.
 - From the next gate on, the gate and its delegation registry can be upgraded. An admin majority approves the exact new programs, then everyone waits the gate's `wait`, set at creation: at least 15 minutes, at least 3 days on a mainnet gate before anyone can install them. There is no veto. The majority can also give up upgrades for good. See [Upgrade the contracts](#upgrade-the-contracts).
-- The testnet gate (781261064) and its registry (781261050) cannot be changed. The upgradable programs are built and tested on private ledgers only. None is deployed.
-- Status: the only deployed gate is on Algorand testnet (application 781261064). No mainnet gate exists yet.
+- The older testnet gate (781261064) and its registry (781261050) cannot be changed. The upgradable programs run on testnet as gate 781362887 and registry 781362885, with a 15-minute wait.
+- Status: gates exist only on Algorand testnet (application 781362887, and the older 781261064). No mainnet gate exists yet.
 
 Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md). The contract source is [contract/updater.algo.ts](../contract/updater.algo.ts) and [contract/calendar.algo.ts](../contract/calendar.algo.ts); the interface is [contract/Updater.arc56.json](../contract/Updater.arc56.json).
 
@@ -61,7 +61,7 @@ flowchart LR
 - A revocation is a second PAY to a separate escrow. The grant record stays, with its status flag cleared.
 - An unsettled escrow can only be closed back to A, and only after its last settlement round.
 - Upgradable registry (next gate): the gate's creation binds the registry to that one gate, once (`gate` in the registry's state). Only a gate of the registry's own creator can bind it. That gate's admin majority approves a registry upgrade with the same wait, and the registry reads the approval from the gate's state. Grants stay through an upgrade.
-- The testnet registry (781261050) has no binding and cannot be upgraded.
+- The older testnet registry (781261050) has no binding and cannot be upgraded. Registry 781362885 is bound to gate 781362887.
 
 ## What governors can and cannot do
 
@@ -134,7 +134,7 @@ sequenceDiagram
     G-->>S1: 2 of 2, ReleaseApproved, sequence becomes 8
 ```
 
-Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its origin, `ALGOD_TOKEN` to its token (empty on a public endpoint) and `APP_ID` to the gate (781261064 on testnet).
+Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its origin, `ALGOD_TOKEN` to its token (empty on a public endpoint) and `APP_ID` to the gate (781362887 on testnet).
 
 1. Download the gate state and read the current sequence. Linux or macOS:
 
@@ -838,7 +838,7 @@ What a new admin list does to activity stamps and holds:
 
 This section is about the programs of the gate and its delegation registry, not about `algod` releases.
 
-- Applies to the next gate only. The testnet gate (781261064) and its registry (781261050) cannot be upgraded. The upgradable programs are not deployed anywhere yet.
+- Applies to the next gate only: testnet gate 781362887 and registry 781362885. The older testnet gate (781261064) and its registry (781261050) cannot be upgraded.
 - An admin majority approves the exact new programs with `approveUpgrade`. The same vote rules apply as for every other decision ([Voting](#voting)). Rejects and holds do not apply.
 - The approval starts a wait, set once at creation in the gate's `wait` (900 seconds = 15 minutes to 31,536,000 = 1 year). A mainnet gate uses at least 259,200 (3 days): the contract does not enforce it, so check `wait` before you rely on a gate.
 - After the wait, anyone can carry out the upgrade, for 30 days. The update must carry exactly the approved programs and sizes.
@@ -1482,7 +1482,7 @@ flowchart LR
   - `approval-program` is the upgradable program of the next gate. NodeUp from this source accepts it, and any program an upgrade puts in its place, only by its `format` ([Interface number](#interface-number)).
   - `v0.5.2-approval-program` is the previous, immutable program, which the testnet gate runs. `fixed-reserve-calendar-approval-program`, `v0.5.1-approval-program` and `v0.5.0-approval-program` are older immutable programs. A gate with one of these pins keeps its rules for good and must also match `clear-state-program`.
   - The immutable program with proposals that preceded the upgradable one was never deployed and has no pin.
-  - NodeUp 0.5.6 and older refuse every upgradable gate. 0.5.7 was never released ([Interface number](#interface-number)). Moving the testnet to it means a new gate and new grants.
+  - NodeUp 0.5.6 and older refuse every upgradable gate. 0.5.7 was never released ([Interface number](#interface-number)). The testnet moved to it as gate 781362887: grants for 781261064 do not carry over.
 - The `--fee 20000` was tested on a private ledger at a 1,000 microAlgo base fee. Simulate on the target network.
 - Check a deployed gate. Save the application first ([Voting](#voting), step 1). `.params.creator` must be the published creator. Then hash the approval program. Linux or macOS:
 
@@ -1699,7 +1699,7 @@ Daily source check:
 | Proposal spam | Any seat or automated attester can write proposals | Each costs its deposit, which is never refunded. A proposal approves nothing. The majority replaces the key with `replaceAdmins` or `setAutoAttesters`. |
 | Last active round is a weak signal | Any accepted call a seat signs as a seat stamps it, including a pause. Automated attesters never stamp. | Read it as "this key signed a call", not as how the seat voted. |
 | Compromised automated attester key | False verdicts in `Attested` events, wrong proposals, and the key's funds spent on deposits. Next gate: vouches open releases early (row above) | Testnet gate: verdicts gate nothing. A proposal only makes digests approvable: a majority still votes on each one for normal and automatic bookings. Treat automated = 1 as pipeline output. The majority replaces the key with `setAutoAttesters`. |
-| Test status | Only testnet has a gate (781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run covered installation and delegation only. Reject, abstain, hold, check-in, attestation, release proposals, contract upgrades and release tiers ran only on private test ledgers. The testnet gate runs the 0.5.2 program, without proposals or upgrades. | See [TESTING.md](TESTING.md). |
+| Test status | Only testnet has gates (781362887 with the next-gate program, deployed 2026-12-11; the older 781261064). No mainnet gate exists. In the test record, node upgrades ran on private test ledgers; the testnet run on 781261064 covered installation and delegation only. Reject, abstain, hold, check-in, attestation, release proposals, contract upgrades and release tiers ran only on private test ledgers so far. | See [TESTING.md](TESTING.md). |
 
 ## Method reference
 

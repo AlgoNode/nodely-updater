@@ -4,7 +4,7 @@ This file is mainly for contributors and reviewers. If you run a validator and w
 
 ## Status at a glance
 
-- Current NodeUp version: 0.5.7.
+- Current NodeUp version: 0.5.8.
 - Every node upgrade below ran on a **private test ledger**. The only public-network run (Algorand testnet) installed NodeUp and a grant, but did not upgrade the node.
 - The upgrade exercised everywhere is algod 5.0.5 → 5.1.1. Compatible rollback 5.0.5 → 5.0.4 works. Rollback 5.1.1 → 5.0.5 fails because 5.1.1 migrates the participation database. The updater then keeps its journal and the node stays stopped.
 
@@ -362,7 +362,7 @@ docker run --rm -v "$fixtures:/fixtures:ro" rockylinux/rockylinux:9-minimal sh /
 
 | Date | Host | Network | What ran | Record |
 |---|---|---|---|---|
-| 2026-12-09 | Ubuntu 26.04 | Algorand testnet, gate 781261064 | Linux installer twice (telemetry on and off): NodeUp 0.5.3 install, delegate created, owner payment, grant settled, timer active. No node upgrade. | [Testnet run](../tests/results/testnet-2026-12-09.md) |
+| 2026-12-09 | Ubuntu 26.04 | Algorand testnet, gate 781362887 | Linux installer twice (telemetry on and off): NodeUp 0.5.3 install, delegate created, owner payment, grant settled, timer active. No node upgrade. | [Testnet run](../tests/results/testnet-2026-12-09.md) |
 | 2026-12-09 | Rented Apple M2 Mac, macOS 26.7.3 | Private ledger | macOS installer, NodeUp 0.5.3, Homebrew and FUNC layouts (FUNC: `/usr/local/share/func` root with the Homebrew binaries); two installer defects fixed in the same session | [macOS installer run](../tests/results/macos-installer-2026-12-09.md) |
 | 2026-12-09 | Windows 11 Home, PowerShell 5.1 | Private ledger | Windows installer on FUNC, default and relocated roots, telemetry on and off; hand-built FUNC layout; signature skipped (no gpg); three installer defects fixed in the same session | [Windows installer run](../tests/results/windows-installer-2026-12-09.md) |
 | 2026-12-10 | Windows 11 Home, PowerShell 5.1, GnuPG 2.5.19 | None (release download only) | The installer's download-and-verify step with `gpg.exe` present: 0.5.6 stops, the fixed installer verifies the signature and refuses an altered checksum list | [Signature check](../tests/results/windows-signature-2026-12-10.md) |

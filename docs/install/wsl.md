@@ -36,7 +36,7 @@ Both tasks run under the Windows account that registered them.
 
 ## Manual installation
 
-WSL2 was tested only on December 4–5, before v0.5.0, with Ubuntu 24.04 (DEB), AlmaLinux 9 (RPM), a standalone archive and a Linux FUNC layout. No later release, v0.5.7 included, has been tested under WSL, and a full upgrade started from a cold Windows task is unverified ([test results](../TESTING.md#wsl2-on-the-windows-11-x64-host)). The steps below use a DEB node managed by `algorand.service` in a distro with systemd.
+WSL2 was tested only on December 4–5, before v0.5.0, with Ubuntu 24.04 (DEB), AlmaLinux 9 (RPM), a standalone archive and a Linux FUNC layout. No later release, v0.5.8 included, has been tested under WSL, and a full upgrade started from a cold Windows task is unverified ([test results](../TESTING.md#wsl2-on-the-windows-11-x64-host)). The steps below use a DEB node managed by `algorand.service` in a distro with systemd.
 
 1. In the distro, do steps 1 to 7 of the [Ubuntu and Debian manual installation](ubuntu-debian.md#manual-installation). Stop after a clean preview. Skip the `dpkg-query` and APT steps if the node is not a DEB package.
 

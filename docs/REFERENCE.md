@@ -1,6 +1,6 @@
 # NodeUp reference
 
-Lookup tables for NodeUp 0.5.7. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+Lookup tables for NodeUp 0.5.8. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
 
 Paths in the examples are the ones the one-line installers create:
 
@@ -17,7 +17,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | Unix | Windows | What it does | Changes the node? |
 |---|---|---|---|
 | `updater.sh help` | none | Prints usage | No |
-| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.7`) | No |
+| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.8`) | No |
 | `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
 | `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
 | `updater.sh preview [node.json]` (also `apply --dry`, `upgrade --dry`, `--dry`) | `updater.ps1 preview [Config]` (also `apply -Dry`, `upgrade -Dry`) | Dry upgrade report. Same as `dry-upgrade.sh` | No |
@@ -56,7 +56,7 @@ Helper scripts:
 
 ## Installer options
 
-The nup.run one-liners already pass the testnet gate (app `781261064`), its creator, the mirror `https://nup.run/m`, `--version 0.5.7` and a release base pinned to v0.5.7. Options you add override these defaults.
+The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. Options you add override these defaults.
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
@@ -67,11 +67,11 @@ The nup.run one-liners already pass the testnet gate (app `781261064`), its crea
 | `--public-name NAME` | `-PublicName NAME` | `anon` | Telemetry name `@NAME`, up to 254 characters |
 | `--delegate ed25519\|falcon\|ADDRESS` | `-Delegate ...` | `ed25519` | New Ed25519 key (25 words for Pera), new Falcon-1024 key, or an existing delegate address |
 | `--expiry ROUND\|90d\|1y\|2y` | `-Expiry ...` | `1y` | Last round of the grant. See the preset table below |
-| `--app-id ID` | `-AppId ID` | nup.run: `781261064` | Gate application ID |
+| `--app-id ID` | `-AppId ID` | nup.run: `781362887` | Gate application ID |
 | `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
-| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.7` | Refuses any other NodeUp release |
-| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.7 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
+| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.8` | Refuses any other NodeUp release |
+| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.8 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
 
@@ -91,7 +91,7 @@ How to pass options through a one-liner:
 | Windows FUNC | `& ([scriptblock]::Create((irm https://nup.run/install.ps1))) -Plan` |
 
 - The plain Windows form `irm https://nup.run/install.ps1 | iex` cannot take options.
-- `--version` with another value fails through nup.run (`latest release is 0.5.7, not X`) unless you also change `--release-base`.
+- `--version` with another value fails through nup.run (`latest release is 0.5.8, not X`) unless you also change `--release-base`.
 
 ## Profile (node.json)
 
