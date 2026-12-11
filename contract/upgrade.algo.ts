@@ -7,7 +7,7 @@ import { arc4, assert, bytes, Bytes, emit, Global, log, op, Txn, uint64, urange 
 //   global uints (1) | global byte slices (1) | format (1) | ready time (8) | epoch (8)
 // A program hash is the SHA-512/256 of the concatenated SHA-512/256 of each
 // 4,096-byte page of the program, as in the price oracle.
-export const upgradeWaitFloor: uint64 = 259200
+export const upgradeWaitFloor: uint64 = 900
 // One year: a larger wait could overflow the ready time and end upgrades unseen.
 export const upgradeWaitCeiling: uint64 = 31536000
 export const executionWindow: uint64 = 2592000

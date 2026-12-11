@@ -77,7 +77,7 @@ flowchart TD
 | Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; the testnet gate) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | Same |
 | Contract | Legacy pin with another clear program | Refuse (`unrecognized contract`) | — | Refuse |
 | Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (2) | Continue with the current rules | — | Same |
-| Contract | Any other approval program with `format` missing, not an integer, or unknown, including 1 (the NodeUp 0.5.7 gate without release tiers) | Refuse before any other state is read (`unrecognized contract`; Windows `Unrecognized application code`) | — | Refuse |
+| Contract | Any other approval program with `format` missing, not an integer, or unknown, including 1 (the never-deployed upgradable gate without release tiers) | Refuse before any other state is read (`unrecognized contract`; Windows `Unrecognized application code`) | — | Refuse |
 | Contract | Format path; the gate's delegation registry names another gate, or none | Refuse (`delegation registry is bound to another gate`) | — | Refuse |
 | Contract | Format path; the gate's delegation registry has `format` missing or unknown | Refuse (`unrecognized delegation registry program`) | — | Refuse |
 | Contract | Format path; a gate, registry or give-up decision is pending under the current epoch, not lapsed, not given up, and (registry) not yet executed | Continue; print one line per decision; on `apply` send `UpgradePending` once and write `pending_upgrades` | — | Same |

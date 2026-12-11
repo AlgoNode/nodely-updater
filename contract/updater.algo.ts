@@ -113,7 +113,7 @@ export class Updater extends Contract {
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64, wait: uint64): void {
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(wait >= upgradeWaitFloor, 'upgrade wait below 3 days')
+    assert(wait >= upgradeWaitFloor, 'upgrade wait below 15 minutes')
     assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
     assert(Txn.globalNumByteSlice === 44 && Txn.globalNumUint === 17 && Txn.extraProgramPages === 3 &&
       Txn.localNumByteSlice === 0 && Txn.localNumUint === 0, 'invalid schema')

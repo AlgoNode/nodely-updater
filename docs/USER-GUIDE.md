@@ -58,7 +58,7 @@ flowchart LR
 | Approve or withdraw a release | Majority vote | No | No | No | No |
 | Pause new installations | Any one admin | Yes | No | No | No |
 | Resume after a pause | Majority vote | No | No | No | No |
-| Upgrade the gate's or registry's program (next gate only) | Majority vote, then a wait of at least 3 days | No | No | No | Shows it during the wait, follows it after |
+| Upgrade the gate's or registry's program (next gate only) | Majority vote, then the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate) | No | No | No | Shows it during the wait, follows it after |
 | Grant or revoke B's authority | No | No | Yes, one PAY each | No | Builds the request |
 | Book or replace a booking | No | No | No | Yes, approved releases only | Builds the unsigned file |
 | Install a release | No | No | No | No | Yes, after every check |
@@ -77,7 +77,7 @@ What the gate can and cannot do:
 | Gate | Answer |
 |---|---|
 | Testnet gate 781261064 and its registry | No. Their programs can never change. |
-| Next gate and its registry (not deployed yet) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits at least 3 days. After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+| Next gate and its registry (not deployed yet) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes; at least 3 days on a mainnet gate). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
 
 - An upgrade keeps the gate's ID and address, your grant and your bookings. You do nothing if you agree.
 - A new program could change every rule, including writing bookings for your node. It still cannot make your node install anything but an official, newer release from your local whitelist.

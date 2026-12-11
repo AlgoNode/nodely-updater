@@ -17,7 +17,7 @@ NodeUp keeps the `algod` on your Algorand validator node up to date. It installs
 - **Staggered upgrades.** Hourly caps limit how many nodes and how much stake restart at once.
 - **Checks before and after.** Approved hashes and a local list of allowed download sources before the swap (DEB and RPM also check Algorand's release signature), a health check after it. If a standalone or FUNC swap fails before the new `algod` runs, the old files are put back automatically.
 - **Emergency pause.** The guardian or any single admin can stop all new upgrades. Resuming takes a majority vote, and every node books again.
-- **Contract changes in the open.** On the next gate, a majority can upgrade the contracts, but only after a public wait of at least 3 days. Your node shows the pending change during the wait. The testnet gate cannot change ([can the rules change?](#can-the-rules-change)).
+- **Contract changes in the open.** On the next gate, a majority can upgrade the contracts, but only after a public wait set when the gate is created: at least 15 minutes, and at least 3 days on a mainnet gate. Your node shows the pending change during the wait. The testnet gate cannot change ([can the rules change?](#can-the-rules-change)).
 - **Works with what you run.** DEB, RPM, Homebrew, FUNC, NodeKit and standalone installs on Linux, macOS, Windows and WSL. [One-line installers](#install-copy-and-paste) for Ubuntu/Debian, macOS and Windows FUNC.
 - **Shell scripts only.** Bash on Linux and macOS, Windows PowerShell on Windows. No Python, nothing to compile.
 - **Post-quantum option.** The delegate can be a Falcon-1024 account. Admins can sign with Falcon-1024 too.
@@ -202,7 +202,7 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 | Can the gate send my node to a fake download? | No. The gate stores only hashes, never addresses. Download sources come from a whitelist file on your node. |
 | Does my owner wallet key go on the node? | No. The owner wallet only sends plain payments from your phone. |
 | Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. On the next gate, an upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
-| Can the gate be changed later? | Testnet gate: no. Next gate: yes, but only by an admin majority and only after a public wait of at least 3 days. See [can the rules change?](#can-the-rules-change) |
+| Can the gate be changed later? | Testnet gate: no. Next gate: yes, but only by an admin majority and only after a public wait set at creation (at least 15 minutes; at least 3 days on a mainnet gate). See [can the rules change?](#can-the-rules-change) |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
 | Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
@@ -217,7 +217,7 @@ What a stolen key can do:
 | Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Next gate: also book early releases, set your automatic level or decline a release. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
 | One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node, except at your automatic level, where anyone can. |
 | Automated attester | Publish verdicts. Propose releases, paying a deposit each time. Next gate: open a release early, for nodes whose delegate books it with `--early`. | Vote, approve or pause. Book, except at your automatic level, where anyone can. Propose a binary-only release. Open a release an admin closed. |
-| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. On the next gate, after a wait of at least 3 days: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
+| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. On the next gate, after the gate's wait: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
 | Guardian | Pause the gate, with the same effect. | Vote, approve or resume. |
 
 The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Windows: `%ProgramData%\Nodely Updater\delegate.mnemonic`). NodeUp never reads that file again. Anyone who can read it can book for your node, so delete it once your own copy is safe. If you lose the words, the ALGO in B is lost and you need a new grant.
@@ -232,7 +232,7 @@ The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Wi
 How an upgrade works on the next gate:
 
 - A majority of the admins approves the exact new program on-chain.
-- Then everyone waits. The wait is set when the gate is created: at least 3 days.
+- Then everyone waits. The wait is set when the gate is created: at least 15 minutes. A mainnet gate uses at least 3 days; the gate's `wait` shows the value.
 - After the wait, anyone can install exactly the approved program. Nobody can install another one.
 - There is no veto. Only the admin majority can cancel.
 - The admins can also give up upgrades for good.

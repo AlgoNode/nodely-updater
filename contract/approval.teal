@@ -709,11 +709,11 @@ create:
     !=
     assert // zero guardian
     // updater.algo.ts:116
-    // assert(wait >= upgradeWaitFloor, 'upgrade wait below 3 days')
+    // assert(wait >= upgradeWaitFloor, 'upgrade wait below 15 minutes')
     dup
-    pushint 259200
+    pushint 900
     >=
-    assert // upgrade wait below 3 days
+    assert // upgrade wait below 15 minutes
     // updater.algo.ts:117
     // assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
     pushint 31536000

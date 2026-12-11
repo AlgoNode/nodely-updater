@@ -630,15 +630,15 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 
 ### Contract upgrades
 
-`bash tests/upgrades.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It moves block time forward with the dev-mode timestamp offset, so a 3-day wait and a 30-day window take seconds. The gate under test waits 3 days and 1 hour, so a check that used the 3-day floor in place of the stored wait would show. It runs in CI right after `tests/governor-limits.sh`, in about 140 to 170 s (`tests/governor-limits.sh` about 175 to 215 s). [Upgrade test](../tests/upgrades.sh)
+`bash tests/upgrades.sh` runs on a private dev-mode ledger with Ed25519 accounts and the Algorand 5.1.1 tools. It moves block time forward with the dev-mode timestamp offset, so a multi-day wait and a 30-day window take seconds. The gate under test waits 15 minutes and 1 hour, so a check that used the 15-minute floor in place of the stored wait would show. It runs in CI right after `tests/governor-limits.sh`, in about 140 to 170 s (`tests/governor-limits.sh` about 175 to 215 s). [Upgrade test](../tests/upgrades.sh)
 
 | Case | What it proves |
 |---|---|
-| Creation | A wait below 3 days or above 1 year is refused, 1 year is accepted. The gate's creation binds its registry. A second gate on the same registry, a direct `bind` and a `bind` from an application of another creator are refused |
+| Creation | A wait below 15 minutes or above 1 year is refused, 1 year is accepted. The gate's creation binds its registry. A second gate on the same registry, a direct `bind` and a `bind` from an application of another creator are refused |
 | NodeUp client | A real `updater.sh check` (its clock follows the ledger through a `date` shim) reads the new gate, shows a pending gate and registry upgrade and proceeds, proceeds after executed upgrades to other programs with `format` 1, stops with `unrecognized contract` after one to `format` 3 and with `unrecognized delegation registry program` after a registry upgrade to `format` 2 |
 | Every decision | One admin's vote (a minority) changes neither the stored decision nor the sequence |
 | Before any upgrade | Delete, opt-in, close-out, a bare update, an update through another method, and `upgrade()` as delete or NoOp are refused |
-| (a) | An approved upgrade is refused at once, after the 3-day floor, and 1 s before its ready time |
+| (a) | An approved upgrade is refused at once, after the 15-minute floor, and 1 s before its ready time |
 | (b), (c) | After the wait, another approval or clear program, or other sizes, are refused |
 | (m) | The guardian cannot cancel, and the upgrade runs while the gate is paused, at exactly its ready time |
 | (d) | Anyone carries out the upgrade. ID, address, global state, release, proposal and permit boxes stay. A booking with the grant from before works. `program-hash.sh` gives the hash the contract accepts |
@@ -672,7 +672,7 @@ To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with 
 
 | Area | What it proves |
 |---|---|
-| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 1, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,098 + 4 of 8,192, 90 free) |
+| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 1, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,097 + 4 of 8,192, 91 free) |
 | Proposals | Flags above 7, wrong mask lengths, a zero mask and overlapping masks are refused; binary-only needs critical and a seat; the box and event carry flags and masks; one proposal per manifest and flags |
 | Early path | One automated "official" vouch opens a release for an early booking with no majority vote, for a native node and a Réti node (`bookReti` mode 1: permit kind 1, binding zero and manifest; mode 0 of the same release refused with `unknown release`). The threshold counts vouches; `early` 0 closes the path; a new attester set voids earlier vouches. A concern, a hold, a removal, a binary-only proposal and disagreeing attesters each block the binary for good; only the majority approval makes it bookable again, and the approval never clears the block |
 | No cap | Two 6% validators both book early in consecutive hours. An 11% node gets the calendar's own refusal, early or normal |

@@ -55,9 +55,9 @@ for who in "${A[@]}" "$guardian" "$N" "$O" "$delegate"; do goal clerk send -f "$
 # P keeps 8,000 microAlgos above its minimum balance after a 2,000 fee.
 goal clerk send -f "$parent" -t "$P" -a 110000 >/dev/null
 
-# The gate under test waits one hour longer than the 3-day floor, so a check that
+# The gate under test waits one hour longer than the 15-minute floor, so a check that
 # used the floor in place of the stored wait would show.
-floor_s=259200
+floor_s=900
 ceiling_s=31536000
 wait_s=$((floor_s + 3600))
 window=2592000
@@ -139,7 +139,7 @@ foreign=$(goal app create --creator "$O" --approval-prog "$lab/foreign.teal" --c
 app=''
 deny 'bind is called by a gate of the same creator' goal app call --app-id "$foreign" --from "$N" --app-arg str:bind \
     --foreign-app "$delegation" --fee 2000
-deny 'upgrade wait below 3 days' create_gate $((floor_s - 1))
+deny 'upgrade wait below 15 minutes' create_gate $((floor_s - 1))
 deny 'upgrade wait above 1 year' create_gate $((ceiling_s + 1))
 [[ $(registry_state gate) == 0 ]]
 # The longest wait is accepted (on a registry of its own).
@@ -163,7 +163,7 @@ deny 'registry already bound' create_gate "$wait_s"
 app=$second
 deny 'bind is called by a gate' goal app call --app-id "$delegation" --from "$N" --app-arg str:bind
 [[ $(registry_state gate) == "$app" ]]
-echo "PASS the gate's creation binds its registry once: a wait below 3 days or above 1 year, a second gate on the bound registry, a direct bind and a bind from another creator's application are refused"
+echo "PASS the gate's creation binds its registry once: a wait below 15 minutes or above 1 year, a second gate on the bound registry, a direct bind and a bind from another creator's application are refused"
 
 # A real NodeUp client (updater.sh check) reads this gate. The client's clock
 # follows the dev-mode ledger clock through a date shim.
@@ -336,7 +336,7 @@ jump $((floor_s + 60))
 deny 'still waiting' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal"
 at $((ready - 1))
 deny 'still waiting' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal"
-echo "PASS (a) an approved upgrade waits the stored wait: refused at once, after the 3-day floor and 1 s before its ready time"
+echo "PASS (a) an approved upgrade waits the stored wait: refused at once, after the 15-minute floor and 1 s before its ready time"
 
 # (m) The guardian pauses; it cannot cancel, and the pause does not hold the upgrade.
 call "$guardian" 'pause()void'

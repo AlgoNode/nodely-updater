@@ -10,7 +10,7 @@ This document is for admins (governors), the guardian, release publishers and an
 - From the next gate on, releases come in tiers ([Release tiers](#release-tiers)): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level. Built and tested on private ledgers only.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
 - The gate cannot be deleted. Its program never sends ALGO, never rekeys and stores no download locations.
-- From the next gate on, the gate and its delegation registry can be upgraded. An admin majority approves the exact new programs, then everyone waits at least 3 days (set at creation) before anyone can install them. There is no veto. The majority can also give up upgrades for good. See [Upgrade the contracts](#upgrade-the-contracts).
+- From the next gate on, the gate and its delegation registry can be upgraded. An admin majority approves the exact new programs, then everyone waits the gate's `wait`, set at creation: at least 15 minutes, at least 3 days on a mainnet gate before anyone can install them. There is no veto. The majority can also give up upgrades for good. See [Upgrade the contracts](#upgrade-the-contracts).
 - The testnet gate (781261064) and its registry (781261050) cannot be changed. The upgradable programs are built and tested on private ledgers only. None is deployed.
 - Status: the only deployed gate is on Algorand testnet (application 781261064). No mainnet gate exists yet.
 
@@ -41,7 +41,7 @@ flowchart LR
     proposals -->|"version check"| node
     admins["Admins (majority)"] -->|"approve, remove"| releases["Approved releases"]
     admins -->|"policy, admins, guardian, resume"| gate["Gate settings"]
-    admins -->|"approve upgrade"| wait["Wait: at least 3 days"]
+    admins -->|"approve upgrade"| wait["Wait: the gate's wait"]
     wait -->|"anyone executes"| code["Gate and registry programs"]
     guardian["Guardian or one admin"] -->|pause| gate
     publisher["Release publisher"] -->|manifest| mirror["HTTPS mirror"]
@@ -82,7 +82,7 @@ Any single admin, alone: pause, propose a release ([Propose a release](#propose-
 Fixed in the program. On the testnet gate, and on a gate that gave up upgrades, these are fixed forever. On an upgradable gate an executed upgrade can change any of them, but only after the waiting time:
 
 - Deletion. Nobody can delete the gate or its registry. Opt-in, close-out and delete calls are refused. The only accepted update is `upgrade()` with the approved programs.
-- The waiting time (at least 3 days, set at creation) and the 30-day window in which an approved upgrade can be carried out.
+- The waiting time (set at creation: at least 15 minutes, at least 3 days on a mainnet gate) and the 30-day window in which an approved upgrade can be carried out.
 - The delegation registry ID and the Réti registry ID (on mainnet the gate requires Réti registry 2714516089).
 - Seat counts (odd, 3 to 11), the majority rule, the reject rule and the 64-release limit.
 - The hold rules: the length bounds, one hold per address per release, at most 32 holds per release, and that only the holder can end a running hold early. No majority, guardian or setting can end or shorten it.
@@ -177,7 +177,7 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
 | `early` | Next gate: vouches needed to open a release early. 1 at creation, 0 = early path off ([Early releases](#early-releases)) |
 | `attesters` | Next gate: the attester generation. 0 at creation, +1 at every executed `setAutoAttesters`. Vouches of an older generation do not count |
 | `format` | Upgradable gate: the interface number nodes check. 2 at creation (the release tiers program); an executed gate upgrade sets the approved number |
-| `wait` | Upgradable gate: seconds between the deciding upgrade vote and the earliest execution, fixed at creation (259,200 = 3 days to 31,536,000 = 1 year) |
+| `wait` | Upgradable gate: seconds between the deciding upgrade vote and the earliest execution, fixed at creation (900 = 15 minutes to 31,536,000 = 1 year) |
 | `epoch` | Upgradable gate: 0 at creation, +1 at every executed `replaceAdmins` and `rotateGuardian`. A pending upgrade approved under an older epoch can no longer run |
 | `renounced` | Upgradable gate: 1 once upgrades are given up for good, else 0 |
 | `upg0`, `upg1`, `upg2` | Upgradable gate: the pending upgrade of the gate, of its registry, and the pending end of upgrades. 116 bytes each, present only while pending ([Upgrade the contracts](#upgrade-the-contracts)) |
@@ -840,7 +840,7 @@ This section is about the programs of the gate and its delegation registry, not 
 
 - Applies to the next gate only. The testnet gate (781261064) and its registry (781261050) cannot be upgraded. The upgradable programs are not deployed anywhere yet.
 - An admin majority approves the exact new programs with `approveUpgrade`. The same vote rules apply as for every other decision ([Voting](#voting)). Rejects and holds do not apply.
-- The approval starts a wait, set once at creation in the gate's `wait` (259,200 seconds = 3 days to 31,536,000 = 1 year).
+- The approval starts a wait, set once at creation in the gate's `wait` (900 seconds = 15 minutes to 31,536,000 = 1 year). A mainnet gate uses at least 259,200 (3 days): the contract does not enforce it, so check `wait` before you rely on a gate.
 - After the wait, anyone can carry out the upgrade, for 30 days. The update must carry exactly the approved programs and sizes.
 - There is no veto. The guardian cannot cancel, and a pause does not stop an upgrade. Only the majority can cancel (`cancelUpgrade`).
 - The application ID, the application address, the global state, every box, every grant and every booking stay. Validators keep their grants.
@@ -947,7 +947,7 @@ Effects:
 
 | Program | Gate `format` | Clients that accept it |
 |---|---|---|
-| Upgradable gate of NodeUp 0.5.7 (never deployed) | 1 | NodeUp 0.5.7 only |
+| Upgradable gate without release tiers (never deployed) | 1 | None released: only the unreleased 0.5.7 source |
 | Release tiers gate (this source) | 2 | NodeUp from this source |
 
 - `format` tells nodes how to read the gate. This program sets 2 at creation. NodeUp from this source knows only 2.
@@ -1416,7 +1416,7 @@ flowchart LR
    ADMINS='["ADDRESS1","ADDRESS2","ADDRESS3"]'   # 3, 5, 7, 9 or 11 distinct, nonzero
    GUARDIAN=ADDRESS                             # nonzero
    RETI_REGISTRY=2714516089                     # required on mainnet; elsewhere the Réti registry ID, or 0 to disable Réti
-   WAIT=259200                                  # upgrade waiting time in seconds, 259200 (3 days) to 31536000 (1 year); fixed for good
+   WAIT=259200                                  # upgrade waiting time in seconds, 900 (15 minutes) to 31536000 (1 year); fixed for good; mainnet: at least 259200 (3 days)
    ```
 
 4. Create the gate. Linux or macOS:
@@ -1468,7 +1468,7 @@ flowchart LR
 | `expected 3 to 11 odd seats` | `ADMINS` does not hold 3, 5, 7, 9 or 11 addresses |
 | `duplicate admin` | An address appears twice in `ADMINS` |
 | `zero admin` | `ADMINS` contains the zero address |
-| `upgrade wait below 3 days` | `WAIT` below 259,200 |
+| `upgrade wait below 15 minutes` | `WAIT` below 900 |
 | `upgrade wait above 1 year` | `WAIT` above 31,536,000. A larger wait could overflow the ready time and end upgrades unseen |
 | `unrecognized delegation registry` | `DELEGATION_REGISTRY` is 0, or the registry's approval SHA-256 is not the `approval-program` pin of [lib/delegation-pins.json](../lib/delegation-pins.json), or its clear program is not `clear-state-program` |
 | `registry already bound` | Another gate of the same creator bound this registry first. Create a new registry |
@@ -1482,7 +1482,7 @@ flowchart LR
   - `approval-program` is the upgradable program of the next gate. NodeUp from this source accepts it, and any program an upgrade puts in its place, only by its `format` ([Interface number](#interface-number)).
   - `v0.5.2-approval-program` is the previous, immutable program, which the testnet gate runs. `fixed-reserve-calendar-approval-program`, `v0.5.1-approval-program` and `v0.5.0-approval-program` are older immutable programs. A gate with one of these pins keeps its rules for good and must also match `clear-state-program`.
   - The immutable program with proposals that preceded the upgradable one was never deployed and has no pin.
-  - NodeUp 0.5.6 and older refuse every upgradable gate. NodeUp 0.5.7 refuses this one too: it knows only `format` 1 ([Interface number](#interface-number)). Moving the testnet to it means a new gate and new grants.
+  - NodeUp 0.5.6 and older refuse every upgradable gate. 0.5.7 was never released ([Interface number](#interface-number)). Moving the testnet to it means a new gate and new grants.
 - The `--fee 20000` was tested on a private ledger at a 1,000 microAlgo base fee. Simulate on the target network.
 - Check a deployed gate. Save the application first ([Voting](#voting), step 1). `.params.creator` must be the published creator. Then hash the approval program. Linux or macOS:
 
@@ -1567,7 +1567,7 @@ printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_U
 
 ### Measured calls
 
-Next gate program (8,098 bytes, format 2), simulated on a private ledger by [tests/tiers.sh](../tests/tiers.sh) and [tests/governor-limits.sh](../tests/governor-limits.sh) on 2026-12-11. A fee is 1,000 microAlgo per transaction and per inner call; "+ 1,000" is the deposit payment.
+Next gate program (8,097 bytes, format 2), simulated on a private ledger by [tests/tiers.sh](../tests/tiers.sh) and [tests/governor-limits.sh](../tests/governor-limits.sh) on 2026-12-11. A fee is 1,000 microAlgo per transaction and per inner call; "+ 1,000" is the deposit payment.
 
 | Call | Opcodes used (available) | Inner calls | Fee needed | Box references (all references) |
 |---|---|---|---|---|
@@ -1588,13 +1588,13 @@ Next gate program (8,098 bytes, format 2), simulated on a private ledger by [tes
 
 | Item | Value |
 |---|---|
-| Approval program | 8,098 bytes |
+| Approval program | 8,097 bytes |
 | Clear program | 4 bytes (`0x0d810143`) |
 | Limit at 3 extra pages | 8,192 bytes, approval and clear together |
-| Free | 90 bytes |
-| `approval-program` pin (SHA-256) | `4fa9918ab8788be5fbcf699533064d3b604a393ea5e5fbb1e69e0a9e95d3ddaa` |
+| Free | 91 bytes |
+| `approval-program` pin (SHA-256) | `c3d069c937bd0ad8794caf8c87740d4be77c39bdd2aff31739721ae4ff745655` |
 | `clear-state-program` pin (SHA-256) | `ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33` |
-| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `4f791444c3b783c803b7f1d9bf607409de7c63ce0f3a82f041e2a0e964c1304e`, base64 `T3kURMO3g8gDt/HZv2B0Cd58Y84POoLwQeKg6WTBME4=` |
+| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `872acb57a1eff289b35e2d067c7e64f8256f117ab8d2f0d1121cd71c85785f11`, base64 `hyrLV6Hv8omzXi0GfH5k+CVvEXq40vDREhzXHIV4XxE=` |
 | Upgrade program hash of `contract/clear.teal` | hex `a4a060e12f023d444bedf4233ac94bbf179d279169a1f081f6100c048c0f17d9`, base64 `pKBg4S8CPURL7fQjOslLvxedJ5FpofCB9hAMBIwPF9k=` |
 | Interface number | `format` 2 |
 
@@ -1665,7 +1665,7 @@ Daily source check:
 | Risk | Consequence | Mitigation in the design |
 |---|---|---|
 | More than half the seats lose their keys | No approval, removal, resume or admin change can pass, ever | Odd seat counts. Replace lost seats while a majority remains. Last resort: a new gate, new pins and new grants from every validator. Running nodes keep running. |
-| A malicious or compromised majority | Can approve any digest, remove releases, change policy, resume, replace admins. Upgradable gate, after the wait: can also replace the gate's and the registry's programs, forge bookings and grants so nodes install an official newer release at a time their validator did not book, and move the ALGO held by both application accounts and the owner's payment in any grant escrow not settled yet | Nodes install only official upstream files from their own whitelist, only newer versions. The current program cannot move funds or name a download location. Every upgrade waits at least 3 days in public state, and NodeUp prints it ([The validator's brake](#the-validators-brake)). On the testnet gate the code cannot change. |
+| A malicious or compromised majority | Can approve any digest, remove releases, change policy, resume, replace admins. Upgradable gate, after the wait: can also replace the gate's and the registry's programs, forge bookings and grants so nodes install an official newer release at a time their validator did not book, and move the ALGO held by both application accounts and the owner's payment in any grant escrow not settled yet | Nodes install only official upstream files from their own whitelist, only newer versions. The current program cannot move funds or name a download location. Every upgrade waits the gate's `wait` in public state (at least 15 minutes; at least 3 days on a mainnet gate), and NodeUp prints it ([The validator's brake](#the-validators-brake)). On the testnet gate the code cannot change. |
 | One admin or the guardian misuses pause | New bookings stop. Every booking must be made again after resume. Pending ballots are retired. | Pause cannot repeat while paused: the majority can vote `replaceAdmins` or `rotateGuardian` before it resumes. |
 | The gate is paused | No new upgrades start | Running nodes are unaffected. Cancels and votes still work. |
 | Upstream compromise (a bad but correctly signed official release) | NodeUp's file checks pass | Admins check before voting. Delegates choose whether to book. The calendars limit how much stake starts per hour. Validators can roll back. |
