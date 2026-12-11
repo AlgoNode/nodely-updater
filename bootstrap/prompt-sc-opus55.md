@@ -1,22 +1,5 @@
 # Prompt: NodeUp smart contracts from scratch
 
-Model test prompt: build only the on-chain part of NodeUp (the gate contract, the delegation registry and the grant
-escrow), with no access to our implementation.
-
-## How to run the test
-
-- Start in an empty directory that has no NodeUp checkout, and give the model no access to this repo. With the
-  existing `contract/` or `docs/` in reach, the run becomes a copy job.
-- Paste everything below the line as the first message. Answer its questions only from this file. If the file does
-  not settle a question, note it as a gap in this prompt.
-- Compare the result with our `contract/` on: program size, the requirements met (its own checklist, re-checked),
-  the test coverage and the soundness of the security argument. Do not compare method names or storage layouts:
-  the prompt leaves those to the model on purpose.
-- The run needs bun and the Algorand 5.1.1 tools (`goal`, `algod`, `algokey`) installed. Our baseline compiler is
-  puya-ts 1.3.1; the compiler version changes the byte count you compare.
-
----
-
 You are building the smart contracts of **NodeUp**, an updater for Algorand validator nodes. A shell-script client
 on each node (not your job) polls the chain every five minutes. It installs a new `algod` only when the contracts
 say three things: a majority of community admins approved that exact build, the validator's own delegate booked it
