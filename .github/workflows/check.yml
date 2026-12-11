@@ -128,12 +128,18 @@ jobs:
       - shell: powershell
         run: powershell -NoProfile -File tests/install-windows.ps1
       # Native GnuPG for Windows, the gpgv NodeUp tells Windows users to install. Git for Windows' MSYS gpgv cannot
-      # read a keyring at a Windows path, and the client refuses it by name.
+      # read a keyring at a Windows path, and the client refuses it by name. The installer never finishes on the
+      # hosted runner, so its files are unpacked with 7-Zip instead of being installed.
       - name: Verify Algorand's official signature with the default pinned keyring (gpgv from GnuPG for Windows)
         shell: powershell
         run: |
-          choco install gnupg -y --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'GnuPG installation failed' }
-          $env:PATH="$env:ProgramFiles\GnuPG\bin;${env:ProgramFiles(x86)}\GnuPG\bin;$env:PATH"
+          $setup=Join-Path $env:RUNNER_TEMP 'gnupg-w32.exe'
+          curl.exe -fsSL --retry 3 -o $setup https://gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.21_20260702.exe
+          if ($LASTEXITCODE -ne 0) { throw 'GnuPG download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne '9ECB8D796FD998BD23DFAB61731EE0DEB23FF476F1895FF1C4D8A20B917B10BA') { throw 'GnuPG download has another digest' }
+          $gnupg=Join-Path $env:RUNNER_TEMP 'gnupg'
+          7z x -y "-o$gnupg" $setup | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'GnuPG unpacking failed' }
+          $env:PATH="$gnupg\bin;$env:PATH"
           (Get-Command gpgv.exe -CommandType Application).Source
           powershell -NoProfile -File tests/archive-signatures.ps1

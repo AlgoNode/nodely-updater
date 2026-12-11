@@ -152,6 +152,10 @@ if grep -q -- '--plan installs nothing' <<< "$out"; then
     echo 'SKIP plan scenarios need the tools that setup installs; --plan installs nothing'
     exit 0
 fi
+if grep -q 'no running algod' <<< "$out"; then
+    echo 'SKIP no running node; start one and rerun for the plan scenarios'
+    exit 0
+fi
 # A plan with jq outside the system directories must not copy it onto the root job PATH. Only a job that runs
 # as root (the FUNC layout) gets that copy, so the check counts on that layout only.
 ln -s "$(command -v jq)" "$farm/jq"

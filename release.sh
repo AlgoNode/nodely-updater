@@ -69,7 +69,7 @@ while IFS= read -r key; do
     jq -e --arg k "$key" '.artifacts[$k]' "$tmp/manifest" > "$tmp/item"
     source_paths "$key" "$(jq -er .version "$tmp/item")"
     terminal_line '🔎' "Verifying the official release record for $key"
-    official_record
+    official_record ''
 done < "$tmp/keys"
 manifest=$(sha < "$tmp/manifest"); mkdir -p "$output"; cp "$tmp/manifest" "$output/$manifest.json"
 terminal_line '✅' "Manifest saved to $output/$manifest.json"
