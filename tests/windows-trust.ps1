@@ -25,4 +25,14 @@ foreach ($path in $file,$dir) {
     } finally { Set-Acl -LiteralPath $path -AclObject $old }
 }
 Assert-TrustedPath $file
-'PASS administrator-owned profile and untrusted explicit profile or ancestor refused'
+# The updater verifies binary-only releases with the pinned Algorand keyring: a keyring a user may rewrite is refused
+# before any other local code runs.
+$keyring=Join-Path $root 'lib/algorand-keys.gpg'
+$old=Get-Acl -LiteralPath $keyring
+$acl=Get-Acl -LiteralPath $keyring
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid,'Modify','Allow'))); Set-Acl -LiteralPath $keyring -AclObject $acl
+try {
+    try { & "$root/updater.ps1" version; throw 'User-writable keyring accepted' }
+    catch { if ($_.Exception.Message -notlike 'Untrusted write access to privileged path: *algorand-keys.gpg') { throw } }
+} finally { Set-Acl -LiteralPath $keyring -AclObject $old }
+'PASS administrator-owned profile and untrusted explicit profile, ancestor or pinned keyring refused'
