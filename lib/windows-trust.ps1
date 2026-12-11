@@ -38,6 +38,8 @@ function Assert-TrustedUpdater([string]$Script) {
         Assert-TrustedPath (Join-Path $lib $name)
     }
     Assert-TrustedPath (Join-Path $dir 'release-sources.json')
+    $keyring=Join-Path $lib 'algorand-keys.gpg'
+    if ([IO.File]::Exists($keyring)) { Assert-TrustedPath $keyring }
     $escrow=Join-Path $dir 'contract/delegation/escrow.teal'
     if ([IO.File]::Exists($escrow)) { Assert-TrustedPath $escrow }
 }

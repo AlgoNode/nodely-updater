@@ -138,7 +138,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'GnuPG download failed' }
           if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne '9ECB8D796FD998BD23DFAB61731EE0DEB23FF476F1895FF1C4D8A20B917B10BA') { throw 'GnuPG download has another digest' }
           $gnupg=Join-Path $env:RUNNER_TEMP 'gnupg'
-          7z x -y "-o$gnupg" $setup | Out-Null
+          # Only bin/: 7-Zip reads a data error in a translation file of this installer; the digest above pins the bytes.
+          7z x -y "-o$gnupg" $setup 'bin\*' | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'GnuPG unpacking failed' }
           $env:PATH="$gnupg\bin;$env:PATH"
           (Get-Command gpgv.exe -CommandType Application).Source
