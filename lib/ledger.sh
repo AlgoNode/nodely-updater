@@ -194,7 +194,9 @@ running_early() {
     local receipt=${state:-}/installed-release.json running
     : > "$tmp/running-early"
     [[ -n ${gate_format:-} && -n ${state:-} && -f $receipt && ! -L $receipt ]] || return 0
-    running=$(jq -er 'select(.binary_only==true) | .target | select(type=="string" and test("^[0-9a-f]{64}\\z"))' "$receipt" 2>/dev/null) || return 0
+    # No jq -e: an empty selection must not fail the substitution, which Bash 3.2's inherited ERR trap would log.
+    running=$(jq -r 'select(.binary_only==true) | .target | select(type=="string" and test("^[0-9a-f]{64}\\z"))' "$receipt" 2>/dev/null || :)
+    [[ $running =~ ^[0-9a-f]{64}$ ]] || return 0
     box_read "$1" "$app" "65$running" "$tmp/running-early" || return 2
 }
 # Read the effective gates from one source, bracketed by status reads at the same round.

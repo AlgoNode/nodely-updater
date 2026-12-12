@@ -9,6 +9,7 @@ bash tests/scheduler-instances.sh
 bash tests/package-policy.sh
 bash tests/deb-service-scope.sh
 bash tests/deb-package-start.sh
+bash tests/guarded-failures.sh
 bash tests/failures.sh
 bash tests/key-rotation.sh
 bash tests/archive-signatures.sh

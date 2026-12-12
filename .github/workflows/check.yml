@@ -118,6 +118,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 tests/listener-scope.py
+      # The system Bash 3.2 logs guarded failures inside command substitutions through the inherited ERR trap.
+      - run: /bin/bash tests/guarded-failures.sh
       # Homebrew's gpgv belongs to the runner user: the installer and the updater must refuse it for a root job.
       - name: Check the macOS installer and the root-owned gpgv rule
         run: bash tests/install-macos.sh

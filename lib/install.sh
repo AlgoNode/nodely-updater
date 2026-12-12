@@ -79,7 +79,7 @@ check_data_process() {
             if [[ $fd -ef $data/algod.lock ]]; then return 0; fi
         done
     else
-        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null) || holders=''
+        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null || :)
         if grep -Fxq "p$node_pid" <<< "$holders"; then return 0; fi
     fi
     die "algod PID does not hold the configured data directory's lock file"
@@ -131,11 +131,14 @@ check_binary_users() {
             if [[ $p != "/proc/$allowed_pid/exe" && $p -ef $bin/algod ]]; then die "another process shares algod"; fi
         done
     else
-        # -d txt limits the query to mapped executables, excluding ordinary reads.
-        holders=$(/usr/sbin/lsof -nP -a -d txt -Fp "$bin/algod" 2>/dev/null) || {
+        # -d txt limits the query to mapped executables, excluding ordinary reads. The substitution
+        # itself must not fail: Bash 3.2's inherited ERR trap would log the guarded lsof exit.
+        holders=$(/usr/sbin/lsof -nP -a -d txt -Fp "$bin/algod" 2>/dev/null || echo 'lsof failed')
+        if [[ $holders == *'lsof failed' ]]; then
+            holders=${holders%lsof failed}
             # lsof returns one when a stopped daemon has no matching process.
             [[ -z $holders && -z $allowed_pid && -f $bin/algod ]] || die "cannot verify users of the configured algod"
-        }
+        fi
         while IFS= read -r p; do
             if [[ $p == p[0-9]* && ${p#p} != "$allowed_pid" ]]; then die "another process shares algod"; fi
         done <<< "$holders"
