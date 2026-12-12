@@ -24,7 +24,8 @@ level_covers() {
 }
 list_releases() {
     local bit threshold generation level='' problem name value manifest flags count release i digest mask
-    local t e state vouches declined automatic verifiable request base rows=$tmp/release-rows
+    local t e state vouches declined automatic verifiable request base rows=$tmp/release-rows held_kind=''
+    if [[ -s $tmp/held ]]; then read -r held_kind _ < "$tmp/held"; fi
     [[ -n ${gate_format:-} ]] || die 'this gate has no release proposals'
     bit=$(jq -er --arg k "$platform-$arch-$adapter" '.platform_index[$k] | select(type=="number" and floor==. and .>=0 and .<64)' "$policy") ||
         die 'this platform has no index in the local whitelist'
@@ -81,7 +82,9 @@ list_releases() {
                     elif [[ ${value:0:48} == "$last_version" && $last_cycle == "$cycle_now" ]] &&
                         (( (flags & 4) || (gate_format == 3 && !(16#${level:196:2} & 4)) )); then
                         automatic='no (same version already booked this cycle)'
-                    elif [[ -s $tmp/held ]] || [[ -n $target && $booking_kind != 3 ]]; then automatic='no (your pending booking)'
+                    elif [[ $held_kind == 3 ]] && { [[ ${value:0:48} != "$last_version" ]] || (( (flags & 4) || !(16#${level:196:2} & 4) )); }; then
+                        automatic='no (automatic booking pending)'
+                    elif [[ -n $held_kind && $held_kind != 3 ]] || [[ -n $target && $booking_kind != 3 ]]; then automatic='no (your pending booking)'
                     elif ((until < round+34000)); then automatic='no (grants expire too soon)'
                     else automatic=yes; fi
                 fi

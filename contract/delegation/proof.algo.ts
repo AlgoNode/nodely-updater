@@ -37,7 +37,7 @@ export function provePayment(a: bytes, d: bytes, fields: bytes, genesisID: bytes
     .concat(Bytes.fromHex('a474797065a3706179'))
   let hash = op.sha512_256(Bytes('TL').concat(op.sha512_256(Bytes('TX').concat(encoded))).concat(branch.slice(0,32)))
   for (const i of urange(1, branch.length / 32)) {
-    budget(200)
+    budget(300)
     const sibling = op.extract(branch, i * 32, 32)
     hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
     index = index / 2

@@ -17,7 +17,7 @@ fi
 echo 'PASS installer argument handling'
 
 # The closing lines name only steps that exist: the grant funds the delegate, and a booking is written by
-# booking-request and signed by the delegate, not approved in Pera Wallet.
+# booking-request and signed by the delegate.
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 closing_lines() { # $1 config directory
     (
@@ -32,7 +32,7 @@ out=$(closing_lines "$scratch")
 if grep -qi 'approve the upgrade window\|fund the delegate\|delegate\.mnemonic' <<< "$out"; then
     echo 'FAIL closing lines name a step that does not exist'; printf '%s\n' "$out" >&2; exit 1
 fi
-for expected_line in 'already funded the delegate' 'booking-request' 'Pera Wallet cannot sign bookings' \
+for expected_line in 'already funded the delegate' 'booking-request' 'See the signing instructions at' \
     'for about 11 bookings' 'blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'; do
     grep -qF -- "$expected_line" <<< "$out" || { echo "FAIL closing lines lack: $expected_line"; printf '%s\n' "$out" >&2; exit 1; }
 done
@@ -53,6 +53,8 @@ echo 'PASS installer closing lines'
 binary_only_step() { # $1 plan_only, $2 reply
     (
         eval "$(grep -E '^(say|step)\(\) \{.*\}$' "$installer"; awk '/^ask\(\) \{/,/^}$/' "$installer")"
+        apt_updated=false
+        eval "$(awk '/^apt_install\(\) \{$/,/^}$/' "$installer")"
         eval "$(grep -E '^have_gpgv\(\) \{.*\}$' "$installer"; awk '/^binary_only_releases\(\) \{$/,/^}$/' "$installer")"
         # shellcheck disable=SC2034
         plan_only=$1 no_prompt=false prompt_fd=0
@@ -130,7 +132,7 @@ without_jq() {
 }
 # --plan installs nothing: with jq missing it stops and names what setup would install. The same run without
 # --plan reaches the package manager, which shows the stub would have recorded a call.
-printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexit 1\n' "$scratch/apt-calls" > "$farm/apt-get"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\n[[ $1 == update ]]\n' "$scratch/apt-calls" > "$farm/apt-get"
 chmod 755 "$farm/apt-get"
 if out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
     echo 'FAIL plan passed without jq'; printf '%s\n' "$out" >&2; exit 1
@@ -138,10 +140,17 @@ fi
 grep -qE 'missing jq( [a-z0-9]+)*: --plan installs nothing; setup would install jq.* with APT' <<< "$out" ||
     { echo 'FAIL plan without jq stopped for another reason'; printf '%s\n' "$out" >&2; exit 1; }
 [[ ! -e $scratch/apt-calls ]] || { echo 'FAIL plan called the package manager'; cat "$scratch/apt-calls" >&2; exit 1; }
-if out=$(without_jq --yes --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
+if out=$(without_jq --yes --version 9.9.9 --mirror https://mirror.invalid); then
+    echo 'FAIL setup accepted a missing archive pin'; exit 1
+fi
+grep -qF 'installation requires --version and --archive-sha256' <<< "$out" && [[ ! -e $scratch/apt-calls ]] ||
+    { echo 'FAIL setup must reject a missing pin before calling APT'; printf '%s\n' "$out" >&2; exit 1; }
+if out=$(without_jq --yes --version 9.9.9 --archive-sha256 "$(printf '%064d' 0)" \
+    --telemetry on --delegate ed25519 --mirror https://mirror.invalid); then
     echo 'FAIL setup passed without jq'; printf '%s\n' "$out" >&2; exit 1
 fi
-grep -q 'install .*jq' "$scratch/apt-calls" 2>/dev/null || grep -q 'could not install jq' <<< "$out" ||
+[[ $(head -1 "$scratch/apt-calls") == update ]] || { echo 'FAIL installer skipped apt-get update'; exit 1; }
+grep -q 'install .*jq' "$scratch/apt-calls" ||
     { echo 'FAIL setup without jq did not reach the package manager'; printf '%s\n' "$out" >&2; exit 1; }
 echo 'PASS installer plan installs nothing'
 

@@ -13,7 +13,6 @@ early_box() { prefixed_box e "$1"; }
 # The rent of a new early record e||digest (43 bytes), charged to a hold, a concern,
 # a first vouch or a binary-only proposal.
 early_rent=32900
-booking_box() { { printf b; printf '%s======' "$1" | base32 -d | head -c 32; } | openssl base64 -A; }
 # The sourcing suite sets app and lab.
 # shellcheck disable=SC2154
 approval_arg() {
@@ -24,7 +23,7 @@ approval_arg() {
 }
 # Populate refs for the method-specific resources without changing its signed arguments.
 method_refs() {
-    local sender=$1 sig=$2 arg='' held='' proposal='' flags=0 early=''
+    local sig=$2 arg='' held='' proposal='' flags=0 early=''
     shift 2; refs=()
     local values=()
     while (($#)); do if [[ $1 == --arg ]]; then values+=("$2"); shift 2; else shift; fi; done
@@ -35,8 +34,7 @@ method_refs() {
       reject\(*) held=${values[1]:-};;
       hold\(*) held=${values[0]:-}; early=$held;;
       attestRelease*) early=${values[0]:-}; proposal=${values[1]:-}; flags=${values[2]:-0};;
-      gate\(*|bookNative*) arg=${values[0]:-}; refs+=(--box "b64:$(booking_box "$sender")");;
-      cancel\(\)void) refs+=(--box "b64:$(booking_box "$sender")");;
+      bookNative*) arg=${values[0]:-};; # The booking helper supplies node-specific references.
     esac
     if [[ -n $arg ]]; then refs+=(--box "b64:$(release_box "$(jq -r . <<< "$arg")")"); fi
     if [[ -n $held ]]; then refs+=(--box "b64:$(hold_box "$(jq -r . <<< "$held")")"); fi
@@ -154,8 +152,6 @@ event_hex() {
 }
 assert_event() { event_hex "$1" >/dev/null; }
 # The sourcing suites use the ABI names.
-# shellcheck disable=SC2034
-gate_abi='gate(byte[32],byte[32],byte[32],uint64)void'
 # shellcheck disable=SC2034
 approve_abi='approveRelease(uint64,byte[32],byte[32],uint8)void'
 # shellcheck disable=SC2034

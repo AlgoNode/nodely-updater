@@ -73,7 +73,8 @@ Use a [verified bootstrap file](contract/installer/README.md#validator-bootstrap
 | Ubuntu or Debian (DEB package, FUNC or standalone) | `bash ./check.sh` | Terminal |
 | macOS (Homebrew, FUNC, NodeKit or standalone) | `bash ./check.sh` | Terminal |
 | Windows with FUNC | `.\check.ps1` | Windows PowerShell, opened with **Run as administrator** |
-| WSL, Fedora or RHEL (RPM), other layouts | No one-line installer | [WSL guide](docs/install/wsl.md) · [supported installations](docs/REFERENCE.md#supported-installations) |
+| WSL with Ubuntu or Debian and systemd | `bash ./check.sh` inside the running distro | [WSL guide](docs/install/wsl.md) |
+| WSL without systemd, Fedora or RHEL (RPM), other layouts | Manual install | [WSL guide](docs/install/wsl.md) · [supported installations](docs/REFERENCE.md#supported-installations) |
 
 Want to look first? This checks your node, prints the plan and exits. It installs nothing. In 0.5.6 and older it installs `jq` or `curl` on Linux and macOS if they are missing.
 
@@ -106,10 +107,10 @@ On a node of another network the installer stops with `this installer targets an
 
 | Step | What you see | What you do |
 |---|---|---|
-| 1 | The plan, then `Automated setup [A] or custom [C]?` | Press Enter for automated: telemetry on, a new Ed25519 delegate, the `1y` grant length. Custom lets you change these three. |
+| 1 | The plan, then `Automated setup [A] or custom [C]?` | Press Enter for automated: telemetry on, a new Ed25519 delegate, a grant lasting 31,536,000 rounds. Custom lets you change these three. |
 | 2 | Checks: tools, running node, sync, participation key. Linux and macOS also: `Binary-only releases`, which looks for `gpgv` (Algorand's signature checker) and offers to install it | Answer `Y` to install `gpgv`. Without it your node keeps running but skips binary-only releases and most early releases. macOS FUNC needs another `gpgv`: see [book a binary-only release](docs/USER-GUIDE.md#book-a-binary-only-release). If the installer stops, read the message and fix that one thing. |
 | 3 | Download of NodeUp, checked against the approved archive digest and mandatory release signature | Nothing |
-| 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. In Pera choose *Recover an account → Algo25*, then *Scan QR Code*. |
+| 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. If signing with Pera, choose *Recover an account → Algo25*, then *Scan QR Code* and verify the address. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
 | 6 | `Last settlement round`, then waiting for the payment, then `Delegated authority is live for this node` | Keep the window open and pay before that round. If the window closes, paste the install command again: it resumes the saved request. Paid too late? See [refund](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
 | 7 | The five-minute job is registered and a summary is printed | Done. NodeUp now checks every five minutes. The summary ends with what to do next. In 0.5.6 and older, ignore its lines about funding the delegate and approving in Pera: the grant already funded B, and booking is the [command-line step below](#when-a-new-release-is-approved). |
@@ -124,9 +125,9 @@ Nothing upgrades until your delegate (B) books the release for your node. Approv
 |---|---|
 | The approved `algod` SHA-256 for your platform | From the admins of the gate you use. NodeUp defines no announcement channel. On the next gate, `updater.sh releases` lists them from your node ([list releases](docs/USER-GUIDE.md#list-releases)). |
 | An expiry round | A round after your start window and at most 60,000 rounds ahead. The preview shows the current round. |
-| B's key in a signing tool | A `goal` wallet (Ed25519) or a Falcon key file for `algokey`. Pera cannot sign a booking, and NodeUp has no command that imports B's words into `goal`. |
+| B's key in a signing tool | A `goal` wallet (Ed25519), a Falcon key file for `algokey`, or Pera for Ed25519 when the Validator panel offers booking signatures. |
 
-There is no wallet or web page flow for booking yet. The steps:
+For Pera, follow the [Validator panel instructions](docs/USER-GUIDE.md#when-a-new-release-is-approved-booking). For command-line signing, use the steps below.
 
 1. On the node, write an unsigned booking file.
    ```bash
@@ -266,7 +267,7 @@ At the 0.001 ALGO minimum network fee:
 | Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.1999 ALGO on format 2 or 0.222 on format 3, plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 
-Grant length: the installer offers `90d`, `1y` and `2y`. These are fixed round counts (7,776,000 / 31,536,000 / 63,072,000 rounds), counted as one round per second. Rounds take longer than one second, so the grant lasts longer than the label says.
+The installer adds 7,776,000, 31,536,000 (default) or 63,072,000 rounds to the current round. Use `--expiry ROUND` or `-Expiry ROUND` for an exact end round. The calendar duration varies with block time.
 
 ## Stop it
 
@@ -278,7 +279,7 @@ Removing the five-minute job stops all upgrades. Your node keeps running.
 | macOS | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` |
 | Windows (elevated) | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` |
 
-- There is no full uninstall command. These stay on disk: the scripts, the profile folder (with the grant requests and `delegate.mnemonic`), the state folder, the telemetry setting in the node's `logging.config`, the APT exclusion on Ubuntu/Debian and the sudoers rule on macOS.
+- The commands above leave files and local policy in place. To [uninstall a standard installation](docs/REFERENCE.md#uninstall-nodeup) with a verified installer newer than 0.5.8, run `bash ./check.sh --uninstall` or `.\check.ps1 -Uninstall` on Windows. The installer archives your profile, grant requests, delegate words, scripts and state. Keep those backups private.
 - There is no command that turns telemetry off. See [telemetry](docs/USER-GUIDE.md#telemetry).
 - To end B's authority as well, revoke the grant with one payment from your owner wallet: [renew, revoke or refund a grant](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant).
 

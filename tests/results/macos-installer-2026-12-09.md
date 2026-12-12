@@ -1,6 +1,6 @@
 # macOS one-line installer run, 2026-12-09
 
-Host: Scaleway Apple Silicon M2-M, macOS 26.7.3 (25G342), arm64, user `m1`, system Bash 3.2.
+Host: Scaleway Apple Silicon M2-M, macOS 26.7.3 (25G342), arm64, local account, system Bash 3.2.
 A private `goal network` (one online validator wallet) ran on the Mac; the delegation registry
 (1001), reti stub (1003) and gate (1005) were deployed to it from the network's owner account.
 

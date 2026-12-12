@@ -45,7 +45,7 @@ function Get-RegistryVersion($Info,$Pins) {
     if ($Info.params.'approval-program' -is [string]) { $code=Get-ProgramDigest $Info.params.'approval-program' }
     if ($Info.params.'clear-state-program' -is [string]) { $clear=Get-ProgramDigest $Info.params.'clear-state-program' }
     if ($clear -and $clear -ceq $Pins.'clear-state-program') {
-        if ($code -ceq $Pins.'approval-program' -or $code -ceq $Pins.'immutable-approval-program') { return 2 }
+        if ($code -ceq $Pins.'approval-program' -or $code -ceq $Pins.'immutable-approval-program' -or $code -ceq $Pins.'v0.5.8-approval-program') { return 2 }
         if ($code -ceq $Pins.'v0.5.0-approval-program') { return 1 }
     }
     $bound=Get-GlobalUInt $Info.params.'global-state' 'Z2F0ZQ=='
@@ -283,6 +283,17 @@ function Show-EnrollmentQr([string[]]$Rows) {
         }
     } finally { [Console]::ForegroundColor=$fg; [Console]::BackgroundColor=$bg }
 }
+function Invoke-DelegateKeygen([string]$Tool,[string[]]$Arguments) {
+    # PowerShell 5.1 can turn native diagnostics into terminating errors under Stop.
+    $preference=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        $lines=@(& $Tool @Arguments 2>$null)
+        $code=$LASTEXITCODE
+    } finally { $ErrorActionPreference=$preference }
+    Assert-That ($code -eq 0) 'Account generation failed. Falcon-1024 requires algokey with pq support'
+    return $lines
+}
 function Read-DelegateAddress([string]$Work) {
     if ($enrollAddress) {
         Test-EnrollmentAddress $enrollAddress $Work
@@ -311,8 +322,7 @@ function Read-DelegateAddress([string]$Work) {
     } else {
         $screen='Recover an account > Algo25 (25 words)'; $prefix='Public key: '; $keyArgs=@('generate')
     }
-    $lines=@(& $keyTool @keyArgs 2>$null)
-    Assert-That ($LASTEXITCODE -eq 0) 'Account generation failed. Falcon-1024 requires algokey with pq support'
+    $lines=@(Invoke-DelegateKeygen $keyTool $keyArgs)
     foreach ($line in $lines) {
         if ($line.StartsWith($prefix)) { $address=$line.Substring($prefix.Length) }
         if ($line.StartsWith('Private key mnemonic: ')) { $phrase=$line.Substring('Private key mnemonic: '.Length) }
@@ -320,14 +330,14 @@ function Read-DelegateAddress([string]$Work) {
     Assert-That ($phrase -cmatch '\A[a-z]{1,8}( [a-z]{1,8}){24}\z') 'Invalid recovery phrase from algokey'
     Test-EnrollmentAddress $address $Work
     [Console]::WriteLine("Private recovery phrase for B. Anyone with these words or this QR can sign as B.`n$phrase")
-    [Console]::WriteLine("In Pera choose $screen, then Scan QR Code on the passphrase screen.")
+    [Console]::WriteLine("For optional Pera recovery choose $screen, then Scan QR Code. Never enter words on a website.")
     Show-EnrollmentQr @(Get-PaymentQr $phrase -Recovery)
     if ($enrollMnemonicOut) { Set-Content -LiteralPath $enrollMnemonicOut -Value $phrase -Encoding ascii }
     if (!$enrollAssumeYes) {
-        $response=Read-Host "Delegate (B) $address. Save the words and enter the address shown in Pera to confirm the backup"
+        $response=Read-Host "Delegate (B) $address. Save the words and enter the address shown by your wallet to confirm the backup"
         Assert-That ($response -ceq $address) 'Imported address does not match B. Enrollment cancelled'
     } else {
-        [Console]::WriteLine("Delegate (B) $address. Import these words into Pera with the QR above.")
+        [Console]::WriteLine("Delegate (B) $address. Verify your backup against this address before funding the grant.")
     }
     return $address
 }
@@ -532,8 +542,30 @@ function Invoke-DelegationManagement([string]$Path) {
         if ($record.EndsWith('00') -or $round -ge $expiry) { Write-Host 'Delegated authority has ended.'; return }
         Assert-That ($record.EndsWith('01')) 'Invalid grant status'
         $amount=115700+16*$fee
-        Assert-That ((Read-Host "Revoke grant $($req.escrow) from $($req.owner) to $($req.delegate) for $amount microAlgos. Type yes to continue") -ceq 'yes') 'Revocation cancelled'
         $saved=Join-Path ([IO.Path]::GetDirectoryName($path)) "revoke-$id.json"
+        if (Test-Path -LiteralPath $saved) {
+            $item=Get-Item -LiteralPath $saved -Force
+            Assert-That (!$item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Invalid saved revocation request'
+            $prior=Read-JsonFile $saved
+            Assert-That ($prior.kind -eq 1 -and $prior.owner -ceq $req.owner -and $prior.delegate -ceq $req.owner -and
+                $prior.scope -ceq $id -and $prior.genesis -ceq $req.genesis -and $prior.registry -eq $registry) 'Saved revocation request does not match this grant'
+            $priorProgram=Get-EscrowProgram $prior $work
+            Assert-That ($priorProgram -and $priorProgram.escrow -ceq $prior.escrow) 'Could not reproduce saved revocation escrow'
+            if (!(Get-EnrollmentBox $registry (Get-AddressHex $prior.escrow))) {
+                $priorDeadline=Get-SettlementDeadline $prior
+                $priorAccount=Get-AlgodJson "/v2/accounts/$($prior.escrow)?exclude=all"
+                Assert-That ($priorAccount.address -ceq $prior.escrow) 'Unexpected revocation escrow account'
+                $priorBalance=Get-UInt $priorAccount.amount
+                if ($round -ge $priorDeadline -or ($priorBalance -eq 0 -and ($round+1 -ge $priorDeadline -or [string]$prior.min_fee -cne [string]$fee))) {
+                    $backup="$saved.$($prior.escrow).saved"
+                    Assert-That (!(Test-Path -LiteralPath $backup)) "Saved request archive already exists: $backup"
+                    [IO.File]::Move($saved,$backup)
+                    Write-Host "Previous request preserved at $backup"
+                    if ($priorBalance -gt 0) { Write-Host "Settlement ended for $($prior.escrow); refund it using $backup" }
+                }
+            }
+        }
+        Assert-That ((Read-Host "Revoke grant $($req.escrow) from $($req.owner) to $($req.delegate) for $amount microAlgos. Type yes to continue") -ceq 'yes') 'Revocation cancelled'
         $revoke=New-EnrollmentRequest @{version=$format;kind=1;owner=$req.owner;delegate=$req.owner;scope=$id;genesis=$req.genesis;
             registry=$registry;expiry=$expiry;min_fee=$fee;amount=$amount;start=$round} $saved $work
         $account=Get-AlgodJson "/v2/accounts/$($revoke.escrow)?exclude=all"
@@ -608,7 +640,10 @@ function Add-RequestContext($Ctx,$Gate,[string]$Work,[uint64]$Until) {
 function New-RequestWork([string]$Output) {
     Assert-That ([IO.Path]::IsPathRooted($Output) -and !(Test-Path -LiteralPath $Output)) 'Supply a new absolute output path'
     $parent=[IO.Path]::GetDirectoryName($Output)
-    if ($privileged) { Assert-TrustedPath $parent }
+    if ($privileged) {
+        try { Assert-TrustedPath $parent }
+        catch { throw "Choose a protected folder for -OutputFile, such as the installed profile folder under $env:ProgramData\Nodely Updater. $($_.Exception.Message)" }
+    }
     $work=Join-Path $parent ('.nodeup-booking-'+[guid]::NewGuid().ToString('N'))
     $null=[IO.Directory]::CreateDirectory($work)
     return $work

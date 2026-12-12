@@ -8,7 +8,7 @@ umask 077
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
 policy=$root/release-sources.json
 propose_abi='proposeRelease(uint64,uint64,uint64,byte[32],byte[],uint8,byte[])void'
-usage='Usage: autoattest.sh once|loop|status|health|critical SET VERSION'
+usage='Usage: autoattest.sh check|once|loop|status|health|critical SET VERSION'
 build_timeout=10800 publish_timeout=600 goal_timeout=120 send_timeout=300 git_timeout=600
 
 # One line per event: UTC time, event name, details. Control characters never reach the log.
@@ -32,6 +32,22 @@ state_config() {
     interval=${AUTOATTEST_INTERVAL:-300}
     [[ $interval =~ ^[1-9][0-9]{0,6}$ ]] || die "AUTOATTEST_INTERVAL must be a number of seconds"
 }
+check_signing_file() {
+    local name=$1 file=${!1} mode
+    [[ -f $file && -r $file && $(stat -Lc %s "$file") == 32 ]] || die "$name must be a readable algokey key file"
+    mode=$(stat -Lc %a "$file") || die "cannot stat $name"
+    if (( 8#$mode & 8#077 )); then die "$name must not be readable by group or others (mode $mode; run chmod 400)"; fi
+}
+check_keyring() (
+    local dir expected actual
+    dir=$(mktemp -d "$st/.verify.XXXXXXXX")
+    trap 'rm -rf -- "$dir"' EXIT
+    expected=$(jq -er '.algorand_keys | [.release[], .rpm[]] | sort | join(" ")' "$policy")
+    actual=$(gpg --no-options --homedir "$dir" --no-autostart --batch --with-colons --show-keys "$ring" 2>"$dir/gpg.log" |
+        awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}' | sort | paste -sd ' ' -) ||
+        die 'cannot inspect AUTOATTEST_KEYRING'
+    [[ -n $expected && $actual == "$expected" ]] || die 'AUTOATTEST_KEYRING does not match the pinned Algorand fingerprints'
+)
 config() {
     local name missing=() s
     for name in AUTOATTEST_APP_ID AUTOATTEST_ALGOD_DIR AUTOATTEST_KEYFILE AUTOATTEST_STATE AUTOATTEST_FILES \
@@ -50,15 +66,20 @@ config() {
         die "AUTOATTEST_ALGOD_DIR needs readable algod.net and algod.token"
     [[ $(head -c 300 "$algod_dir/algod.net") =~ ^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}[[:space:]]*$ ]] ||
         die "AUTOATTEST_ALGOD_DIR/algod.net must hold host:port"
-    [[ -f $keyfile && -r $keyfile && $(wc -c < "$keyfile") -eq 32 ]] || die "AUTOATTEST_KEYFILE must be a readable algokey key file"
-    local kmode; kmode=$(stat -L -c %a "$keyfile") || die "cannot stat AUTOATTEST_KEYFILE"
-    if (( 8#$kmode & 8#077 )); then die "AUTOATTEST_KEYFILE must not be readable by group or others (mode $kmode; run chmod 400)"; fi
+    check_signing_file AUTOATTEST_KEYFILE
+    if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then
+        check_signing_file AUTOATTEST_KEEPER_KEYFILE
+        [[ ! $keyfile -ef $AUTOATTEST_KEEPER_KEYFILE ]] || die 'keeper and attester must use separate keys'
+    fi
     [[ -d $st && -w $st ]] || die "AUTOATTEST_STATE must be a writable directory"
     [[ -d $files && -w $files ]] || die "AUTOATTEST_FILES must be a writable directory"
     [[ $ring == /* && -f $ring && -r $ring ]] || die "AUTOATTEST_KEYRING must be the absolute path of a readable keyring"
     [[ -z $publish_dir || ( -d $publish_dir && -w $publish_dir ) ]] || die "AUTOATTEST_PUBLISH_DIR must be a writable directory"
     [[ -z $publish_cmd || ( $publish_cmd == /* && -f $publish_cmd && -x $publish_cmd ) ]] ||
         die "AUTOATTEST_PUBLISH_CMD must be the absolute path of an executable"
+    if [[ $publish_cmd -ef $root/autoattest/publish-s3.sh ]]; then
+        "$root/autoattest/publish-s3.sh" --check || die 'invalid S3 publisher configuration'
+    fi
     [[ $brew_wait =~ ^[0-9]{1,9}$ ]] || die "AUTOATTEST_BREW_WAIT must be a number of seconds"
     # Critical is per release. Never apply it to a whole feed.
     flags=${AUTOATTEST_FLAGS:-2}
@@ -69,9 +90,15 @@ config() {
     keeper_interval=${AUTOATTEST_KEEPER_INTERVAL:-60}
     [[ $vote =~ ^[01]$ && ${AUTOATTEST_SETTLE:-1800} =~ ^[0-9]{1,8}$ &&
        ${AUTOATTEST_HOLD_FOR_FLAGS:-0} =~ ^(0|[1-9][0-9]{0,7})$ &&
-       ${AUTOATTEST_EMBARGO_DAYS:-30} =~ ^[1-9][0-9]{0,3}$ && $keeper_interval =~ ^[1-9][0-9]{0,6}$ && ${AUTOATTEST_KEEPER_MAX_FEES:-100000} =~ ^[1-9][0-9]{0,9}$ ]] ||
-        die "invalid vote, settlement delay, keeper interval or fee cap"
-    if [[ $vote == 1 || -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then command -v python3 >/dev/null || die 'missing python3'; fi
+       ${AUTOATTEST_SOURCE_DELAY_DAYS:-30} =~ ^[1-9][0-9]{0,3}$ && $keeper_interval =~ ^[1-9][0-9]{0,6}$ && ${AUTOATTEST_KEEPER_MAX_FEES:-100000} =~ ^[1-9][0-9]{0,9}$ ]] ||
+        die "invalid vote, settlement or source delay, keeper interval or fee cap"
+    if [[ -n ${AUTOATTEST_GITHUB_HEADER_FILE:-} ]]; then
+        local header_file=$AUTOATTEST_GITHUB_HEADER_FILE
+        [[ $header_file == /* && -f $header_file && -r $header_file && $(stat -c %a "$header_file") =~ ^[46]00$ ]] ||
+            die 'AUTOATTEST_GITHUB_HEADER_FILE needs a private file with mode 0400 or 0600'
+        awk 'NR != 1 || !/^Authorization: Bearer [A-Za-z0-9._-]+$/ {exit 1} END{if (NR!=1) exit 1}' "$header_file" ||
+            die 'expected one GitHub Authorization header'
+    fi
     [[ -f $builder && -x $builder ]] || die "release builder $builder is not executable"
     mirror=${AUTOATTEST_MIRROR_URL%/} mirror_proto='=https'
     if [[ ${AUTOATTEST_TEST_HTTP_MIRROR:-} == 1 ]]; then
@@ -91,10 +118,14 @@ config() {
         sets+=("$s")
     done
     ((${#sets[@]})) || die "AUTOATTEST_SETS names no set"
-    for name in goal algokey curl jq git openssl flock timeout; do
+    for name in goal algokey curl jq git openssl flock timeout python3; do
         command -v "$name" > /dev/null || die "missing tool $name"
     done
-    if [[ -n ${AUTOATTEST_BUILDER:-} ]]; then log "test-builder path=$builder (AUTOATTEST_BUILDER is for tests only)"; fi
+    if [[ -n ${AUTOATTEST_BUILDER:-} ]]; then
+        log "test-builder path=$builder (AUTOATTEST_BUILDER is for tests only)"
+    else
+        check_keyring
+    fi
 }
 
 # ---- algod and goal ----
@@ -124,6 +155,18 @@ algod_get() {
         curl -q --globoff --proto '=http' -sS --connect-timeout 10 --max-time 30 --max-filesize 16777216 \
             --header @- -o "$2" -w '%{http_code}' -- "http://$net$1" 9>&-
 }
+gate_reserve() {
+    local gd=$st/goal data=$st/work/gate-account.json tmp=$st/gate-reserve.tmp
+    [[ $(algod_get "/v2/accounts/$gate_account?exclude=all" "$data") == 200 ]] || return 1
+    jq -ce --argjson app "$app" '
+      ((.amount | numbers) - (."min-balance" | numbers)) as $free |
+      {app:$app, round:(.round | numbers), free:$free, low:($free < 5000000)}
+    ' "$data" > "$tmp" || return 1
+    mv -f "$tmp" "$st/gate-reserve.json" || return 1
+    if jq -e '.low' "$st/gate-reserve.json" >/dev/null; then
+        log "gate-low-reserve $(cat "$st/gate-reserve.json")"
+    fi
+}
 # The 32-byte public key of an address (base32, checksum ignored).
 address_hex() { printf '%s======' "$1" | base32 -d 2>/dev/null | head -c 32 | od -An -v -tx1 | tr -d ' \n'; }
 
@@ -136,8 +179,12 @@ fetch_releases() {
     url="${api%%/tags/*}?per_page=30"; url=${url//\{repo\}/$slug}
     tagpat=${api##*/tags/}; tag_prefix=${tagpat%%\{version\}*}; tag_suffix=${tagpat#*\{version\}}
     if [[ -f $sd/etag && -f $sd/releases.json ]]; then args=(--header "If-None-Match: $(cat "$sd/etag")"); fi
+    if [[ -n ${AUTOATTEST_GITHUB_HEADER_FILE:-} ]]; then
+        [[ $url == https://api.github.com/repos/* ]] || fail 'refusing GitHub authorization for another origin'
+        args+=(--header "@$AUTOATTEST_GITHUB_HEADER_FILE")
+    fi
     code=$(curl -q --globoff --proto '=https' -sS --connect-timeout 12 --max-time 30 --max-filesize 8388608 \
-        --header 'Accept: application/vnd.github+json' --header 'User-Agent: nodeup-autoattest' "${args[@]}" \
+        --header 'Accept: application/vnd.github+json' --header 'User-Agent: nodeup-autoattest' ${args[@]+"${args[@]}"} \
         -D "$w/headers" -o "$w/releases" -w '%{http_code}' -- "$url" 9>&-) || fail "GitHub release list unavailable: $url"
     case $code in
         304) log "release-list set=$set unchanged (HTTP 304, ETag reused)";;
@@ -203,7 +250,7 @@ tap_version() {
 # ---- one set ----
 process_set() {
     local version published highest age tap_args=() proposal manifest count digests_hex masks_hex deposit call_fee major minor patch
-    local expected code value box enc gate_account amount minimum fees need txid round src pending lastvalid now_round
+    local expected code value box enc amount minimum fees need txid round src pending lastvalid now_round
     sd=$st/sets/$set w=$work/$set
     mkdir -p "$sd/done" "$sd/manifests" "$w"
     fetch_releases
@@ -348,10 +395,14 @@ process_set() {
 
     # Only an address in an automated attester slot proposes as automated = 1.
     attester_in_slot || fail "attester $attester is not in an automated attester slot of gate $app"
+    local prior
+    prior=$(ALGORAND_DATA=$gd python3 "$root/autoattest/tiers.py" matching-proposal "$version" "$digests_hex" "$flags" 9>&-) ||
+        fail "cannot rule out an existing proposal for $version"
+    if [[ -n $prior ]]; then
+        fail "proposal-duplicate version=$version flags=$flags existing=$prior rebuilt=$manifest: same daemon digests, review before retrying"
+    fi
 
     # [payment, proposeRelease], built as docs/GOVERNANCE.md "Propose a release" step 3, signed by algokey.
-    gate_account=$(g app info --app-id "$app" | awk '/Application account:/{print $NF}') || fail "cannot read gate $app"
-    [[ $gate_account =~ ^[A-Z2-7]{58}$ ]] || fail "cannot read the account of gate $app"
     rm -f "$w"/propose*
     g clerk send -f "$attester" -t "$gate_account" -a "$deposit" --out "$w/propose-pay.txn" > "$w/goal.log" 2>&1 ||
         fail "goal clerk send: $(last_line "$w/goal.log")"
@@ -462,6 +513,9 @@ run_pass() {
         done
         if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then
             run_keeper || failed+=(keeper)
+        elif ! gate_reserve; then
+            log 'error reading gate reserve'
+            failed+=(reserve)
         fi
     fi
     local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -481,6 +535,10 @@ run_pass() {
     log "pass-end ok"
 }
 run_keeper() {
+    if ! gate_reserve; then
+        printf '%s failed reading gate reserve\n' "$(epoch)" > "$st/keeper-health"
+        return 1
+    fi
     if ALGORAND_DATA=$st/goal python3 "$root/autoattest/tiers.py" keeper 9>&- 2> "$st/keeper-error"; then
         printf '%s ok (automatic rebooking disabled without evidence)\n' "$(epoch)" > "$st/keeper-health"
     else
@@ -502,6 +560,8 @@ start() {
     [[ -d $TMPDIR && -w $TMPDIR ]] || die "TMPDIR $TMPDIR is not a writable directory"
     [[ -d $HOME && -w $HOME ]] || die "HOME $HOME is not a writable directory"
     lock
+    gate_account=$(python3 "$root/autoattest/tiers.py" gate-account 9>&-) || die "cannot derive account of gate $app"
+    [[ $gate_account =~ ^[A-Z2-7]{58}$ ]] || die "invalid account of gate $app"
     printf '%s\n' "$(epoch)" > "$st/started"
 }
 
@@ -518,6 +578,12 @@ if [[ $# == 3 && $1 == critical ]]; then
 fi
 [[ $# -eq 1 ]] || die "$usage"
 case $1 in
+    check)
+        [[ -z ${AUTOATTEST_BUILDER:-}${AUTOATTEST_TEST_HTTP_MIRROR:-} ]] || die 'unset test overrides for a fleet check'
+        config
+        keeper=off
+        if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} ]]; then keeper=on; fi
+        echo "configuration ok app=$app sets=${sets[*]} vote=$vote keeper=$keeper (offline, no signing or publishing)";;
     once) start; run_pass;;
     loop)
         start
@@ -533,6 +599,7 @@ case $1 in
         done;;
     status)
         state_config
+        if [[ -f $st/gate-reserve.json ]]; then echo "gate-reserve $(cat "$st/gate-reserve.json")"; fi
         if [[ -f $st/keeper-health ]]; then echo "keeper $(cat "$st/keeper-health")"; fi
         if [[ -f $st/last-pass ]]; then echo "last-pass $(cat "$st/last-pass")"; else echo 'last-pass none'; fi
         if [[ -f $st/last-success ]]; then echo "last-success $(cut -d' ' -f2 "$st/last-success")"; else echo 'last-success none'; fi
@@ -555,10 +622,15 @@ case $1 in
         done;;
     health)
         state_config
+        if [[ -f $st/gate-reserve.json ]] &&
+           ! jq -e '.low == false' "$st/gate-reserve.json" >/dev/null; then
+            echo "unhealthy: gate-low-reserve $(cat "$st/gate-reserve.json")"
+            exit 1
+        fi
         if [[ -n ${AUTOATTEST_KEEPER_KEYFILE:-} && -f $st/keeper-health ]] && grep -q failed "$st/keeper-health"; then exit 1; fi
         if [[ ${AUTOATTEST_VOTE:-0} == 1 ]]; then
-            for alarm in "$st"/sets/*/embargo-overdue; do
-                if [[ -f $alarm ]]; then echo "unhealthy: embargo-overdue $alarm"; exit 1; fi
+            for alarm in "$st"/sets/*/source-overdue; do
+                if [[ -f $alarm ]]; then echo "unhealthy: source-overdue $alarm"; exit 1; fi
             done
         fi
         since=0

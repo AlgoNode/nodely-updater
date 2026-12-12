@@ -1,6 +1,6 @@
 # Linux five-minute upgrade acceptance, 2026-12-05
 
-Host `testbox`, Ubuntu 24.04.5 LTS, x86-64, systemd 255. Tests used disposable private Algorand networks, separate installations for the scheduled validator and its peer, and unprivileged user units. The acceptance timers used the shipped calendar, stable randomized delay and one-second accuracy. Times below are UTC.
+Host Ubuntu 24.04.5 LTS, x86-64, systemd 255. Tests used disposable private Algorand networks, separate installations for the scheduled validator and its peer, and unprivileged user units. The acceptance timers used the shipped calendar, stable randomized delay and one-second accuracy. Times below are UTC.
 
 | Test | Result | Observation |
 |---|---|---|

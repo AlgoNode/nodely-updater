@@ -16,7 +16,7 @@ How tested: **real host** = a physical or rented machine; **VM** = a KVM/QEMU gu
 |---|---|---|---|
 | Ubuntu/Debian DEB, x86-64: systemd, NodeKit v1.7.1, `goal` | VM; WSL2 | 2026-12-05; WSL2 12-04/05 | Passed. [Linux matrix](../tests/results/linux-full-2026-12-05.md) |
 | RHEL-family RPM (tested on Rocky Linux 9 and AlmaLinux 9; Fedora not tested), x86-64: systemd, NodeKit, `goal` | VM; WSL2 | 2026-12-05; WSL2 12-04/05 | Passed. No one-line installer for RPM hosts. [Linux matrix](../tests/results/linux-full-2026-12-05.md) |
-| Linux standalone archive, x86-64: `goal`, systemd | Real host (Ubuntu 24.04); VM; WSL2 | 2026-12-05 | Passed, including 0.6% and 6% bookings. [Linux bookings](../tests/results/linux-booking-2026-12-05.md) |
+| Linux standalone archive, x86-64: `goal`, systemd | Real host (Ubuntu 24.04); VM; WSL2 | 2026-12-05 and 2026-12-12 | [Archive with goal in KVM](../tests/results/private-chain-2026-12-12.md) passed on December 12. Earlier tests included 0.6% and 6% bookings. [Linux bookings](../tests/results/linux-booking-2026-12-05.md) |
 | Algorand native installer (`update.sh`), Linux amd64 and macOS arm64 | Real host | 2026-12-06 | Passed. [Native installer](../tests/results/native-installer-2026-12-06.md) |
 | Linux FUNC layout (`/usr/share/func`), systemd | VM (recreated layout); WSL2 with the real FUNC 5.5.4 manager | 2026-12-05 | Passed. The one-line installer on a Linux FUNC host is not tested. [Linux matrix](../tests/results/linux-full-2026-12-05.md) |
 | Two installations on one Linux host | VM (Debian 12) | 2026-12-06 | Passed. [Linux multi-install](../tests/results/linux-multi-install-2026-12-06.md) |
@@ -74,10 +74,10 @@ The delegated onboarding record identifies the host, signing scheme, wallet inte
 
 | Environment | Coverage | Limits and notes | Record |
 |---|---|---|---|
-| Ubuntu 24.04 x86-64 on testbox | Official tarball, standalone `goal` controller, three real participation accounts on a private ledger. | | |
+| Ubuntu 24.04 x86-64 on a dedicated host | Official tarball, standalone `goal` controller, three real participation accounts on a private ledger. | | |
 | Debian 12 disposable container | DEB in Docker is now a refusal case. | Real DEB upgrades run in a Debian guest. | [Active and stopped co-installations](../tests/results/linux-multi-install-2026-12-06.md) |
 | Rocky Linux 9 disposable container | RPM in Docker is now a refusal case. | Supported RPM upgrades run in full-system guests. | |
-| Ubuntu 24.04 KVM guest on testbox | <ul><li>NodeKit v1.7.1 controlling a real systemd service across an exact DEB update.</li><li>The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory.</li></ul> | | |
+| Ubuntu 24.04 KVM guest | <ul><li>NodeKit v1.7.1 controlling a real systemd service across an exact DEB update.</li><li>The FUNC test recreates the upstream Linux service layout with a dedicated service identity and binary directory.</li></ul> | | |
 | Windows 11 Home x64, Windows PowerShell 5.1 | <ul><li>Real FUNC 5.5.4 service, private ledger, on-chain authorizations, NTFS and Task Scheduler.</li><li>The retest verified the published GalaxyPay stable builds with development-channel banners.</li></ul> | | [Native FUNC retest below](#native-func-retest-and-package-signing-keys) |
 | macOS 27.2.1 on an Apple M6 Mac mini (December 6) and macOS 26.7.3 on a rented Apple M2 Mac (December 8) | <ul><li>Six NodeUp installation/controller combinations passed on both physical hosts.</li><li>The upstream tarball installer and both upgrade paths also passed.</li><li>The production system scheduler delivered polls 300 seconds apart.</li></ul> | <ul><li>Sleep/wake and reboot during an interrupted upgrade remain open.</li><li>On macOS 26.7.3 (December 8), a launchd job with `UserName` set never runs unless its log file is writable by that user; this affects the shipped plist for Homebrew and archive/goal installations (finding 1 in the December 8 record).</li></ul> | [December 6 results](../tests/results/macos-arm64-2026-12-06.md) · [December 8 results](../tests/results/macos-26.7.3-2026-12-08.md) |
 | WSL2 on the same Windows 11 PC, December 4–5 only | Ubuntu 24.04 and AlmaLinux 9 private-ledger upgrades, with Windows Task Scheduler starting stopped distributions. | WSL was uninstalled from that PC at the end of the December 5 run ([December 5 results](../tests/results/windows-x64-2026-12-05.txt)). No later release has been tested under WSL. | [WSL2 results below](#wsl2-on-the-windows-11-x64-host) |
@@ -124,7 +124,7 @@ flowchart LR
 
 Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerShell, TEAL compilation and the loopback configure fixture).
 
-- It needs a host with no other running `algod`, and a root-owned `/usr/bin` (the `paths` case of `tests/failures.sh`). Inside a user namespace `/usr/bin` shows another owner: run `bash tests/failures.sh paths` on the host instead.
+- It needs a host with no other running `algod`, and a root-owned `/usr/bin` (the `paths` case of `tests/failures.sh`). Inside a user namespace `/usr/bin` shows another owner: run `bash tests/failures.sh paths "$(mktemp -d)"` on the host instead.
 
 **Booking lag:** run `TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh` with Algorand 5.1.1 tools and PowerShell on PATH.
 
@@ -210,7 +210,7 @@ The offline checks cover other repositories, wrong versions, mismatched hashes, 
 
 ## Five-minute scheduling on Linux
 
-The Linux records include measured intervals and start windows, per-controller binary swaps, interrupt and resume tests, and scenario coverage. [Full testbox matrix](../tests/results/linux-full-2026-12-05.md) · [Initial booking runs](../tests/results/linux-booking-2026-12-05.md)
+The Linux records include measured intervals and start windows, per-controller binary swaps, interrupt and resume tests, and scenario coverage. [Full Linux matrix](../tests/results/linux-full-2026-12-05.md) · [Initial booking runs](../tests/results/linux-booking-2026-12-05.md)
 
 Host requirements:
 
@@ -654,9 +654,11 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 - Node check, Bash and PowerShell alike (`tests/gates.sh`, `tests/windows-logic.ps1`; healthy and stalled ledgers): on a gate running the current program, a missing or malformed proposal, a proposal without the booked digest, or a version that differs from the manifest entry fails with `release proposal mismatch`. Two recovery endpoints that disagree on the proposal are refused. On the 0.5.2 program the proposal box is not read.
 - Node entry points (`tests/scheduled-ledger.sh proposals` for `updater.sh check`, the systemd suite for `apply`, and `Invoke-Update` from `updater.ps1` in `tests/windows-logic.ps1`): a manifest that says 5.1.3 under a 5.1.2 proposal stops with `release proposal mismatch` and leaves the daemon, work folder and journal untouched; with 5.1.2 the run passes that check.
 - Real upgrade (`tests/booked-upgrade.sh`, Linux amd64, private two-node network): 5.1.1 is proposed on-chain, read back, approved and booked, and the five-minute timer upgrades 5.0.5 to 5.1.1. Result: [release-proposals-2026-12-10.md](../tests/results/release-proposals-2026-12-10.md).
-- Not tested: the preview paths with a bad proposal, and `tests/private-chain.sh` after its change (it needs a guest VM).
+- On 2026-12-12 both preview commands refused a missing proposal, an unlisted target and a verified cached manifest with a different version.
 
 `bash tests/governor-limits.sh` covers the limits the F1 suite does not reach, with Ed25519 accounts on a private ledger. It fills one release's hold table to 32 entries through admin-list changes, expects `hold table full` for the 33rd, and runs the heaviest governor calls at the documented fee of 20,000 with 11 seats. It also checks that the fullest reachable state fits the schema, and that malformed arguments to the new methods are refused. [Limits test](../tests/governor-limits.sh)
+
+The [December 12 build checks](../tests/results/contract-provenance-2026-12-12.md) compare v0.5.8, the audited revisions and the working tree, and include private-ledger governor limits.
 
 `tests/check.sh` checks that `tests/fixtures/v052-programs.json` matches the `v0.5.2-approval-program` pin. `tests/gates.sh` and `tests/windows-logic.ps1` run the client decision on that previous program, to confirm that current clients still accept its gates.
 
@@ -688,7 +690,9 @@ Release proposals (current program only; the testnet gate runs the 0.5.2 program
 - Mutation check: each of 11 single checks removed from the contracts (ready time, approval hash, clear hash, sizes, epoch, 30-day window, deleting `upg0`, renounced, registry replay, registry already bound, the bare non-NoOp assert) makes the test fail. So do 12 more: the `bind` creator check, the 1-year ceiling, a decision on any vote, the floor in place of the stored wait (twice), the registry's epoch check, the registry reading the decision from the sender's foreign application, format 0, `renounce()` on `upg0`, the 64-entry cap, `>` for `>=` at the ready time and `<` for `<=` at the window's end.
 - `bash tests/governor-limits.sh` also checks that the fullest state fits the new schema (44 byte slices with all three `upgN` keys, 17 integers), and measures `approveUpgrade` with 11 seats.
 - Clients: `tests/gates.sh` and `tests/windows-logic.ps1` run the shared `upgrades` cases of [tests/fixtures/gates.json](../tests/fixtures/gates.json) on healthy and stalled ledgers: known and unknown `format`, legacy pins, registry binding, each pending line, voided, lapsed and given-up decisions, recovery disagreements, a program change during staging, the registry pin table and `UpgradePending` telemetry, a registry with an unknown or missing `format`, a registry program change during staging, ready times after the year 9999 (`unix time N` in both clients), off-host revocation through the registry's own gate, no event on `check`, and a failed delivery sent again. `tests/scheduled-ledger.sh proposals` and `Invoke-Update` in `tests/windows-logic.ps1` also run `apply` with telemetry on: one `UpgradePending` event per decision, none on the next pass, and `pending_upgrades` in `last-poll.json`. 12 Bash and 16 PowerShell single-line mutants each made their suite fail, and 13 Bash and 6 PowerShell more for these cases.
-- Not tested: a PowerShell client against a gate after a real on-chain upgrade, rekeying the application account, `tests/booked-upgrade.sh`, `tests/private-chain.sh`, `tests/windows-delegation.ps1` and the other PowerShell chain suites with the new programs, and anything on a public network.
+- On 2026-12-12, `tests/upgrades.sh` ran PowerShell 7 on Linux against the live private ledger after the gate program changed. The preview read the booked target. The test substitutes the Windows service layout and clock, and uses the real local algod API and authorization checks. It skips this step if `pwsh` is unavailable.
+- The local tproxy handler accepted valid `UpgradePending` requests for all three decisions and rejected nine malformed cases. This was an in-process test without production delivery.
+- Not tested: rekeying the application account, `tests/booked-upgrade.sh`, `tests/windows-delegation.ps1` and the other PowerShell chain suites with the new programs, and anything on a public network.
 
 To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with `cd contract && bun install --frozen-lockfile && bun run build && python3 artifacts.py --check`.
 
@@ -705,7 +709,8 @@ To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with 
 
 | Area | What it proves |
 |---|---|
-| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 0, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,158 + 4 of 8,192, 30 free) |
+| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 0, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,179 + 4 of 8,192, 9 free) |
+| Governance | Eight governance calls with short integer arguments emit full-width ARC-56 event fields. Upgrade votes accept 3 extra pages and reject 4 for both targets. Reapproval, removal and pause preserve a future reservation until cancellation. A Réti cancellation logs the caller. |
 | Proposals | Flags above 7, wrong mask lengths, duplicate digests, a zero mask and overlapping masks are refused; binary-only needs critical and a seat; the box and event carry flags and masks; one proposal per manifest and flags |
 | Attesters | Zero, duplicate and admin keys refused. Replacing admins also checks for overlap. The governor-limit fixture exercises the final attester and eighth digest with eleven seats |
 | Early path | One automated "official" vouch opens a release for an early booking with no majority vote, for a native node and a Réti node (`bookReti` mode 1: permit kind 1, binding zero and manifest; mode 0 of the same release refused with `unknown release`). The threshold counts vouches; `early` 0 closes the path; a new attester set voids earlier vouches. A concern, a hold, a removal, a binary-only proposal and disagreeing attesters each block the binary for good; only the majority approval makes it bookable again, and the approval never clears the block |
@@ -802,7 +807,7 @@ Not run in the final verification:
 The shared gate cases run through the Bash and PowerShell decision functions in two ledger states:
 
 - a healthy local ledger;
-- a node stalled at round 5 with both RPCs serving round 10.
+- a diagnostic preview on a node stalled at round 5 with both RPCs serving round 10. Separate tests check that state-changing commands refuse before contacting either provider.
 
 They cover:
 

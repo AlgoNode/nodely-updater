@@ -6,6 +6,7 @@ source "$root/lib/ledger.sh"
 source "$root/lib/sources.sh"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 policy=$root/release-sources.json
+action=preview
 die() { echo "$*" >&2; exit 1; }
 (
     source "$root/lib/delegation.sh"
@@ -434,7 +435,7 @@ echo "Release tier checks passed: $(jq -r '[.tiers.cases[].name]|join(", ")' "$r
         grep -q '^Your normal booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it$' "$tmp/lines" &&
             grep -Fq 'Booking skipped: current stake exceeds the authorized share' "$tmp/error" || die "stake-skipped held status: $(cat "$tmp/lines" "$tmp/error")"
     )
-    action=apply; status_lines '{"kind":2,"release":{"flags":5},"grant_revoked":true,"level":{"level":1}}' "$grant" > "$tmp/lines"; action=''
+    action=apply; status_lines '{"kind":2,"release":{"flags":5},"grant_revoked":true,"level":{"level":1}}' "$grant" > "$tmp/lines"; action=preview
     grep -q '^Your binary-only booking cannot install and holds the automatic slot until the window end .* UTC; book the approved release with booking-request or cancel it$' "$tmp/lines" ||
         die "revoked-grant held status: $(cat "$tmp/lines")"
     # bookAuto's refusals for every release: a level set on another platform, and grants that expire within 34000 rounds.
@@ -579,6 +580,8 @@ ROWS
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,0]}}|d1|yes
 {"format":3,"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"last_id":"ee","last_version":[5,2,0]}}|d1|no (same version already booked this cycle)
 {"format":3,"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"history":7,"last_id":"ee","last_version":[5,2,0]}}|d1|yes
+{"format":3,"kind":3,"cycle":2,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"history":4,"last_id":"22","last_version":[5,1,2]}}|d1|no (automatic booking pending)
+{"format":3,"kind":3,"cycle":2,"release":{"flags":1},"grant_expiry":100000,"level":{"level":3,"history":4,"last_id":"22","last_version":[5,2,0]}}|d1|yes
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":100000,"level":{"level":1,"platform":5}}|d2|no (level set for platform bit 5; run set-level here)
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34009,"level":{"level":1}}|d2|no (grants expire too soon)
 {"kind":0,"no_permit":true,"release":{"flags":1},"grant_expiry":34010,"level":{"level":1}}|d2|yes
@@ -893,6 +896,11 @@ jq '.base' "$root/tests/fixtures/gates.json" > "$tmp/case"
 mainnet_recovery=true; decision
 if grep -q '^https:' "$tmp/requests"; then die 'healthy node used public endpoint'; fi
 local_catchup=100; account_status=Offline
+for operation in apply check scheduler-preflight enroll booking-request set-level decline-release; do
+    if (action=$operation; decision) > "$tmp/refusal" 2>&1; then die "$operation accepted remote authority"; fi
+    grep -Fq 'Authorization requires a synced local node' "$tmp/refusal"
+done
+if grep -q '^https:' "$tmp/requests"; then die 'authorization contacted public endpoint'; fi
 decision
 [[ $target == "$(printf '%064d' 0)" ]]
 for origin in "${recovery_endpoints[@]}"; do grep -Fq "$origin /v2/accounts/" "$tmp/requests"; done

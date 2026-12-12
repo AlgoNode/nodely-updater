@@ -37,7 +37,7 @@ export function stakeUnits(amount: uint64, supply: uint64, threshold: uint64): u
 
 // Returns the UTC start of a five-minute window. requested is an aligned UNIX
 // timestamp, or zero for first available. An explicit request never silently moves.
-export function allocate(weight: uint64, requested: uint64, growthReserveBps: uint64): readonly [uint64, uint64] {
+export function allocate(weight: uint64, requested: uint64, growthReserveBps: uint64, after: uint64): readonly [uint64, uint64] {
   assert(weight > 0, 'node exceeds hourly capacity')
   assert(weight <= 100000, 'node exceeds hourly capacity')
   const now = Global.latestTimestamp
@@ -49,7 +49,7 @@ export function allocate(weight: uint64, requested: uint64, growthReserveBps: ui
     assert(requested / 3600 >= hour, 'hour outside calendar')
     assert(requested / 3600 <= last / 12, 'hour outside calendar')
     hour = requested / 3600
-  }
+  } else if (hour < after) hour = after
   op.Box.create(key, rows * rowSize)
   const [table] = op.Box.get(key)
   while (hour <= last / 12) {

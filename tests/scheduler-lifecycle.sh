@@ -37,9 +37,27 @@ case $(uname -s) in
         ;;
 esac
 for backup in "$live".saved.*; do [[ ! -e $backup && ! -L $backup ]] || exit 1; done
-trap 'if [[ -d $tmp/legacy-state && ! -e $baseline ]]; then mv "$tmp/legacy-state" "$baseline"; fi; if [[ -d $baseline ]]; then "$reg" --uninstall || :; fi; rm -rf "$tmp"' EXIT
+instance=qa$$
+if [[ $(uname -s) == Linux ]]; then
+    other_live=/etc/systemd/system/nodely-updater-$instance.service
+    other_config=("$tmp/other/node.json")
+else
+    other_live=/Library/LaunchDaemons/org.nodely.updater-$instance.plist
+    other_config=(--config "$tmp/other/node.json")
+fi
+[[ ! -e $other_live && ! -e $baseline-$instance ]]
+trap 'if [[ -d $baseline-$instance ]]; then "$reg" --instance "$instance" --uninstall || :; fi; if [[ -d $tmp/legacy-state && ! -e $baseline ]]; then mv "$tmp/legacy-state" "$baseline"; fi; if [[ -d $baseline ]]; then "$reg" --uninstall || :; fi; rm -rf "$tmp"' EXIT
 "$reg"
 [[ $(cat "$tmp/events") == installed ]]
+mkdir "$tmp/other" "$tmp/other/data"
+jq --arg d "$tmp/other/data" '.data_dir=$d' "$tmp/node.json" > "$tmp/other/node.json"
+cp "$live" "$tmp/original"
+"$reg" --instance "$instance" "${other_config[@]}"
+[[ -f $other_live && -d $baseline-$instance ]]
+"$reg" --instance "$instance" --refresh
+"$reg" --instance "$instance" --uninstall
+[[ ! -e $other_live && ! -e $baseline-$instance ]]
+cmp "$live" "$tmp/original"
 if [[ $(uname -s) == Linux ]]; then
     sed -i '/^Description=/a Documentation=https://fixture.invalid/operator' "$live"
     # Recreate an installation made by the preceding registrar, which stored

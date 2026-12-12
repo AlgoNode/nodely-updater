@@ -58,7 +58,8 @@ function checkProgram(record: bytes): uint64 {
   assert(approvalHash().equals(op.extract(record, 0, 32)), 'not the approved approval program')
   assert(clearHash().equals(op.extract(record, 32, 32)), 'not the approved clear program')
   // All zero keeps the sizes; the sender cannot choose them.
-  assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
-    Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
+  assert(Txn.extraProgramPages === op.getByte(record, 96), 'not the approved sizes')
+  assert(Txn.globalNumUint === op.getByte(record, 97), 'not the approved sizes')
+  assert(Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
   return op.getByte(record, 99)
 }

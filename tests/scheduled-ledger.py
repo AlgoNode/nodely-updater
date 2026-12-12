@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import platform
-from pathlib import Path
 import shutil
 import ssl
 import subprocess
@@ -12,6 +11,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 root = Path(__file__).resolve().parents[1]
@@ -196,12 +196,13 @@ def suite(action="apply"):
         config.update(overrides or {})
         (lab / "node.json").write_text(json.dumps(config))
         installed = (lab / "bin/algod").read_bytes()
-        result = subprocess.run([root / "updater.sh", action, lab / "node.json"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
-        msg = {"target": "Approved daemon already installed", "closed": "No currently authorized release", "error": message}[expect]
+        result = subprocess.run([root / "updater.sh", action, lab / "node.json"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, check=False)
+        msg = {"target": "Approved daemon already installed", "closed": "No currently authorized release",
+               "preview": "Planned actions", "error": message}[expect]
         assert (result.returncode != 0) == (expect == "error") and msg.lower() in result.stdout.lower(), (name, result.stdout)
         requests = (lab / "requests").read_text()
         fallback = stalled or fault in ("catchup", "local-stale", "catchpoint", "zero-round")
-        if fallback and recovery and fault != "inventory-down":
+        if fallback and recovery and action == "preview" and fault != "inventory-down":
             assert "first /versions" in requests and "second /versions" in requests, name
         else:
             assert "first " not in requests and "second " not in requests, name
@@ -213,10 +214,23 @@ def suite(action="apply"):
     # The current program installs only a binary listed in the proposal p||manifest for the manifest's version.
     # The base proposal names 5.1.2 and the zero digest that every manifest case approves.
     def proposals():
+        for case in vectors["proposals"]["cases"]:
+            if case["name"] not in ("missing", "target_not_listed"):
+                continue
+            fixture = json.loads(json.dumps(vectors["base"]))
+            if case["proposal"] is None:
+                fixture["boxes"] = [b for b in fixture["boxes"] if b["role"] != "proposal"]
+            else:
+                next(b for b in fixture["boxes"] if b["role"] == "proposal")["value"] = case["proposal"]
+            apply("preview-" + case["name"], fixture, action="preview", programs="programs.json",
+                  expect="error", message="release proposal mismatch", manifest={"schema": 1, "artifacts": {
+                      platform_key(): {"version": "5.1.2", "algod_sha256": "0" * 64}}})
         for version, message in (("5.1.3", "release proposal mismatch"),
                                  ("5.1.2", "asset or signature URL is outside the local release whitelist")):
             item = {"version": version, "channel": "stable", "algod_sha256": "0" * 64, "sha256": "1" * 64}
             manifest = {"schema": 1, "artifacts": {platform_key(): item}}
+            apply("preview-" + version, vectors["base"], action="preview", manifest=manifest,
+                  programs="programs.json", expect="preview" if version == "5.1.2" else "error", message=message)
             out = apply("proposal-" + version + "/" + action, vectors["base"], manifest=manifest,
                         action=action, programs="programs.json", expect="error", message=message, pending=True)
             # Every pending upgrade decision of the gate is shown by the poll.
@@ -272,7 +286,7 @@ def suite(action="apply"):
         v = vectors["base"] | vector
         for stalled in (False, True):
             apply(v["name"] + ("/two-rpc" if stalled else "/local"), v, stalled=stalled, recovery=stalled,
-                  expect=v["expect"], message=v.get("error", ""))
+                  expect=v["expect"], message=v.get("error", ""), action="preview" if stalled else "apply")
     base = vectors["base"]
     rpc_errors = {
         "hash": "disagree on the block hash", "round": "consistent ledger round",
@@ -282,7 +296,7 @@ def suite(action="apply"):
         "registration": "disagree on validator registration", "cycle-disagree": "disagree on the governance cycle",
     }
     for fault, message in rpc_errors.items():
-        apply(fault, base, fault, True, True, "error", message)
+        apply(fault, base, fault, True, True, "error", message, action="preview")
     local_errors = {
         "app-id": "unexpected application", "creator": "unexpected application", "program": "unrecognized contract",
         "cycle-bad": "invalid governance cycle", "inventory-down": "HTTP 503",
@@ -293,11 +307,13 @@ def suite(action="apply"):
         apply(fault, base, fault, recovery=True, expect="error", message=message)
     for fault in ("removed", "stake-growth"):
         apply(fault, base, fault, expect="closed")
-    apply("suspended-two-rpc", base, "suspended", True, True)
+    apply("suspended-two-rpc", base, "suspended", True, True, action="preview")
     apply("healthy-recovery-enabled", base, recovery=True)
     apply("stalled-standard", base, stalled=True, expect="error", message="node stalled or catching up")
     for fault in ("catchup", "local-stale", "catchpoint", "zero-round"):
-        apply(fault + "-two-rpc", base, fault, recovery=True)
+        apply(fault + "-two-rpc", base, fault, recovery=True, action="preview")
+        apply(fault + "-apply", base, fault, recovery=True, expect="error",
+              message="Authorization requires a synced local node")
     expired = {"algod_url": "http://127.0.0.1:1", "follow_algod_port": False}
     apply("pinned-port-changed", base, overrides=expired, expect="error", message="port changed")
     apply("discovered-port-changed", base, overrides=expired | {"follow_algod_port": True})

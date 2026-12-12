@@ -11,7 +11,7 @@ set -Eeuo pipefail
 export LC_ALL=C
 umask 022
 
-release_base=https://github.com/AlgoNode/nodely-updater/releases/latest/download
+release_base=''
 release_fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
 install_dir=/opt/nodely-updater
 config_dir=/etc/nodely-updater
@@ -21,12 +21,11 @@ log_file=/var/log/nodely-updater.log
 job_label=org.nodely.updater
 prepared_dir='/Library/Application Support/Nodely Updater'
 sudoers_file=/etc/sudoers.d/nodely-updater
-one_year_rounds=31536000
 
 app_id='' creator='' mirror='' token='' public_name=''
-telemetry=on delegate=ed25519 expiry_spec=1y
-setup=auto no_prompt=false plan_only=false pinned_version='' archive_sha256=''
-brew_bin='' brew_owner=''
+telemetry=on delegate=ed25519 expiry_spec=31536000r
+setup=auto no_prompt=false plan_only=false uninstall=false pinned_version='' archive_sha256=''
+brew_bin='' brew_owner='' native_lock=''
 
 usage() {
     cat >&2 <<'EOF'
@@ -39,10 +38,11 @@ Usage: install-macos.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --public-name NAME     Publish telemetry under @NAME instead of anon
   --telemetry on|off     Enable Nodely telemetry (default on)
   --delegate ed25519|falcon|ADDRESS   Delegate wallet to enroll (default ed25519)
-  --expiry ROUND|90d|1y|2y            Last round of delegated authority (default 1y)
+  --expiry ROUND|7776000r|31536000r|63072000r   Absolute round or rounds to add (default 31536000r)
   --version X.Y.Z        Required NodeUp release (except --plan)
   --archive-sha256 HEX   Required SHA-256 from the approved dispatcher
   --release-base URL     Fetch the release from a mirror instead of GitHub
+  --uninstall            Remove the managed job and archive the installation, preserving grant data
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
   --plan                 Show the plan and the verified node, then exit; installs nothing
@@ -69,6 +69,7 @@ while (( $# )); do
         --yes|-y) setup=auto; no_prompt=true; shift;;
         --custom) setup=custom; shift;;
         --plan) plan_only=true; shift;;
+        --uninstall) uninstall=true; shift;;
         -h|--help) usage; exit 0;;
         *) usage; die "unknown option $1";;
     esac
@@ -76,12 +77,13 @@ done
 
 [[ $telemetry == on || $telemetry == off ]] || die 'telemetry must be on or off'
 [[ $delegate == ed25519 || $delegate == falcon || $delegate =~ ^[A-Z2-7]{58}$ ]] || die 'delegate must be ed25519, falcon or an Algorand address'
-[[ $expiry_spec == 90d || $expiry_spec == 1y || $expiry_spec == 2y || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 90d, 1y or 2y'
+[[ $expiry_spec == 7776000r || $expiry_spec == 31536000r || $expiry_spec == 63072000r || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 7776000r, 31536000r or 63072000r'
 [[ -z $public_name ]] || { [[ ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* ]] || die 'invalid public name'; }
 if [[ $plan_only == false ]]; then
     [[ $pinned_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $archive_sha256 =~ ^[0-9a-f]{64}$ ]] ||
         die 'installation requires --version and --archive-sha256 from an approved dispatcher'
 fi
+[[ -n $release_base ]] || release_base=https://github.com/AlgoNode/nodely-updater/releases/download/v$pinned_version
 case $release_base in
     https://*) release_proto='=https';;
     http://127.0.0.1*) release_proto='=https,http';;
@@ -110,6 +112,7 @@ ask() { # $1 variable, $2 prompt, $3 default
 tmp=$(mktemp -d "${TMPDIR:-/private/tmp}/nodeup-install.XXXXXXXX") || die 'cannot create a temporary directory'
 cleanup() {
     local rc=$?
+    [[ -z ${native_lock:-} ]] || rm -f -- "$native_lock"
     rm -rf -- "$tmp"
     return "$rc"
 }
@@ -125,10 +128,10 @@ NodeUp · macOS setup
 
  1  Check jq, curl and the release tools; setup installs missing ones with Homebrew, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
- 3  Download NodeUp and check its SHA-256 digest, and the maintainer signature when gpg is installed
+ 3  Verify the signed checksum list with GnuPG and check the NodeUp archive against the pinned SHA-256
  4  Replace any previous installation and write the node profile
  5  TELEMETRY_LINE
- 6  Create the upgrade delegate wallet and print its words and QR for Pera Wallet
+ 6  Create the upgrade delegate wallet and show its private recovery words and QR
  7  Print the payment QR and wait while your validator owner wallet funds the grant (a few ALGO, shown first)
  8  Grant the scheduled account passwordless launchctl and install the five-minute job
  9  Remove the download and the scratch directory, keeping tools the job needs
@@ -254,40 +257,48 @@ check_gate() {
     say '🚦' "Gate app $app_id found on this node's network"
 }
 
-node_pid='' node_data='' node_bin='' node_round='' node_uid='' node_user=''
+node_pid='' node_data='' node_bin='' node_round='' node_uid='' node_user='' node_port=''
 
 probe_node() { # pid, data dir, binary dir
-    local pid=$1 data=$2 bin=$3 net port round acct registered local_keys
+    local pid=$1 data=$2 bin=$3 net port round acct
     [[ -f $data/algod.pid && $(cat "$data/algod.pid") == "$pid" ]] || return 1
     net=$(cat "$data/algod.net" 2>/dev/null) || return 1
     port=${net##*:}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || return 1
     api_get "$data" "$port" /v2/status "$tmp/status" || return 1
-    jq -e '."last-round">0 and ."catchup-time"==0 and (."time-since-last-round"//0)<120000000000
+    jq -e '(."last-round"|type=="number" and .>0 and floor==.) and ."catchup-time"==0 and (."time-since-last-round"//0)<120000000000
         and (."stopped-at-unsupported-round"!=true)' "$tmp/status" >/dev/null || return 1
     round=$(jq -er '."last-round"' "$tmp/status") || return 1
     api_get "$data" "$port" "/v2/blocks/$round?format=json&header-only=true" "$tmp/block" || return 1
     jq -e --argjson r "$round" --argjson now "$(date +%s)" \
         '.block|select(.rnd==$r and (.ts|type=="number") and .ts<=($now+30) and .ts>=($now-120))' "$tmp/block" >/dev/null || return 1
     api_get "$data" "$port" /v2/participation "$tmp/keys" || return 1
-    jq -e 'type=="array" and all(.[]; (.address|test("^[A-Z2-7]{58}\\z")) and (.key|type=="object"))' "$tmp/keys" >/dev/null || return 1
-    jq -r --argjson r "$round" '.[] | select(.key."vote-first-valid"<=$r and .key."vote-last-valid">=$r) | .address' "$tmp/keys" > "$tmp/active" || return 1
-    [[ -s $tmp/active ]] || return 1
+    # Match the updater's local effective windows as well as each key's
+    # nominal vote interval. A superseded key can still be present on disk.
+    jq -e --argjson r "$round" '
+        def uint: type=="number" and .>=0 and floor==.;
+        select(type=="array") |
+        map(select((.address|test("^[A-Z2-7]{58}\\z")) and
+            ([.key."vote-first-valid",.key."vote-last-valid",(."effective-first-valid"//0),(."effective-last-valid"//$r)]|all(.[];uint)) and
+            .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r and
+            (."effective-first-valid"//0)<=$r and (."effective-last-valid"//$r)>=$r)) |
+        group_by(.address) | map({key:.[0].address, value:map(.key | [."vote-participation-key",."selection-participation-key"])}) |
+        from_entries' "$tmp/keys" > "$tmp/eligible" || return 1
+    jq -er 'keys[]' "$tmp/eligible" > "$tmp/active" || return 1
     while IFS= read -r acct; do
         api_get "$data" "$port" "/v2/accounts/$acct?exclude=all" "$tmp/account" || return 1
-        registered=$(jq -ce --arg a "$acct" --argjson r "$round" '
+        if jq -e --arg a "$acct" --argjson r "$round" --slurpfile eligible "$tmp/eligible" '
             def uint: type=="number" and .>=0 and floor==.;
-            select(.address==$a) | .participation | if .==null then empty else
+            def pubkey: type=="string" and test("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\\z") and .!=("A"*43+"=");
+            select(.address==$a and .status=="Online" and (.round|uint) and .round>=$r) | .participation |
             select((."vote-first-valid"|uint) and (."vote-last-valid"|uint) and ."vote-first-valid"<=$r and $r<=."vote-last-valid") |
-            [."vote-participation-key",."selection-participation-key"] end' "$tmp/account") || continue
-        local_keys=$(jq -c --arg a "$acct" --argjson r "$round" \
-            '[.[] | select(.address==$a and .key."vote-first-valid"<=$r and .key."vote-last-valid">=$r)
-              | .key | [."vote-participation-key",."selection-participation-key"]] | unique' "$tmp/keys")
-        if jq -e --argjson reg "$registered" --argjson keys "$local_keys" 'any($keys[]; .==$reg)' >/dev/null <<<'true'; then
+            [."vote-participation-key",."selection-participation-key"] |
+            select(all(.[];pubkey)) as $reg | any($eligible[0][$a][]; .==$reg)' "$tmp/account" >/dev/null; then
             node_pid=$pid; node_data=$data; node_bin=$bin; node_round=$round
             node_uid=$(ps -p "$pid" -o uid= | tr -d ' ')
             [[ $node_uid =~ ^[0-9]+$ ]] || return 1
             node_user=$(id -un "$node_uid") || return 1
+            node_port=$port
             return 0
         fi
     done < "$tmp/active"
@@ -384,14 +395,14 @@ customize() {
     case ${reply:0:1} in [yY]) telemetry=on;; [nN]) telemetry=off;; esac
     ask reply 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024: ' 1
     case $reply in 2) delegate=falcon;; *) delegate=ed25519;; esac
-    ask reply 'Delegated authority for [1] 90 days  [2] 1 year  [3] 2 years: ' 2
-    case $reply in 1) expiry_spec=90d;; 3) expiry_spec=2y;; *) expiry_spec=1y;; esac
+    ask reply 'Grant length in rounds [1] 7,776,000  [2] 31,536,000  [3] 63,072,000: ' 2
+    case $reply in 1) expiry_spec=7776000r;; 3) expiry_spec=63072000r;; *) expiry_spec=31536000r;; esac
 }
 
 expiry_round() {
     local rounds
     case $expiry_spec in
-        90d) rounds=7776000;; 1y) rounds=$one_year_rounds;; 2y) rounds=$((one_year_rounds*2));;
+        *r) rounds=${expiry_spec%r};;
         *) printf '%s\n' "$expiry_spec"; return;;
     esac
     printf '%s\n' "$((node_round+rounds))"
@@ -441,9 +452,8 @@ EOF
     say '✅' "NodeUp $version downloaded and verified"
 }
 
-install_files() {
-    step '📂  Installing NodeUp scripts'
-    local stage="$tmp/extract" source path
+extract_release() {
+    local stage="$tmp/extract"
     mkdir -m 700 "$stage"
     tar -tzf "$tmp/$release_name" > "$tmp/members" || die 'cannot list the release archive'
     awk -v p="nodely-updater-$version/" 'index($0,p)!=1 || $0 ~ /\/\.\.\// || $0 ~ /^\// {print; bad=1} END {exit bad}' "$tmp/members" ||
@@ -453,12 +463,17 @@ install_files() {
     tar -xzf "$tmp/$release_name" -C "$stage" || die 'cannot unpack the release archive'
     source=$stage/nodely-updater-$version
     [[ -f $source/updater.sh && -f $source/release-sources.json ]] || die 'release archive is incomplete'
+}
+
+install_files() {
+    local path
+    step '📂  Installing NodeUp scripts'
     if [[ -e $install_dir ]]; then
         say '🧹' "Replacing the previous installation at $install_dir"
         rm -rf -- "$install_dir"
     fi
     install -d -m 755 -o root -g wheel "$install_dir" || die "cannot create $install_dir"
-    for path in updater.sh dry-upgrade.sh enable-nodely-telemery.sh install-scheduler.sh install-macos.sh release-sources.json examples lib contract; do
+    for path in updater.sh dry-upgrade.sh enable-nodely-telemetry.sh enable-nodely-telemery.sh install-scheduler.sh install-macos.sh release-sources.json examples lib contract; do
         [[ -e $source/$path ]] || continue
         cp -R "$source/$path" "$install_dir/" || die "cannot copy $path"
     done
@@ -538,7 +553,7 @@ enroll_delegate() {
             --delegate "$delegate" --expiry "$expiry" --assume-yes \
             --mnemonic-out "$config_dir/delegate.mnemonic" || die 'delegation enrollment was refused'
         if [[ -f $config_dir/delegate.mnemonic ]]; then
-            say '🧠' 'Delegate recovery words (import them into Pera Wallet now):'
+            say '🧠' 'Delegate recovery words (store securely):'
             sed 's/^/    /' "$config_dir/delegate.mnemonic" >&2
         fi
     fi
@@ -576,12 +591,10 @@ register_job() {
         plutil -insert EnvironmentVariables.PATH -string "$job_path" "$tmp/job.plist" || die 'cannot set the job PATH'
     plutil -replace EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" ||
         plutil -insert EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" || die 'cannot set the job HOME'
-    /usr/libexec/PlistBuddy -c "Set :StandardOutPath $log_file" "$tmp/job.plist"
-    /usr/libexec/PlistBuddy -c "Set :StandardErrorPath $log_file" "$tmp/job.plist"
+    # The updater rotates its own log. Non-root jobs need a writable parent.
+    if [[ $scheduled_uid != 0 ]]; then log_file=$job_home/nodely-updater.log; fi
+    plutil -replace ProgramArguments.7 -string "$log_file" "$tmp/job.plist" || die 'cannot set the job log'
     install -m 644 -o root -g wheel "$tmp/job.plist" "$plist"
-    # launchd opens the log as the scheduled user, so create it for that account.
-    [[ -f $log_file ]] || install -m 644 -o root -g wheel /dev/null "$log_file"
-    chown "$scheduled_user" "$log_file"
     /bin/bash "$install_dir/examples/launchd/register.sh" "$plist" </dev/null || die 'launchd registration was refused'
     say '✅' "Job $job_label installed; log $log_file"
 }
@@ -608,10 +621,23 @@ EOF
     cat >&2 <<'EOF'
   - The grant payment already funded the delegate for about 11 bookings.
   - When a release is approved, book it for this node: "updater.sh booking-request" writes the
-    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:
+    booking file for the delegate to sign. See the signing instructions at
     https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking
 EOF
 }
+
+if [[ $uninstall == true ]]; then
+    say '🧹' 'Remove the managed job and archive the scripts, profile and state in place.'
+    say '⚠️ ' 'Grant and node telemetry stay active. Revoke first to end delegated authority. Keep the saved words and requests private.'
+    [[ $plan_only == false ]] || exit 0
+    fetch_release
+    extract_release
+    # Run only the signed copy, including the scheduler removal helpers.
+    # shellcheck source=lib/uninstall.sh
+    source "$source/lib/uninstall.sh"
+    remove_installation
+    exit 0
+fi
 
 show_plan
 if [[ $setup == auto && -n $prompt_fd && $no_prompt == false ]]; then
@@ -625,7 +651,7 @@ find_brew || :
 binary_only_releases
 discover_node
 decide_node
-port=$(sed 's/.*://' "$node_data/algod.net")
+port=$node_port
 check_gate
 job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
@@ -656,7 +682,13 @@ fi
 [[ $mirror =~ ^https://[^[:space:]#@]+$ ]] || die 'supply --mirror as an HTTPS URL'
 
 fetch_release
+extract_release
+# shellcheck source=lib/uninstall.sh
+source "$source/lib/uninstall.sh"
+check_installed_target Darwin "$node_data"
+lock_installed_state Darwin
 install_files
+unlock_installed_state Darwin
 write_profile
 enable_telemetry
 enroll_delegate

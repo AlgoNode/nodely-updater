@@ -143,10 +143,10 @@ release_vote() {
     for acct in "$creator" "$admin"; do method "$acct" "$sig" "${args[@]}"; done
 }
 gate() {
-    local digest=$1; shift
+    local requested=$1 digest=$2; shift 2
     targ=$(jq -Rn --arg t "${digest#b64:}" '$t')
     approval=$(approval_arg "$digest"); consent=$(consent_arg)
-    book_members 1 "$@"
+    book_members "$requested" "$@"
 }
 native_members=("$creator" "$val" "$val2")
 poll apply | grep 'No currently'
@@ -166,21 +166,27 @@ propose_release "$creator" "$release_version" "$badarg" "$target"
 if method "$val" "$approve_abi" --arg "$(sequence)" --arg "\"${target#b64:}\"" --arg "\"${manifest#b64:}\"" --arg 0 > "$lab/non-admin-approval" 2>&1; then exit 1; fi
 PATH=$bin:$PATH python3 "$src/tests/avm-refusal.py" "$lab/non-admin-approval" 'not a current admin' "$app=$src/contract/approval.teal"
 release_vote "$approve_abi" "$target" "$badarg"
-gate "$target" "${native_members[@]}"
+# Reserve future slots during the refusal checks. Once a priority slot
+# opens, the same members cannot be charged again in that UTC hour.
+gate 0 "$target" "${native_members[@]}"
 if poll apply > "$lab/refusal" 2>&1; then exit 1; fi
 grep 'outside the local release whitelist' "$lab/refusal"
 [[ $(cat "$data/algod.pid") == "$initial_pid" && ! -f $lab/state/transaction.json ]]
 release_vote "$approve_abi" "$target" "$manifest"
-gate "$target" "${native_members[@]}"
+gate 0 "$target" "${native_members[@]}"
 release_vote "$remove_abi" "$target"
 poll apply | grep 'No currently'
 release_vote "$approve_abi" "$target" "$manifest"
 poll apply | grep 'No currently'
-gate "$target" "${native_members[@]}"
+gate 0 "$target" "${native_members[@]}"
 # A conflicting booking for a subset cannot replace the booking for this daemon.
-release_vote "$approve_abi" "$other" "$manifest"; gate "$other" "$val2"
+release_vote "$approve_abi" "$other" "$manifest"
+if gate 0 "$other" "$val2" > "$lab/subset" 2>&1; then exit 1; fi
+PATH=$bin:$PATH python3 "$src/tests/avm-refusal.py" "$lab/subset" 'member already booked' "$app=$src/contract/approval.teal"
 poll check | grep 'ready to apply'
-cancel "$val2"
+cancel "${native_members[@]}"
+poll check | grep 'No currently'
+gate 1 "$target" "${native_members[@]}"
 before_check=$(round)
 poll check | grep 'ready to apply'
 after_check=$(advance "$before_check")
@@ -260,12 +266,12 @@ if [[ ${NODELY_TEST_ROLLBACK:-0} == 1 ]]; then
     [[ $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     goal node status
     restored_pid=$(cat "$data/algod.pid")
-    for poll_number in 1 2; do
+    for _ in 1 2; do
         poll apply | grep -F 'Operator rolled back this booking'
         [[ $(cat "$data/algod.pid") == "$restored_pid" && $(sha256sum "$bin/algod" | cut -d' ' -f1) == "$initial_digest" ]]
     done
     expiry=$((expiry+1))
-    gate "$target" "${native_members[@]}"
+    gate 0 "$target" "${native_members[@]}"
     poll check | grep -F 'ready to apply'
     test ! -f "$lab/state/transaction.json"
 fi

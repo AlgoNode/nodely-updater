@@ -9,7 +9,7 @@ main:
     intc_1 // 0
     dupn 5
     bytec_1 // ""
-    dupn 11
+    dupn 10
     // delegation/registry.algo.ts:19
     // assert(Txn.rekeyTo === Global.zeroAddress)
     txn RekeyTo
@@ -65,11 +65,11 @@ main_bool_merge@123:
     pushbytes "renounced"
     app_global_get_ex
     swap
-    bury 12
+    bury 11
     // delegation/registry.algo.ts:94
     // assert(known && renounced === 0, 'upgrades were given up')
     bz main_bool_false@126
-    dig 10
+    dig 9
     bnz main_bool_false@126
     intc_0 // 1
 
@@ -148,18 +148,18 @@ main_bool_merge@127:
     // upgrade.algo.ts:17
     // for (const i of urange(Txn.numApprovalProgramPages)) pages = pages.concat(op.sha512_256(Txn.approvalProgramPages(i)))
     txn NumApprovalProgramPages
-    bury 6
+    bury 5
     intc_1 // 0
-    bury 7
+    bury 6
 
-main_for_header@137:
+main_for_header@129:
     // upgrade.algo.ts:17
     // for (const i of urange(Txn.numApprovalProgramPages)) pages = pages.concat(op.sha512_256(Txn.approvalProgramPages(i)))
-    dig 6
-    dig 6
+    dig 5
+    dig 5
     <
-    bz main_after_for@139
-    dig 6
+    bz main_after_for@131
+    dig 5
     dup
     txnas ApprovalProgramPages
     sha512_256
@@ -169,10 +169,10 @@ main_for_header@137:
     cover 2
     intc_0 // 1
     +
-    bury 7
-    b main_for_header@137
+    bury 6
+    b main_for_header@129
 
-main_after_for@139:
+main_after_for@131:
     // upgrade.algo.ts:18
     // return op.sha512_256(pages)
     swap
@@ -192,18 +192,18 @@ main_after_for@139:
     // upgrade.algo.ts:23
     // for (const i of urange(Txn.numClearStateProgramPages)) pages = pages.concat(op.sha512_256(Txn.clearStateProgramPages(i)))
     txn NumClearStateProgramPages
-    bury 7
+    bury 6
     intc_1 // 0
-    bury 8
+    bury 7
 
-main_for_header@142:
+main_for_header@134:
     // upgrade.algo.ts:23
     // for (const i of urange(Txn.numClearStateProgramPages)) pages = pages.concat(op.sha512_256(Txn.clearStateProgramPages(i)))
-    dig 7
-    dig 7
+    dig 6
+    dig 6
     <
-    bz main_after_for@144
-    dig 7
+    bz main_after_for@136
+    dig 6
     dup
     txnas ClearStateProgramPages
     sha512_256
@@ -213,10 +213,10 @@ main_for_header@142:
     cover 2
     intc_0 // 1
     +
-    bury 8
-    b main_for_header@142
+    bury 7
+    b main_for_header@134
 
-main_after_for@144:
+main_after_for@136:
     // upgrade.algo.ts:24
     // return op.sha512_256(pages)
     swap
@@ -224,48 +224,38 @@ main_after_for@144:
     // upgrade.algo.ts:59
     // assert(clearHash().equals(op.extract(record, 32, 32)), 'not the approved clear program')
     dig 1
-    dup
-    cover 2
     extract 32 32
-    dup
-    cover 4
+    swap
+    dig 1
     ==
     assert // not the approved clear program
     // upgrade.algo.ts:61
-    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
+    // assert(Txn.extraProgramPages === op.getByte(record, 96), 'not the approved sizes')
     txn ExtraProgramPages
-    swap
+    dig 2
     pushint 96
     getbyte
     ==
-    bz main_bool_false@134
+    assert // not the approved sizes
+    // upgrade.algo.ts:62
+    // assert(Txn.globalNumUint === op.getByte(record, 97), 'not the approved sizes')
     txn GlobalNumUint
-    dig 1
+    dig 2
     pushint 97
     getbyte
     ==
-    bz main_bool_false@134
-    // upgrade.algo.ts:62
-    // Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
+    assert // not the approved sizes
+    // upgrade.algo.ts:63
+    // assert(Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
     txn GlobalNumByteSlice
-    dig 1
+    dig 2
     pushint 98
     getbyte
     ==
-    // upgrade.algo.ts:61-62
-    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
-    //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
-    bz main_bool_false@134
-    intc_0 // 1
-
-main_bool_merge@135:
-    // upgrade.algo.ts:61-62
-    // assert(Txn.extraProgramPages === op.getByte(record, 96) && Txn.globalNumUint === op.getByte(record, 97) &&
-    //   Txn.globalNumByteSlice === op.getByte(record, 98), 'not the approved sizes')
     assert // not the approved sizes
-    // upgrade.algo.ts:63
+    // upgrade.algo.ts:64
     // return op.getByte(record, 99)
-    dup
+    dig 1
     pushint 99
     getbyte
     // upgrade.algo.ts:41
@@ -279,16 +269,14 @@ main_bool_merge@135:
     assert // invalid size
     // upgrade.algo.ts:42
     // op.extract(record, 32, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }),
-    uncover 3
-    dup
-    cover 3
+    dig 1
     len
     intc_2 // 32
     ==
     assert // invalid size
     // upgrade.algo.ts:43
     // op.extract(record, 64, 32).toFixed({ length: 32, strategy: 'unsafe-cast' }), new arc4.Uint8(format))
-    swap
+    uncover 3
     extract 64 32
     dup
     len
@@ -331,10 +319,6 @@ main_bool_merge@135:
     // delegation/registry.algo.ts:20
     // if (Txn.onCompletion === OnCompleteAction.UpdateApplication) return this.upgrade()
     return
-
-main_bool_false@134:
-    intc_1 // 0
-    b main_bool_merge@135
 
 main_bool_false@126:
     intc_1 // 0
@@ -439,11 +423,11 @@ main_bool_merge@16:
     global CallerApplicationID
     app_params_get AppCreator
     swap
-    bury 18
+    bury 17
     // delegation/registry.algo.ts:34
     // assert(created && binder === Global.creatorAddress, 'bind is called by a gate of the same creator')
     bz main_bool_false@19
-    dig 16
+    dig 15
     global CreatorAddress
     ==
     bz main_bool_false@19
@@ -579,7 +563,7 @@ main_bool_merge@37:
     // const params = Txn.applicationArgs(1)
     txna ApplicationArgs 1
     dup
-    bury 14
+    bury 13
     // delegation/registry.algo.ts:48
     // assert(params.length === 112)
     dup
@@ -626,7 +610,7 @@ main_bool_merge@37:
     uncover 2
     dig 2
     substring3
-    bury 23
+    bury 22
     // delegation/registry.algo.ts:52
     // const b = params.slice(32,64)
     pushint 64
@@ -644,20 +628,20 @@ main_bool_merge@37:
     // const settleBy = op.extractUint64(params,72)
     pushint 72
     extract_uint64
-    bury 11
+    bury 10
     // delegation/registry.algo.ts:54
     // assert(Bytes(Txn.sender.bytes).equals(Bytes(d)) && op.extractUint64(params,64) === Global.currentApplicationId.id && Global.round <= settleBy)
     txn Sender
     ==
     bz main_bool_false@41
-    dig 14
+    dig 13
     pushint 64
     extract_uint64
     global CurrentApplicationID
     ==
     bz main_bool_false@41
     global Round
-    dig 10
+    dig 9
     <=
     bz main_bool_false@41
     intc_0 // 1
@@ -687,7 +671,7 @@ main_bool_merge@42:
     dig 2
     uncover 2
     select
-    dig 18
+    dig 17
     swap
     uncover 2
     substring3
@@ -709,10 +693,10 @@ main_bool_merge@46:
     pushint 65
     extract_uint64
     dup
-    bury 16
+    bury 15
     // delegation/registry.algo.ts:59
     // assert(settleBy <= expiry && settleBy <= op.extractUint64(Txn.applicationArgs(2),0) + 1200)
-    dig 12
+    dig 11
     >=
     bz main_bool_false@49
     txna ApplicationArgs 2
@@ -720,7 +704,7 @@ main_bool_merge@46:
     extract_uint64
     pushint 1200
     +
-    dig 12
+    dig 11
     >=
     bz main_bool_false@49
     intc_0 // 1
@@ -741,7 +725,7 @@ main_bool_merge@50:
     intc_0 // 1
     <=
     bz main_bool_false@54
-    dig 22
+    dig 21
     global ZeroAddress
     ==
     bnz main_bool_false@54
@@ -781,7 +765,7 @@ main_bool_merge@55:
     dup
     cover 3
     txna ApplicationArgs 3
-    bury 22
+    bury 21
     txna ApplicationArgs 4
     cover 4
     // delegation/proof.algo.ts:17
@@ -790,7 +774,7 @@ main_bool_merge@55:
     pushint 48
     ==
     bz main_bool_false@90
-    dig 21
+    dig 20
     len
     intc_2 // 32
     <
@@ -807,7 +791,7 @@ main_bool_merge@91:
     dup
     intc_1 // 0
     extract_uint64
-    bury 15
+    bury 14
     // delegation/proof.algo.ts:19
     // let index = op.extractUint64(fields, 8)
     dup
@@ -821,7 +805,7 @@ main_bool_merge@91:
     extract_uint64
     dup
     cover 2
-    bury 20
+    bury 19
     // delegation/proof.algo.ts:21
     // const fee = op.extractUint64(fields, 24)
     dup
@@ -847,10 +831,10 @@ main_bool_merge@91:
     dig 3
     bz main_bool_false@97
     dig 3
-    dig 18
+    dig 17
     <=
     bz main_bool_false@97
-    dig 17
+    dig 16
     dig 1
     <=
     bz main_bool_false@97
@@ -889,7 +873,7 @@ main_bool_merge@103:
     callsub budget
     // delegation/proof.algo.ts:27
     // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
-    dig 25
+    dig 24
     len
     dup
     bury 13
@@ -905,7 +889,7 @@ main_bool_merge@103:
     concat
     // delegation/proof.algo.ts:28
     // .concat(Bytes.fromHex('a3616d74')).concat(integer(amount))
-    dig 23
+    dig 22
     callsub integer
     // delegation/proof.algo.ts:27-28
     // let encoded = (genesisID.length ? Bytes.fromHex('89') : Bytes.fromHex('88'))
@@ -964,7 +948,7 @@ main_bool_merge@103:
     // if (genesisID.length) encoded = encoded.concat(Bytes.fromHex('a367656e'))
     //   .concat(op.itob(160 + genesisID.length).slice(7)).concat(genesisID)
     concat
-    dig 24
+    dig 23
     concat
 
 main_after_if_else@105:
@@ -1008,7 +992,7 @@ main_after_if_else@105:
     //   .concat(Bytes.fromHex('a3726376c420')).concat(d)
     //   .concat(Bytes.fromHex('a3736e64c420')).concat(a)
     concat
-    dig 25
+    dig 24
     concat
     // delegation/proof.algo.ts:37
     // .concat(Bytes.fromHex('a474797065a3706179'))
@@ -1052,29 +1036,29 @@ main_after_if_else@105:
     swap
     concat
     sha512_256
-    bury 21
+    bury 20
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
     intc_2 // 32
     /
     swap
     intc_0 // 1
-    bury 12
+    bury 11
 
 main_for_header@106:
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
-    dig 11
+    dig 10
     dig 2
     <
     bz main_after_for@112
     // delegation/proof.algo.ts:40
-    // budget(200)
-    pushint 200
+    // budget(300)
+    pushint 300
     callsub budget
     // delegation/proof.algo.ts:41
     // const sibling = op.extract(branch, i * 32, 32)
-    dig 11
+    dig 10
     intc_2 // 32
     *
     dig 5
@@ -1087,7 +1071,7 @@ main_for_header@106:
     pushint 2
     %
     bz main_ternary_false@109
-    dig 21
+    dig 20
     concat
 
 main_ternary_merge@110:
@@ -1097,7 +1081,7 @@ main_ternary_merge@110:
     swap
     concat
     sha512_256
-    bury 21
+    bury 20
     // delegation/proof.algo.ts:43
     // index = index / 2
     uncover 3
@@ -1106,16 +1090,16 @@ main_ternary_merge@110:
     cover 3
     // delegation/proof.algo.ts:39
     // for (const i of urange(1, branch.length / 32)) {
-    dig 11
+    dig 10
     intc_0 // 1
     +
-    bury 12
+    bury 11
     b main_for_header@106
 
 main_ternary_false@109:
     // delegation/proof.algo.ts:42
     // hash = op.sha512_256(Bytes('MA').concat(index % 2 ? sibling.concat(hash) : hash.concat(sibling)))
-    dig 21
+    dig 20
     swap
     concat
     b main_ternary_merge@110
@@ -1128,9 +1112,9 @@ main_after_for@112:
     // assert(index === 0 && Bytes(hash).equals(Bytes(op.Block.blkSha512_256TxnCommitment(round))), 'invalid historical payment')
     uncover 2
     bnz main_bool_false@115
-    dig 12
+    dig 11
     block BlkSha512_256TxnCommitment
-    dig 18
+    dig 17
     ==
     bz main_bool_false@115
     intc_0 // 1
@@ -1255,7 +1239,7 @@ main_bool_merge@69:
     dig 2
     select
     dup
-    bury 12
+    bury 11
     // delegation/registry.algo.ts:73
     // const storage: uint64 = 2500 + 400 * (32 + size)
     intc_2 // 32
@@ -1265,14 +1249,14 @@ main_bool_merge@69:
     pushint 2500
     +
     dup
-    bury 11
+    bury 10
     // delegation/registry.algo.ts:74
     // assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
     gtxn 0 Amount
     ==
     bz main_bool_false@72
     dig 3
-    dig 11
+    dig 10
     box_create
     bz main_bool_false@72
     intc_0 // 1
@@ -1288,17 +1272,17 @@ main_bool_merge@73:
     pop
     // delegation/registry.algo.ts:76
     // assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
-    dig 19
+    dig 18
     ==
     bz main_bool_false@77
     global MinBalance
-    dig 7
+    dig 6
     +
     intc_3 // 16
     global MinTxnFee
     *
     +
-    dig 13
+    dig 12
     ==
     bz main_bool_false@77
     intc_0 // 1
@@ -1312,40 +1296,21 @@ main_bool_merge@78:
     dup
     box_get
     swap
-    bury 17
+    bury 16
     // delegation/registry.algo.ts:78
-    // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
+    // assert(exists && grant.length === 105 && op.extract(grant,0,32).equals(a) && op.getByte(grant,104) === 1)
     bz main_bool_false@83
-    dig 15
+    dig 14
     len
-    dup
-    bury 5
     pushint 105
     ==
     bz main_bool_false@83
-    intc_1 // 0
-    dig 4
-    dup
-    cover 2
-    >=
-    intc_1 // 0
-    dig 2
-    uncover 2
-    select
-    intc_2 // 32
-    dig 2
-    >=
-    intc_2 // 32
-    uncover 3
-    uncover 2
-    select
-    dig 17
-    cover 2
-    substring3
-    dig 19
+    dig 14
+    extract 0 32
+    dig 18
     ==
     bz main_bool_false@83
-    dig 15
+    dig 14
     pushint 104
     getbyte
     intc_0 // 1
@@ -1355,7 +1320,7 @@ main_bool_merge@78:
 
 main_bool_merge@84:
     // delegation/registry.algo.ts:78
-    // assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
+    // assert(exists && grant.length === 105 && op.extract(grant,0,32).equals(a) && op.getByte(grant,104) === 1)
     assert
     // delegation/registry.algo.ts:79
     // op.Box.replace(scope,104,Bytes.fromHex('00'))
@@ -1386,24 +1351,24 @@ main_else_body@85:
     // delegation/registry.algo.ts:83
     // assert(amount === Global.minBalance + storage + 16 * Global.minTxnFee + reserve)
     global MinBalance
-    dig 10
+    dig 9
     +
     intc_3 // 16
     global MinTxnFee
     *
     +
     +
-    dig 15
+    dig 14
     ==
     assert
     // delegation/registry.algo.ts:84
     // op.Box.put(d,a.concat(b).concat(scope).concat(op.itob(expiry)).concat(Bytes.fromHex('01')))
-    dig 20
+    dig 19
     swap
     concat
     swap
     concat
-    dig 12
+    dig 11
     itob
     concat
     pushbytes 0x01

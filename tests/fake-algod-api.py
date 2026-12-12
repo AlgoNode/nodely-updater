@@ -24,6 +24,8 @@ def route(path):
         return "block.json"
     if len(parts) == 3 and parts[:2] == ["v2", "accounts"]:
         return f"account-{parts[2]}.json"
+    if len(parts) == 3 and parts[:2] == ["v2", "applications"] and parts[2].isdigit():
+        return f"app-{parts[2]}.json"
     return None
 
 

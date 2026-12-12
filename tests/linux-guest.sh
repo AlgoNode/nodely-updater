@@ -84,5 +84,5 @@ UNIT
     systemctl daemon-reload; systemctl enable --now algorand.service
 fi
 for _ in {1..60}; do [[ ! -s $lab/net/Primary/algod-listen.net ]] || break; sleep 1; done
-NODELY_TEST_SYSTEM_TIMER=1 bash "$src/tests/private-chain.sh" "$lab" "$bin" "$lab/$artifact" "$adapter" "$ctl"
+NODELY_TEST_SYSTEM_TIMER=${NODELY_TEST_SYSTEM_TIMER:-1} bash "$src/tests/private-chain.sh" "$lab" "$bin" "$lab/$artifact" "$adapter" "$ctl"
 echo "PASS $mode"

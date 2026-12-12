@@ -11,18 +11,18 @@ set -Eeuo pipefail
 export LC_ALL=C
 umask 022
 
-release_base=https://github.com/AlgoNode/nodely-updater/releases/latest/download
+release_base=''
 release_fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
 install_dir=/opt/nodely-updater
 config_dir=/etc/nodely-updater
 state_dir=/var/lib/nodely-updater
 config_file=$config_dir/node.json
 apt_policy=/etc/apt/apt.conf.d/99-nodely-updater
-one_year_rounds=31536000
+managed_scheduler=/var/lib/nodely-updater-scheduler
 
-app_id='' creator='' mirror='' token='' public_name=''
-telemetry=on delegate=ed25519 expiry_spec=1y
-setup=auto no_prompt=false plan_only=false pinned_version='' archive_sha256=''
+app_id='' creator='' mirror='' token='' public_name='' nodekit_path=''
+telemetry=on delegate=ed25519 expiry_spec=31536000r
+setup=auto no_prompt=false plan_only=false uninstall=false pinned_version='' archive_sha256=''
 
 usage() {
     cat >&2 <<'EOF'
@@ -32,13 +32,15 @@ Usage: install-linux.sh --app-id ID --creator ADDRESS --mirror HTTPS_URL [option
   --creator ADDRESS      Gate creator address
   --mirror HTTPS_URL     HTTPS manifest mirror
   --token HEX            Ignored (older releases); the updater ships its own token
+  --nodekit PATH         Use a trusted NodeKit executable for a Debian package node
   --public-name NAME     Publish telemetry under @NAME instead of anon
   --telemetry on|off     Enable Nodely telemetry (default on)
   --delegate ed25519|falcon|ADDRESS   Delegate wallet to enroll (default ed25519)
-  --expiry ROUND|90d|1y|2y            Last round of delegated authority (default 1y)
+  --expiry ROUND|7776000r|31536000r|63072000r   Absolute round or rounds to add (default 31536000r)
   --version X.Y.Z        Required NodeUp release (except --plan)
   --archive-sha256 HEX   Required SHA-256 from the approved dispatcher
   --release-base URL     Fetch the release from a mirror instead of GitHub
+  --uninstall            Remove the managed job and archive the installation, preserving grant data
   --yes                  Automated setup without prompting
   --custom               Ask for telemetry, delegate and expiry
   --plan                 Show the plan and the verified node, then exit; installs nothing
@@ -51,9 +53,10 @@ step() { printf '\n%s\n' "$1" >&2; }
 
 while (( $# )); do
     case $1 in
-        --app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version|--archive-sha256|--release-base)
+        --nodekit|--app-id|--creator|--mirror|--token|--public-name|--telemetry|--delegate|--expiry|--version|--archive-sha256|--release-base)
             (( $# >= 2 )) && [[ -n $2 ]] || die "missing value for $1"
             case $1 in
+                --nodekit) nodekit_path=$2;;
                 --app-id) app_id=$2;; --creator) creator=$2;; --mirror) mirror=$2;;
                 --token) token=$2;; --public-name) public_name=${2#@};;
                 --telemetry) telemetry=$2;; --delegate) delegate=$2;;
@@ -65,6 +68,7 @@ while (( $# )); do
         --yes|-y) setup=auto; no_prompt=true; shift;;
         --custom) setup=custom; shift;;
         --plan) plan_only=true; shift;;
+        --uninstall) uninstall=true; shift;;
         -h|--help) usage; exit 0;;
         *) usage; die "unknown option $1";;
     esac
@@ -72,12 +76,13 @@ done
 
 [[ $telemetry == on || $telemetry == off ]] || die 'telemetry must be on or off'
 [[ $delegate == ed25519 || $delegate == falcon || $delegate =~ ^[A-Z2-7]{58}$ ]] || die 'delegate must be ed25519, falcon or an Algorand address'
-[[ $expiry_spec == 90d || $expiry_spec == 1y || $expiry_spec == 2y || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 90d, 1y or 2y'
+[[ $expiry_spec == 7776000r || $expiry_spec == 31536000r || $expiry_spec == 63072000r || $expiry_spec =~ ^[1-9][0-9]{0,14}$ ]] || die 'expiry must be a round or 7776000r, 31536000r or 63072000r'
 [[ -z $public_name ]] || { [[ ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* ]] || die 'invalid public name'; }
 if [[ $plan_only == false ]]; then
     [[ $pinned_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $archive_sha256 =~ ^[0-9a-f]{64}$ ]] ||
         die 'installation requires --version and --archive-sha256 from an approved dispatcher'
 fi
+[[ -n $release_base ]] || release_base=https://github.com/AlgoNode/nodely-updater/releases/download/v$pinned_version
 case $release_base in
     https://*) release_proto='=https';;
     http://127.0.0.1*) release_proto='=https,http';;
@@ -94,20 +99,27 @@ if [[ -r /etc/os-release ]]; then
         *) die "supported distributions are Ubuntu and Debian, this host reports ${PRETTY_NAME:-$ID}" ;;
     esac
 fi
+if [[ -n ${WSL_DISTRO_NAME:-} || $(uname -r) == *[Mm]icrosoft* ]]; then
+    [[ -d /run/systemd/system ]] || die 'WSL needs systemd enabled for this installer. For Windows Task Scheduler see docs/install/wsl.md'
+    say 'ℹ️ ' 'WSL detected. Keep the distro running and avoid a second poll job in Windows Task Scheduler.'
+fi
 [[ -d /run/systemd/system ]] || die 'a running systemd host is required'
+if [[ -n $nodekit_path ]]; then
+    [[ $nodekit_path == /* && -f $nodekit_path && -x $nodekit_path ]] || die 'supply an absolute path to the NodeKit executable'
+fi
 
 prompt_fd=''
 if [[ -t 0 ]]; then prompt_fd=0
 elif { exec 3</dev/tty; } 2>/dev/null; then prompt_fd=3
 fi
 ask() { # $1 variable, $2 prompt, $3 default
-    local reply=''
+    local ask_answer=''
     if [[ -n $prompt_fd ]]; then
         printf '%s' "$2" >&2
-        IFS= read -r -u "$prompt_fd" reply || reply=''
+        IFS= read -r -u "$prompt_fd" ask_answer || ask_answer=''
     fi
-    [[ -n $reply ]] || reply=$3
-    printf -v "$1" '%s' "$reply"
+    [[ -n $ask_answer ]] || ask_answer=$3
+    printf -v "$1" '%s' "$ask_answer"
 }
 
 tmp=$(mktemp -d) || die 'cannot create a temporary directory'
@@ -128,11 +140,20 @@ NodeUp · Ubuntu/Debian setup
  4  Replace any previous installation and write the node profile
  5  Exclude algod from unattended package upgrades
  6  Enable Nodely telemetry for remote upgrade monitoring
- 7  Create the upgrade delegate wallet and print its words and QR for Pera Wallet
+ 7  Create the upgrade delegate wallet and show its private recovery words and QR
  8  Print the payment QR and wait while your validator owner wallet funds the grant
  9  Install the five-minute systemd timer and confirm the scheduler
 10  Remove the download and the scratch directory, keeping tools the job needs
 EOF
+}
+
+apt_updated=false
+apt_install() {
+    if [[ $apt_updated == false ]]; then
+        DEBIAN_FRONTEND=noninteractive apt-get update || return 1
+        apt_updated=true
+    fi
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
 }
 
 ensure_tools() {
@@ -148,7 +169,7 @@ ensure_tools() {
         (( ${#packages[@]} )) || die "missing$missing and APT cannot supply it"
         [[ $plan_only == false ]] ||
             die "missing$missing: --plan installs nothing; setup would install ${packages[*]} with APT"
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}" ||
+        apt_install "${packages[@]}" ||
             die "could not install ${packages[*]}"
         hash -r
         for tool in jq curl tar sha256sum; do
@@ -173,7 +194,7 @@ binary_only_releases() {
     fi
     [[ $no_prompt == true ]] || ask answer "Install $package to verify binary-only releases? [Y/n]: " Y
     case ${answer:0:1} in [nN]) say '⚠️ ' "gpgv is missing: this node will refuse binary-only releases and early releases that Algorand signs; install $package to verify them"; return;; esac
-    if [[ $manager == dnf ]]; then dnf install -y "$package" >&2; else DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$package" >&2; fi ||
+    if [[ $manager == dnf ]]; then dnf install -y "$package" >&2; else apt_install "$package" >&2; fi ||
         { say '⚠️ ' "could not install $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; }
     hash -r
     if ! have_gpgv; then say '⚠️ ' "gpgv is still missing after installing $package: this node will refuse binary-only releases and early releases that Algorand signs"; return; fi
@@ -324,6 +345,11 @@ decide_node() {
                 controller=goal; scheduled_user=$node_user; scheduled_uid=$node_uid
             fi;;
     esac
+    if [[ -n $nodekit_path ]]; then
+        [[ $adapter == deb ]] || die 'NodeKit requires a Debian package node'
+        [[ $controller_unit == algorand.service ]] || die "NodeKit requires algorand.service"
+        controller=nodekit
+    fi
     say '🧩' "Adapter $adapter · controller $controller${controller_unit:+ ($controller_unit)} · job runs as $scheduled_user"
 }
 
@@ -334,14 +360,14 @@ customize() {
     case ${reply:0:1} in [nN]) telemetry=off;; *) telemetry=on;; esac
     ask reply 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024: ' 1
     case $reply in 2) delegate=falcon;; *) delegate=ed25519;; esac
-    ask reply 'Delegated authority for [1] 90 days  [2] 1 year  [3] 2 years: ' 2
-    case $reply in 1) expiry_spec=90d;; 3) expiry_spec=2y;; *) expiry_spec=1y;; esac
+    ask reply 'Grant length in rounds [1] 7,776,000  [2] 31,536,000  [3] 63,072,000: ' 2
+    case $reply in 1) expiry_spec=7776000r;; 3) expiry_spec=63072000r;; *) expiry_spec=31536000r;; esac
 }
 
 expiry_round() {
     local rounds
     case $expiry_spec in
-        90d) rounds=7776000;; 1y) rounds=$one_year_rounds;; 2y) rounds=$((one_year_rounds*2));;
+        *r) rounds=${expiry_spec%r};;
         *) printf '%s\n' "$expiry_spec"; return;;
     esac
     printf '%s\n' "$((node_round+rounds))"
@@ -391,9 +417,8 @@ EOF
     say '✅' "NodeUp $version downloaded and verified"
 }
 
-install_files() {
-    step '📂  Installing NodeUp scripts'
-    local stage="$tmp/extract" source path
+extract_release() {
+    local stage="$tmp/extract"
     mkdir -m 700 "$stage"
     tar -tzf "$tmp/$release_name" > "$tmp/members" || die 'cannot list the release archive'
     awk -v p="nodely-updater-$version/" 'index($0,p)!=1 || $0 ~ /\/\.\.\// || $0 ~ /^\// {print; bad=1} END {exit bad}' "$tmp/members" ||
@@ -403,12 +428,17 @@ install_files() {
     tar -xzf "$tmp/$release_name" -C "$stage" || die 'cannot unpack the release archive'
     source=$stage/nodely-updater-$version
     [[ -f $source/updater.sh && -f $source/release-sources.json ]] || die 'release archive is incomplete'
+}
+
+install_files() {
+    local path
+    step '📂  Installing NodeUp scripts'
     if [[ -e $install_dir ]]; then
         say '🧹' "Replacing the previous installation at $install_dir"
         rm -rf -- "$install_dir"
     fi
     install -d -m 755 -o root -g root "$install_dir" || die "cannot create $install_dir"
-    for path in updater.sh dry-upgrade.sh enable-nodely-telemery.sh install-scheduler.sh install-macos.sh install-linux.sh release-sources.json examples lib contract; do
+    for path in updater.sh dry-upgrade.sh enable-nodely-telemetry.sh enable-nodely-telemery.sh install-scheduler.sh install-macos.sh install-linux.sh release-sources.json examples lib contract; do
         [[ -e $source/$path ]] || continue
         cp -R "$source/$path" "$install_dir/" || die "cannot copy $path"
     done
@@ -447,6 +477,7 @@ write_profile() {
     args=( configure --data-dir "$node_data" --state-dir "$state_dir"
         --app-id "$app_id" --creator "$creator" --genesis-hash "$genesis" --mirror "$mirror" )
     case $controller in
+        nodekit) args+=(--nodekit "$nodekit_path");;
         systemd) args+=(--controller systemd); [[ -z $controller_unit ]] || args+=(--unit "$controller_unit");;
         goal) args+=(--controller goal);;
     esac
@@ -501,7 +532,7 @@ enroll_delegate() {
             --delegate "$delegate" --expiry "$expiry" --assume-yes \
             --mnemonic-out "$config_dir/delegate.mnemonic" || die 'delegation enrollment was refused'
         if [[ -f $config_dir/delegate.mnemonic ]]; then
-            say '🧠' 'Delegate recovery words (import them into Pera Wallet now):'
+            say '🧠' 'Delegate recovery words (store securely):'
             sed 's/^/    /' "$config_dir/delegate.mnemonic" >&2
         fi
     fi
@@ -541,10 +572,23 @@ EOF
     cat >&2 <<'EOF'
   - The grant payment already funded the delegate for about 11 bookings.
   - When a release is approved, book it for this node: "updater.sh booking-request" writes the
-    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:
+    booking file for the delegate to sign. See the signing instructions at
     https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking
 EOF
 }
+
+if [[ $uninstall == true ]]; then
+    say '🧹' 'Remove the managed job and archive the scripts, profile and state in place.'
+    say '⚠️ ' 'Grant and node telemetry stay active. Revoke first to end delegated authority. Keep the saved words and requests private.'
+    [[ $plan_only == false ]] || exit 0
+    fetch_release
+    extract_release
+    # Run only the signed copy, including the scheduler removal helpers.
+    # shellcheck source=lib/uninstall.sh
+    source "$source/lib/uninstall.sh"
+    remove_installation
+    exit 0
+fi
 
 show_plan
 if [[ $setup == auto && -n $prompt_fd && $no_prompt == false ]]; then
@@ -575,7 +619,14 @@ fi
 [[ $mirror =~ ^https://[^[:space:]#@]+$ ]] || die 'supply --mirror as an HTTPS URL'
 
 fetch_release
+extract_release
+# shellcheck source=lib/uninstall.sh
+source "$source/lib/uninstall.sh"
+if [[ -n $nodekit_path ]]; then os=Linux; trusted_path "$nodekit_path"; fi
+check_installed_target Linux "$node_data"
+lock_installed_state Linux
 install_files
+unlock_installed_state Linux
 write_profile
 exclude_unattended
 enable_telemetry

@@ -28,6 +28,16 @@ Check the exact application call, both arguments, sender, fee, network, validity
 
 Run `bash tests/installer-app.sh` for the private-ledger exercise.
 
+## Rotate the installer multisig
+
+The registry authorizes its immutable creator. Changing the gate's admin roster does not rotate this account. Keep the creator unrekeyed and repeat the following for each network.
+
+1. Agree on the new ordered keys and majority threshold. Each signer independently derives and checks the new multisig address.
+2. Deploy and fund a new registry from that multisig using the creation procedure above. Verify the network genesis hash, app ID, creator and compiled programs independently. Approve both verified installer digests and read back both boxes before switching clients.
+3. Pin the replacement ID in the site's signed network file. Render and test the bootstrap checks for that network from the verified new tag, then distribute those checks and retire the old ID.
+
+Old bootstrap commands still trust the old registry. A replacement cannot disable that registry or revoke copies of the old commands. If the old keys may be compromised, tell operators to discard those copies and obtain the new signed tag independently. For a rollback, verify the older installers and approve their digests on the replacement registry.
+
 ## Validator bootstrap
 
 Until the registry is deployed and its ID independently confirmed, the protected one-liner is unavailable. Use a reviewed, signed site tag and confirm its network and registry ID. In that checkout, run `python3 bootstrap/render.py testnet` (Windows `py -3 bootstrap/render.py testnet`) to create local `check.sh` and `check.ps1`. Run `bash ./check.sh --plan` or `.\check.ps1 -Plan` before installing. The page's copy buttons contain the same checks.

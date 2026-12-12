@@ -1,6 +1,11 @@
 # shellcheck shell=bash
 # Sourced only inside tests/bookings.sh's disposable devmode network.
 assign "$tiny" "$registry"
+# The genesis checks already covered exactly 1% and 10%. Fees and deposits
+# take effect in the agreement balances during this long lookback. Transfer
+# 1,000 ALGO between those accounts to keep both inside the weighted band
+# for the later cancellation and threshold-change checks.
+goal clerk send -f "$ten" -t "$one" -a 1000000000 >/dev/null
 goal clerk send -f "$rest" -t "$pool" -a 200000000000000 >/dev/null
 goal account addpartkey -a "$pool" --roundFirstValid 1 --roundLastValid 3000 >/dev/null
 inventory() { curl -q --noproxy '*' -fsS -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.admin.token")" "http://$endpoint/v2/participation"; }

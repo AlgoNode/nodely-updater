@@ -1,0 +1,45 @@
+=== current.final ===
+Gate program: 8179 + 4 bytes of 8192 at 3 extra pages (the smallest count that fits), 9 free; schema 44 byte slices, 17 uints
+setLevel (1 member, new level record): 540 opcodes with 1 inner transactions (1400 available); fee needed 2000 + 1000 for the deposit; 6 box references, 8 references in all
+bookAuto (1 member, below floor): 750 opcodes with 1 inner transactions (1400 available); fee needed 2000; 7 box references, 9 references in all
+PASS keeper, cancel and manual rebook without payment
+first manual small: 1089 opcodes with 2 inner transactions (2100 available); fee needed 3000 + 1000 for the deposit; 6 box references
+first manual weighted: 8159 opcodes with 12 inner transactions (9100 available); fee needed 13000 + 1000 for the deposit; 6 box references
+bookAuto weighted: 8191 opcodes with 12 inner transactions (9100 available); fee needed 13000; 7 box references, 9 references in all
+bookAuto (5 members, grouped): 2112 opcodes with 5 inner transactions (4900 available); fee needed 6000 + 1000 for resources; 15 box references, 21 references in all
+setLevel (Réti node, new level record): 837 opcodes with 3 inner transactions (2800 available); fee needed 4000 + 1000 for the deposit; 7 box references, 10 references in all
+bookAuto (Réti node, one pool): 1052 opcodes with 3 inner transactions (2800 available); fee needed 4000; 8 box references, 11 references in all
+PASS current mixed workload
+=== paged.final ===
+Gate program: 9550 + 4 bytes of 10240 at 4 extra pages (the smallest count that fits), 686 free; schema 44 byte slices, 17 uints
+setLevel (1 member, new level record): 1046 opcodes with 1 inner transactions (1400 available); fee needed 2000 + 1000 for the deposit; 5 box references, 7 references in all
+bookAuto (1 member, below floor): 1321 opcodes with 2 inner transactions (2100 available); fee needed 3000; 6 box references, 8 references in all
+PASS keeper, cancel and manual rebook without payment
+first manual small: 1583 opcodes with 2 inner transactions (2100 available); fee needed 3000 + 1000 for the deposit; 5 box references
+first manual weighted: 8829 opcodes with 13 inner transactions (9800 available); fee needed 14000 + 1000 for the deposit; 5 box references
+bookAuto weighted: 9021 opcodes with 13 inner transactions (9800 available); fee needed 14000; 6 box references, 8 references in all
+bookAuto (5 members, grouped): 5031 opcodes with 6 inner transactions (5600 available); fee needed 7000 + 1000 for resources; 6 box references, 12 references in all
+setLevel (Réti node, new level record): 1310 opcodes with 3 inner transactions (2800 available); fee needed 4000 + 1000 for the deposit; 6 box references, 9 references in all
+bookAuto (Réti node, one pool): 1593 opcodes with 3 inner transactions (2800 available); fee needed 4000; 7 box references, 10 references in all
+PASS paged mixed workload
+=== split.final ===
+Gate program: 9550 + 4 bytes of 10240 at 4 extra pages (the smallest count that fits), 686 free; schema 44 byte slices, 17 uints
+split ninth permit: 1769 opcodes with 2 inner transactions (2100 available); fee needed 3000 + 1000 for the deposit; 6 box references, 7 references in all
+PASS median split, exact ID order and no lost rows
+auto non-root: 1588 opcodes with 2 inner transactions (2100 available); fee needed 3000; 7 box references, 9 references in all
+PASS stale route rejected, correct non-root row booked
+PASS revoked grant refused
+=== current.cycle ===
+Gate program: 8179 + 4 bytes of 8192 at 3 extra pages (the smallest count that fits), 9 free; schema 44 byte slices, 17 uints
+automatic release 3: 1121 opcodes with 2 inner transactions (2100 available); fee needed 3000; 7 box references, 9 references in all
+automatic release 4: 1181 opcodes with 2 inner transactions (2100 available); fee needed 3000; 7 box references, 9 references in all
+automatic release 5: 1181 opcodes with 2 inner transactions (2100 available); fee needed 3000; 7 box references, 9 references in all
+automatic release 6: 1181 opcodes with 2 inner transactions (2100 available); fee needed 3000; 7 box references, 9 references in all
+PASS current four scheduled releases
+=== paged.cycle ===
+Gate program: 9550 + 4 bytes of 10240 at 4 extra pages (the smallest count that fits), 686 free; schema 44 byte slices, 17 uints
+automatic release 3: 1795 opcodes with 3 inner transactions (2800 available); fee needed 4000; 6 box references, 8 references in all
+automatic release 4: 1912 opcodes with 3 inner transactions (2800 available); fee needed 4000; 6 box references, 8 references in all
+automatic release 5: 1912 opcodes with 3 inner transactions (2800 available); fee needed 4000; 6 box references, 8 references in all
+automatic release 6: 1912 opcodes with 3 inner transactions (2800 available); fee needed 4000; 6 box references, 8 references in all
+PASS paged four scheduled releases

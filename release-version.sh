@@ -58,10 +58,7 @@ if [[ $download == true ]]; then
     source_paths "${keys[0]}" "$version"
     api=$(jq -er .api "$tmp/paths"); tag=$(jq -er .tag "$tmp/paths")
     terminal_line '🌐' "Reading the official release record $tag"
-    code=$(curl -q --globoff --proto '=https' -sS --connect-timeout 12 --max-time 30 --max-filesize 2097152 \
-        -o "$tmp/record" -w '%{http_code}' -- "$api") || die "official release record unavailable"
-    [[ $code != 403 && $code != 429 ]] || die "official release API access or rate limit (HTTP $code); retry later"
-    [[ $code == 200 ]] || die "official release API returned HTTP $code for $api"
+    fetch_release_record "$api" "$tmp/record" "${AUTOATTEST_GITHUB_HEADER_FILE:-}"
     jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .prerelease==false' "$tmp/record" > /dev/null ||
         die "the official release record is not the published release $tag"
     fetch_asset() {
@@ -94,7 +91,7 @@ for i in "${!keys[@]}"; do
     key=${keys[i]} file=$files/${name[i]}
     [[ -f $file ]] || die "missing $file for $key; download ${url[i]} or pass --download"
     if [[ ! -f $file.sig ]]; then
-        [[ $key != *-deb && $key != *-rpm ]] || die "missing $file.sig for $key; download ${sigurl[i]} or pass --download"
+        [[ $set_name != algorand && $key != *-deb && $key != *-rpm ]] || die "missing $file.sig for $key; download ${sigurl[i]} or pass --download"
     elif [[ -z $ring && $key != *-deb && $key != *-rpm ]]; then
         die "$key has a signature ($file.sig): pass --keyring"
     fi

@@ -112,6 +112,26 @@ require_tools() {
 }
 # Offline tests use the same path validation without running an updater action.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+usage() {
+    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--binary-dir DIR] [--algod-url URL] [--unit UNIT] [--label LABEL] [--health-timeout SECONDS] [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
+    echo '       updater.sh help|version'
+    echo '       updater.sh preview [node.json]'
+    echo '       updater.sh telemetry [node.json] [--public-name NAME | --off]'
+    echo '       updater.sh select-node'
+    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] [--early [--manifest SHA256] | --binary-only] --out /absolute/path/group.txn'
+    echo '       updater.sh set-level [node.json] --level manual|critical|no-consensus|all --out /absolute/path/group.txn'
+    echo '       updater.sh decline-release [node.json] --target SHA256 --out /absolute/path/group.txn'
+    echo '       updater.sh releases [node.json] [--all] [--json]'
+    echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
+    echo '       updater.sh enroll /absolute/path/to/node.json --delegate ed25519|falcon|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out /absolute/path]'
+    echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
+    echo '       updater.sh revoke-delegation|refund-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/request.json'
+    echo '       updater.sh apply|upgrade --dry [node.json]'
+    echo '       dry-upgrade.sh [node.json]'
+    echo '       enable-nodely-telemetry.sh [node.json] [--public-name NAME]'
+    echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
+}
+case ${1:-help} in -h|--help|help) usage; exit 0;; esac
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
@@ -210,24 +230,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 tmp=$(mktemp -d); tmp_root=$tmp
-usage() {
-    echo 'Usage: updater.sh configure --data-dir DIR --state-dir DIR --app-id ID --creator ADDRESS --genesis-hash B64 --mirror HTTPS_URL [--controller goal|systemd|launchd | --nodekit PATH] [--installation-inventory FILE] [--keyring PATH] [--mainnet-recovery] [--reti-validator ID --reti-node 1..8]'
-    echo '       updater.sh select-node'
-    echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] [--early [--manifest SHA256] | --binary-only] --out /absolute/path/group.txn'
-    echo '       updater.sh set-level [node.json] --level manual|critical|no-consensus|all --out /absolute/path/group.txn'
-    echo '       updater.sh decline-release [node.json] --target SHA256 --out /absolute/path/group.txn'
-    echo '       updater.sh releases [node.json] [--all] [--json]'
-    echo '       updater.sh scheduler-preflight [--onboard] /absolute/path/to/node.json [--force]'
-    echo '       updater.sh enroll /absolute/path/to/node.json --delegate ed25519|falcon|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out /absolute/path]'
-    echo '       updater.sh revoke-delegation|refund-delegation /absolute/path/to/node.json /absolute/path/to/request.json'
-    echo '       updater.sh revoke-delegation|refund-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/request.json'
-    echo '       updater.sh apply|upgrade --dry [node.json]'
-    echo '       dry-upgrade.sh [node.json]'
-    echo '       enable-nodely-telemery.sh [node.json] [--public-name NAME]'
-    echo '       updater.sh check|apply|rollback /absolute/path/to/node.json [--splay SECONDS (apply only)] [--log-file /absolute/path/to/log]'
-}
 action=${1:-help}
-case "$action" in -h|--help|help) usage; exit 0;; configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|set-level|decline-release|releases|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|set-level|decline-release|releases|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
     [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
@@ -249,7 +253,7 @@ if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-}
     manage_delegation "$saved_request"; exit 0
 fi
 
-if [[ $action == select-node || ( $action =~ ^(booking-request|set-level|decline-release|releases)$ && ${1:-} == --* ) || ( $action == releases && $# == 0 ) || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name ) ) ]]; then
+if [[ $action == select-node || ( $action =~ ^(booking-request|set-level|decline-release|releases)$ && ${1:-} == --* ) || ( $action == releases && $# == 0 ) || ( $action == preview && $# == 0 ) || ( $action == telemetry && ( $# == 0 || ${1:-} == --public-name || ${1:-} == --off ) ) ]]; then
     # shellcheck source=lib/discovery.sh
     source "$root/lib/discovery.sh"
     if [[ $action == select-node ]]; then
@@ -263,7 +267,7 @@ fi
 
 configure() {
     local data_dir='' state_dir='' creator='' app_id='' genesis='' nodekit='' ring='' ctl='' binary='' url='' mirrors='[]' unit='algorand.service' label='' follow=true
-    local inventory_file='' recovery=false rv='' rn=''
+    local timeout_seconds=600 inventory_file='' recovery=false rv='' rn=''
     while (( $# )); do
         if [[ $1 == --mainnet-recovery ]]; then recovery=true; shift; continue; fi
         [[ $# -ge 2 && -n $2 ]] || die "missing value for $1"
@@ -273,6 +277,9 @@ configure() {
             --installation-inventory) inventory_file=$2;; --keyring) ring=$2;; --controller) ctl=$2;; --binary-dir) binary=$2;;
             --reti-validator) rv=$2;; --reti-node) rn=$2;;
             --algod-url) url=$2; follow=false;; --unit) unit=$2;; --label) label=$2;;
+            --health-timeout)
+                [[ $2 =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] || die 'health_timeout must be 1 to 86400 seconds'
+                timeout_seconds=$2;;
             --mirror) mirrors=$(jq -c --arg u "$2" '.+[$u]' <<< "$mirrors");;
             *) die "unknown option $1";;
         esac
@@ -303,10 +310,10 @@ configure() {
     if [[ -n $rv || -n $rn ]]; then
         [[ $rv =~ ^[1-9][0-9]{0,14}$ && $rn =~ ^[1-8]$ ]] || die 'supply a valid reti validator and node'
     fi
-    jq -n --arg inventory "$inventory_file" --arg rv "$rv" --arg rn "$rn" --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
+    jq -n --argjson timeout "$timeout_seconds" --arg inventory "$inventory_file" --arg rv "$rv" --arg rn "$rn" --arg d "$data_dir" --arg s "$state_dir" --arg b "$binary" --arg a "$kind" --arg c "$ctl" \
       --arg cr "$creator" --argjson id "$app_id" --arg g "$genesis" --argjson m "$mirrors" --arg u "$url" \
       --argjson recovery "$recovery" --argjson f "$follow" --arg n "$nodekit" --arg k "$ring" --arg unit "$unit" --arg joblabel "${label:-func.algorand}" \
-      '{data_dir:$d,state_dir:$s,binary_dir:$b,adapter:$a,controller:$c,creator:$cr,app_id:$id,genesis_hash:$g,
+      '{data_dir:$d,state_dir:$s,binary_dir:$b,health_timeout:$timeout,adapter:$a,controller:$c,creator:$cr,app_id:$id,genesis_hash:$g,
         manifest_mirrors:$m,algod_url:$u,follow_algod_port:$f,token_file:($d+"/algod.admin.token")}
         + (if $inventory!="" then {installation_inventory:$inventory} else {} end)
         + (if $rv!="" then {reti_validator:($rv|tonumber),reti_node:($rn|tonumber)} else {} end)
@@ -371,7 +378,8 @@ else
     if [[ $action == scheduler-preflight && $# == 2 && $2 == --force ]]; then force_scheduler=true; set -- "$1"; else force_scheduler=false; fi
     if [[ $action == telemetry ]]; then
         telemetry_name=anon
-        if [[ $# == 3 && $2 == --public-name ]]; then
+        if [[ $# == 2 && $2 == --off ]]; then telemetry_name=off; set -- "$1"
+        elif [[ $# == 3 && $2 == --public-name ]]; then
             public_name=${3#@}
             [[ -n $public_name && ${#public_name} -le 254 && $public_name != *[[:cntrl:]]* && $public_name != *:* && $public_name != @* ]] || die 'invalid public telemetry name'
             telemetry_name=@$public_name; set -- "$1"

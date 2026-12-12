@@ -94,12 +94,21 @@ try {
     $grant=Read-JsonFile $grantFile
     $terminal=$true
     $Action='revoke-delegation'
+    $grantId=Get-AddressHex $grant.escrow
+    $priorFile=Join-Path $work "revoke-$grantId.json"
+    $round=Get-SyncedRound
+    $expired=New-EnrollmentRequest @{version=2;kind=1;owner=$owner;delegate=$owner;scope=$grantId;genesis=$grant.genesis;
+        registry=$registry;expiry=$round;min_fee=1000;amount=131700;start=($round-2)} $priorFile $work
+    $priorHash=Get-Sha $priorFile
+    $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$expired.escrow,'-a','131700','--noteb64=')
     function Show-DelegationPayment($Request) {
         Assert-That ($Request.kind -eq 1 -and $Request.owner -ceq $owner -and $Request.delegate -ceq $owner -and
             $Request.escrow -cne $grant.escrow -and $Request.amount -eq 131700) 'Unexpected revocation payment'
         $null=Invoke-EnrollmentGoal @('clerk','send','-f',$owner,'-t',$Request.escrow,'-a',"$($Request.amount)",'--noteb64=')
     }
     Invoke-DelegationManagement $grantFile
+    Assert-That ((Get-Sha "$priorFile.$($expired.escrow).saved") -ceq $priorHash -and
+        (Read-JsonFile $priorFile).escrow -cne $expired.escrow) 'Expired revocation was lost or reused'
     Assert-That ((Get-EnrollmentBox $registry (Get-AddressHex $grant.escrow)).EndsWith('00')) 'Revocation did not invalidate grant'
     Invoke-DelegationManagement $grantFile
     $round=Get-SyncedRound

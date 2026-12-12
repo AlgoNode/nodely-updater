@@ -132,8 +132,8 @@ What the installer does, in order:
 
 | Choice | Telemetry | Delegate (B) | Grant expiry |
 |---|---|---|---|
-| Automated (default) | On, name `anon` | New Ed25519 account | `1y` preset |
-| Custom | You choose | Ed25519 or Falcon-1024 (only if you can make a Falcon key file yourself) | 90d, 1y or 2y preset |
+| Automated (default) | On, name `anon` | New Ed25519 account | `31536000r` preset |
+| Custom | You choose | Ed25519 or Falcon-1024 (only if you can make a Falcon key file yourself) | 7776000r, 31536000r or 63072000r preset |
 
 For manual installation: [Ubuntu or Debian](install/ubuntu-debian.md), [macOS](install/macos.md), [Windows with FUNC](install/windows-func.md), [WSL](install/wsl.md), and [scheduler registration](SCHEDULING.md).
 
@@ -146,7 +146,7 @@ What the installer leaves on disk:
 | Saved grant request | `/etc/nodely-updater/node.json.delegation-<id>.json` | `%ProgramData%\Nodely Updater\node.json.delegation-<id>.json` |
 | Delegate words (new B only) | `/etc/nodely-updater/delegate.mnemonic` | `%ProgramData%\Nodely Updater\delegate.mnemonic` |
 | State | `/var/lib/nodely-updater` | `%ProgramData%\Nodely Updater\state` |
-| Log | Linux: system journal. macOS: `/var/log/nodely-updater.log` | `%ProgramData%\Nodely Updater\updater.log` |
+| Log | Linux: system journal. macOS: `/var/log/nodely-updater.log` as root or `~/nodely-updater.log` as the node owner | `%ProgramData%\Nodely Updater\updater.log` |
 | Job | Linux: `/etc/systemd/system/nodely-updater.service` and `.timer`. macOS: `/Library/LaunchDaemons/org.nodely.updater.plist` | Scheduled task `Nodely Algorand Updater` |
 | APT exclusion (Debian package only) | `/etc/apt/apt.conf.d/99-nodely-updater` | - |
 | sudo rule (macOS, see step 11) | `/etc/sudoers.d/nodely-updater` | - |
@@ -159,7 +159,7 @@ What the installer leaves on disk:
 
 **The job's account.** The installer prints `Adapter … · job runs as USER` (macOS also shows it on the summary's `Job` line). It is root, except on a Linux standalone node without a systemd unit and on a macOS Homebrew, NodeKit or archive node, where it is the account that runs `algod`. The `updater.sh` commands in this guide use `sudo`; when the job runs as another user, use `sudo -u USER` instead.
 
-The installer ends with what to do next: keep the delegate words safe, and book each approved release as described in [booking](#when-a-new-release-is-approved-booking). In 0.5.6 and older its last lines say to fund the delegate and to approve windows in Pera. Neither applies: the grant already funds B, and Pera Wallet cannot sign bookings.
+Keep the delegate words safe. The grant funds B. Follow the [booking instructions](#when-a-new-release-is-approved-booking) to schedule a release.
 
 ## Authorize upgrades (the grant)
 
@@ -188,7 +188,7 @@ Follow these steps to establish the grant.
 
 1. Read the list of participation accounts. Accounts marked `matched` must each pay. On a Réti node the validator owner pays.
 2. If NodeUp creates a new B, it prints 25 words and a QR. Anyone who sees them can sign as B.
-3. In Pera, import B and scan the QR on the passphrase screen. Ed25519: **Recover an account → Algo25**. Falcon-1024: **Import Quantum account**.
+3. Verify B’s address in your signing wallet. If using Pera with an Ed25519 delegate, choose **Recover an account → Algo25** and scan the QR on the passphrase screen.
 4. Write the 25 words down and keep them offline.
 5. In Pera, select the displayed sender A. Scan the payment QR, or enter destination D and the exact amount.
 6. Leave the note empty and send one plain payment: from exactly A, for exactly the amount, no note, lease, rekey or group.
@@ -196,7 +196,7 @@ Follow these steps to establish the grant.
 
 | Delegate type | When to choose it | How it signs bookings |
 |---|---|---|
-| New Ed25519 (default) | Most validators. Pera imports it as Algo25. | `goal clerk sign` with B in a goal wallet |
+| New Ed25519 (default) | Most validators. Pera imports it as Algo25. | [Pera on the Validator page](#book-with-pera) or `goal clerk sign` with B in a goal wallet |
 | New Falcon-1024 | You want a post-quantum key and have your own tool that turns the 25 words into an `algokey` Falcon key file | `algokey pq sign` with that key file. NodeUp keeps only the words and cannot create the key file. |
 | Existing address | You already run a booking account, for example a Réti manager | Wherever that key lives. NodeUp prints no words. |
 
@@ -208,7 +208,7 @@ The delegate words file (`delegate.mnemonic`) holds B's words, readable only by 
 | Grants | One per account, same B and expiry, one payment QR each | One for the node |
 | Grant covers | This gate and this exact set of accounts | This gate, the validator, the node slot and its pools |
 
-Expiry presets add a fixed number of rounds to the current round: `90d` 7,776,000, `1y` (default) 31,536,000, `2y` 63,072,000. They count one round per second, so the real time is longer when rounds take longer than one second. You can also give an exact round with `--expiry ROUND` (Windows `-Expiry ROUND`).
+The installer adds 7,776,000, 31,536,000 (default) or 63,072,000 rounds to the current round. Calendar duration depends on block time. For an exact end round use `--expiry ROUND` (Windows `-Expiry ROUND`).
 
 The payment of 3.2813 ALGO per grant gives B 3.208 ALGO (its minimum balance plus a budget for about 11 bookings, the first of which also pays the permit deposit), locks 0.0573 ALGO in the registry and pays 0.016 ALGO in fees. None of it returns to A. See [What it costs](#what-it-costs).
 
@@ -233,10 +233,24 @@ If you close the terminal during setup:
 
 An approval alone upgrades no node. Your node installs a release only after it is booked for that node: by B, or, at an automatic level (next gate), by anyone, admins too ([automatic upgrades](#automatic-upgrades)).
 
-- Booking is a command-line flow today: the node writes an unsigned file, B signs it, and you submit it.
-- There is no Pera, Lora or web page flow for booking today.
-- How approvals are announced is defined by the deployment. On the next gate, `releases` lists them from your own node ([List releases](#list-releases)). The testnet gate has no command that lists them.
+- For an Ed25519 delegate in Pera, [book from the Validator page](#book-with-pera). For a goal wallet or a Falcon key file, [book from the command line](#book-from-the-command-line).
+- Use [List releases](#list-releases) on the validator to identify the correct binary for its platform.
 - To check a release yourself, see [check a release before you vote](GOVERNANCE.md#check-a-release-before-you-vote).
+
+### Book with Pera
+
+1. Recover the installer's Ed25519 delegate B in Pera using **Recover an account → Algo25**. Check its address against the one printed by the installer. Never enter the words into a web page. Use the same network as the node.
+2. On the node, copy the approved `algod` SHA-256 for this installation. On a standard Linux installation run
+
+   ```sh
+   sudo /opt/nodely-updater/updater.sh releases /etc/nodely-updater/node.json
+   ```
+
+3. Open [Validator](https://nup.run/#/validator). Check the network and gate ID against your node. Choose **Connect wallet → Pera**, scan the WalletConnect QR in Pera and connect only B. Never connect a governance wallet. Select **Use** beside the search box for a native node. For Réti, enter the validator ID and select **Find node**, then choose the node. Check the delegate, members and grants.
+4. Choose the approved release and window, then **Review booking**. Compare the full SHA-256 against step 2. Check the expiration, deposit, fee and gate. The page builds and simulates a fresh request. It does not import a CLI file or check the files installed on your host.
+5. After simulation passes, choose **Sign in Pera**. Check the transaction group in Pera. Expect a booking call from B and, for the first booking without a prepaid receipt, one payment to the gate. Reject any other payment, close or rekey. Approve the group once. The page submits it and shows the confirmation round and transaction ID. Verify the booking on the node with [the preview](#watch-an-upgrade).
+
+### Book from the command line
 
 | You need | Where it comes from |
 |---|---|
@@ -365,7 +379,7 @@ Cancel or change a booking:
 
 ## Release tiers
 
-Next gate only: testnet gate `781362887`. The older testnet gate (`781362887`) runs an older program: these commands stop there (for example `this gate has no automatic upgrades`).
+Testnet gate `781362887` supports release tiers. Older gates may refuse these commands with `this gate has no automatic upgrades`.
 
 | Path | What your delegate (B) does | When the node upgrades |
 |---|---|---|
@@ -448,6 +462,7 @@ Releases for linux-amd64-archive at round 277 (installed 5.1.1)
 | `no (older than your last automatic booking)` | Your last automatic booking was a newer version |
 | `no (same version already booked this cycle)` | Format 3 allows only a binary-only to public change at the same version in a cycle. See the [same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto) |
 | `no (your pending booking)` | A booking of yours that is not automatic holds the slot. Also a booking that cannot install ([below](#what-the-preview-and-the-log-show)) |
+| `no (automatic booking pending)` | Your previous automatic window still holds the slot. Wait until it ends or the permit expires, or have your delegate cancel it. |
 | `no (grants expire too soon)` | A grant named in your level record expires within 34,000 rounds, or is no longer live. [Renew the grant](#renew-revoke-or-refund-a-grant), then run `set-level` |
 
 - `automatic` is the node's forecast. The gate decides. The reasons in brackets are checked from top to bottom: the row shows the first that applies.
@@ -538,11 +553,13 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 - Your own booking always replaces an automatic one.
 - While a booking of yours that is not automatic is pending in this cycle, nobody can book for you automatically (`manual booking pending`). That includes a booking your node skips, such as an early booking that an admin closed: cancel it, or book the approved release by hand.
 - An automatic booking that ended without an upgrade can be booked again, up to 3 times per approval. After that, book by hand.
-- A newer version can replace your automatic booking. Within one pause cycle on format 3, the only switch at the same version is from binary-only to public. A different public approval cannot reset the retry count. A pause and resume allows the same version again.
+- On format 3, a newer version must wait for the previous automatic window to end or the permit to expire, even across a pause and resume. The public build of the same version can replace a binary-only booking immediately. A different public approval cannot reset the retry count in the same cycle. A later cycle allows the same version again.
 - Nodes with more than 5 participation accounts cannot be booked automatically. `set-level` warns: `Automatic bookings cover nodes with up to 5 participation accounts; this node has more.`
 - No service sends automatic bookings yet, and NodeUp has no command for it: any account can send the call ([governance](GOVERNANCE.md#automatic-upgrades)).
 
-Set the level:
+**With Pera**, connect B and select the node as in [Book with Pera](#book-with-pera). On a Validator page with **Automatic upgrades**, choose **Set level**, select the level and the validator's OS, CPU and package type, then **Review level**. For an existing level, choose **Decline release** and paste the full `algod` SHA-256, then **Review decline**. Declining preserves the current level and platform. Check the exact digest, deposit and fees and any cancellation before signing in Pera. Wait for confirmation and check the new level on the node. If the controls are unavailable, use a command-line signer.
+
+**From the command line**, set the level as follows.
 
 1. On the node, write the unsigned group. Replace the level name; the output file must not exist yet. Your node needs no booking for this.
 
@@ -713,17 +730,16 @@ Pera adds the normal network fee to each payment from A. When B's budget runs ou
 Nodely telemetry is `algod`'s own telemetry, pointed at Nodely. The same setting lets NodeUp report upgrade progress. Without it you follow upgrades only in the local log.
 
 - The installer turns it on by default, with the name `anon`.
-- Reports go only from mainnet and testnet nodes. NodeUp ships a public token for them, so you configure nothing.
+- Reports go only from mainnet and testnet nodes. NodeUp includes the public bearer token. You do not need to configure one.
 - A random GUID per node links NodeUp events to your `algod` telemetry.
 
 | Turn it on | Command |
 |---|---|
-| Linux or macOS, name `anon` | `sudo /opt/nodely-updater/enable-nodely-telemery.sh /etc/nodely-updater/node.json` |
-| Linux or macOS, name `@MyNode` | `sudo /opt/nodely-updater/enable-nodely-telemery.sh /etc/nodely-updater/node.json --public-name MyNode` |
+| Linux or macOS, name `anon` | `sudo /opt/nodely-updater/updater.sh telemetry /etc/nodely-updater/node.json` |
+| Linux or macOS, name `@MyNode` | `sudo /opt/nodely-updater/updater.sh telemetry /etc/nodely-updater/node.json --public-name MyNode` |
 | Windows, name `anon` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' telemetry "$env:ProgramData\Nodely Updater\node.json"` |
 | Windows, name `@MyNode` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' telemetry "$env:ProgramData\Nodely Updater\node.json" -PublicName MyNode` |
 
-- The script name is spelled `telemery`.
 - `algod` uses the new setting after its next restart. NodeUp's reports follow it from the next poll.
 - Running it again without a public name switches back to `anon`.
 
@@ -731,13 +747,14 @@ What NodeUp sends: the event phase, the GUID, the NodeUp version and commit, the
 
 What NodeUp never sends: account addresses, keys, tokens, the 25 words, file paths, host names, error text, or your telemetry name.
 
-There is no off command. To turn it off, run the scheduler registration again. It shows a menu: move to **Nodely telemetry** with Tab, clear it with Space, then press Enter on **Apply choices**.
+On **0.5.8**, turn off telemetry in the [scheduler registration menu](SCHEDULING.md). Run registration again with `--refresh` (Windows `-Refresh -RemoteSigned` if you chose RemoteSigned). Tab to **Nodely telemetry**, press Space to clear it and choose **Apply choices**.
+
+With **scripts newer than 0.5.8**, you can also turn off telemetry for the selected node directly. This keeps the GUID and other settings in `logging.config`. NodeUp stops sending at the next poll and `algod` stops after its next restart.
 
 | System | Command |
 |---|---|
-| Linux | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` |
-| macOS | `sudo /opt/nodely-updater/examples/launchd/register.sh --refresh` |
-| Windows | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Refresh -RemoteSigned` |
+| Linux or macOS | `sudo /opt/nodely-updater/updater.sh telemetry /etc/nodely-updater/node.json --off` |
+| Windows | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' telemetry "$env:ProgramData\Nodely Updater\node.json" -Off` |
 
 The installer option `--telemetry off` (Windows `-Telemetry off`) only skips turning it on. Running the installer again without it turns telemetry back on, so add it every time you rerun the one-liner to update or renew.
 
@@ -899,7 +916,7 @@ The health check waits up to 600 seconds by default. Change it with `health_time
 **Update** by running the one-line installer again. It replaces the scripts with the version nup.run serves and keeps a live grant.
 
 1. Check that no upgrade is in progress: `transaction.json` must not exist in the state directory (`/var/lib/nodely-updater` or `%ProgramData%\Nodely Updater\state`).
-2. Install `gpg` first so the installer also checks the signature: `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows, only for installers newer than 0.5.6, see [troubleshooting](#troubleshooting)).
+2. The verified installer requires GnuPG to check the release signature. Install it with `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows).
 3. Run the one-liner from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
 4. Check the version: `sudo /opt/nodely-updater/updater.sh version`, or on Windows `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' version`.
 
@@ -910,7 +927,9 @@ gpgv --keyring /absolute/path/to/updater-release.gpg SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 ```
 
-**Remove the scheduled job.** There is no full uninstall command. These commands remove only the job. If a poll is running they stop and ask you to retry (on Linux the timer is already disabled at that point); run the command again after the poll finishes.
+**Uninstall a one-line installation.** With a verified installer newer than 0.5.8, [remove the managed job and archive your installation](REFERENCE.md#uninstall-nodeup). The grant stays live until expiry or revocation. To end it, [revoke first](#renew-revoke-or-refund-a-grant).
+
+**Remove just the scheduled job.** These commands retain the installation. If a poll is running they stop and ask you to retry. Run the command again after the poll finishes.
 
 | System | Command |
 |---|---|
@@ -922,7 +941,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 - `algod`'s telemetry setting (`logging.config` in the node's data directory) also stays, so `algod` keeps reporting to Nodely. Turn [telemetry](#telemetry) off before you remove the job, or set `"Enable": false` in that file and restart `algod`.
 - Your grant stays live on chain until it expires or you [revoke](#renew-revoke-or-refund-a-grant) it.
 
-**Update a manual installation** (RPM, WSL, NodeKit on Linux, several nodes on one host, a custom gate):
+**Update a manual installation** (RPM, WSL, several nodes on one host, a custom gate):
 
 1. Remove the job with the commands above.
 2. If `transaction.json` exists in the state directory, run `apply` with the installed version until it is gone.
@@ -932,7 +951,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 
 ## Advanced setups
 
-**Several nodes on one host** (Linux and macOS). The one-line installer refuses this. Configure each node by hand with its own profile, job and empty state directory, and list every installation in one inventory file:
+**Several nodes on one host** (Linux and macOS). The one-line installer refuses this. Configure each node by hand with its own profile, [named scheduler](SCHEDULING.md#named-schedulers) and empty state directory, and list every installation in one inventory file:
 
 ```json
 [
@@ -950,7 +969,8 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 **Mainnet recovery mode.** Off by default, mainnet profiles only, and no mainnet gate exists yet.
 
 - Turn it on with `configure --mainnet-recovery` (Windows `-MainnetRecovery`), or set `"mainnet_recovery": true` in the profile.
-- When the local node is catching up or stale, NodeUp asks the two public endpoints in `release-sources.json` (Nodely and dRPC). Both must agree on the round, block hash and bookings, or nothing happens.
+- When the local node is catching up or stale, only `preview` and `configure` consult Nodely and dRPC for diagnostics. They compare the round, block hash and bookings.
+- Wait for local sync before checking, applying, enrolling or preparing a booking or level change. Scheduled upgrades retry automatically. A node stuck on an unsupported protocol may need a manual upgrade.
 - Both providers see your validator addresses. The health check after an upgrade always uses your local node.
 
 **Réti nodes.** The current validator owner pays one grant for the node, and the pool manager can be B. Manual profiles need `--reti-validator ID --reti-node N`. A new owner or pool assignment needs a new grant.
@@ -958,7 +978,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 **NodeKit.** NodeUp uses NodeKit only to stop and start the service, never `nodekit upgrade`, so upgrading `algod` does not upgrade NodeKit.
 
 - macOS: the installer selects NodeKit when it sits beside `brew` and no LaunchDaemon owns the node.
-- Linux: the installer treats a NodeKit Debian node as a systemd service. To use NodeKit, configure by hand with `--nodekit /absolute/path/to/nodekit` ([Ubuntu or Debian](install/ubuntu-debian.md)).
+- On Linux, version 0.5.8 uses systemd for Debian packages. To have NodeKit control the service, [configure it manually](install/ubuntu-debian.md) or pass `--nodekit /absolute/path/to/nodekit` to a newer installer.
 
 **Offline or slow downloads.** Preseed the cache before the window:
 

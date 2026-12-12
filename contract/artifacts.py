@@ -97,11 +97,23 @@ def check_arity_table(spec, teal):
 
 
 # Events the gate logs by hand (log, not emit), so Puya leaves them out of the ARC-56 file:
-# name, argument types, the event they follow in the list, and the methods that log them.
+# name, argument types, the event they follow in the list, the methods that log them, and whether to prepend.
 HAND_LOGGED = (
-    ("Upgraded", ("byte[32]", "byte[32]", "byte[32]", "uint8"), "UpgradeCancelled", ("upgrade",)),
-    ("GateOpened", ("address", "byte[32]", "uint64", "uint64"), "Resumed", ("bookNative", "bookAuto")),
-    ("RetiGateOpened", ("uint64", "uint64", "byte[32]", "uint64"), "GateOpened", ("bookReti", "bookAuto")),
+    ("SmallPolicyChanged", ("uint64", "uint64", "uint64", "uint64"), "Vote", ("setSmallPolicy",), False),
+    ("GrowthReserveChanged", ("uint64", "uint64"), "SmallPolicyChanged", ("setGrowthReserve",), False),
+    ("VoteWithdrawn", ("uint64", "uint64"), "HoldEnded", ("withdrawVote",), False),
+    ("Abstained", ("uint64", "uint64"), "VoteWithdrawn", ("abstain",), False),
+    ("Rejected", ("uint64", "uint64", "byte[32]", "byte[32]", "uint8"), "Abstained", ("reject",), False),
+    ("HoldRoundsChanged", ("uint64", "uint64"), "Held", ("setHoldRounds",), False),
+    ("ReleaseApproved", ("uint64", "byte[32]", "byte[32]", "uint8"), "ReleaseProposed", ("approveRelease",), False),
+    ("ReleaseRemoved", ("uint64", "byte[32]"), "ReleaseApproved", ("removeRelease",), False),
+    ("GuardianChanged", ("uint64", "address"), "RosterChanged", ("rotateGuardian",), False),
+    ("UpgradeDelayEnabled", ("uint64",), "GuardianChanged", ("enableUpgradeDelay",), False),
+    ("UpgradeApproved", ("uint64", "uint64", "byte[32]", "byte[32]", "byte[32]", "uint8", "uint8", "uint8", "uint8", "uint64", "uint64"), "UpgradeDelayEnabled", ("approveUpgrade",), False),
+    ("UpgradeCancelled", ("uint64", "uint64"), "UpgradeApproved", ("cancelUpgrade",), False),
+    ("Upgraded", ("byte[32]", "byte[32]", "byte[32]", "uint8"), "UpgradeCancelled", ("upgrade",), True),
+    ("GateOpened", ("address", "byte[32]", "uint64", "uint64"), "Resumed", ("bookNative", "bookAuto"), True),
+    ("RetiGateOpened", ("uint64", "uint64", "byte[32]", "uint64"), "GateOpened", ("bookReti", "bookAuto"), True),
 )
 
 
@@ -110,8 +122,12 @@ def declare_hand_logged(arc56, teal):
     spec = json.loads(arc56)
     constants = teal.decode()
     check_arity_table(spec, constants)
-    for name, types, after, methods in HAND_LOGGED:
+    abi_methods = {method["name"] for method in spec["methods"]}
+    for name, types, after, methods, prepend in HAND_LOGGED:
         signature = f"{name}({','.join(types)})"
+        missing = set(methods) - abi_methods
+        if missing:
+            raise SystemExit(f"Unknown ARC-56 methods for {signature}: {sorted(missing)}")
         selector = "0x" + hashlib.new("sha512_256", signature.encode()).hexdigest()[:8]
         if f'// method "{signature}"' not in constants or selector not in constants:
             raise SystemExit(f"Hand-logged event not in the program: {signature}")
@@ -123,10 +139,13 @@ def declare_hand_logged(arc56, teal):
         for method in spec["methods"]:
             if method["name"] in methods:
                 listed = method.setdefault("events", [])
-                at = 0
-                while at < len(listed) and listed[at]["name"] in [h[0] for h in HAND_LOGGED]:
-                    at += 1
-                listed.insert(at, event)
+                if prepend:
+                    at = 0
+                    while at < len(listed) and listed[at]["name"] in [h[0] for h in HAND_LOGGED if h[4]]:
+                        at += 1
+                    listed.insert(at, event)
+                else:
+                    listed.append(event)
     return (json.dumps(spec, indent=4)).encode()
 
 
@@ -159,7 +178,8 @@ for path, data in ((root / "lib/contract-pins.json", pins),
     outputs[path] = (json.dumps(data, indent=2) + "\n").encode()
 # immutable-approval-program: the registry before upgrades, deployed on testnet (781261050).
 registry_pins = {"v0.5.0-approval-program": "9c1c876ef4f9bb642094322c94055441f8820973fecf4cdf91958beba0eccf46",
-                 "immutable-approval-program": "5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d"}
+                 "immutable-approval-program": "5dc93fc3d854ad7bf260ef58341ea54df6e4040d056d7e4c52472674380a717d",
+                 "v0.5.8-approval-program": "1b7df5474a43baa1621da1b7dd564be6119d7fc5ab27686ed7ff5a7b31aa19fa"}
 for name, field in (("approval", "approval-program"), ("clear", "clear-state-program")):
     binary = (out / f"DelegationRegistry.{name}.bin").read_bytes()
     registry_pins[field] = hashlib.sha256(binary).hexdigest()

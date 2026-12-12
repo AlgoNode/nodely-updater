@@ -48,6 +48,9 @@ stub_origin=$origin stub_calls=$tmp/calls
 export stub_origin stub_calls
 curl() {
     local dest='' u='' resume=false head=false
+    if [[ -n ${AUTOATTEST_GITHUB_HEADER_FILE:-} && " $* " == *" --header @$AUTOATTEST_GITHUB_HEADER_FILE "* ]]; then
+        echo "${*: -1}" >> "$stub_calls.auth"
+    fi
     while (($#)); do case $1 in -o) dest=$2; shift 2;; -C) resume=true; shift 2;; --head) head=true; shift;; --) u=$2; break;; *) shift;; esac; done
     echo "$u" >> "$stub_calls"
     if [[ $u =~ ^https://api\.github\.com/repos/([^/]+/[^/]+)/releases/tags/(v[0-9.]+-stable)$ ]]; then
@@ -150,6 +153,10 @@ refuse "missing $tmp/partial/algorand_stable_linux-amd64_$v.deb.sig for linux-am
 cp "$files/algorand_stable_linux-amd64_$v.deb.sig" "$tmp/partial/"; rm "$tmp/partial/algorand-$v-1.x86_64.rpm.sig"
 refuse "missing $tmp/partial/algorand-$v-1.x86_64.rpm.sig for linux-amd64-rpm" \
     run --set algorand --files "$tmp/partial" --output "$tmp/bad" --keyring "$ring"
+cp "$files/algorand-$v-1.x86_64.rpm.sig" "$tmp/partial/"
+rm "$tmp/partial/node_stable_linux-arm64_$v.tar.gz.sig"
+refuse "missing $tmp/partial/node_stable_linux-arm64_$v.tar.gz.sig for linux-arm64-archive" \
+    run --set algorand --files "$tmp/partial" --output "$tmp/bad" --keyring "$ring"
 refuse 'darwin-amd64-archive has a signature' run --set algorand --files "$files" --output "$tmp/bad"
 refuse 'unknown set other' run --set other --files "$files" --output "$tmp/bad"
 [[ ! -e $tmp/bad ]] || die "a refused build wrote output"
@@ -168,7 +175,11 @@ head -c 100 "$origin/algorand/algorand_stable_linux-arm64_$v.deb" > "$tmp/dl/alg
 cp -p "$origin/algorand/node_stable_darwin-universal_$v.tar.gz" "$tmp/dl/"
 touch -d '2020-01-01 00:00:00' "$tmp/dl/node_stable_darwin-universal_$v.tar.gz"
 before=$(calls)
-build --set algorand --files "$tmp/dl" --output "$tmp/out3" --keyring "$ring" --download > "$tmp/stdout3"
+printf 'Authorization: Bearer test_token\n' > "$tmp/gh"
+chmod 600 "$tmp/gh"
+AUTOATTEST_GITHUB_HEADER_FILE="$tmp/gh" build --set algorand --files "$tmp/dl" --output "$tmp/out3" --keyring "$ring" --download > "$tmp/stdout3"
+[[ $(wc -l < "$stub_calls.auth") -eq 2 && $(grep -c '^https://api.github.com/repos/' "$stub_calls.auth") -eq 2 ]] ||
+    die "expected API-only authorization on both release record calls"
 [[ $(final "$tmp/stdout3") == "$manifest" ]] || die "downloaded files give another manifest"
 [[ $(($(calls) - before)) -eq 2 ]] || die "expected two release API calls for a set with --download"
 cmp "$tmp/dl/algorand_stable_linux-arm64_$v.deb" "$origin/algorand/algorand_stable_linux-arm64_$v.deb" || die "partial file not resumed"

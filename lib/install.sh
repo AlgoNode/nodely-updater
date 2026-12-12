@@ -386,7 +386,7 @@ prepare_brew() {
     git -C "$tap" show "$commit:$recipe" > "$tmp/formula"
     [[ $(hash_file "$tmp/formula") == "$expected" ]] || die "incorrect pinned recipe"
     if [[ $(hash_file "$formula") != "$expected" ]]; then
-        git -C "$tap" merge-base --is-ancestor HEAD "$commit"
+        git -C "$tap" merge-base --is-ancestor HEAD "$commit" || die "incorrect Homebrew formula: local tap cannot fast-forward to the pinned recipe"
         git -C "$tap" merge --ff-only "$commit"
     fi
     [[ $(hash_file "$formula") == "$expected" ]] || die "incorrect Homebrew formula"

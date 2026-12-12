@@ -274,7 +274,10 @@ decision() {
             [[ $stable_snapshot == true ]] || continue
         else
             [[ ${mainnet_recovery:-false} == true ]] || die "$sync_problem"
-            echo "Local round $round: $sync_problem; consulting both mainnet recovery endpoints" >&2
+            # Provider agreement cannot authenticate application or box contents.
+            [[ ${action:-} == preview || ${action:-} == configure ]] ||
+                die "$sync_problem. Authorization requires a synced local node"
+            echo "Local round $round: $sync_problem; consulting both mainnet recovery endpoints for diagnostics only" >&2
             api /v2/participation "$tmp/keys"
             mkdir -p "$tmp/first" "$tmp/second"
             public_snapshot "${recovery_endpoints[0]}" "$tmp/first" "$tmp/keys" &
@@ -305,11 +308,6 @@ decision() {
             for file in held level-until; do
                 if [[ -f $tmp/second/$file ]]; then cp "$tmp/second/$file" "$tmp/$file"; else : > "$tmp/$file"; fi
             done
-            if [[ ${action:-} == scheduler-preflight ]]; then
-                cmp -s "$tmp/first/enrolled" "$tmp/second/enrolled" || die 'mainnet recovery endpoints disagree on contract enrollment'
-                cmp -s "$tmp/first/members" "$tmp/second/members" || die 'mainnet recovery endpoints disagree on node membership'
-                cp "$tmp/second/enrolled" "$tmp/enrolled"
-            fi
             cp "$tmp/second/gates" "$tmp/gates"
         fi
         rows=$(cut -f1,2 "$tmp/gates" | sort -u)

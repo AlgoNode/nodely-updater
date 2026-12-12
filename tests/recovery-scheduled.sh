@@ -12,6 +12,8 @@ recovery_fixture() {
     for _ in {1..100}; do [[ ! -s $lab/primary.port || ! -s $lab/secondary.port ]] || break; sleep .1; done
     printf '%s\n' "${hosts[@]}" > "$lab/providers"
     cat "$ALGORAND_DATA/algod.pid" > "$lab/original-pid"
+    # The diverge scenario loses local sync only after staging starts.
+    if [[ $transition == diverge ]]; then touch "$lab/start-synced"; fi
     cat > "$lab/interpose/curl" <<'SH'
 #!/bin/bash
 set -eu
@@ -24,7 +26,7 @@ for ((i=0;i<${#args[@]};i++)); do
       "https://${hosts[0]}/"*) exec /usr/bin/curl --noproxy '*' --cacert "$dir/cert.pem" --connect-to "${hosts[0]}:443:127.0.0.1:$(cat "$dir/primary.port")" "${args[@]}";;
       "https://${hosts[1]}/"*) exec /usr/bin/curl --noproxy '*' --cacert "$dir/cert.pem" --connect-to "${hosts[1]}:443:127.0.0.1:$(cat "$dir/secondary.port")" "${args[@]}";;
       http://127.0.0.1:*/v2/status)
-        if [[ -n $out ]] && kill -0 "$(cat "$dir/original-pid")" 2>/dev/null; then
+        if [[ -n $out && ( ! -e $dir/start-synced || -e $dir/diverge ) ]] && kill -0 "$(cat "$dir/original-pid")" 2>/dev/null; then
             /usr/bin/curl "${args[@]}"
             jq '."stopped-at-unsupported-round"=true' "$out" > "$out.changed"; mv "$out.changed" "$out"
             exit

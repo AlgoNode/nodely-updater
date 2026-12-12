@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+help=$(PATH=/nonexistent /bin/bash "$root/updater.sh" help)
+for flag in version preview telemetry --unit --label --binary-dir --algod-url --health-timeout; do
+    [[ $help == *"$flag"* ]]
+done
 tmp=$(mktemp -d)
 tmp=$(cd -P "$tmp" && pwd)
 mkdir "$tmp/data" "$tmp/bin"
@@ -55,7 +59,10 @@ grep -Fq "PID $before holds the data lock" "$tmp/report"
 "$root/updater.sh" apply "$tmp/config" --dry | grep -F "PID $before holds the data lock"
 if "$root/updater.sh" apply --dry "$tmp/config" --log-file "$tmp/unwanted-log"; then exit 1; fi
 [[ ! -e $tmp/state && ! -e $tmp/unwanted-log && $(cat "$tmp/data/algod.pid") == "$before" ]]
-"$root/enable-nodely-telemery.sh" --public-name fixture </dev/null
+"$root/enable-nodely-telemery.sh" --public-name original </dev/null
+"$root/updater.sh" telemetry --off </dev/null
+jq -e '.Enable==false and .Name=="@original"' "$tmp/data/logging.config" >/dev/null
+"$root/enable-nodely-telemetry.sh" --public-name fixture </dev/null
 jq -e '.Name=="@fixture"' "$tmp/data/logging.config" >/dev/null
 "$root/dry-upgrade.sh" "$tmp/config" > "$tmp/preview"
 grep -Fq 'No currently authorized release' "$tmp/preview"
@@ -67,7 +74,13 @@ if grep -Eq '🔎|🔑|📡|✅|⛓' "$tmp/preview"; then exit 1; fi
 if grep -Evq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+ ' "$tmp/preview"; then exit 1; fi
 python3 "$root/tests/terminal-output.py" "$root" "$tmp/config" "${configure[@]}"
 jq -e 'has("mainnet_recovery")|not' "$tmp/config" >/dev/null
-"${configure[@]}" --mainnet-recovery > "$tmp/recovery"
+jq -e '.health_timeout==600' "$tmp/config" >/dev/null
+for bad in 0 86401 1.5; do
+    if "${configure[@]}" --health-timeout "$bad" > "$tmp/unexpected" 2>&1; then exit 1; fi
+    grep -Fq 'health_timeout must be' "$tmp/unexpected"
+done
+"${configure[@]}" --health-timeout 86400 --mainnet-recovery > "$tmp/recovery"
+jq -e '.health_timeout==86400' "$tmp/recovery" >/dev/null
 jq -e '.mainnet_recovery==true' "$tmp/recovery" >/dev/null
 "$root/updater.sh" check "$tmp/recovery" | grep -F 'No currently authorized release'
 jq '.mainnet_recovery="true"' "$tmp/config" > "$tmp/bad-flag"
@@ -83,7 +96,7 @@ jq --arg b "$tmp/data" '.binary_dir=$b' "$tmp/config" > "$tmp/wrong"
 if "$root/updater.sh" check "$tmp/wrong" > "$tmp/result" 2>&1; then exit 1; fi
 grep -Fq 'unexpected running executable' "$tmp/result"
 
-mkdir -p -m 700 "$tmp/state"
+[[ -d $tmp/state ]] || mkdir -m 700 "$tmp/state"
 rm -f "$NODEUP_TEST_EVENTS"
 "$root/updater.sh" check "$tmp/config" > "$tmp/result"
 [[ ! -e $NODEUP_TEST_EVENTS ]]
@@ -92,7 +105,7 @@ jq -se --slurpfile logging "$tmp/data/logging.config" 'length==1 and (first | .p
     and .uuid==$logging[0].GUID and (.os=="linux" or .os=="macos") and (.arch=="amd64" or .arch=="arm64")
     and .install_type=="archive" and .algod_version=="5.1.1" and (has("target")|not))' "$NODEUP_TEST_EVENTS" >/dev/null
 : > "$NODEUP_TEST_EVENTS"; rm -f "$tmp/state/last-reported-heartbeat"
-for poll in 1 2; do
+for _ in 1 2; do
     "$root/updater.sh" apply "$tmp/config" > "$tmp/result"
     grep -Fq 'No currently authorized release' "$tmp/result"
 done

@@ -262,7 +262,10 @@ bytes32='invalid number of bytes for arc4.static_array<arc4.uint8, 32>'
 word=$(unhex "$(word_hex "$s")" | openssl base64 -A)
 deny "$bytes32" raw "$hold_abi" "$(zeros 31)"
 deny "$bytes32" raw "$hold_abi" "$(zeros 33)"
-deny "$bytes32" raw "$rej" "$word" "$(zeros 32)" "$(zeros 31)" AA==
+# reject checks its own field lengths. Match the precise source assertions.
+deny 'target.length === 32' raw "$rej" "$word" "$(zeros 31)" "$(zeros 32)" AA==
+deny 'manifest.length === 32' raw "$rej" "$word" "$(zeros 32)" "$(zeros 31)" AA==
+deny 'flags.bytes.length === 1' raw "$rej" "$word" "$(zeros 32)" "$(zeros 32)" AAA=
 deny "$bytes32" raw "$attest" "$(zeros 32)" "$(zeros 32)" AA== AQ== "$(zeros 33)"
 deny 'invalid number of bytes for arc4.uint8' raw "$attest" "$(zeros 32)" "$(zeros 32)" AA== AAE= "$(zeros 32)"
 deny 'invalid number of bytes for arc4.uint8' raw "$attest" "$(zeros 32)" "$(zeros 32)" AAA= AQ== "$(zeros 32)"

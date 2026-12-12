@@ -381,6 +381,7 @@ public class RangeFixture : HttpMessageHandler {
         $Vector.approved=Set-StateEntries (Set-StateEntries $Vector.approved $vectors.upgrades.state) $Case.state
         $Vector | Add-Member -Force -NotePropertyName registry -NotePropertyValue (Set-StateEntries (Set-StateEntries @() $vectors.upgrades.registry) $Case.registry)
     }
+    $Action='preview'
     $vector=$vectors.base
     Assert-That ((Get-DiscoveryAccounts).active) 'Registered online key must be active in discovery'
     $accountStatus='Offline'
@@ -400,8 +401,7 @@ public class RangeFixture : HttpMessageHandler {
         Assert-That ($gate.enrolled.Count -eq 1 -and !$gate.target) 'Live scoped grant before booking was missed'
         $cfg.mainnet_recovery=$true
         $script:blockAge=300
-        $secondFault='revoked'
-        try { Expect-Failure { Get-Decision } 'disagree on contract enrollment' }
+        try { Expect-Failure { Get-Decision } 'Authorization requires a synced local node' }
         finally { $script:blockAge=0; $cfg.mainnet_recovery=$false }
         $vector.accounts=@{}
         Assert-That (!(Get-Decision).enrolled.Count) 'Missing participation registration accepted'
@@ -523,7 +523,44 @@ public class RangeFixture : HttpMessageHandler {
             function Get-NodelyTelemetry { 'disabled' }
             function Get-InstallationIdentity { 'fixture' }
             function Get-Decision { $decided }
-            $Action='check'; $Config=$profilePath; $privileged=$false; $terminal=$false
+            function Show-Layout { }
+            function Show-Decision { }
+            $Config=$profilePath; $privileged=$false; $terminal=$false
+            $DataDir=Join-Path $node 'data'
+            $null=[IO.Directory]::CreateDirectory($DataDir)
+            [IO.File]::WriteAllText((Join-Path $DataDir 'algod.net'),'127.0.0.1:7654')
+            & {
+                $Action='configure'; $HealthTimeout=86400
+                $AppId=1; $Creator='A'*58; $GenesisHash='A'*43+'='; $Mirror=@('https://fixture.invalid')
+                $priorRoot=$env:FUNC_DATA_DIR
+                try {
+                    $env:FUNC_DATA_DIR=$node
+                    $profileJson=Invoke-Update | ConvertFrom-Json
+                    Assert-That ($profileJson.health_timeout -eq 86400) 'Configure lost health_timeout'
+                } finally { $env:FUNC_DATA_DIR=$priorRoot }
+            }
+            $Action='telemetry'; $Off=$true
+            Set-NodelyTelemetry $DataDir 'anon'
+            $null=Invoke-Update
+            Assert-That ((Read-JsonFile (Join-Path $DataDir 'logging.config')).Enable -eq $false) 'Telemetry -Off failed'
+            $Off=$false
+            $Action='preview'
+            $originalProposal=$decided.proposal
+            foreach ($variant in 'missing','target_not_listed','original') {
+                $decided.proposal=switch ($variant) {
+                    'missing' { '' }
+                    'target_not_listed' { $originalProposal.Substring(0,48)+('f'*64)+$originalProposal.Substring(112) }
+                    'original' { $originalProposal }
+                }
+                $message=''
+                try { $preview=@(Invoke-Update) } catch { $message=$_.Exception.Message }
+                if ($variant -eq 'original' -and $release.version -eq '5.1.2') {
+                    Assert-That (!$message -and ($preview -match 'Planned actions')) "Valid preview failed: $message"
+                } else {
+                    Assert-That ($message -ceq 'release proposal mismatch') "Preview $variant $($release.version): $message"
+                }
+            }
+            $Action='check'
             $message=''
             $printed=[Collections.Generic.List[string]]::new()
             try { Invoke-Update 2>$null | ForEach-Object { $printed.Add([string]$_) } } catch { $message=$_.Exception.Message }
@@ -1163,6 +1200,9 @@ public class RangeFixture : HttpMessageHandler {
             $expected=if ($history) { 'yes' } else { 'no (same version already booked this cycle)' }
             Assert-That ((Get-Row $e[4] 1).automatic -ceq $expected) "Unexpected same-version transition for history $history"
         }
+        $rows=Get-ReleaseRowsFor '{"format":3,"kind":3,"cycle":2,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":1,"platform":14,"last_id":"22","last_version":[5,1,4],"history":4}}'
+        Assert-That ((Get-Row $e[1] 3).automatic -ceq 'no (automatic booking pending)' -and
+            (Get-Row $e[4] 1).automatic -ceq 'yes') 'Only same-version disclosure can replace an automatic booking after resume'
         # Level 2 (no-consensus): critical releases and every release without a consensus upgrade. Flags 0, 1 and 3
         # are booked automatically; flags 2 is not.
         $rows=Get-ReleaseRowsFor '{"kind":0,"no_permit":true,"release":{"flags":1,"mask":16400},"grant_expiry":100000,"level":{"level":2,"platform":14}}'
@@ -1272,6 +1312,12 @@ public class RangeFixture : HttpMessageHandler {
     $tip=Get-Decision
     Assert-That (!$tip.public -and $script:publicCalls.Count -eq 0) 'Healthy node used recovery'
     $script:catchupTime=100; $accountStatus='Offline'
+    & {
+        foreach ($Action in 'apply','check','scheduler-preflight','enroll','booking-request','set-level','decline-release') {
+            Expect-Failure { Get-Decision } 'Authorization requires a synced local node'
+        }
+        Assert-That ($script:publicCalls.Count -eq 0) 'Authorization contacted a public endpoint'
+    }
     $tip=Get-Decision
     Assert-That ($tip.public -and $tip.target -ceq ('0'*64)) 'Recovery failed for a catching-up node with a locally eligible key and offline account'
     foreach ($missing in 'accounts','keys') {
@@ -1397,7 +1443,11 @@ public class RangeFixture : HttpMessageHandler {
     # As in Bash: set-level and decline-release take no expiry or window, set-level no target, and only
     # booking-request takes a window. Refused before any profile is read.
     $shell=[Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $usage=& $shell -NoProfile -File (Join-Path $root 'updater.ps1') help
+    Assert-That ($LASTEXITCODE -eq 0 -and ($usage -match '-HealthTimeout') -and ($usage -match '-Off')) 'Missing updater help'
     foreach ($case in @(
+        @(@('telemetry','x.json','-Off','-PublicName','fixture'),'Use -Off only with telemetry and without -PublicName'),
+        @(@('check','x.json','-HealthTimeout','60'),'Use -HealthTimeout with configure'),
         @(@('set-level','x.json','-Level','all','-ExpiryRound','0','-OutputFile','y'),'Use -ExpiryRound and -Window with booking-request'),
         @(@('decline-release','x.json','-TargetDigest','aa','-Window','0','-OutputFile','y'),'Use -ExpiryRound and -Window with booking-request'),
         @(@('set-level','x.json','-Level','all','-TargetDigest','aa','-OutputFile','y'),'Set-level takes only -Level and -OutputFile'),

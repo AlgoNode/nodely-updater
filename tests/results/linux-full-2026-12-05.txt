@@ -1,4 +1,4 @@
-Selected acceptance output from testbox and its disposable guests. Times are UTC.
+Selected acceptance output from the Linux host and its disposable guests. Times are UTC.
 
 Private Linux installation outcomes
 ===================================
@@ -72,7 +72,7 @@ Upgraded PID=6281 round=165 participation_keys=preserved config=preserved noop_p
 [goal-user]
 Closed gate PID=1143621 rounds=9..10 sha256=37a5c1d2a11c7e14258188bf70a4a4b8a83d42915fdcf1417f59163a058e952e genesis=JVbAddIRx68QttidnGjEEkjEA1fo/2hz6IPYoVljuDw= external_requests=0
 Verified dry run PID=1143621 rounds=44..45
-Dec 05 22:16:24 testbox bash[1157444]: 2026-12-05T22:16:24Z Starting scheduled upgrade at decision round 112 (ledger timestamp 1796508980)
+Dec 05 22:16:24 linux-host bash[1157444]: 2026-12-05T22:16:24Z Starting scheduled upgrade at decision round 112 (ledger timestamp 1796508980)
 Upgraded PID=1158564 round=154 participation_keys=preserved config=preserved noop_pid=1158564
 PASS unprivileged user goal timer rejected default cleanup, upgraded with the drop-in and the new process advanced rounds for 30 seconds
 
@@ -217,52 +217,52 @@ PASS arm64 rpm/goal scheduled signed upgrade, digest and registered keys verifie
 Native, pool and stalled-node permits
 =====================================
 [cadence]
-PASS testbox: two read-only scheduled apply polls at 1796505769 1796506069, interval 300s, fixture PID 853554 survived
+PASS linux-host: two read-only scheduled apply polls at 1796505769 1796506069, interval 300s, fixture PID 853554 survived
 
 [positive-small]
 small grant start=1796505782 end=0 reserved=6000 at 1796505612, PID 855054
-1796505935.060678 testbox bash[914729]: 2026-12-05T21:25:35Z Starting scheduled upgrade at decision round 138 (ledger timestamp 1796505930)
-1796505990.490866 testbox bash[914729]: 2026-12-05T21:26:30Z Verified the installed daemon and advancing ledger
+1796505935.060678 linux-host bash[914729]: 2026-12-05T21:25:35Z Starting scheduled upgrade at decision round 138 (ledger timestamp 1796505930)
+1796505990.490866 linux-host bash[914729]: 2026-12-05T21:26:30Z Verified the installed daemon and advancing ledger
 2026-12-05T21:26:32Z Approved daemon already installed
-PASS testbox: small grant (6000 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+PASS linux-host: small grant (6000 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
 
 [positive-booked]
 booked grant start=1796505900 end=1796506200 reserved=60060 at 1796505611, PID 855029
-1796505950.289706 testbox bash[916412]: 2026-12-05T21:25:50Z Starting scheduled upgrade at decision round 144 (ledger timestamp 1796505945)
-1796505988.959914 testbox bash[916412]: 2026-12-05T21:26:28Z Verified the installed daemon and advancing ledger
+1796505950.289706 linux-host bash[916412]: 2026-12-05T21:25:50Z Starting scheduled upgrade at decision round 144 (ledger timestamp 1796505945)
+1796505988.959914 linux-host bash[916412]: 2026-12-05T21:26:28Z Verified the installed daemon and advancing ledger
 2026-12-05T21:26:29Z Approved daemon already installed
-PASS testbox: booked grant (60060 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+PASS linux-host: booked grant (60060 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
 
 [reti-final]
 reti grant start=1796507100 end=1796507400 reserved=20224 at 1796507036, PID 974527
-1796507302.471892 testbox bash[1071883]: 2026-12-05T21:48:22Z Starting scheduled upgrade at decision round 441 (ledger timestamp 1796507297)
-1796507311.510320 testbox bash[1071883]: 2026-12-05T21:48:31Z Verified the installed daemon and advancing ledger
+1796507302.471892 linux-host bash[1071883]: 2026-12-05T21:48:22Z Starting scheduled upgrade at decision round 441 (ledger timestamp 1796507297)
+1796507311.510320 linux-host bash[1071883]: 2026-12-05T21:48:31Z Verified the installed daemon and advancing ledger
 
 [reti-dedicated]
 reti grant start=1796508300 end=1796508600 reserved=21075 at 1796508252, PID 1077760
-1796508448.312041 testbox bash[1132366]: 2026-12-05T22:07:28Z Starting scheduled upgrade at decision round 414 (ledger timestamp 1796508445)
-1796508483.248082 testbox bash[1132366]: 2026-12-05T22:08:03Z Verified the installed daemon and advancing ledger
+1796508448.312041 linux-host bash[1132366]: 2026-12-05T22:07:28Z Starting scheduled upgrade at decision round 414 (ledger timestamp 1796508445)
+1796508483.248082 linux-host bash[1132366]: 2026-12-05T22:08:03Z Verified the installed daemon and advancing ledger
 2026-12-05T22:08:05Z Approved daemon already installed
-PASS testbox: reti grant (21075 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+PASS linux-host: reti grant (21075 millionths), five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
 
 [reti-warm]
 reti grant start=1796509500 end=1796509800 reserved=21075 at 1796509338, PID 1135394
-1796509762.623390 testbox bash[1200281]: 2026-12-05T22:29:22Z Starting scheduled upgrade at decision round 505 (ledger timestamp 1796509759)
-1796509802.874204 testbox bash[1200281]: 2026-12-05T22:30:02Z Verified the installed daemon and advancing ledger
+1796509762.623390 linux-host bash[1200281]: 2026-12-05T22:29:22Z Starting scheduled upgrade at decision round 505 (ledger timestamp 1796509759)
+1796509802.874204 linux-host bash[1200281]: 2026-12-05T22:30:02Z Verified the installed daemon and advancing ledger
 
 [reti-warm-witness]
 PASS recorded natural Réti upgrade start=1796509762 end=1796509800 health=1796509802, recorded closed no-op at 1796509805, sampled expired tip at round 522, PID 1135394 -> 1201701 and unchanged pool key ID
 
 [recovery-swap]
 0.6% owner start=1796505308 end=0 reserved=6000 at 1796505095, PID 818931
-1796505579.291599 testbox bash[862600]: Local round 202: node stalled or catching up; consulting both mainnet recovery endpoints
-1796505585.788691 testbox bash[862600]: Local round 205: node stalled or catching up; consulting both mainnet recovery endpoints
-1796505586.477410 testbox bash[862600]: 2026-12-05T21:19:46Z Starting scheduled upgrade at decision round 205 (ledger timestamp 1796505582)
-1796505661.287309 testbox bash[862600]: 2026-12-05T21:21:01Z Verified the installed daemon and advancing ledger
+1796505579.291599 linux-host bash[862600]: Local round 202: node stalled or catching up; consulting both mainnet recovery endpoints
+1796505585.788691 linux-host bash[862600]: Local round 205: node stalled or catching up; consulting both mainnet recovery endpoints
+1796505586.477410 linux-host bash[862600]: 2026-12-05T21:19:46Z Starting scheduled upgrade at decision round 205 (ledger timestamp 1796505582)
+1796505661.287309 linux-host bash[862600]: 2026-12-05T21:21:01Z Verified the installed daemon and advancing ledger
 Local round 202: node stalled or catching up; consulting both mainnet recovery endpoints
 Local round 205: node stalled or catching up; consulting both mainnet recovery endpoints
 2026-12-05T21:21:03Z Approved daemon already installed
-PASS testbox: 0.6% validator, five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
+PASS linux-host: 0.6% validator, five-minute production timer, authorized archive upgrade 5.0.5 to 5.1.1
 
 Admission, locks and changed authority
 ======================================
@@ -637,12 +637,12 @@ PowerShell logic checks passed
 contract/approval.teal: VVZXAD4OW5NBKGEYYDF4STN7QVGX7O43FDKM5LUFKPIMEXREQIWOFUIKWA (salted: YO4CINEQNZNKLKW6LL5WHM33B2GEKX6VR5YGHIWBMMOOZXRNCDB5MAN5TM)
 contract/clear.teal: 74XQDOUMP27NMKK6IX55GRY7WLE7V5Z5E64PCTUKENQ3YP67RT4ZCSTDJE (salted: R5SXPLA3RAW65S7ROXV4L6E3Q5HHOCKWJBIPRE7A33WMXIF6T3DB2CSBWM)
 Native F1, all majority thresholds, pause, consent, immutability and application account checks passed
-PASS testbox: exactly 1% takes small path, exactly 10% fits and consumes a full hour
-PASS testbox: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation
-PASS testbox: native multi-account booking requires explicit delegation and charges combined stake
-PASS testbox: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation
-PASS testbox: registered 2% pool, protocol lookback, owner-booked window, actual local participation and owner-transfer refusal
-PASS testbox: clear-state retains charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours
+PASS linux-host: exactly 1% takes small path, exactly 10% fits and consumes a full hour
+PASS linux-host: small ASAP, oversized refusal, requested horizon, 10% capacity, five-minute staggering, first available, replacement and cancellation
+PASS linux-host: native multi-account booking requires explicit delegation and charges combined stake
+PASS linux-host: Reti registry owner, manager refusal, node scope, owner transfer, reassignment, cancellation
+PASS linux-host: registered 2% pool, protocol lookback, owner-booked window, actual local participation and owner-transfer refusal
+PASS linux-host: clear-state retains charge, opened capacity survives cancellation, full hour rolls forward, ring reuse after 25 hours
 
 [regression-client-final]
 Shell failure scenarios passed
@@ -670,7 +670,7 @@ Exceptional runs and recoveries
 The first natural poll refused HTTP 403. Replaying a verified cached record on a manual systemd retry at 22:07:21.
 
 [reti-dedicated]
-1796508402.663525 testbox bash[1130303]: 2026-12-05T22:06:42Z Stopped: official release API access or rate limit (HTTP 403); retry later
+1796508402.663525 linux-host bash[1130303]: 2026-12-05T22:06:42Z Stopped: official release API access or rate limit (HTTP 403); retry later
 
 [deb-old]
 2026-12-05T21:52:29Z Stopped: official release API access or rate limit (HTTP 403); retry later

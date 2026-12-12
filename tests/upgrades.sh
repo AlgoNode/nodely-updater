@@ -388,6 +388,16 @@ book_members 0 "$parent"
 [[ $(ls -d "$lab"/grants/*) == "$grant_dir" ]]
 echo "PASS (d) a non-admin ran the upgrade to a different program at its exact ready time (program-hash.sh matches the contract's hash); the ID, address, global state, release, proposal and permit boxes survive, format stays 3 and a booking with the earlier grant works"
 client_proceeds
+if command -v pwsh >/dev/null; then
+    mkdir "$lab/func"
+    ln -s "$lab/bin/algod" "$lab/func/algod.exe"
+    jq --arg bin "$lab/func" '.adapter="func" | .controller="windows" | .binary_dir=$bin' "$lab/node.json" > "$lab/func.json"
+    pwsh -NoLogo -NoProfile -File "$root/tests/upgrade-client.ps1" "$lab/func.json" "$(cat "$lab/clock")" > "$lab/preview"
+    grep -Fq "Target SHA-256  $(arg_hex "$targ")" "$lab/preview" || { cat "$lab/preview" >&2; exit 1; }
+    echo 'PASS PowerShell preview reads the booked target from the upgraded gate'
+else
+    echo 'SKIP PowerShell preview on the upgraded gate (pwsh unavailable)'
+fi
 echo "PASS a NodeUp client run follows the gate after an executed upgrade to a different program with format 3"
 
 # (e) A decision runs once.

@@ -30,13 +30,16 @@ node_config_files() {
         done
     done
     if [[ $os == Linux && -d /run/systemd/system ]] && command -v busctl >/dev/null; then
+        for f in /var/lib/nodely-updater-scheduler-*/config; do
+            [[ -f $f && -r $f ]] && printf '%s\0' "$(cat "$f")"
+        done
         service=/org/freedesktop/systemd1/unit/nodely_2dupdater_2eservice
         for prior in --system --user; do
             busctl "$prior" --json=short get-property org.freedesktop.systemd1 "$service" org.freedesktop.systemd1.Service ExecStart 2>/dev/null |
                 jq -j '.. | arrays | select(.[2]=="apply" and (.[1]|type=="string") and (.[1]|endswith("/updater.sh"))) | .[3],"\u0000"' || :
         done
     elif [[ $os == Darwin ]]; then
-        for f in /Library/LaunchDaemons/org.nodely.updater.plist "$HOME/Library/LaunchAgents/org.nodely.updater.plist"; do
+        for f in /Library/LaunchDaemons/org.nodely.updater{,-*}.plist "$HOME/Library/LaunchAgents/org.nodely.updater.plist"; do
             [[ -f $f ]] || continue
             prior=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:3' "$f" 2>/dev/null) && printf '%s\0' "$prior"
         done

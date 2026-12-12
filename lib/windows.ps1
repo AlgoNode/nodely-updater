@@ -162,10 +162,17 @@ function Get-SourceRules($Policy, [string]$Platform, [string]$Version) {
     function Expand-Rule([string]$Template) {
         return $Template.Replace('{version}',$Version).Replace('{repo}',$repo.slug).Replace('{id}',$repo.id)
     }
+    $cdn=@(foreach ($url in $Policy.delivery_base) {
+        Assert-That ($url -is [string] -and $url.Contains('/{id}/')) 'Delivery URL requires a repository ID path segment'
+        $expanded=Expand-Rule $url
+        Assert-That ($expanded -cmatch '\Ahttps://[a-zA-Z0-9.-]+/([a-zA-Z0-9_-][a-zA-Z0-9._-]*/)+\z') 'Invalid delivery URL'
+        $expanded
+    })
+    Assert-That ($cdn.Count -gt 0 -and $repo.id -cmatch '\A[1-9][0-9]*\z') 'Invalid local delivery policy'
     $base=Expand-Rule $Policy.asset_base
     $assets=@(foreach ($name in $entry[1..($entry.Count-1)]) { $base+(Expand-Rule $name) })
     return @{channel=$Policy.release_channel; assets=$assets; signatures=@($assets|ForEach-Object {$_+$Policy.signature_suffix})
-        api=(Expand-Rule $Policy.release_api); cdn=@(foreach ($baseUrl in $Policy.delivery_base) { Expand-Rule $baseUrl }); id=$repo.id; tag="v$Version-stable"}
+        api=(Expand-Rule $Policy.release_api); cdn=$cdn; id=$repo.id; tag="v$Version-stable"}
 }
 function Test-SourceList($Urls,$Allowed,[string]$Channel) {
     Assert-That ($Urls -is [array] -and $Urls.Count -in (1..8)) 'Invalid source URL list'
@@ -964,7 +971,8 @@ function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$A
         $levelBit=[Convert]::ToByte($level.Substring(2,2),16)
         if ($null -ne $Gate.levelUntil) { $until=[uint64]$Gate.levelUntil }
     }
-    $pending=$Gate.held -or ($Gate.target -and $Gate.kind -ne 3)
+    $autoPending=$Gate.held -and $Gate.held.kind -eq 3
+    $pending=($Gate.held -and !$autoPending) -or ($Gate.target -and $Gate.kind -ne 3)
     $installed=@($Gate.version.Split('.') | ForEach-Object { [uint64]$_ })
     $proposals=Get-GateBoxes $Gate '70'; $releases=Get-GateBoxes $Gate '74'; $records=Get-GateBoxes $Gate '65'
     $base="updater.ps1 booking-request '$ProfilePath'"
@@ -1007,6 +1015,7 @@ function Get-ReleaseRows($Gate,[string]$Platform,[string]$ProfilePath,[switch]$A
                     elseif ($order -lt 0) { $automatic='no (older than your last automatic booking)' }
                     elseif ($order -eq 0 -and $lastCycle -eq $Gate.cycle -and
                         (($flags -band 4) -or ($Gate.accountMarkers -and !([Convert]::ToByte($level.Substring(196,2),16) -band 4)))) { $automatic='no (same version already booked this cycle)' }
+                    elseif ($autoPending -and ($order -ne 0 -or ($flags -band 4) -or !([Convert]::ToByte($level.Substring(196,2),16) -band 4))) { $automatic='no (automatic booking pending)' }
                     elseif ($pending) { $automatic='no (your pending booking)' }
                     elseif ($until -lt $Gate.round+34000) { $automatic='no (grants expire too soon)' }
                     else { $automatic='yes' }
@@ -1048,13 +1057,17 @@ function Get-Decision {
         $tip.localRound=$probe.round
         $tip.round=$probe.round
         $tip.public=[bool]$probe.problem
-        if ($tip.public) { Assert-That ($cfg.mainnet_recovery -eq $true) $probe.problem }
+        if ($tip.public) {
+            Assert-That ($cfg.mainnet_recovery -eq $true) $probe.problem
+            # Matching RPC responses do not prove the contents of application boxes.
+            Assert-That ($Action -in 'preview','configure') "$($probe.problem). Authorization requires a synced local node"
+        }
         $keys=Get-AlgodJson '/v2/participation'
         if (!$tip.public) {
             if (Get-GateSnapshot $tip $pins $keys) { return $tip }
             continue
         }
-        [Console]::Error.WriteLine("Local round $($tip.localRound): $($probe.problem); consulting both mainnet recovery endpoints")
+        [Console]::Error.WriteLine("Local round $($tip.localRound): $($probe.problem); consulting both mainnet recovery endpoints for diagnostics only")
         $primary=$null
         foreach ($url in $policy.mainnet_recovery.algod_urls) {
             $remote=Get-AlgodJson '/versions' -PublicEndpoint $url
@@ -1072,9 +1085,6 @@ function Get-Decision {
                 Assert-That ($hash -ceq $primary.hash -and $tip.time -eq $primary.time) "Mainnet recovery endpoints disagree on the block hash at round $($tip.round)"
                 Assert-That ($snapshot.program -ceq $primary.program) "Mainnet recovery endpoints disagree on the gate program at round $($tip.round)"
                 Assert-That ($snapshot.upgrades -ceq $primary.upgrades) "Mainnet recovery endpoints disagree on pending upgrades at round $($tip.round)"
-                if ($Action -eq 'scheduler-preflight') {
-                    Assert-That ($snapshot.enrolled -ceq $primary.enrolled -and $snapshot.members -ceq $primary.members) 'Mainnet recovery endpoints disagree on contract enrollment'
-                }
                 Assert-That ($snapshot.registrations -ceq $primary.registrations) "Mainnet recovery endpoints disagree on validator registration at round $($tip.round)"
                 Assert-That ($snapshot.cycle -eq $primary.cycle) "Mainnet recovery endpoints disagree on the governance cycle at round $($tip.round)"
                 Assert-That ($snapshot.gates -ceq $primary.gates) "Mainnet recovery endpoints disagree on validator authorization at round $($tip.round)"

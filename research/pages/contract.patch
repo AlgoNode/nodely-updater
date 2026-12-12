@@ -1,0 +1,359 @@
+--- a/contract/updater.algo.ts
++++ b/contract/updater.algo.ts
+@@ -1,3 +1,4 @@
++import { find, save, hint } from './pages.algo'
+ import {
+   arc4, abimethod, contract, Contract, Global, GlobalState, Txn, gtxn,
+   Bytes, bytes, uint64, Uint64, urange, op, assert, emit, log, Account, BigUint, itxn, OnCompleteAction,
+@@ -90,7 +91,7 @@
+     assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
+     assert(Txn.globalNumByteSlice === 44, 'invalid schema')
+     assert(Txn.globalNumUint === 17, 'invalid schema')
+-    assert(Txn.extraProgramPages === 3, 'invalid schema')
++    assert(Txn.extraProgramPages === 4, 'invalid schema')
+     assert(Txn.localNumByteSlice === 0, 'invalid schema')
+     assert(Txn.localNumUint === 0, 'invalid schema')
+     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
+@@ -102,7 +103,7 @@
+     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
+     assert(exists, 'unrecognized delegation registry')
+     assert(hasClear, 'unrecognized delegation registry')
+-    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('0858c489d967f0593b5d032796e3fbe89490eeda4fe8f9e0a820455691972b02')), 'unrecognized delegation registry')
++    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('01fb5c0c1d4deabb0d4ea98a7ea69faff7cea6a606e5af3c7863cb5d2fc9b0ba')), 'unrecognized delegation registry')
+     // The pinned registry clear program is 4 bytes (sha256 ebf590a0...c011de33): compared whole.
+     assert(clear.equals(Bytes.fromHex('0d810143')), 'unrecognized delegation registry')
+     this.delegationRegistry.value = delegation
+@@ -578,7 +579,7 @@
+     // Extra pages are at most 3; global state has at most 64 entries.
+     else {
+       assert(format.asUint64() !== 0, 'invalid upgrade sizes')
+-      assert(pages.asUint64() <= 3, 'invalid upgrade sizes')
++      assert(pages.asUint64() <= 4, 'invalid upgrade sizes')
+       assert(uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
+     }
+     if (this.majority(sequence, op.itob(target).concat(decision))) {
+@@ -709,9 +710,9 @@
+ 
+   // One grant of the owner for this scope, live at least until the round: returns
+   // its delegate (32) and expiry (8).
+-  private grant(id: bytes, owner: bytes, scope: bytes, until: uint64): bytes {
++  private grant(id: bytes, owner: bytes, scope: bytes, until: uint64, route: bytes): bytes {
+     const reply = itxn.applicationCall({ appId: this.delegationRegistry.value,
+-      appArgs: [Bytes('grant'), id], fee: 0 }).submit().lastLog
++      appArgs: [Bytes('grant'), id], note: route, fee: 0 }).submit().lastLog
+     assert(reply.length === 109, 'invalid delegation')
+     assert(op.extract(reply, 0, 4).equals(Bytes.fromHex('151f7c75')), 'invalid delegation')
+     assert(op.extract(reply, 4, 32).equals(owner), 'invalid delegation')
+@@ -728,7 +729,7 @@
+     assert(grants.length === owners.length, 'invalid delegation')
+     let expiry: uint64 = Global.round + 60000
+     for (let at: uint64 = 0; at < grants.length; at += 32) {
+-      const found = this.grant(op.extract(grants, at, 32), op.extract(owners, at, 32), scope, until)
++      const found = this.grant(op.extract(grants, at, 32), op.extract(owners, at, 32), scope, until, hint(2 + at / 16))
+       if (delegate.length === 0) delegate = op.extract(found, 0, 32)
+       assert(op.extract(found, 0, 32).equals(delegate), 'invalid delegation')
+       if (op.extractUint64(found, 64) < expiry) expiry = op.extractUint64(found, 64)
+@@ -751,11 +752,29 @@
+     return [key, owner, this.scope(key.concat(expected).concat(op.sha256(pools))), pools, expected.concat(owner)]
+   }
+ 
+-  // Rent of a permit (head and window 169 bytes, then the tail) and its receipt b||key.
++  // The native row key already commits the roster digest.
++  private permit(key: bytes, members: bytes): readonly [bytes, uint64, bytes, bytes] {
++    const native = key.length === 33
++    const n: uint64 = native ? members.length / 32 : 0
++    if (native) assert(n > 0 && n <= 30 && members.length % 32 === 0)
++    const [page, at, raw] = find(128+n, key.slice(1), native ? 169 + n*32 : 289, hint(0))
++    let live = Bytes('')
++    if (raw.length) {
++      live = native ? raw.slice(0,113).concat(key.slice(1)).concat(raw.slice(113)) : raw
++      if (op.extractUint64(live,145) === 0) live = Bytes('')
++    }
++    return [page, at, raw, live]
++  }
++
++  private levelPage(key: bytes, members: bytes): readonly [bytes, uint64, bytes] {
++    const n: uint64 = key.length === 33 ? members.length / 32 : 0
++    assert(n <= 30)
++    return find(160+n, key.slice(1), n ? 99+n*32 : 131, hint(1))
++  }
++
+   private permitRent(key: bytes, tail: uint64): uint64 {
+-    // Prepay a marker per native account or one for the Réti node.
+-    const markers: uint64 = key.length === 33 ? (tail / 32 - 1) * 22100 : 16100
+-    return 5000 + 400 * (2 * key.length + 186 + tail) + markers
++    if (key.length !== 33) return 143000
++    return 125000 + (tail / 32 - 2) * 34900 + (tail >= 27 * 32 ? 1000 : 0)
+   }
+ 
+   // The preceding group payment covers new box rent exactly.
+@@ -771,7 +790,7 @@
+ 
+   // m||account for native rosters, m||permitKey for a Réti node. Each
+   // marker stores a start and the last hour already charged. Only a future
+-  // start with the matching receipt can be moved or released. Once opened,
++  // start with the matching permit can be moved or released. Once opened,
+   // remember its hour through cancellation and any future replacements.
+   // start=1 is a read-only scan before weighted allocation. It returns the
+   // first UTC hour after every member's charge. start=0 clears future starts.
+@@ -781,8 +800,9 @@
+     const native = key.length === 33
+     for (const i of urange(native ? members.length / 32 : 1)) {
+       budget(300)
+-      const marker = Bytes('m').concat(native ? op.extract(members, i * 32, 32) : key)
+-      const [old, exists] = op.Box.get(marker)
++      const marker = native ? op.extract(members, i*32,32) : key.slice(1)
++      const [page, at, old] = find(native ? 192 : 193, marker, 16, hint(3+2*i))
++      const exists = old.length > 0
+       let charged: uint64 = 0
+       if (exists) {
+         const prior = op.extractUint64(old, 0)
+@@ -793,23 +813,22 @@
+       }
+       if (start !== 1) {
+         assert(start === 0 || start / 3600 > charged, 'member already charged this hour')
+-        op.Box.put(marker, op.itob(start).concat(op.itob(charged)))
++        save(page, at, old, marker, op.itob(start).concat(op.itob(charged)),2048)
+       }
+     }
+     return after
+   }
+ 
+   // Reserves a window and writes the permit head | sha256(members) | start | end |
+-  // weight | tail. The receipt b||key holds start and weight. The first booking or
+-  // setLevel of a key pays for its permit and receipt; the receipt then stays
+-  // (emptied by a cancel), so the key never pays that rent again. Replacing a
+-  // future booking returns its capacity atomically; an opened slot stays charged.
+-  private book(key: bytes, members: bytes, head: bytes, requested: uint64, tail: bytes): void {
+-    const receipt = Bytes('b').concat(key)
+-    const [old, exists] = op.Box.get(receipt)
+-    const previous: uint64 = exists ? op.extractUint64(old, 0) : 0
+-    if (exists) refund(previous, op.extractUint64(old, 8))
+-    else this.deposit(this.permitRent(key, tail.length))
++  // weight | tail. The current permit also holds the exact refund data.
++  // A zero-filled slot means prepaid without a current booking.
++  private book(key: bytes, members: bytes, head: bytes, requested: uint64, tail: bytes,
++    page: bytes, at: uint64, raw: bytes, old: bytes): void {
++    let previous: uint64 = 0
++    if (old.length) {
++      previous = op.extractUint64(old, 145)
++      refund(previous, op.extractUint64(old, 161))
++    } else if (!raw.length) this.deposit(this.permitRent(key, tail.length))
+     let weight = this.weight(members)
+     let start: uint64
+     let end: uint64
+@@ -829,9 +848,9 @@
+       end = start + 300
+     }
+     this.markStarts(key, members, previous, weight === smallMarker ? 0 : start)
+-    budget(450) // Persist the receipt and complete permit validation after the search.
+-    op.Box.put(receipt, op.itob(start).concat(op.itob(weight)))
+-    op.Box.put(key, head.concat(op.sha256(members)).concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight)).concat(tail))
++    budget(450) // Persist the permit and complete validation after the search.
++    const body = key.length === 33 ? head : head.concat(op.sha256(members))
++    save(page, at, raw, key.slice(1),body.concat(op.itob(start)).concat(op.itob(end)).concat(op.itob(weight)).concat(tail),key.length === 33 && members.length > 32 ? 4096 : 2048)
+     // Every booking, manual or automatic, logs GateOpened(delegate, target, until, cycle)
+     // for a native key (the tail starts with the delegate) or RetiGateOpened(validator,
+     // node, target, until) for a Réti key r||validator||node. All fields are fixed-size
+@@ -845,17 +864,15 @@
+     }
+   }
+ 
+-  // Returns an unstarted reservation, deletes the permit and empties its receipt.
++  // Returns an unstarted reservation, leaving an empty permit as proof of payment.
+   private cancelBooking(key: bytes, members: bytes): void {
+-    const receipt = Bytes('b').concat(key)
+-    const [old, exists] = op.Box.get(receipt)
+-    if (exists) {
+-      const start = op.extractUint64(old, 0)
+-      refund(start, op.extractUint64(old, 8))
++    const [page, at, raw, old] = this.permit(key, members)
++    if (old.length) {
++      const start = op.extractUint64(old, 145)
++      refund(start, op.extractUint64(old, 161))
+       this.markStarts(key, members, start, 0)
+-      op.Box.put(receipt, op.bzero(16))
+-    }
+-    op.Box.delete(key)
++      save(page, at, raw, key.slice(1),op.bzero(raw.length),2048)
++    }
+   }
+ 
+   // A permit whose window has ended or whose expiry has passed.
+@@ -868,7 +885,8 @@
+     const head = this.approval(target,approvalId,consent,until,mode)
+     const [key, owners, scope, ] = this.validatorKey(0, 0, Bytes(''), members)
+     this.delegateOf(owners, grants, scope, until, Txn.sender.bytes)
+-    this.book(key, members, head, requested, Txn.sender.bytes.concat(grants))
++    const [page, at, raw, old] = this.permit(key, members)
++    this.book(key, members, head, requested, Txn.sender.bytes.concat(grants), page, at, raw, old)
+   }
+ 
+   private registryRead(selector: bytes, validator: uint64): bytes {
+@@ -908,14 +926,15 @@
+     const head = this.approval(target, approvalId, consent, until, mode)
+     const [key, owner, scope, members, prefix] = this.validatorKey(validator, node, expected, Bytes(''))
+     this.delegateOf(owner, grant, scope, until, Txn.sender.bytes)
+-    this.book(key, members, head, requested, prefix.concat(Txn.sender.bytes).concat(grant))
++    const [page, at, raw, old] = this.permit(key, members)
++    this.book(key, members, head, requested, prefix.concat(Txn.sender.bytes).concat(grant), page, at, raw, old)
+   }
+ 
+   // Level record l||permitKey: level | platform bit | declined digest (32) |
+   // last booked approval txid (32) | version (24) | cycle (8) | binary bit 2 + rebooks (1) |
+   // grants (32 each). Levels: 0 manual, 1 critical, 2 critical and every release
+   // without a consensus upgrade, 3 all. The delegate's first setLevel also pays
+-  // for the permit and its receipt, so that anyone can book it automatically.
++  // for the permit and scheduling markers, so that anyone can book it automatically.
+   @abimethod({ validateEncoding: 'unsafe-disabled' })
+   setLevel(validator: uint64, node: uint64, expected: bytes<24>, members: bytes, grants: bytes, level: arc4.Uint8, platform: arc4.Uint8, declined: bytes<32>): void {
+     const [key, owners, scope, , prefix] = this.validatorKey(validator, node, expected, members)
+@@ -925,9 +944,10 @@
+     assert(platform.bytes.length === 1, 'invalid level')
+     assert(platform.asUint64() <= 63, 'invalid level')
+     assert(declined.length === 32, 'invalid level')
+-    const levelKey = Bytes('l').concat(key)
+-    const [record, exists] = op.Box.get(levelKey)
+-    const [permit, booked] = op.Box.get(key)
++    const [levelKey, levelAt, record] = this.levelPage(key,members)
++    const exists = record.length !== 0 && op.getByte(record,0) !== 255
++    const [page, at, raw, permit] = this.permit(key, members)
++    const booked = permit.length !== 0
+     // A platform change, level 0, a lower level or a decline cancels the automatic booking
+     // (an automatic permit exists only with its level record).
+     const moved = exists && platform.asUint64() !== op.getByte(record, 1)
+@@ -935,22 +955,20 @@
+         level.asUint64() < op.getByte(record, 0))) this.cancelBooking(key, members)
+     emit('LevelSet', key, level, platform, declined)
+     if (level.asUint64() === 0 && Bytes(declined).equals(op.bzero(32))) {
+-      op.Box.delete(levelKey)
++      if (exists) op.Box.replace(levelKey,levelAt+key.length-1,byte(255).concat(op.bzero(record.length-1)))
+       return
+     }
+     let rent: uint64 = 0
+     let last: bytes = op.bzero(65)
+     // The delegate may need the same version on the newly selected platform.
+     if (exists && !moved) last = op.extract(record, 34, 65)
+-    if (!exists) rent = 2500 + 400 * (levelKey.length + 99 + grants.length)
+-    const receipt = Bytes('b').concat(key)
+-    const [, paid] = op.Box.length(receipt)
+-    if (!paid) {
++    if (!record.length) rent = 2500 + 400 * (key.length + 100 + grants.length)
++    if (!raw.length) {
+       rent += this.permitRent(key, prefix.length + 32 + grants.length)
+-      op.Box.put(receipt, op.bzero(16))
++      save(page, at, raw, key.slice(1),op.bzero(key.length === 33 ? 169 + grants.length : 289),key.length === 33 && members.length > 32 ? 4096 : 2048)
+     }
+     if (rent !== 0) this.deposit(rent)
+-    op.Box.put(levelKey, level.bytes.concat(platform.bytes).concat(declined).concat(last).concat(grants))
++    save(levelKey,levelAt,record,key.slice(1),level.bytes.concat(platform.bytes).concat(declined).concat(last).concat(grants),4096)
+   }
+ 
+   // Anyone may book the automatic upgrade of a validator to an approved release its
+@@ -964,8 +982,8 @@
+     const [release, approved] = op.Box.get(Bytes('t').concat(target))
+     assert(approved, 'unknown release')
+     const [key, owners, scope, pool, prefix] = this.validatorKey(validator, node, expected, members)
+-    const levelKey = Bytes('l').concat(key)
+-    const [record, exists] = op.Box.get(levelKey)
++    const [levelKey, levelAt, record] = this.levelPage(key,members)
++    const exists = record.length !== 0 && op.getByte(record,0) !== 255
+     assert(exists, 'no automatic level')
+     const flags = op.getByte(release, 64)
+     const level = op.getByte(record, 0)
+@@ -974,7 +992,8 @@
+     assert((op.shr(op.extractUint64(release, 89), op.getByte(record, 1)) & 1) !== 0, 'release is for another platform')
+     const id = op.extract(release, 0, 32)
+     const booking = id.concat(op.extract(release, 65, 24)).concat(op.itob(this.cycle.value))
+-    const [permit, booked] = op.Box.get(key)
++    const [page, at, raw, permit] = this.permit(key, members)
++    const booked = permit.length !== 0
+     const history = op.getByte(record, 98)
+     let tries: uint64 = 0
+     if (booking.equals(op.extract(record, 34, 64))) {
+@@ -1002,8 +1021,8 @@
+     const authority = this.delegateOf(owners, grants, scope, Global.round, Bytes(''))
+     const until = op.extractUint64(authority, 32)
+     assert(until >= Global.round + 34000, 'grant expires too soon')
+-    this.book(key, pool, this.head(target, op.extract(release, 0, 64), until, 3), 0, prefix.concat(op.extract(authority, 0, 32)).concat(grants))
+-    op.Box.replace(levelKey, 34, booking.concat(byte(tries | (flags & 4))))
++    this.book(key, pool, this.head(target, op.extract(release, 0, 64), until, 3), 0, prefix.concat(op.extract(authority, 0, 32)).concat(grants), page, at, raw, permit)
++    op.Box.replace(levelKey, levelAt + key.length + 33, booking.concat(byte(tries | (flags & 4))))
+     emit('AutoBooked', key, target)
+   }
+ 
+@@ -1013,8 +1032,8 @@
+     const key = Bytes('r').concat(op.itob(validator)).concat(op.itob(node))
+     if (owner.equals(Txn.sender.bytes)) {
+       // A Réti permit (289 bytes): expected at 169, the grant at 257.
+-      const [permit, exists] = op.Box.get(key)
+-      assert(exists, 'reservation changed')
++      const [, , , permit] = this.permit(key,Bytes(''))
++      assert(permit.length, 'reservation changed')
+       assert(op.extract(permit, 169, 24).equals(expected), 'reservation changed')
+       assert(op.extract(permit, 257, 32).equals(grant), 'reservation changed')
+     } else {
+@@ -1029,16 +1048,16 @@
+   cancel(members: bytes, grants: bytes): void {
+     const [key, owners, scope, ] = this.validatorKey(0, 0, Bytes(''), members)
+     if (grants.length === 0) {
+-      // The exact member list is committed in the permit box name, which only a
++      // The exact member list is committed in the permit row key, which only a
+       // booking of valid members creates. Any one owner can withdraw their node
+       // from a reservation after revocation.
+       let ownsMember = false
+       for (const i of urange(members.length / 32)) {
+         if (op.extract(members,i*32,32).equals(Txn.sender.bytes)) ownsMember = true
+       }
+-      const [, exists] = op.Box.length(key)
++      const [, , , entry] = this.permit(key,members)
+       assert(ownsMember, 'current booking owner required')
+-      assert(exists, 'current booking owner required')
++      assert(entry.length, 'current booking owner required')
+     } else this.delegateOf(owners, grants, scope, Global.round, Txn.sender.bytes)
+     this.cancelBooking(key, members)
+     emit('GateCancelled', Txn.sender)
+--- a/contract/delegation/registry.algo.ts
++++ b/contract/delegation/registry.algo.ts
+@@ -1,3 +1,4 @@
++import { find, save, hint } from '../pages.algo'
+ import { Account, assert, BaseContract, Bytes, contract, Global, GlobalState, gtxn, log, OnCompleteAction, op, Txn, uint64 } from '@algorandfoundation/algorand-typescript'
+ import { provePayment } from './proof.algo'
+ import { requireProgram, requireReady } from '../upgrade.algo'
+@@ -38,8 +39,8 @@
+     }
+     if (Txn.applicationArgs(0).equals(Bytes('grant'))) {
+       assert(Txn.numAppArgs === 2 && Txn.applicationArgs(1).length === 32)
+-      const [record, exists] = op.Box.get(Txn.applicationArgs(1))
+-      assert(exists && record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
++      const [,, record] = find(71, Txn.applicationArgs(1), 105, hint(0))
++      assert(record.length === 105 && op.getByte(record,104) === 1 && op.extractUint64(record,96) >= Global.round)
+       log(Bytes.fromHex('151f7c75').concat(record))
+       return true
+     }
+@@ -71,17 +72,20 @@
+     assert(fees <= 16 * Global.minTxnFee)
+     const size: uint64 = revoke ? 1 : 105
+     const storage: uint64 = 2500 + 400 * (32 + size)
+-    assert(deposit.amount === storage && op.Box.create(d,size), 'escrow already consumed or wrong storage deposit')
++    assert(deposit.amount === storage)
++    const [page, pos, old] = find(revoke ? 88 : 71, d, size, hint(0))
++    assert(old.length === 0, 'escrow already consumed or wrong storage deposit')
+     if (revoke) {
+       assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
+-      const [grant, exists] = op.Box.get(scope)
+-      assert(exists && grant.length === 105 && op.extract(grant,0,32).equals(a) && op.getByte(grant,104) === 1)
+-      op.Box.replace(scope,104,Bytes.fromHex('00'))
++      const [other, at, grant] = find(71, scope, 105, hint(1))
++      assert(grant.length === 105 && op.extract(grant,0,32).equals(a) && op.getByte(grant,104) === 1)
++      op.Box.replace(other,at + 136,Bytes.fromHex('00'))
++      save(page,pos,old,d,Bytes.fromHex('00'),4096)
+     } else {
+       // Conservative upper bound: a Falcon call plus the full 256 inner-transaction allowance.
+       const reserve: uint64 = 12 * (3 + 256) * Global.minTxnFee
+       assert(amount === Global.minBalance + storage + 16 * Global.minTxnFee + reserve)
+-      op.Box.put(d,a.concat(b).concat(scope).concat(op.itob(expiry)).concat(Bytes.fromHex('01')))
++      save(page,pos,old,d,a.concat(b).concat(scope).concat(op.itob(expiry)).concat(Bytes.fromHex('01')),4096)
+     }
+     return true
+   }

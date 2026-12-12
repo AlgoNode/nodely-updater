@@ -15,7 +15,7 @@ No public network was used. The testnet gate still runs the 0.5.2 program.
 | The `sh` blocks of `docs/GOVERNANCE.md` ("Propose a release" steps 1-3, the proposal read-back, "Approve a release" steps 2-3) run as written | Private ledger | PASS. Version 5.2.0 with two digests proposed, read back and approved; an unlisted digest is refused. |
 | `tests/booked-upgrade.sh … booked` | Linux amd64 host, private two-node network, systemd user timer | PASS. 5.1.1 proposed, read back, approved and booked; the timer upgraded 5.0.5 to 5.1.1 (8 min 21 s). |
 
-Not run:
+The [December 12 follow-up](private-chain-2026-12-12.md) covers the three outstanding checks from this run.
 
 - `tests/private-chain.sh` after its change. It needs a guest VM.
 - The preview paths with a bad proposal.

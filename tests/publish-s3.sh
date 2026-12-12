@@ -37,6 +37,21 @@ grep -Fq 'user = "keyid0123:secret4567"' "$tmp/stdin" || die "credentials did no
 if grep -Eq 'keyid0123|secret4567' "$tmp/args" "$tmp/out"; then die "credentials on a command line or in the output"; fi
 echo "PASS a new manifest is uploaded once as <sha256>.json, signed, with the credentials on standard input only"
 
+printf 'fileid\n' > "$tmp/id"; printf 'filesecret\n' > "$tmp/secret"
+chmod 400 "$tmp/id" "$tmp/secret"
+mounted=(env -u PUBLISH_S3_ACCESS_KEY_ID -u PUBLISH_S3_SECRET_ACCESS_KEY
+    PUBLISH_S3_ACCESS_KEY_ID_FILE="$tmp/id" PUBLISH_S3_SECRET_ACCESS_KEY_FILE="$tmp/secret")
+run "${mounted[@]}" "$script" --check
+[[ ! -e $tmp/args && ! -s $tmp/out ]] || die 'configuration check reached curl or printed credentials'
+run "${mounted[@]}" "$script" "$tmp/manifest"
+grep -Fq 'user = "fileid:filesecret"' "$tmp/stdin" || die 'file credentials missing'
+if grep -Eq 'fileid|filesecret' "$tmp/args" "$tmp/out"; then die 'file credentials leaked'; fi
+PUBLISH_S3_SECRET_ACCESS_KEY_FILE="$tmp/secret" refuse 'set only one' "$script" --check
+chmod 644 "$tmp/secret"
+refuse 'needs a private file' "${mounted[@]}" "$script" --check
+[[ ! -e $tmp/args ]] || die 'invalid configuration reached curl'
+echo 'PASS mounted credentials, offline validation and permissions'
+
 printf '{"manifest":"%s"}\n' "$digest" > "$tmp/$digest.report.json"
 PUBLISH_S3_PREFIX=m/ run "$script" "$tmp/$digest.report.json"
 grep -Fq -- "/manifests/m/$digest.report.json" "$tmp/args" || die "report key not bound to manifest"

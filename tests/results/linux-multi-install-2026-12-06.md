@@ -1,6 +1,6 @@
 # Linux multi-install acceptance
 
-Two separate Debian 12 amd64 KVM guests on testbox used the following sequence. The archive user installed the upstream 5.1.1 release with its own `update.sh -i -r` post-download stage and no participation keys. Root then installed the official 5.0.5 DEB. Three disposable validator keys were provisioned on the package node under the `algorand` account. A separate private peer provided consensus. The keyless archive used the same genesis and was started manually with only its home-directory `ALGORAND_DATA`. NodeUp inherited that same, deliberately wrong environment while managing the package node.
+Two separate Debian 12 amd64 KVM guests on the same host used the following sequence. The archive user installed the upstream 5.1.1 release with its own `update.sh -i -r` post-download stage and no participation keys. Root then installed the official 5.0.5 DEB. Three disposable validator keys were provisioned on the package node under the `algorand` account. A separate private peer provided consensus. The keyless archive used the same genesis and was started manually with only its home-directory `ALGORAND_DATA`. NodeUp inherited that same, deliberately wrong environment while managing the package node.
 
 | Keyless neighbor during upgrade | Authorized DEB result | Neighbor result |
 | --- | --- | --- |

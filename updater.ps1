@@ -1,14 +1,34 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory,Position=0)][ValidateSet('configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','set-level','decline-release','releases','scheduler-preflight','scheduler-installed','enroll','revoke-delegation','refund-delegation')][string]$Action,
+    [Parameter(Mandatory,Position=0)][ValidateSet('help','configure','check','apply','upgrade','rollback','version','telemetry','preview','select-node','booking-request','set-level','decline-release','releases','scheduler-preflight','scheduler-installed','enroll','revoke-delegation','refund-delegation')][string]$Action,
     [Parameter(Position=1)][string]$Config,
     [string]$DataDir,[string]$StateDir,[uint64]$AppId,[string]$Creator,[string]$GenesisHash,
     [string]$TargetDigest,[uint64]$ExpiryRound,[uint64]$Window,[switch]$Priority,[string]$OutputFile,
-    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$Delegate,[switch]$AssumeYes,[string]$MnemonicOut,[string]$PublicName,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode,
+    [string]$Request,[switch]$Onboard,[switch]$Dry,[string]$Delegate,[switch]$AssumeYes,[string]$MnemonicOut,[string]$PublicName,[switch]$Off,[ValidateRange(1,86400)][int]$HealthTimeout=600,[string[]]$Mirror,[string]$Keyring,[string]$AlgodUrl,[string]$LogFile,[switch]$MainnetRecovery,[uint64]$RetiValidator,[uint64]$RetiNode,
     [switch]$Early,[string]$Manifest,[switch]$BinaryOnly,[string]$Level,[switch]$All,[switch]$Json
 )
 $ErrorActionPreference='Stop'
+if ($Action -eq 'help') {
+    @'
+Usage: updater.ps1 configure -DataDir DIR -StateDir DIR -AppId ID -Creator ADDRESS -GenesisHash B64 -Mirror URL
+          [-AlgodUrl URL] [-Keyring FILE] [-HealthTimeout SECONDS] [-MainnetRecovery] [-RetiValidator ID -RetiNode 1..8]
+       updater.ps1 help|version|select-node
+       updater.ps1 check|apply|upgrade|rollback node.json [-LogFile FILE]
+       updater.ps1 preview [node.json]
+       updater.ps1 apply|upgrade [node.json] -Dry
+       updater.ps1 telemetry [node.json] [-PublicName NAME | -Off]
+       updater.ps1 scheduler-preflight node.json [-Onboard]
+       updater.ps1 enroll node.json -Delegate ed25519|falcon|ADDRESS -ExpiryRound ROUND [-AssumeYes] [-MnemonicOut FILE]
+       updater.ps1 revoke-delegation|refund-delegation node.json -Request FILE
+       updater.ps1 releases [node.json] [-All] [-Json]
+       updater.ps1 booking-request [node.json] -TargetDigest SHA256 -ExpiryRound ROUND [-Window UNIX_HOUR | -Priority]
+          [-Early [-Manifest SHA256] | -BinaryOnly] -OutputFile FILE
+       updater.ps1 set-level [node.json] -Level manual|critical|no-consensus|all -OutputFile FILE
+       updater.ps1 decline-release [node.json] -TargetDigest SHA256 -OutputFile FILE
+'@
+    return
+}
 $transcriptStarted=$false
 $privileged=$env:OS -eq 'Windows_NT' -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($privileged) {
@@ -81,7 +101,7 @@ function Invoke-Update {
         $defaultUrl="http://127.0.0.1:$($Matches[1])"
         $cfg=[ordered]@{
             adapter='func';controller='windows';binary_dir=(Join-Path $rootDir 'bin')
-            data_dir=$dataPath;state_dir=[IO.Path]::GetFullPath($StateDir)
+            data_dir=$dataPath;health_timeout=$HealthTimeout;state_dir=[IO.Path]::GetFullPath($StateDir)
             app_id=$AppId;creator=$Creator;genesis_hash=$GenesisHash;manifest_mirrors=$Mirror
             algod_url=$(if ($AlgodUrl) {$AlgodUrl} else {$defaultUrl});follow_algod_port=(!$AlgodUrl)
             token_file=(Join-Path $dataPath 'algod.admin.token')
@@ -226,13 +246,14 @@ function Invoke-Update {
     if ($Action -eq 'telemetry') {
         Test-Layout
         if ($terminal) { Show-Layout }
-        $name='anon'
+        $name=if ($Off) { 'off' } else { 'anon' }
         if ($PSBoundParameters.ContainsKey('PublicName') -or $PublicName) {
             $name=$PublicName -replace '^@',''
             Assert-That ($name -and $name -notmatch '^@|[:\x00-\x1f\x7f]' -and [Text.Encoding]::UTF8.GetByteCount($name) -le 254) 'Invalid public telemetry name'
             $name='@'+$name
         }
         Set-NodelyTelemetry $cfg.data_dir $name
+        if ($Off) { Write-Result 0x1F4E1 'Telemetry disabled for the selected node. Effective on its next restart.'; return }
         Write-Result 0x1F4E1 'Nodely telemetry configured for the selected node. Effective on its next restart.'
         return
     }
@@ -247,7 +268,19 @@ function Invoke-Update {
         elseif ($g.flags -band 4) { Write-Result 0x23F8 $BinaryOnlyRefusal }
         elseif (Test-DeclinedBooking $cfg.state_dir $g.target (Get-BookingDigest $g)) { Write-Result 0x23F8 'Operator rolled back this booking; waiting for fresh authorization' }
         else {
-            Test-ReleaseProposal $g
+            # Preview never downloads a manifest. Check its version only from a verified cache entry.
+            $digest=$g.binding.Substring(64)
+            $cached=Join-Path (Join-Path $cfg.state_dir 'cache') $digest
+            $nextVersion=''
+            if ([IO.File]::Exists($cached)) {
+                $file=Get-Item -LiteralPath $cached -Force
+                if (!($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $file.Length -le 1MB -and (Get-Sha $cached) -ceq $digest) {
+                    $item=(Read-JsonFile $cached).artifacts."windows-$arch-func"
+                    Assert-That ($item.algod_sha256 -ceq $g.target -and $item.version -cmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') 'Cached manifest does not describe the approved target'
+                    $nextVersion=$item.version
+                }
+            }
+            Test-ReleaseProposal $g $nextVersion
             Write-Result 0x1F4E6 "Target SHA-256  $($g.target)"
             $window=if (Test-BookingWindow $g ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())) { 'open' } else { 'waiting' }
             Write-Result 0x1F552 "Booking     $window"
@@ -441,6 +474,8 @@ try {
     }
     if ($Action -eq 'version') { (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib/VERSION') -Raw).Trim(); return }
     if ($Action -in 'preview','telemetry' -and $LogFile) { throw 'LogFile is unavailable for this action' }
+    if ($Off -and ($Action -ne 'telemetry' -or $PSBoundParameters.ContainsKey('PublicName'))) { throw 'Use -Off only with telemetry and without -PublicName' }
+    if ($Action -ne 'configure' -and $PSBoundParameters.ContainsKey('HealthTimeout')) { throw 'Use -HealthTimeout with configure' }
     if ($PSBoundParameters.ContainsKey('PublicName') -and (!$PublicName -or $Action -ne 'telemetry')) { throw 'Supply a nonempty public name for telemetry setup' }
     $title=if ($Action -eq 'preview') { 'dry upgrade' } else { $Action }
     Write-Step 0x1F50E "NodeUp / $title"

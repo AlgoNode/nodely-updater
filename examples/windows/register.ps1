@@ -3,6 +3,7 @@
 param(
     [string]$Updater = 'C:\Program Files\Nodely Updater\updater.ps1',
     [string]$Config,
+    [ValidateScript({ $_ -cmatch '\A[a-z][a-z0-9-]{0,31}\z' })][string]$Instance,
     [switch]$Refresh,[switch]$Uninstall,
     [switch]$RemoteSigned
 )
@@ -18,6 +19,7 @@ $helper=Join-Path $PSScriptRoot 'managed-task.ps1'
 Assert-TrustedPath $helper
 . $helper
 $name='Nodely Algorand Updater'
+if ($Instance) { $name+=" ($Instance)" }
 if ($Uninstall) {
     if ($Refresh) { throw 'Choose refresh or uninstall' }
     $backups=Join-Path $trustRoot 'scheduler-backups'
@@ -27,17 +29,34 @@ if ($Uninstall) {
     return
 }
 Assert-TrustedUpdater $Updater
+if ($Instance -and !$Config) { throw 'Supply -Config for a named instance' }
 if (!$Config) {
     $Config=& $Updater select-node
     if (!$? -or $Config -isnot [string]) { throw 'Node selection failed' }
 }
 Assert-TrustedPath $Config
+foreach ($task in Get-ScheduledTask -TaskName 'Nodely Algorand Updater*' -TaskPath '\' -ErrorAction SilentlyContinue) {
+    if ($task.TaskName -eq $name) {
+        if (!$Refresh) { throw 'An existing task requires -Refresh' }
+    } elseif ($task.Actions.Arguments -like '* apply *' -and
+              $task.Actions.Arguments -match (' apply "' + [regex]::Escape($Config) + '"')) {
+        throw 'Profile already scheduled under another instance'
+    }
+}
 foreach ($file in @($Updater, $Config)) {
     if (-not [IO.Path]::IsPathRooted($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Expected an existing absolute file path: $file"
     }
 }
 $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# Retain a process-scoped policy when refreshing an installer-created task.
+# Update-ManagedTask still compares the complete executable and arguments.
+if ($Refresh -and !$PSBoundParameters.ContainsKey('RemoteSigned')) {
+    $existing=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
+    if ($existing.Actions.Count -eq 1 -and $existing.Actions[0].Arguments -clike '-ExecutionPolicy RemoteSigned *') {
+        $RemoteSigned=$true
+    }
+}
 $policyArg = if ($RemoteSigned) { '-ExecutionPolicy RemoteSigned ' } else { '' }
 # SYSTEM gets machine tools and modules. A verifier available only to the
 # interactive administrator cannot satisfy the scheduled job's dependency.
@@ -55,7 +74,8 @@ try {
     $env:Path=$previousPath
     $env:PSModulePath=$previousModules
 }
-$action = New-ScheduledTaskAction -Execute $shell -Argument ($policyArg + ('-NoProfile -NonInteractive -File "{0}" apply "{1}" -LogFile "{2}"' -f $Updater,$Config,(Join-Path (Split-Path $Config) 'updater.log')))
+$logName=if ($Instance) { "updater-$Instance.log" } else { 'updater.log' }
+$action = New-ScheduledTaskAction -Execute $shell -Argument ($policyArg + ('-NoProfile -NonInteractive -File "{0}" apply "{1}" -LogFile "{2}"' -f $Updater,$Config,(Join-Path (Split-Path $Config) $logName)))
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds((Get-Random -Minimum 0 -Maximum 290) + 1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $health=(Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json).health_timeout
 $limit=New-TimeSpan -Seconds ([Math]::Max(2700,2100+[int]$health))

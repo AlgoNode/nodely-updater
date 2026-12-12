@@ -64,7 +64,7 @@ deny 'priority requires a small validator' book "$one" 1
 policy_vote "$medium" "$seq" 2 3 20000
 [[ $(sequence) == "$((seq+1))" ]]
 deny 'stale governance sequence' policy_vote "$two" "$seq" 2 4 20000
-# An already full hour stays full after a reduction. Exact 1% is now small.
+# An already full hour stays full after a reduction. The 1% account now qualifies as small.
 deny 'requested hour full' book "$one" 1
 advance_to "$((first+3600+10))"
 book "${small_nodes[3]}" 1

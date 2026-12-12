@@ -54,6 +54,15 @@ jq -n --arg v "$v" --arg s "$s" --arg m "$m" --argjson a "$a" --argjson b "$b" -
   '{version:$v,major:$a,minor:$b,patch:$c,set:$s,manifest:$m,digests:$ARGS.positional,masks:$k,deposit:(2500+400*(58+40*$n))}' --args "${d[@]}" \
   > "$out/$m.proposal.json"
 if [[ ${AUTOATTEST_VOTE:-0} == 1 ]]; then
+    # Give the watcher local files matching the fake manifest. The test gpgv
+    # below checks that it is actually called on those cached bytes.
+    mkdir -p "$AUTOATTEST_FILES/$v"
+    for ((i = 0; i < ${FAKE_DIGESTS:-2}; i++)); do
+        data="algod $s $v $i"
+        file=$AUTOATTEST_FILES/$v/$(printf '%s' "$data" | openssl dgst -sha256 -r | cut -c1-64)
+        printf '%s' "$data" > "$file"
+        cp "$file" "$file.sig"
+    done
     jq -n --arg tag "v$v-stable" '{tag_name:$tag,draft:false,prerelease:false,published_at:"2020-01-01T00:00:00Z",
       assets:[$ARGS.positional[]|{state:"uploaded",browser_download_url:("https://example.invalid/"+.),digest:("sha256:"+.)}]}' \
       --args "${d[@]}" > "$out/$m.upstream.json"
@@ -79,12 +88,23 @@ stub=$tmp/stub; mkdir -p "$stub/mirror" "$stub/boxes"
 export stub
 curl() {
     local last=${*: -1}
+    if [[ -n ${FAKE_READBACK:-} && $last == http://127.0.0.1:*/v2/applications/*/box\?name=* ]]; then
+        local status
+        status=$(command curl "$@") || return 1
+        while [[ $1 != -o ]]; do shift; done
+        if [[ $status == 200 ]]; then printf '{"value":"YmFk"}' > "$2"; fi
+        printf '%s' "$status"
+        return
+    fi
     if [[ -z ${STUB_ALGOD:-} && $last == http://127.0.0.1:* ]]; then command curl "$@"; return; fi
     local out=/dev/null hdr=/dev/null u='' inm='' line code=200 f etag name slug hex
     while (($#)); do
         case $1 in
             -o) out=$2; shift 2;; -D) hdr=$2; shift 2;; -w) shift 2;;
             --header) if [[ $2 == @- ]]; then IFS= read -r line || :; else line=$2; fi
+                if [[ -n ${AUTOATTEST_GITHUB_HEADER_FILE:-} && $line == "@$AUTOATTEST_GITHUB_HEADER_FILE" ]]; then
+                    echo "$last" >> "$stub/auth-used"
+                fi
                 if [[ $line == If-None-Match:* ]]; then inm=${line#If-None-Match: }; fi; shift 2;;
             --) u=$2; break;;
             *) shift;;
@@ -103,6 +123,8 @@ curl() {
             name=${u##*/}
             if [[ -f $stub/mirror/$name ]]; then cp "$stub/mirror/$name" "$out"; else code=404; echo 'not found' > "$out"; fi;;
         http://127.0.0.1:1/genesis) echo '{"network":"stubnet","id":"v1"}' > "$out";;
+        http://127.0.0.1:1/v2/accounts/*\?exclude=all)
+            printf '{"amount":7000000,"min-balance":%s,"round":17}' "${STUB_MINIMUM:-2000000}" > "$out";;
         http://127.0.0.1:1/v2/applications/*/box\?name=b64:*)
             hex=$(printf '%b' "${u##*name=b64:}" | sed 's/%2B/+/g;s/%2F/\//g;s/%3D/=/g' | openssl base64 -A -d | od -An -v -tx1 | tr -d ' \n')
             if [[ -f $stub/boxes/${hex#70} ]]; then jq -n --arg v "$(cat "$stub/boxes/${hex#70}")" '{value:$v}' > "$out"
@@ -192,6 +214,33 @@ SH
     [[ ! -e $stub/calls && $(builds) == 0 ]] || die "a refused configuration made a call"
     echo "PASS missing or invalid configuration stops before any call, naming each missing variable; an open key file is refused"
 
+    # A fleet check can run before funding or enrolment. Use synthetic metadata
+    # for the public keyring and fail if either signing tool is invoked.
+    mkdir "$tmp/verify"
+    cat > "$tmp/verify/gpg" <<'SH'
+#!/bin/bash
+[[ $* == *--show-keys* ]] || exit 1
+cat "${*: -1}"
+SH
+    cp "$tmp/stubbin/goal" "$tmp/verify/algokey"
+    chmod +x "$tmp/verify/"*
+    jq -r '.algorand_keys[][] | "pub:::::::::\nfpr:::::::::"+. + ":"' "$root/release-sources.json" > "$tmp/public"
+    head -c 32 /dev/zero > "$tmp/keeper"
+    local check=(env -u AUTOATTEST_BUILDER PATH="$tmp/verify:$PATH" AUTOATTEST_KEYRING="$tmp/public")
+    no "$script" check; has 'unset test overrides'
+    ok "${check[@]}" "$script" check; has 'vote=0 keeper=off'
+    ok "${check[@]}" AUTOATTEST_VOTE=1 AUTOATTEST_KEEPER_KEYFILE="$tmp/keeper" "$script" check
+    has 'vote=1 keeper=on'; has 'offline, no signing or publishing'
+    no "${check[@]}" AUTOATTEST_KEEPER_KEYFILE="$tmp/attester.key" "$script" check
+    has 'keeper and attester must use separate keys'
+    no "${check[@]}" AUTOATTEST_PUBLISH_CMD="$root/autoattest/publish-s3.sh" "$script" check
+    has 'invalid S3 publisher configuration'
+    printf 'pub:::::::::\nfpr:::::::::extra:\n' >> "$tmp/public"
+    no "${check[@]}" "$script" check; has 'does not match the pinned Algorand fingerprints'
+    [[ ! -e $stub/calls && ! -e $stub/goal-calls && $(builds) == 0 && -z $(ls -A "$AUTOATTEST_STATE") ]] ||
+        die 'fleet check made a call or changed persistent state'
+    echo 'PASS offline fleet validation without publication, signing, network or persistent state'
+
     # Selection: drafts, prereleases and other tag shapes are ignored; the highest X.Y.Z wins, not the first.
     export AUTOATTEST_SETS=func-windows
     releases "$fw" "v5.0.5-stable x $old" "v9.0.0-stable draft $old" "v8.0.0-stable pre $old" "v7.0.0-beta x $old" \
@@ -200,7 +249,17 @@ SH
     read -r manifest digests <<< "$(fake_build 5.1.1 func-windows)"
     seed_box "$manifest" 5.1.1 "$digests"
     fresh select
-    ok "$script" once
+    printf 'Authorization: Bearer test_token\n' > "$tmp/gh"
+    chmod 600 "$tmp/gh"
+    ok env AUTOATTEST_GITHUB_HEADER_FILE="$tmp/gh" "$script" once
+    [[ $(cat "$stub/auth-used") == 'https://api.github.com/repos/GalaxyPay/go-algo-win/releases?per_page=30' ]] ||
+        die "GitHub token was not limited to the API"
+    lacks test_token
+    printf 'Other: injected\n' >> "$tmp/gh"
+    cp "$tmp/out" "$tmp/select.log"
+    no env AUTOATTEST_GITHUB_HEADER_FILE="$tmp/gh" "$script" once
+    has "expected one GitHub Authorization header"
+    mv "$tmp/select.log" "$tmp/out"
     [[ $(builds) == 1 && $(cat "$FAKE_BUILDER_LOG") == "5.1.1 --set func-windows --files $tmp/files/5.1.1 --output $AUTOATTEST_STATE/work/func-windows/out --keyring $tmp/ring.gpg --download" ]] ||
         die "unexpected build: $(cat "$FAKE_BUILDER_LOG")"
     has "release set=func-windows version=5.1.1"
@@ -215,6 +274,7 @@ SH
     has "set func-windows version 5.1.1 manifest $manifest txid - round - found on chain"
     has 'last-pass '
     echo "PASS the highest published vX.Y.Z-stable is selected; draft, prerelease and other tag shapes are ignored"
+    ok "$script" health
 
     # ETag: the second pass sends If-None-Match, gets 304 and does nothing more.
     etag=$(cat "$AUTOATTEST_STATE/sets/func-windows/etag")
@@ -224,6 +284,11 @@ SH
     has 'unchanged (HTTP 304, ETag reused)'; has 'already-done set=func-windows version=5.1.1'
     [[ $(builds) == 1 ]] || die "a done version was built again"
     echo "PASS the stored ETag is reused: HTTP 304, no build, the done version is skipped"
+
+    ok env STUB_MINIMUM=2000001 "$script" once; has 'gate-low-reserve'
+    no "$script" health; has 'gate-low-reserve'
+    ok "$script" status; has '"free":4999999'
+    echo "PASS reserve health includes proposal-only passes and subtracts minimum balance"
 
     # A lower version than one already done is refused.
     releases "$fw" "v5.0.5-stable x $old"
@@ -328,7 +393,8 @@ SH
     [[ $(ps -o ppid= -p "$spid" | tr -d ' ') == "$main" ]] || die "unexpected process tree"
     kill -9 "$main" "$spid"; wait "$main" 2> /dev/null || :
     holders+=("$bpid" "$tpid")
-    flock -n "$AUTOATTEST_STATE/lock" true || die "the orphaned builder still holds the state lock"
+    # SIGKILL of the second shell can finish after wait returns for the first.
+    flock -w 3 "$AUTOATTEST_STATE/lock" true || die "the orphaned builder still holds the state lock"
     kill "$bpid" "$tpid" 2> /dev/null || :; holders=()
     echo "PASS the state lock is released when the service is killed during a build"
 
@@ -385,6 +451,11 @@ SH
     echo $(( $(date -u +%s) - 10 )) > "$AUTOATTEST_STATE/started"
     no env AUTOATTEST_INTERVAL=1 "$script" health; has 'unhealthy: no successful pass'
     ok "$script" health; has 'healthy'
+    mkdir -p "$AUTOATTEST_STATE/sets/algorand"
+    touch "$AUTOATTEST_STATE/sets/algorand/source-overdue"
+    no env AUTOATTEST_VOTE=1 "$script" health; has 'unhealthy: source-overdue'
+    rm "$AUTOATTEST_STATE/sets/algorand/source-overdue"
+    ok env AUTOATTEST_VOTE=1 "$script" health; has 'healthy'
     echo "PASS loop logs a failed pass and goes on; health fails after three intervals without a successful pass"
     echo "autoattest offline checks passed"
 }
@@ -447,8 +518,10 @@ ledger() {
     ledger_setup
     export AUTOATTEST_APP_ID=$app AUTOATTEST_ALGOD_DIR=$lab/client AUTOATTEST_KEYFILE=$lab/attester.key FAKE_DIGESTS=3
     local al=algorand_go-algorand fw=GalaxyPay_go-algo-win manifest digests d before m2 d2 m3 b0 real_goal
-    # The service never sees the node's data directory: ALGORAND_DATA is removed for every service call.
-    svc() { env -u ALGORAND_DATA "$script" "$@"; }
+    # Match the image. Unsigned commands must work without kmd alongside goal.
+    mkdir "$lab/tools"
+    cp "$(command -v goal)" "$(command -v algokey)" "$lab/tools/"
+    svc() { env -u ALGORAND_DATA PATH="$lab/tools:$PATH" "$script" "$@"; }
     releases "$al" "v5.1.1-stable x $old"; releases "$fw" "v5.1.1-stable x $old"
     # The tap names 5.1.1, so the Homebrew wait does not apply. It is a local clone with the policy origin.
     git init -q -b main "$TAP_ORIGIN"; mkdir "$TAP_ORIGIN/Formula"
@@ -469,7 +542,7 @@ ledger() {
 
     # A send that never confirms, or fails, is not recorded; the attempt stays pending until its last valid round.
     goal clerk send -f "$parent" -t "$attester" -a 1000000 > /dev/null
-    real_goal=$(command -v goal); mkdir -p "$lab/fakesend"
+    real_goal=$lab/tools/goal; mkdir -p "$lab/fakesend"
     cat > "$lab/fakesend/goal" <<SH
 #!/bin/bash
 if [[ \$1 == clerk && \$2 == rawsend ]]; then
@@ -524,6 +597,11 @@ SH
     ok svc once; has 'already-done set=algorand version=5.1.1'; lacks 'sending'
     [[ $(balance "$attester") == "$before" ]] || die "the second pass spent funds"
     echo "PASS a second pass is a no-op"
+    mkdir "$lab/recovered"
+    no env -u ALGORAND_DATA AUTOATTEST_STATE="$lab/recovered" FAKE_SALT=changed "$script" once
+    has "proposal-duplicate version=5.1.1 flags=2 existing=$manifest"; lacks 'sending'
+    [[ $(balance "$attester") == "$before" && ! -f $lab/recovered/sets/algorand/done/5.1.1.json ]]
+    echo "PASS a lost state volume and changed build inputs cannot pay twice for the same digests"
 
     # A seat proposed the same manifest with other digests first: reported, not recorded.
     export AUTOATTEST_SETS=func-windows
@@ -565,7 +643,12 @@ SH
     echo "PASS a send that reached the chain but was not recorded is recorded by the next pass, which neither rebuilds nor pays again"
     releases "$al" "v5.1.3-stable x $old"
     before=$(balance "$attester")
+    no env -u ALGORAND_DATA FAKE_DIGESTS=8 FAKE_READBACK=1 "$script" once
+    has 'is not the expected value: not recorded'
+    [[ ! -e $AUTOATTEST_STATE/sets/algorand/done/5.1.3.json && -s $AUTOATTEST_STATE/sets/algorand/pending/5.1.3.json ]]
     ok env -u ALGORAND_DATA FAKE_DIGESTS=8 "$script" once
+    has 'the earlier send confirmed'; lacks 'sending'
+    echo 'PASS wrong proposal read-back after confirmation stays pending and recovers without another payment'
     jq -e '.digests==8 and .deposit==153700' "$AUTOATTEST_STATE/sets/algorand/done/5.1.3.json" >/dev/null
     [[ $(balance "$attester") == $((before - 153700 - 5000)) ]] || die "wrong fees for eight digests"
     echo "PASS eight distinct digests are accepted with the larger call fee"
@@ -583,7 +666,14 @@ case "${*: -1}" in
     *) exec /usr/bin/curl "$@";;
 esac
 SH
-    chmod +x "$lab/vote/curl"
+    cat > "$lab/vote/gpgv" <<'SH'
+#!/bin/bash
+set -eu
+[[ $1 == --status-fd && $2 == 1 && $3 == --keyring && $4 == "$AUTOATTEST_KEYRING" && $5 == "$6.sig" ]]
+cmp -s "$5" "$6"
+echo "[GNUPG:] VALIDSIG fake"
+SH
+    chmod +x "$lab/vote/curl" "$lab/vote/gpgv"
     releases "$al" "v5.1.4-stable x $old"
     ok svc critical algorand 5.1.4
     export AUTOATTEST_VOTE=1
@@ -591,6 +681,11 @@ SH
     sed -i "s/2020-01-01T00:00:00Z/$(iso "$(date -u +%s)")/" "$tmp/builder"
     PATH="$lab/vote:$PATH" ok svc once
     has 'waiting for release to settle version=5.1.4'
+    no svc health; has 'gate-low-reserve'
+    goal clerk send -f "$parent" -t "$app_address" -a 8000000 > /dev/null
+    PATH="$lab/vote:$PATH" ok svc once
+    ok svc health; has 'healthy'
+    echo 'PASS low reserve trips health until the gate receives a top-up'
     before=$(balance "$attester")
     cp "$stub/fresh.json" "$stub/good.json"
     jq '.assets[0].digest="sha256:"+("0"*64)' "$stub/good.json" > "$stub/fresh.json"
@@ -617,14 +712,24 @@ container() {
     local image=${2:?image}
     local ver=${AUTOATTEST_RUN_VERSION:?} files=${AUTOATTEST_RUN_FILES:?} ring=${AUTOATTEST_RUN_KEYRING:?} tap=${AUTOATTEST_RUN_TAP:?}
     ledger_setup
+    goal clerk send -f "$parent" -t "$app_address" -a 8000000 > /dev/null
     goal clerk send -f "$parent" -t "$attester" -a 1000000 > /dev/null
     mkdir -p "$tmp/c/state" "$tmp/c/files" "$tmp/c/publish" "$tmp/c/keys"
     cp "$lab/attester.key" "$tmp/c/keys/attester.key"; cp "$ring" "$tmp/c/keys/algorand.gpg"
     cp -a "$tap" "$tmp/c/tap"; mkdir -p "$tmp/c/files/$ver"
     # A throwaway static server exposes the publish directory as the mirror.
-    local port=$((20000 + RANDOM % 20000))
-    python3 -m http.server --bind 127.0.0.1 --directory "$tmp/c/publish" "$port" > "$tmp/c/http.log" 2>&1 & holders+=($!)
-    for ((i = 0; i < 50; i++)); do if command curl -fsS -o /dev/null "http://127.0.0.1:$port/"; then break; fi; sleep 0.1; done
+    local port=$((20000 + RANDOM % 20000)) nonce server i
+    nonce=$(openssl rand -hex 16)
+    printf '%s' "$nonce" > "$tmp/c/publish/ready"
+    busybox httpd -f -p "127.0.0.1:$port" -h "$tmp/c/publish" > "$tmp/c/http.log" 2>&1 &
+    server=$!; holders+=("$server")
+    for ((i = 0; i < 50; i++)); do
+        kill -0 "$server" 2>/dev/null || die "BusyBox httpd failed to start"
+        if [[ $(command curl -q --noproxy '*' -fs --max-time 1 "http://127.0.0.1:$port/ready") == "$nonce" ]]; then break; fi
+        sleep 0.1
+    done
+    ((i < 50)) || die "mirror did not become ready"
+    rm "$tmp/c/publish/ready"
     run_pass() {
         docker run --rm --network host --read-only --user "$(id -u):$(id -g)" \
             -v "$tmp/c/state:/state" -v "$tmp/c/files:/files" -v "$files:/files/$ver:ro" -v "$tmp/c/tap:/tap" \

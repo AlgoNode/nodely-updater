@@ -10,7 +10,7 @@
 - Your node is running, synchronized, and has an active participation key registered on chain.
 - Your node is on Algorand **testnet**. The one-liner targets testnet gate 781362887 and installs NodeUp v0.5.8. No mainnet gate is deployed yet.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
-- Homebrew is installed if your Mac lacks `jq` or `curl`. The installer adds them with Homebrew. SHA-512/256 comes from the system `/usr/bin/shasum`: no OpenSSL from Homebrew is needed.
+- Homebrew is installed if your Mac lacks `jq`. Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
 - Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
 - FUNC only: FUNC node updates are set to manual or notify.
 - You run the command in Terminal. The install shows secret words and QR codes and waits for your payment.
@@ -41,7 +41,7 @@ The same command serves Linux and macOS. On a node of another network the instal
 Append the enrollment options to the verified command.
 
 ```bash
-bash ./check.sh --telemetry off --expiry 2y
+bash ./check.sh --telemetry off --expiry 63072000r
 ```
 
 | Option | Effect |
@@ -52,19 +52,19 @@ bash ./check.sh --telemetry off --expiry 2y
 | `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
-| `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
+| `--expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
 | Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
 ## What the installer does
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
-2. Installs missing `jq` and `curl` with Homebrew, as the Homebrew owner. Checks that `/usr/bin/shasum` has SHA-512/256.
+2. Installs missing `jq` with Homebrew as the Homebrew owner. Checks that `/usr/bin/shasum` has SHA-512/256.
    - Step "Binary-only releases": finds `gpgv` or offers `gnupg` from Homebrew. On FUNC, a `gpgv` that is not root-owned is left out of the job's PATH, with the warning `gpgv in DIR is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv`.
-3. Finds the running `algod` and checks that it is synced and has an active participation key registered on chain. It stops if not.
+3. Finds the running `algod` and checks that it is synced. At least one local participation key must be effective at the current round and match the registered vote and selection keys of an online account.
 4. Detects the installation and picks how to stop and start the node:
 
    | Installation | Node control | Job runs as |
@@ -139,7 +139,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
 
    ```bash
    sudo install -d -m 755 /opt/nodely-updater
-   git archive HEAD updater.sh dry-upgrade.sh enable-nodely-telemery.sh examples lib release-sources.json contract/delegation/escrow.teal |
+   git archive HEAD updater.sh dry-upgrade.sh 'enable-nodely-*.sh' examples lib release-sources.json contract/delegation/escrow.teal |
      sudo tar --no-same-owner --no-same-permissions -x -C /opt/nodely-updater
    sudo install -d -m 700 /etc/nodely-updater /var/lib/nodely-updater
    ```
@@ -172,7 +172,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/updater.sh preview /etc/nodely-updater/node.json
    ```
 
-7. Register the LaunchDaemon in Terminal (macOS). It finds the saved profile. If the node has no grant yet, it runs the grant setup: choose the delegate type, import B into Pera, enter the last round of the grant, type `yes`, and send the payment from A.
+7. Register the LaunchDaemon in Terminal (macOS). It finds the saved profile. If the node has no grant yet, it runs the grant setup: choose the delegate type, back up B and verify its address, enter the last round of the grant, type `yes`, and send the payment from A.
 
    ```bash
    sudo /opt/nodely-updater/examples/launchd/register.sh
@@ -200,7 +200,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    | `UserName` | the node owner |
    | `EnvironmentVariables.HOME` | the node owner's home |
    | `EnvironmentVariables.PATH` | include the Homebrew `bin` directory |
-   | both log paths | files the node owner can write |
+   | `ProgramArguments` index 7 after `--log-file` | a file in a directory the node owner can write |
 
 5. Register it (macOS):
 
@@ -241,7 +241,7 @@ A healthy node looks like this:
 | Log | `No currently authorized release`, `Approved daemon already installed`, or `Release cached; outside booking window` |
 | `last-poll.json` | `"outcome": "succeeded"` |
 
-The job runs at load and every five minutes while the Mac is awake. NodeUp does not rotate `/var/log/nodely-updater.log`; set up rotation for it yourself. Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid telemetry GUID ([telemetry](../USER-GUIDE.md#telemetry)).
+The job runs at load and every five minutes while the Mac is awake. New templates rotate the log to `.1` at 1 MiB. Non-root jobs write `~/nodely-updater.log` in the scheduled user’s home directory. Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid telemetry GUID ([telemetry](../USER-GUIDE.md#telemetry)).
 
 ## Change or remove the job
 
@@ -254,7 +254,9 @@ The job runs at load and every five minutes while the Mac is awake. NodeUp does 
 
 After a one-line install, always pass `prepared.plist` to `--refresh`. Without it the job is rebuilt from the stock template and loses the installer's PATH and account settings.
 
-There is no full uninstall command. `--uninstall` removes only the LaunchDaemon and refuses while a poll is running. Scripts, profile, state, log, the sudoers file and `prepared.plist` stay.
+With a verified installer newer than 0.5.8, `bash ./check.sh --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+
+On the scheduler helper, `--uninstall` removes only the LaunchDaemon and refuses while a poll is running. Scripts, profile, state, log, the sudoers file and `prepared.plist` stay.
 
 Removing the job does not end the grant: [revoke it](../USER-GUIDE.md#renew-revoke-or-refund-a-grant) separately.
 

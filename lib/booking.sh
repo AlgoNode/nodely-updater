@@ -119,14 +119,14 @@ delegated_candidate() {
         "$(unhex "${state:64:128}" | openssl base64 -A)" "$key-$delegate_hex-$summary" "$expires" \
         "$(unhex "${state:224+moved:112}" | openssl base64 -A)" "$kind" >> "$tmp/pending"
 }
-# A live booking that is not automatic stops automatic bookings until it ends (the gate's 'manual booking pending'
-# in bookAuto): a permit of another kind, of the current cycle, whose window has not ended and whose expiry round
-# has not passed, whether or not it can install here (a release that changed, a revoked grant, a stake above the
-# booked share). Status and releases name it. Kind, window end and expiry round, for messages only.
+# Record unfinished bookings for status and releases, including those that cannot
+# install. Manual bookings hold the slot this cycle. On format 3, automatic
+# bookings hold it across resumes, except for same-version disclosure.
 held_permit() {
     local state=$1 kind expiry end
     kind=$((16#${state:224:2})); expiry=$((16#${state:192:16})); end=$((16#${state:306:16}))
-    if ((kind != 3 && end > ledger_time && expiry >= round)) && [[ ${state:208:16} == "$(word_hex "$cycle")" ]]; then
+    if ((end > ledger_time && expiry >= round)) &&
+        { ((kind == 3 && gate_format == 3)) || [[ $kind != 3 && ${state:208:16} == "$(word_hex "$cycle")" ]]; }; then
         printf '%s\t%s\t%s\n' "$kind" "$end" "$expiry" > "$tmp/held"
     fi
 }

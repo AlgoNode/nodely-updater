@@ -2,6 +2,21 @@
 
 The autoattest image ran one pass for the real 5.1.1 release, both sets, against a private ledger. Nothing was sent to a public network. Nothing was deployed.
 
+## Reproducibility check on 2026-12-12
+
+Rebuilt the `algorand` manifest with `release-version.sh`, jq 1.8.1, the signed 5.1.1 packages and archives, the Algorand keyring and a local copy of the Homebrew tap at `b969d80c35f81f0712b8001b4735ad31a3150ade`. The SHA-256 was `a5356787b01c22c8ff67c84913a1770e69831a02da43bb2911dc556bf4430027`, the same as the jq 1.7.1 run below. This check covers manifest bytes only. Proposal fields and deposits have changed since that run.
+
+## Container retest on 2026-12-12
+
+Built the current image for native Linux amd64 and ran `bash tests/autoattest.sh container IMAGE` against a fresh private ledger, using 15 digest-checked public release files, the official tap at the same commit, the public keyring and a BusyBox loopback mirror. Both 5.1.1 manifests matched the hashes below. The first pass took 91 seconds.
+
+| Set | Round | Flags | Digests | Deposit (microAlgo) | Fees (microAlgo) | Automated |
+|---|---|---|---|---|---|---|
+| `algorand` | 12 | 2 | 3 | 73,700 | 3,000 | 1 |
+| `func-windows` | 13 | 2 | 1 | 41,700 | 3,000 | 1 |
+
+The second pass took two seconds with no builds or transactions. Health passed and status reported 9,900,000 microAlgo free on the gate at round 13. The ARM64 archive passed its pin and binary architecture checks. The host had no ARM64 emulation, so the container run covered amd64 only.
+
 ## Setup
 
 - Image `nodeup-autoattest`, built from `autoattest/Dockerfile`: `debian:trixie-slim` pinned by digest, 333,335,734 bytes (333 MB).

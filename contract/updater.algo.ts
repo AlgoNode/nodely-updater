@@ -102,7 +102,7 @@ export class Updater extends Contract {
     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
     assert(exists, 'unrecognized delegation registry')
     assert(hasClear, 'unrecognized delegation registry')
-    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('1b7df5474a43baa1621da1b7dd564be6119d7fc5ab27686ed7ff5a7b31aa19fa')), 'unrecognized delegation registry')
+    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('0858c489d967f0593b5d032796e3fbe89490eeda4fe8f9e0a820455691972b02')), 'unrecognized delegation registry')
     // The pinned registry clear program is 4 bytes (sha256 ebf590a0...c011de33): compared whole.
     assert(clear.equals(Bytes.fromHex('0d810143')), 'unrecognized delegation registry')
     this.delegationRegistry.value = delegation
@@ -223,16 +223,17 @@ export class Updater extends Contract {
       this.ordinaryLimit.value = ordinary
       this.priorityLimit.value = maximum
       this.smallThreshold.value = threshold
-      emit('SmallPolicyChanged', sequence, ordinary, maximum, threshold)
+      log(arc4.methodSelector('SmallPolicyChanged(uint64,uint64,uint64,uint64)').concat(op.itob(sequence)).concat(policy))
     }
   }
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })
   setGrowthReserve(sequence: uint64, basisPoints: uint64): void {
     assert(basisPoints <= 10000, 'invalid growth reserve')
-    if (this.majority(sequence, op.itob(basisPoints))) {
+    const encoded = op.itob(basisPoints)
+    if (this.majority(sequence, encoded)) {
       this.growthReserveBps.value = basisPoints
-      emit('GrowthReserveChanged', sequence, basisPoints)
+      log(arc4.methodSelector('GrowthReserveChanged(uint64,uint64)').concat(op.itob(sequence)).concat(encoded))
     }
   }
 
@@ -242,23 +243,27 @@ export class Updater extends Contract {
     const seat = this.adminSeat()
     this.endHold()
     op.AppGlobal.delete(seatKey('v', seat))
-    emit('VoteWithdrawn', sequence, seat)
+    log(arc4.methodSelector('VoteWithdrawn(uint64,uint64)').concat(op.itob(sequence)).concat(op.itob(seat)))
   }
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })
   abstain(sequence: uint64): void {
     assert(sequence === this.sequence.value, 'stale governance sequence')
-    emit('Abstained', sequence, this.adminSeat())
+    log(arc4.methodSelector('Abstained(uint64,uint64)').concat(op.itob(sequence)).concat(op.itob(this.adminSeat())))
   }
 
-  @abimethod()
+  @abimethod({ validateEncoding: 'unsafe-disabled' })
   reject(sequence: uint64, target: bytes<32>, manifest: bytes<32>, flags: arc4.Uint8): void {
     assert(sequence === this.sequence.value, 'stale governance sequence')
+    assert(target.length === 32)
+    assert(manifest.length === 32)
+    assert(flags.bytes.length === 1)
     const seat = this.adminSeat()
     this.endHold()
+    const body = target.concat(manifest).concat(flags.bytes)
     op.AppGlobal.put(seatKey('v', seat), Bytes('-').concat(op.sha256(arc4.methodSelector(Updater.prototype.approveRelease)
-      .concat(op.itob(sequence)).concat(target).concat(manifest).concat(flags.bytes))))
-    emit('Rejected', sequence, seat, target, manifest, flags)
+      .concat(op.itob(sequence)).concat(body))))
+    log(arc4.methodSelector('Rejected(uint64,uint64,byte[32],byte[32],uint8)').concat(op.itob(sequence)).concat(op.itob(seat)).concat(body))
   }
 
   // Ends the caller's running entry in the target's hold table and reports
@@ -323,9 +328,10 @@ export class Updater extends Contract {
   setHoldRounds(sequence: uint64, rounds: uint64): void {
     assert(rounds >= 1300, 'invalid hold length')
     assert(rounds <= 216000, 'invalid hold length')
-    if (this.majority(sequence, op.itob(rounds))) {
+    const encoded = op.itob(rounds)
+    if (this.majority(sequence, encoded)) {
       this.holdRounds.value = rounds
-      emit('HoldRoundsChanged', sequence, rounds)
+      log(arc4.methodSelector('HoldRoundsChanged(uint64,uint64)').concat(op.itob(sequence)).concat(encoded))
     }
   }
 
@@ -427,12 +433,14 @@ export class Updater extends Contract {
     let vouch: uint64 = 0
     if (exists) {
       if (op.getByte(record, 34) !== 0) return
-      // Attesters that disagree on the manifest or flags close the early path.
-      if (!op.extract(record, 0, 33).equals(manifest.concat(flags.bytes))) {
-        this.markEarly(target, blocked)
-        return
+      // Attesters of the same generation that disagree on the manifest or flags close the early path.
+      if (op.extractUint64(record, 35) === generation) {
+        if (!op.extract(record, 0, 33).equals(manifest.concat(flags.bytes))) {
+          this.markEarly(target, blocked)
+          return
+        }
+        vouch = op.getByte(record, 33)
       }
-      if (op.extractUint64(record, 35) === generation) vouch = op.getByte(record, 33)
     } else this.deposit(earlyRent)
     op.Box.put(key, manifest.concat(flags.bytes).concat(byte(vouch | op.shl(1, slot))).concat(byte(0)).concat(op.itob(generation)))
     emit('EarlyVouched', target, manifest, slot)
@@ -486,14 +494,17 @@ export class Updater extends Contract {
   // release record t||digest: approval txid (32) | manifest (32) | flags |
   // version (24) | platform mask (8). A majority approval is the only thing
   // that leads past an early block: it never reads or changes the early record.
-  @abimethod()
+  @abimethod({ validateEncoding: 'unsafe-disabled' })
   approveRelease(sequence: uint64, target: bytes<32>, manifest: bytes<32>, flags: arc4.Uint8): void {
     // Only a daemon digest listed in the proposal of these flags can be approved.
+    assert(manifest.length === 32, 'release not proposed')
+    assert(flags.bytes.length === 1, 'invalid release flags')
     const [proposal, ] = op.Box.get(Bytes('p').concat(manifest).concat(flags.bytes))
     const index = this.listed(proposal, target)
     this.endHold()
     assert(!this.held(target), 'release on hold')
-    if (this.majority(sequence, target.concat(manifest).concat(flags.bytes))) {
+    const body = target.concat(manifest).concat(flags.bytes)
+    if (this.majority(sequence, body)) {
       const [, exists] = op.Box.length(Bytes('t').concat(target))
       if (!exists) {
         assert(this.releases.value < 64, 'release table full')
@@ -501,7 +512,7 @@ export class Updater extends Contract {
       }
       op.Box.put(Bytes('t').concat(target), Txn.txId.concat(manifest).concat(flags.bytes).concat(op.extract(proposal, 0, 24))
         .concat(op.extract(proposal, 24 + proposal.length / 40 * 32 + index * 8, 8)))
-      emit('ReleaseApproved', sequence, target, manifest, flags)
+      log(arc4.methodSelector('ReleaseApproved(uint64,byte[32],byte[32],uint8)').concat(op.itob(sequence)).concat(body))
     }
   }
 
@@ -513,7 +524,7 @@ export class Updater extends Contract {
       op.Box.delete(Bytes('t').concat(target))
       this.releases.value--
       this.markEarly(target, blocked)
-      emit('ReleaseRemoved', sequence, target)
+      log(arc4.methodSelector('ReleaseRemoved(uint64,byte[32])').concat(op.itob(sequence)).concat(target))
     }
   }
 
@@ -527,13 +538,14 @@ export class Updater extends Contract {
     }
   }
 
-  @abimethod()
+  @abimethod({ validateEncoding: 'unsafe-disabled' })
   rotateGuardian(sequence: uint64, guardian: arc4.Address): void {
+    assert(guardian.bytes.length === 32, 'zero guardian')
     assert(guardian.native !== Global.zeroAddress, 'zero guardian')
     if (this.majority(sequence, guardian.bytes)) {
       this.guardian.value = guardian.bytes
       this.epoch.value++
-      emit('GuardianChanged', sequence, guardian)
+      log(arc4.methodSelector('GuardianChanged(uint64,address)').concat(op.itob(sequence)).concat(guardian.bytes))
     }
   }
 
@@ -545,7 +557,7 @@ export class Updater extends Contract {
     if (this.majority(sequence, Bytes(''))) {
       this.wait.value = 259200
       this.epoch.value++
-      emit('UpgradeDelayEnabled', sequence)
+      log(arc4.methodSelector('UpgradeDelayEnabled(uint64)').concat(op.itob(sequence)))
     }
   }
 
@@ -563,15 +575,17 @@ export class Updater extends Contract {
     assert(target <= 2, 'invalid upgrade target')
     const decision = approval.concat(clear).concat(commit).concat(pages.bytes).concat(uints.bytes).concat(slices.bytes).concat(format.bytes)
     if (target === 2) assert(decision.equals(op.bzero(100)), 'renounce takes no program')
-    // The protocol bounds the pages; global state has at most 64 entries.
+    // Extra pages are at most 3; global state has at most 64 entries.
     else {
       assert(format.asUint64() !== 0, 'invalid upgrade sizes')
+      assert(pages.asUint64() <= 3, 'invalid upgrade sizes')
       assert(uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
     }
     if (this.majority(sequence, op.itob(target).concat(decision))) {
-      const ready: uint64 = Global.latestTimestamp + this.wait.value
-      op.AppGlobal.put(upgradeKey(target), decision.concat(op.itob(ready)).concat(op.itob(this.epoch.value)))
-      emit('UpgradeApproved', sequence, target, approval, clear, commit, pages, uints, slices, format, ready, this.epoch.value)
+      const record = decision.concat(op.itob(Global.latestTimestamp + this.wait.value)).concat(op.itob(this.epoch.value))
+      op.AppGlobal.put(upgradeKey(target), record)
+      log(arc4.methodSelector('UpgradeApproved(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8,uint64,uint64)')
+        .concat(op.itob(sequence)).concat(op.itob(target)).concat(record))
     }
   }
 
@@ -580,9 +594,10 @@ export class Updater extends Contract {
     assert(target <= 2, 'invalid upgrade target')
     const [, exists] = op.AppGlobal.getExBytes(0, upgradeKey(target))
     assert(exists, 'no pending upgrade')
-    if (this.majority(sequence, op.itob(target))) {
+    const encoded = op.itob(target)
+    if (this.majority(sequence, encoded)) {
       op.AppGlobal.delete(upgradeKey(target))
-      emit('UpgradeCancelled', sequence, target)
+      log(arc4.methodSelector('UpgradeCancelled(uint64,uint64)').concat(op.itob(sequence)).concat(encoded))
     }
   }
 
@@ -758,11 +773,13 @@ export class Updater extends Contract {
   // marker stores a start and the last hour already charged. Only a future
   // start with the matching receipt can be moved or released. Once opened,
   // remember its hour through cancellation and any future replacements.
-  private markStarts(key: bytes, members: bytes, previous: uint64, start: uint64): void {
-    if (start === 0 && previous <= Global.latestTimestamp) return
+  // start=1 is a read-only scan before weighted allocation. It returns the
+  // first UTC hour after every member's charge. start=0 clears future starts.
+  private markStarts(key: bytes, members: bytes, previous: uint64, start: uint64): uint64 {
+    let after: uint64 = 0
+    if (start === 0 && previous <= Global.latestTimestamp) return 0
     const native = key.length === 33
-    const count: uint64 = native ? members.length / 32 : 1
-    for (const i of urange(count)) {
+    for (const i of urange(native ? members.length / 32 : 1)) {
       budget(300)
       const marker = Bytes('m').concat(native ? op.extract(members, i * 32, 32) : key)
       const [old, exists] = op.Box.get(marker)
@@ -772,10 +789,14 @@ export class Updater extends Contract {
         charged = op.extractUint64(old, 8)
         if (prior > Global.latestTimestamp) assert(prior === previous, 'member already booked')
         else if (prior !== 0) charged = prior / 3600
+        if (charged !== 0 && charged >= after) after = charged + 1
       }
-      assert(start === 0 || start / 3600 > charged, 'member already charged this hour')
-      op.Box.put(marker, op.itob(start).concat(op.itob(charged)))
+      if (start !== 1) {
+        assert(start === 0 || start / 3600 > charged, 'member already charged this hour')
+        op.Box.put(marker, op.itob(start).concat(op.itob(charged)))
+      }
     }
+    return after
   }
 
   // Reserves a window and writes the permit head | sha256(members) | start | end |
@@ -802,7 +823,7 @@ export class Updater extends Contract {
       end = start + 300 < hourEnd ? start + 300 : hourEnd
     } else {
       assert(requested !== 1, 'priority requires a small validator')
-      const reservation = allocate(weight, requested, this.growthReserveBps.value)
+      const reservation = allocate(weight, requested, this.growthReserveBps.value, this.markStarts(key, members, previous, 1))
       start = reservation[0]
       weight = reservation[1]
       end = start + 300
@@ -969,8 +990,13 @@ export class Updater extends Contract {
       assert(op.extract(record, 34, 32).equals(op.bzero(32)) ||
         BigUint(op.extract(record, 66, 32).concat(byte(flags & 4))) <
         BigUint(op.extract(booking, 32, 32).concat(byte(history & 4))), 'already booked or older')
-      assert(!booked || op.getByte(permit, 112) === 3 || op.extractUint64(permit, 104) !== this.cycle.value || this.finished(permit),
-        'manual booking pending')
+      if (booked && !this.finished(permit)) {
+        // A resume invalidates consent but does not free calendar capacity.
+        // Only disclosure of the same version can supersede an automatic slot.
+        if (op.getByte(permit, 112) === 3) {
+          assert((history & ~flags & 4) !== 0 && op.extract(record, 66, 24).equals(op.extract(release, 65, 24)), 'automatic booking pending')
+        } else assert(op.extractUint64(permit, 104) !== this.cycle.value, 'manual booking pending')
+      }
     }
     const grants = op.extract(record, 99)
     const authority = this.delegateOf(owners, grants, scope, Global.round, Bytes(''))
@@ -996,6 +1022,7 @@ export class Updater extends Contract {
       this.delegateOf(owner, grant, this.scope(key.concat(expected).concat(op.sha256(members))), Global.round, Txn.sender.bytes)
     }
     this.cancelBooking(key, Bytes(''))
+    emit('GateCancelled', Txn.sender)
   }
 
   @abimethod({ validateEncoding: 'unsafe-disabled' })

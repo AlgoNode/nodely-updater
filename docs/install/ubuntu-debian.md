@@ -38,21 +38,22 @@ On a node of another network the installer stops with `this installer targets an
 Append the enrollment options to the verified command.
 
 ```bash
-bash ./check.sh --telemetry off --expiry 2y
+bash ./check.sh --telemetry off --expiry 63072000r
 ```
 
 | Option | Effect |
 |---|---|
 | `--plan` | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops and names it. In 0.5.6 and older it installs them with APT. |
 | `--yes` | Skips the setup questions. You still need a terminal for the words, the QR codes and the payment. |
+| `--nodekit /usr/local/bin/nodekit` | After 0.5.8, control a DEB node running under `algorand.service` through an administrator-owned NodeKit executable. |
 | `--custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
-| `--expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
+| `--expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
 | Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-The `--expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
@@ -127,7 +128,7 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
 
    ```bash
    sudo install -d -m 755 /opt/nodely-updater
-   git archive HEAD updater.sh dry-upgrade.sh enable-nodely-telemery.sh install-scheduler.sh examples lib release-sources.json contract/delegation/escrow.teal |
+   git archive HEAD updater.sh dry-upgrade.sh 'enable-nodely-*.sh' install-scheduler.sh examples lib release-sources.json contract/delegation/escrow.teal |
      sudo tar --no-same-owner --no-same-permissions -x -C /opt/nodely-updater
    sudo install -d -m 700 /etc/nodely-updater /var/lib/nodely-updater
    ```
@@ -184,7 +185,7 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
    | Prompt | Your answer |
    |---|---|
    | `Choose 1, 2 or 3` | `1` new Falcon-1024 delegate, `2` new Ed25519 delegate (Pera Algo25), `3` an existing address |
-   | `... enter the address shown in Pera to confirm the backup` | B's address, after you import the words into Pera |
+   | `... enter the address shown by your wallet to confirm the backup` | B's address from your signing wallet |
    | `Enter the last round of delegated authority` | A round number above the current round shown |
    | `Type yes to continue` | `yes`, after you check the amount |
    | Payment QR | Send the PAY from A in Pera, empty note |
@@ -232,9 +233,11 @@ Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid
 | Register the timer while an APT auto-install policy still covers algorand | Add `--force` to the registration command. Every poll still refuses to upgrade until you add the `Package-Blacklist` entry from step 4. |
 | Remove the timer and service | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` |
 
-If an upgrade is running, `--uninstall` disables the timer and stops with `timer disabled; retry after the current apply finishes`. Run it again after the upgrade ends.
+If an upgrade is running, `--uninstall` leaves the timer enabled. Run it again after the upgrade ends.
 
-There is no full uninstall command. `--uninstall` removes only the timer and service. `/opt/nodely-updater`, `/etc/nodely-updater`, `/var/lib/nodely-updater` and the APT policy file stay.
+With a verified installer newer than 0.5.8, `bash ./check.sh --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+
+On the scheduler helper, `--uninstall` removes only the timer and service. `/opt/nodely-updater`, `/etc/nodely-updater`, `/var/lib/nodely-updater` and the APT policy file stay.
 
 Removing the job does not end the grant: [revoke it](../USER-GUIDE.md#renew-revoke-or-refund-a-grant) separately.
 

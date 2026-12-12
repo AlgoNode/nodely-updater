@@ -77,7 +77,8 @@ function Select-NodeConfig {
             Get-ChildItem -Path (Join-Path ([WildcardPattern]::Escape($dir)) $pattern) -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
         }
     })
-    $task=Get-ScheduledTask -TaskName 'Nodely Algorand Updater' -ErrorAction SilentlyContinue
+    $task=Get-ScheduledTask -TaskName 'Nodely Algorand Updater*' -TaskPath '\' -ErrorAction SilentlyContinue |
+        Where-Object { $_.TaskName -cmatch '^Nodely Algorand Updater( \([a-z][a-z0-9-]{0,31}\))?$' }
     foreach ($entry in $task.Actions) {
         if ($entry.Arguments -match '(?i)-File\s+"[^"]+updater\.ps1"\s+apply\s+"([A-Za-z]:[^"]+)"') { $paths+=$Matches[1] }
     }

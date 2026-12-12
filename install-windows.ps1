@@ -12,14 +12,13 @@
 param(
     [string]$AppId,[string]$Creator,[string]$Mirror,[string]$Token,[string]$PublicName,
     [ValidateSet('on','off')][string]$Telemetry='on',
-    [string]$Delegate='ed25519',[string]$Expiry='1y',[string]$Version,[string]$ArchiveSha256,
-    [string]$ReleaseBase='https://github.com/AlgoNode/nodely-updater/releases/latest/download',
-    [switch]$Yes,[switch]$Custom,[switch]$Plan
+    [string]$Delegate='ed25519',[string]$Expiry='31536000r',[string]$Version,[string]$ArchiveSha256,
+    [string]$ReleaseBase,
+    [switch]$Yes,[switch]$Custom,[switch]$Plan,[switch]$Uninstall
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $fingerprint='B13C12D9898E128C1136B022931AB1B112491E63'
-$oneYearRounds=31536000
 $powershell=if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' } else { 'powershell.exe' }
 $programFiles=if ($env:ProgramFiles) { $env:ProgramFiles } else { [IO.Path]::GetTempPath() }
 $programData=if ($env:ProgramData) { $env:ProgramData } else { [IO.Path]::GetTempPath() }
@@ -48,7 +47,7 @@ function Show-Plan {
         'Download NodeUp from GitHub and verify the signed release archive',
         'Replace any previous installation and write the node profile',
         'Enable Nodely telemetry for remote upgrade monitoring',
-        'Create the upgrade delegate wallet and print its words and QR for Pera Wallet',
+        'Create the upgrade delegate wallet and show its private recovery words and QR',
         'Print the payment QR and wait while your validator owner wallet funds the grant',
         'Register the five-minute scheduled task as SYSTEM and confirm the scheduler',
         'Remove the download and the scratch directory'
@@ -59,8 +58,8 @@ function Show-Plan {
 if ($Delegate -notin 'ed25519','falcon' -and $Delegate -cnotmatch '\A[A-Z2-7]{58}\z') {
     Stop-With 'Delegate must be ed25519, falcon or an Algorand address'
 }
-if ($Expiry -notin '90d','1y','2y' -and $Expiry -cnotmatch '\A[1-9][0-9]{0,14}\z') {
-    Stop-With 'Expiry must be a round or 90d, 1y or 2y'
+if ($Expiry -cnotin '7776000r','31536000r','63072000r' -and $Expiry -cnotmatch '\A[1-9][0-9]{0,14}\z') {
+    Stop-With 'Expiry must be a round or 7776000r, 31536000r or 63072000r'
 }
 if ($env:OS -ne 'Windows_NT') { Stop-With 'this installer is for Windows' }
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -74,119 +73,123 @@ if ($PSVersionTable.PSVersion.Major -lt 5 -or ($PSVersionTable.PSVersion.Major -
 if (!$Plan -and ($Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or $ArchiveSha256 -cnotmatch '\A[0-9a-f]{64}\z')) {
     Stop-With 'installation requires -Version and -ArchiveSha256 from an approved dispatcher'
 }
-Show-Plan
-if (!$Yes) {
-    $answer=Read-Host 'Automated setup [A] or custom [C]? [A]'
-    if ($answer -match '^[cC]') { $Custom=$true }
-}
-if ($Custom) {
-    $answer=Read-Host 'Enable Nodely telemetry? [Y/n]'
-    if ($answer -match '^[nN]') { $Telemetry='off' }
-    $answer=Read-Host 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024'
-    if ($answer -eq '2') { $Delegate='falcon' } else { $Delegate='ed25519' }
-    $answer=Read-Host 'Delegated authority for [1] 90 days  [2] 1 year  [3] 2 years'
-    if ($answer -eq '1') { $Expiry='90d' } elseif ($answer -eq '3') { $Expiry='2y' } else { $Expiry='1y' }
-}
-
-# Local algod reads. The token stays on the machine and the API is loopback only.
-function Get-Algod([string]$Route) {
-    $headers=@{'X-Algo-API-Token'=$script:algodToken}
-    Invoke-RestMethod -Uri "http://127.0.0.1:$($script:algodPort)$Route" -Headers $headers -TimeoutSec 12
-}
-function Find-Node {
-    $proc=Get-CimInstance Win32_Process -Filter "Name='algod.exe'" | Select-Object -First 1
-    if (!$proc) { return $false }
-    $dataDir=''
-    if ($proc.CommandLine -match '(?:^|\s)-d(?:\s+|=)(?:"([^"]+)"|(\S+))') { $dataDir=($matches[1]+$matches[2]).TrimEnd('\') }
-    if (!$dataDir) { $dataDir=Join-Path (Join-Path $env:ProgramData 'func') 'algorand' }
-    if (!(Test-Path -LiteralPath (Join-Path $dataDir 'algod.net'))) { return $false }
-    $tokenFile=Join-Path $dataDir 'algod.admin.token'
-    if (!(Test-Path -LiteralPath $tokenFile)) { $tokenFile=Join-Path $dataDir 'algod.token' }
-    if (!(Test-Path -LiteralPath $tokenFile)) { return $false }
-    $script:algodToken=(Get-Content -LiteralPath $tokenFile -Raw).Trim()
-    $script:algodPort=((Get-Content -LiteralPath (Join-Path $dataDir 'algod.net') -Raw).Trim() -split ':')[-1]
-    $script:nodePid=[int]$proc.ProcessId
-    $script:nodeData=$dataDir
-    $script:nodeBin=Join-Path (Split-Path $dataDir -Parent) 'bin'
-    return $true
-}
-function Test-Synced {
-    $status=Get-Algod '/v2/status'
-    if (!($status.'last-round' -gt 0) -or $status.'catchup-time' -ne 0 -or
-        $status.'time-since-last-round' -ge 120000000000 -or $status.'stopped-at-unsupported-round') { return $false }
-    $script:nodeRound=[uint64]$status.'last-round'
-    $block=Get-Algod "/v2/blocks/$($script:nodeRound)?format=json&header-only=true"
-    $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $blockTime=0.0
-    if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return $false }
-    if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return $false }
-    $keys=@()
-    foreach ($entry in @(Get-Algod '/v2/participation')) { foreach ($key in @($entry)) { $keys+=$key } }
-    $inRange=@($keys | Where-Object {
-        $_.key.'vote-first-valid' -le $script:nodeRound -and $_.key.'vote-last-valid' -ge $script:nodeRound })
-    if (!$inRange.Count) { return $false }
-    foreach ($key in $inRange) {
-        try { $account=Get-Algod "/v2/accounts/$($key.address)?exclude=all" } catch { continue }
-        $registration=$account.participation
-        if (!$registration) { continue }
-        if ($registration.'vote-first-valid' -gt $script:nodeRound -or $registration.'vote-last-valid' -lt $script:nodeRound) { continue }
-        $voteKey=$registration.'vote-participation-key'; $selectionKey=$registration.'selection-participation-key'
-        if (!$voteKey -or !$selectionKey -or !$key.key.'vote-participation-key' -or !$key.key.'selection-participation-key') { continue }
-        if ($voteKey -ceq $key.key.'vote-participation-key' -and $selectionKey -ceq $key.key.'selection-participation-key') {
-            $script:nodeAccount=$key.address
-            return $true
-        }
+if (!$ReleaseBase) { $ReleaseBase="https://github.com/AlgoNode/nodely-updater/releases/download/v$Version" }
+if ($Uninstall) {
+    Write-Line '' 'Remove the managed task and archive scripts, profile and state in place.'
+    Write-Line '' 'Grant and node telemetry stay active. Revoke first to end delegated authority. Keep the saved words and requests private.'
+    if ($Plan.IsPresent) { exit 0 }
+} else {
+    Show-Plan
+    if (!$Yes) {
+        $answer=Read-Host 'Automated setup [A] or custom [C]? [A]'
+        if ($answer -match '^[cC]') { $Custom=$true }
     }
-    return $false
-}
+    if ($Custom) {
+        $answer=Read-Host 'Enable Nodely telemetry? [Y/n]'
+        if ($answer -match '^[nN]') { $Telemetry='off' }
+        $answer=Read-Host 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024'
+        if ($answer -eq '2') { $Delegate='falcon' } else { $Delegate='ed25519' }
+        $answer=Read-Host 'Grant length in rounds [1] 7,776,000  [2] 31,536,000  [3] 63,072,000'
+        if ($answer -eq '1') { $Expiry='7776000r' } elseif ($answer -eq '3') { $Expiry='63072000r' } else { $Expiry='31536000r' }
+    }
 
-Step 'Checking PowerShell, tar and hash tools'
-foreach ($tool in 'tar.exe','powershell.exe') {
-    if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-With "$tool is missing from PATH" }
-}
-if (!(Get-Service -Name 'Algorand Node' -ErrorAction SilentlyContinue)) {
-    Stop-With 'the Algorand Node service is missing: install FUNC and start the node first'
-}
+    # Local algod reads. The token stays on the machine and the API is loopback only.
+    function Get-Algod([string]$Route) {
+        $headers=@{'X-Algo-API-Token'=$script:algodToken}
+        Invoke-RestMethod -Uri "http://127.0.0.1:$($script:algodPort)$Route" -Headers $headers -TimeoutSec 12
+    }
+    function Find-Node {
+        $proc=Get-CimInstance Win32_Process -Filter "Name='algod.exe'" | Select-Object -First 1
+        if (!$proc) { return $false }
+        $dataDir=''
+        if ($proc.CommandLine -match '(?:^|\s)-d(?:\s+|=)(?:"([^"]+)"|(\S+))') { $dataDir=($matches[1]+$matches[2]).TrimEnd('\') }
+        if (!$dataDir) { $dataDir=Join-Path (Join-Path $env:ProgramData 'func') 'algorand' }
+        if (!(Test-Path -LiteralPath (Join-Path $dataDir 'algod.net'))) { return $false }
+        $tokenFile=Join-Path $dataDir 'algod.admin.token'
+        if (!(Test-Path -LiteralPath $tokenFile)) { $tokenFile=Join-Path $dataDir 'algod.token' }
+        if (!(Test-Path -LiteralPath $tokenFile)) { return $false }
+        $script:algodToken=(Get-Content -LiteralPath $tokenFile -Raw).Trim()
+        $script:algodPort=((Get-Content -LiteralPath (Join-Path $dataDir 'algod.net') -Raw).Trim() -split ':')[-1]
+        $script:nodePid=[int]$proc.ProcessId
+        $script:nodeData=$dataDir
+        $script:nodeBin=Join-Path (Split-Path $dataDir -Parent) 'bin'
+        return $true
+    }
+    function Test-Synced {
+        $status=Get-Algod '/v2/status'
+        if (!($status.'last-round' -gt 0) -or $status.'catchup-time' -ne 0 -or
+            $status.'time-since-last-round' -ge 120000000000 -or $status.'stopped-at-unsupported-round') { return $false }
+        $script:nodeRound=[uint64]$status.'last-round'
+        $block=Get-Algod "/v2/blocks/$($script:nodeRound)?format=json&header-only=true"
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $blockTime=0.0
+        if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return $false }
+        if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return $false }
+        $keys=@()
+        foreach ($entry in @(Get-Algod '/v2/participation')) { foreach ($key in @($entry)) { $keys+=$key } }
+        $inRange=@($keys | Where-Object {
+            $_.key.'vote-first-valid' -le $script:nodeRound -and $_.key.'vote-last-valid' -ge $script:nodeRound })
+        if (!$inRange.Count) { return $false }
+        foreach ($key in $inRange) {
+            try { $account=Get-Algod "/v2/accounts/$($key.address)?exclude=all" } catch { continue }
+            $registration=$account.participation
+            if (!$registration) { continue }
+            if ($registration.'vote-first-valid' -gt $script:nodeRound -or $registration.'vote-last-valid' -lt $script:nodeRound) { continue }
+            $voteKey=$registration.'vote-participation-key'; $selectionKey=$registration.'selection-participation-key'
+            if (!$voteKey -or !$selectionKey -or !$key.key.'vote-participation-key' -or !$key.key.'selection-participation-key') { continue }
+            if ($voteKey -ceq $key.key.'vote-participation-key' -and $selectionKey -ceq $key.key.'selection-participation-key') {
+                $script:nodeAccount=$key.address
+                return $true
+            }
+        }
+        return $false
+    }
 
-Step 'Finding the running validator'
-if (!(Find-Node)) { Stop-With 'no running algod.exe: start the Algorand Node service and wait for it to sync' }
-if (!(Test-Synced)) { Stop-With 'the running node is not synced with an active participation key: wait for catchup to finish and rerun' }
-Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID $($script:nodePid) at $($script:nodeData)"
-Write-Line ([char]::ConvertFromUtf32(0x1F511)) "Active participation key registered on chain at round $($script:nodeRound)"
-# Before anything is downloaded or replaced: the gate must exist on this node's network with the expected creator,
-# so a one-liner for another network stops here and leaves any installation untouched.
-if ($AppId) {
-    if ($AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
+    Step 'Checking PowerShell, tar and hash tools'
+    foreach ($tool in 'tar.exe','powershell.exe') {
+        if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-With "$tool is missing from PATH" }
+    }
+    if (!(Get-Service -Name 'Algorand Node' -ErrorAction SilentlyContinue)) {
+        Stop-With 'the Algorand Node service is missing: install FUNC and start the node first'
+    }
+
+    Step 'Finding the running validator'
+    if (!(Find-Node)) { Stop-With 'no running algod.exe: start the Algorand Node service and wait for it to sync' }
+    if (!(Test-Synced)) { Stop-With 'the running node is not synced with an active participation key: wait for catchup to finish and rerun' }
+    Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID $($script:nodePid) at $($script:nodeData)"
+    Write-Line ([char]::ConvertFromUtf32(0x1F511)) "Active participation key registered on chain at round $($script:nodeRound)"
+    # Before anything is downloaded or replaced: the gate must exist on this node's network with the expected creator,
+    # so a one-liner for another network stops here and leaves any installation untouched.
+    if ($AppId) {
+        if ($AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
+        if ($Creator -cnotmatch '\A[A-Z2-7]{58}\z') { Stop-With 'supply -Creator from the deployment operator' }
+        $gate=$null
+        try { $gate=Get-Algod "/v2/applications/$AppId" } catch { $gate=$null }
+        if (!$gate -or !$gate.params -or [string]$gate.params.creator -eq '') { Stop-With "gate app $AppId does not exist on this node's network: this installer targets another network" }
+        if ([string]$gate.params.creator -cne $Creator) { Stop-With "app $AppId on this node's network was not created by the gate creator: this installer targets another network" }
+        Write-Line ([char]::ConvertFromUtf32(0x1F6A6)) "Gate app $AppId found on this node's network"
+    }
+
+    $expiryRound=if ($Expiry.EndsWith('r')) {
+        [uint64]$script:nodeRound+[uint64]$Expiry.TrimEnd('r')
+    } else { [uint64]$Expiry }
+    # FUNC binaries live beside the node data directory.
+    $binaryDir=Join-Path (Split-Path $script:nodeData -Parent) 'bin'
+    Write-Line ([char]::ConvertFromUtf32(0x1F9E9)) "Adapter FUNC / Controller Windows service (Algorand Node)"
+
+    # Binary-only releases (critical releases whose source code is published later) need Algorand's signature,
+    # and no Algorand-signed Windows build exists.
+    Step 'Binary-only releases'
+    Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build'
+
+    if ($Plan) {
+        Write-Line ([char]::ConvertFromUtf32(0x1F9ED)) "Plan only: FUNC / service, telemetry $Telemetry, delegate $Delegate, expiry $expiryRound"
+        exit 0
+    }
+    if (!$AppId -or $AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
     if ($Creator -cnotmatch '\A[A-Z2-7]{58}\z') { Stop-With 'supply -Creator from the deployment operator' }
-    $gate=$null
-    try { $gate=Get-Algod "/v2/applications/$AppId" } catch { $gate=$null }
-    if (!$gate -or !$gate.params -or [string]$gate.params.creator -eq '') { Stop-With "gate app $AppId does not exist on this node's network: this installer targets another network" }
-    if ([string]$gate.params.creator -cne $Creator) { Stop-With "app $AppId on this node's network was not created by the gate creator: this installer targets another network" }
-    Write-Line ([char]::ConvertFromUtf32(0x1F6A6)) "Gate app $AppId found on this node's network"
+    if ($Mirror -cnotmatch '\Ahttps://[^\s#@]+\z') { Stop-With 'supply -Mirror as an HTTPS URL' }
 }
-
-$expiryRound=switch ($Expiry) {
-    '90d' { [uint64]$script:nodeRound+7776000 }
-    '1y' { [uint64]$script:nodeRound+$oneYearRounds }
-    '2y' { [uint64]$script:nodeRound+$oneYearRounds*2 }
-    default { [uint64]$Expiry }
-}
-# FUNC binaries live beside the node data directory.
-$binaryDir=Join-Path (Split-Path $script:nodeData -Parent) 'bin'
-Write-Line ([char]::ConvertFromUtf32(0x1F9E9)) "Adapter FUNC / Controller Windows service (Algorand Node)"
-
-# Binary-only releases (critical releases whose source code is published later) need Algorand's signature,
-# and no Algorand-signed Windows build exists.
-Step 'Binary-only releases'
-Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build'
-
-if ($Plan) {
-    Write-Line ([char]::ConvertFromUtf32(0x1F9ED)) "Plan only: FUNC / service, telemetry $Telemetry, delegate $Delegate, expiry $expiryRound"
-    exit 0
-}
-if (!$AppId -or $AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
-if ($Creator -cnotmatch '\A[A-Z2-7]{58}\z') { Stop-With 'supply -Creator from the deployment operator' }
-if ($Mirror -cnotmatch '\Ahttps://[^\s#@]+\z') { Stop-With 'supply -Mirror as an HTTPS URL' }
 
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ('nodeup-install-'+[Guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($tmp)
@@ -244,28 +247,38 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     }
     Write-Line ([char]::ConvertFromUtf32(0x2705)) "NodeUp $releaseVersion downloaded and verified"
 
-    Step 'Installing NodeUp scripts'
+    Step 'Extracting NodeUp scripts'
     $extract=Join-Path $tmp 'extract'; $null=[IO.Directory]::CreateDirectory($extract)
     & tar.exe -xzf $archivePath -C $extract
     if ($LASTEXITCODE -ne 0) { Stop-With 'could not unpack the release archive' }
     $source=Join-Path $extract "nodely-updater-$releaseVersion"
     if (!(Test-Path -LiteralPath (Join-Path $source 'updater.ps1'))) { Stop-With 'release archive is incomplete' }
-    if (Test-Path -LiteralPath $scripts) {
-        Write-Line ([char]::ConvertFromUtf32(0x1F9F9)) "Replacing the previous installation at $scripts"
-        Remove-Item -LiteralPath $scripts -Recurse -Force
+    . (Join-Path $source 'lib/uninstall.ps1')
+    if ($Uninstall) {
+        Assert-InstalledTarget
+        Remove-NodeUpInstallation
+        exit 0
     }
-    $null=[IO.Directory]::CreateDirectory($scripts)
-    foreach ($item in 'updater.ps1','release-sources.json','lib','examples','contract') {
-        $from=Join-Path $source $item
-        if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination $scripts -Recurse -Force }
-    }
-    & icacls $scripts /setowner '*S-1-5-32-544' /T | Out-Null
-    if ($LASTEXITCODE -ne 0) { Stop-With 'could not set the script owner' }
-    $updater=Join-Path $scripts 'updater.ps1'
-    if (-not (Select-String -LiteralPath $updater -Pattern "'enroll'" -Quiet)) {
-        Stop-With "release $releaseVersion predates the one-line installer; publish a newer release or pass -ReleaseBase"
-    }
-    Write-Line ([char]::ConvertFromUtf32(0x2705)) "Scripts installed under $scripts"
+    Assert-InstalledTarget $script:nodeData
+    $installedLock=Open-InstalledState
+    try {
+        if (Test-Path -LiteralPath $scripts) {
+            Write-Line ([char]::ConvertFromUtf32(0x1F9F9)) "Replacing the previous installation at $scripts"
+            Remove-Item -LiteralPath $scripts -Recurse -Force
+        }
+        $null=[IO.Directory]::CreateDirectory($scripts)
+        foreach ($item in 'updater.ps1','release-sources.json','lib','examples','contract') {
+            $from=Join-Path $source $item
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination $scripts -Recurse -Force }
+        }
+        & icacls $scripts /setowner '*S-1-5-32-544' /T | Out-Null
+        if ($LASTEXITCODE -ne 0) { Stop-With 'could not set the script owner' }
+        $updater=Join-Path $scripts 'updater.ps1'
+        if (-not (Select-String -LiteralPath $updater -Pattern "'enroll'" -Quiet)) {
+            Stop-With "release $releaseVersion predates the one-line installer; publish a newer release or pass -ReleaseBase"
+        }
+        Write-Line ([char]::ConvertFromUtf32(0x2705)) "Scripts installed under $scripts"
+    } finally { if ($installedLock) { $installedLock.Dispose() } }
 
     Step 'Writing the node profile'
     $params=Get-Algod '/v2/transactions/params'
@@ -305,7 +318,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     }
     if ($LASTEXITCODE -ne 0) { Stop-With 'delegation enrollment was refused' }
     if (Test-Path -LiteralPath $mnemonicOut) {
-        Write-Line ([char]::ConvertFromUtf32(0x1F9E0)) 'Delegate recovery words (import them into Pera Wallet now):'
+        Write-Line ([char]::ConvertFromUtf32(0x1F9E0)) 'Delegate recovery words (store securely):'
         (Get-Content -LiteralPath $mnemonicOut -Raw).Trim() -split '\s+' | Out-Null
         [Console]::Error.WriteLine('    '+(Get-Content -LiteralPath $mnemonicOut -Raw).Trim())
     }
@@ -333,7 +346,10 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     Write-Line '' "  Log            $logFile"
     Write-Line '' "  Telemetry      $Telemetry"
     if ($delegateAddress) { Write-Line '' "  Delegate       $delegateAddress" }
-    if (Test-Path -LiteralPath $mnemonicOut) { Write-Line '' "  Delegate words $mnemonicOut" }
+    if (Test-Path -LiteralPath $mnemonicOut) {
+        Write-Line '' "  Delegate words $mnemonicOut"
+        Write-Line '' '  Keep a private backup. Delete this file after verifying your backup.'
+    }
     Write-Line '' ''
     Write-Line '' 'Next:'
     if (Test-Path -LiteralPath $mnemonicOut) {
@@ -342,7 +358,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     }
     Write-Line '' '  - The grant payment already funded the delegate for about 11 bookings.'
     Write-Line '' '  - When a release is approved, book it for this node: "updater.ps1 booking-request" writes the'
-    Write-Line '' '    booking file for the delegate to sign. Pera Wallet cannot sign bookings. Steps:'
+    Write-Line '' '    booking file for the delegate to sign. See the signing instructions at'
     Write-Line '' '    https://github.com/AlgoNode/nodely-updater/blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

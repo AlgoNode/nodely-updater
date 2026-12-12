@@ -45,7 +45,7 @@ Linux-only drivers were not run: `scheduled-ledger.sh`, `five-minute-timer.sh`, 
 
 ## Findings for the product and the Darwin scheduler
 
-1. **launchd `UserName` plus `StandardOutPath`/`StandardErrorPath` fails on this build unless the log is writable by that user.** A minimal `/bin/echo` daemon as `m1` with a root-owned 0644 log exits 78 `EX_CONFIG` and writes nothing; the same job with an `m1`-owned 0644 log (or 0666) runs. The shipped `examples/launchd/org.nodely.updater.plist` keeps `StandardOutPath /var/log/nodely-updater.log`, and `register.sh` sets `UserName` to the data owner for brew and archive/goal installations — so on macOS 26.7.3 those jobs silently never run unless the log is pre-created for that user.
+1. **launchd `UserName` plus `StandardOutPath`/`StandardErrorPath` fails on this build unless the log is writable by that user.** A minimal `/bin/echo` daemon as the test user with a root-owned 0644 log exits 78 `EX_CONFIG` and writes nothing; the same job with a user-owned 0644 log (or 0666) runs. The shipped `examples/launchd/org.nodely.updater.plist` keeps `StandardOutPath /var/log/nodely-updater.log`, and `register.sh` sets `UserName` to the data owner for brew and archive/goal installations — so on macOS 26.7.3 those jobs silently never run unless the log is pre-created for that user.
 2. **ERR-trap log noise on macOS.** `lib/install.sh:135` (`lsof` on a stopped daemon) logs `Command failed` on every stop/start; the discover brew probe did the same (fixed). Any consumer that asserts exact log records sees extra lines.
 3. **Copying arm64e system binaries is SIGKILLed.** `cp /usr/bin/python3 algod` dies on macOS 26 (the Xcode tool-shim signature). Homebrew's `python3` launcher copy re-execs the framework binary, so `process_path` no longer ends in `algod`; the fixture must copy the framework `Python.app/Contents/MacOS/Python`.
 4. **`/bin/true` is gone in Tahoe** (only `/usr/bin/true`).
@@ -54,7 +54,7 @@ Linux-only drivers were not run: `scheduled-ledger.sh`, `five-minute-timer.sh`, 
 
 ## Left on the host
 
-`/etc/sudoers.d/99-m1` (passwordless sudo for `m1`, added for noninteractive launchd control — decide whether to keep it), `/opt/nodeup` (root-owned QA copy) and `/opt/keys/release.gpg`, `/Users/m1/{qa logs, archives, tools, shim, homebrew-node}`, Homebrew `algorand` 5.1.1 keg, FUNC 5.5.4 (`/opt/func`, `func.api.plist`), and `/var/log/nodely-updater.log`. No test labs, plists, jobs or `algod` processes remain.
+a temporary sudoers entry for the test account (noninteractive launchd control), `/opt/nodeup` (root-owned QA copy) and `/opt/keys/release.gpg`, `~/{qa logs, archives, tools, shim, homebrew-node}`, Homebrew `algorand` 5.1.1 keg, FUNC 5.5.4 (`/opt/func`, `func.api.plist`), and `/var/log/nodely-updater.log`. No test labs, plists, jobs or `algod` processes remain.
 
 ## Flakes
 

@@ -81,7 +81,13 @@ def run(*args, timeout=120):
     return result.stdout
 
 
-def fetch(url, dest, allow_removed=False):
+def fetch(url, dest, allow_removed=False, *, github=False):
+    headers = []
+    auth_file = env.get("AUTOATTEST_GITHUB_HEADER_FILE")
+    if auth_file and github:
+        if not url.startswith("https://api.github.com/repos/"):
+            raise ValueError("refusing GitHub authorization for another origin")
+        headers = ["--header", "@" + auth_file]
     code = run(
         "curl",
         "-qsS",
@@ -94,6 +100,7 @@ def fetch(url, dest, allow_removed=False):
         "45",
         "--header",
         "Cache-Control: no-cache",
+        *headers,
         "-o",
         dest,
         "-w",
@@ -254,6 +261,7 @@ def assets(record):
         if (
             url in result
             or item["state"] != "uploaded"
+            or not isinstance(item.get("digest"), str)
             or not re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])
         ):
             raise ValueError("unverifiable release asset")
@@ -261,6 +269,59 @@ def assets(record):
     if not result:
         raise ValueError("empty release")
     return result
+
+
+def signatures_valid(artifacts, directory):
+    """Negative signature verdicts concern upstream. Local I/O errors only fail this pass."""
+    seen = set()
+    for item in artifacts:
+        signature = item.get("signature")
+        if not signature:
+            continue
+        name = item["urls"][0].split("/")[-1]
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
+            raise ValueError("invalid cached asset name")
+        if name in seen:
+            continue
+        seen.add(name)
+        artifact = directory / name
+        sig = directory / (name + policy["signature_suffix"])
+        for path, obj in ((artifact, item), (sig, signature)):
+            with path.open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != obj["sha256"]:
+                    raise ValueError(f"cached file differs from upstream: {path.name}")
+        result = subprocess.run(
+            [
+                "gpgv",
+                "--status-fd",
+                "1",
+                "--keyring",
+                env["AUTOATTEST_KEYRING"],
+                sig,
+                artifact,
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        status = set(re.findall(rb"^\[GNUPG:\] (\w+)", result.stdout, re.MULTILINE))
+        if status & {
+            b"BADSIG",
+            b"EXPKEYSIG",
+            b"EXPSIG",
+            b"REVKEYSIG",
+            b"KEYEXPIRED",
+            b"SIGEXPIRED",
+        }:
+            return False
+        if (
+            result.returncode
+            or b"VALIDSIG" not in status
+            or status & {b"ERRSIG", b"NO_PUBKEY"}
+        ):
+            raise ValueError(f"cannot verify cached signature: {name}")
+    return True
 
 
 def publish_report(g, report, mirror):
@@ -283,6 +344,21 @@ def version_bytes(version):
 
 def version_string(value):
     return ".".join(str(number(part)) for part in chunks(value, 8))
+
+
+def matching_proposal(g, version, digests, flags):
+    """A rebuilt manifest may have a different hash after loss of local state."""
+    ver = version_bytes(version)
+    expected = sorted(chunks(bytes.fromhex(digests)))
+    for key, value in g.boxes(b"p"):
+        if len(key) != 33 or value[:24] != ver or key[-1] != flags:
+            continue
+        count, rest = divmod(len(value) - 24, 40)
+        if rest or not 1 <= count <= 8:
+            raise ValueError("invalid proposal")
+        if sorted(chunks(value[24 : 24 + 32 * count])) == expected:
+            return key[:32].hex()
+    return ""
 
 
 def protocol_ids(manifest, directory):
@@ -386,8 +462,8 @@ def classify(g, sd, proposal, flags):
     return flags
 
 
-def embargoes(g, sd):
-    """Observe all embargoed bundles for this repository. Only a public proposal is disclosure."""
+def source_status(g, sd):
+    """Observe all binary-only bundles for this repository. Only a public proposal is disclosure."""
     mask = sum(
         1 << policy["platform_index"][name]
         for name, src in policy["platforms"].items()
@@ -403,7 +479,7 @@ def embargoes(g, sd):
     for name, ver, targets in bundles:
         if not name[-1] & 4:
             continue
-        path = sd / "embargo" / (name.hex() + ".json")
+        path = sd / "binary-only" / (name.hex() + ".json")
         row = (
             read(path)
             if path.exists()
@@ -411,20 +487,54 @@ def embargoes(g, sd):
         )
         public = [t for k, v, t in bundles if v == ver and not k[-1] & 4]
         if public:
-            row["disclosed"] = True
+            row["source-published"] = True
             row["same_digests"] = targets in public
         elif time.time() - row["first_seen"] > 86400 * int(
-            env.get("AUTOATTEST_EMBARGO_DAYS") or 30
+            env.get("AUTOATTEST_SOURCE_DELAY_DAYS") or 30
         ):
-            print("embargo-overdue", row["version"])
+            print("source-overdue", row["version"])
             overdue = True
         save(path, row)
-    alarm = sd / "embargo-overdue"
+    alarm = sd / "source-overdue"
     if overdue:
         alarm.touch()
     else:
         alarm.unlink(missing_ok=True)
     return overdue
+
+
+def early_conflict(record, bundle, generation):
+    """Marks survive rotation. Only the current roster can disagree on a bundle."""
+    return bool(
+        record
+        and (
+            record[34] or (number(record[35:]) == generation and record[:33] != bundle)
+        )
+    )
+
+
+def watch_list(g, sd):
+    """The newest three unapproved versions with build evidence, plus unresolved sends."""
+    approved = {target for target, _ in g.boxes(b"t")}
+    recent = sorted(
+        (sd / "done").glob("*.json"),
+        key=lambda f: tuple(map(int, f.stem.split("."))),
+        reverse=True,
+    )
+    remaining = 3
+    for path in recent:
+        pending = sd / "vote-pending" / path.name
+        if not remaining and not pending.exists():
+            continue
+        row = read(path)
+        if not (sd / "manifests" / (row["manifest"] + ".upstream.json")).exists():
+            continue
+        targets = chunks(bytes.fromhex(row["digests_hex"]))
+        if remaining and any(t not in approved for t in targets):
+            remaining -= 1
+            yield path
+        elif pending.exists():
+            yield path
 
 
 def vote(g, sd, done):
@@ -514,7 +624,7 @@ def vote(g, sd, done):
     if pending_active(g, pending):
         print("vote pending", version)
         return
-    if any(e and (e[34] or e[:33] != pkey[1:]) for e in records.values()):
+    if any(early_conflict(e, pkey[1:], generation) for e in records.values()):
         print("early path closed or conflicting", version)
         return
     if all(g.box(b"t" + t) for t in targets):
@@ -528,18 +638,24 @@ def vote(g, sd, done):
 
     def changed():
         current = g.tmp / "current"
-        if not fetch(url, current, allow_removed=True):
+        if not fetch(url, current, allow_removed=True, github=True):
             return True
         fresh = read(current)
-        return (
-            any(
-                fresh.get(k) != record[k]
-                for k in ("tag_name", "draft", "prerelease", "published_at")
-            )
-            or assets(fresh) != baseline
-        )
+        if any(
+            fresh.get(k) != record[k]
+            for k in ("tag_name", "draft", "prerelease", "published_at")
+        ):
+            return True
+        try:
+            return assets(fresh) != baseline
+        except ValueError:
+            # A formerly uploaded asset lost its usable digest or was withdrawn.
+            return True
 
-    concern = changed()
+    record_changed = changed()
+    concern = record_changed or not signatures_valid(
+        artifacts, Path(env["AUTOATTEST_FILES"]) / version
+    )
     if concern and not marker.exists():
         raise ValueError("upstream release changed before attestation")
     if not concern and all(vouched(e) for e in records.values()):
@@ -575,7 +691,7 @@ def vote(g, sd, done):
     simulation = g.simulate(commands)
     if simulation.get("failure-message"):
         raise ValueError(simulation["failure-message"])
-    if changed() != concern:
+    if changed() != record_changed:
         raise ValueError("upstream changed during simulation")
     g.send(pending)
     for t in targets:
@@ -776,7 +892,15 @@ def keeper(g):
 def main():
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as tmp:
-        if sys.argv[1] == "flags":
+        if sys.argv[1] == "gate-account":
+            print(address(account(int(env["AUTOATTEST_APP_ID"]))))
+        elif sys.argv[1] == "matching-proposal":
+            print(
+                matching_proposal(
+                    Gate(Path(tmp)), sys.argv[2], sys.argv[3], int(sys.argv[4])
+                )
+            )
+        elif sys.argv[1] == "flags":
             print(
                 classify(
                     Gate(Path(tmp)),
@@ -787,14 +911,10 @@ def main():
             )
         elif sys.argv[1] == "vote":
             sd = Path(sys.argv[2])
-            recent = sorted(
-                (sd / "done").glob("*.json"),
-                key=lambda f: tuple(map(int, f.stem.split("."))),
-                reverse=True,
-            )
-            overdue = embargoes(Gate(Path(tmp)), sd)
+            gate = Gate(Path(tmp))
+            overdue = source_status(gate, sd)
             bad = False
-            for done in recent[:3]:
+            for done in watch_list(gate, sd):
                 try:
                     vote(Gate(Path(tmp)), sd, done)
                 except (

@@ -10,7 +10,7 @@ NodeUp runs one poll every five minutes. Each poll checks the gate and, when a b
 |---|---|---|---|---|
 | Linux (DEB, RPM, archive, Linux FUNC) and WSL with systemd | `nodely-updater.timer` + `nodely-updater.service` | `/opt/nodely-updater/install-scheduler.sh` | root; the data directory owner for an archive node with the `goal` controller | systemd journal: `journalctl -u nodely-updater.service` |
 | WSL driven from Windows | `Nodely Algorand Updater - <distro>` and `Nodely Algorand Updater - <distro> - Keep running` | `examples\windows\register-wsl.ps1` (run on Windows) | the Windows account that owns the distro; inside WSL the Linux user you name | the `-LogFile` path inside the distro, for example `/var/log/nodely-updater.log` |
-| macOS | LaunchDaemon `org.nodely.updater` | `/opt/nodely-updater/examples/launchd/register.sh` | root; the node owner for Homebrew, or for an archive node with the `goal` controller | `/var/log/nodely-updater.log` |
+| macOS | LaunchDaemon `org.nodely.updater` | `/opt/nodely-updater/examples/launchd/register.sh` | root; the node owner for Homebrew, or for an archive node with the `goal` controller | `/var/log/nodely-updater.log` for root or `~/nodely-updater.log` for the node owner |
 | Native Windows FUNC | task `Nodely Algorand Updater` | `C:\Program Files\Nodely Updater\examples\windows\register.ps1` | SYSTEM | `C:\ProgramData\Nodely Updater\updater.log` (the folder of the profile) |
 
 For the files each job uses, see [Scheduler jobs and logs](REFERENCE.md#scheduler-jobs-and-logs).
@@ -40,8 +40,7 @@ flowchart TD
 
 - Run exactly one scheduler for each NodeUp installation. For example, do not run both the systemd timer and the Windows tasks for one WSL node.
 - Two polls never run at once. A second poll on the same state directory stops with `another poll is running`.
-- Job names are fixed (`nodely-updater.timer`, `org.nodely.updater`, `Nodely Algorand Updater`). The helpers therefore manage one installation per host, or one per distro for WSL.
-- Other installations on the same host need their own hand-written job, profile and state directory. See [Advanced setups](USER-GUIDE.md#advanced-setups).
+- The installers manage one standard job. For multiple nodes, configure each by hand and use [named schedulers](#named-schedulers).
 
 **File ownership**
 
@@ -103,7 +102,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\
   - Native node: every account whose local keys match its current on-chain registration has a grant to the same delegate (B), covering the full set of accounts.
   - Réti node: the current Réti validator owner has granted the delegate (B) authority over this node and its pools. The pool manager can be the delegate.
 - A grant does not install anything by itself. The delegate (B) must still book each release. See [When a new release is approved (booking)](USER-GUIDE.md#when-a-new-release-is-approved-booking).
-- In optional mainnet recovery mode, both public recovery endpoints must also agree on the grant and the account set.
+- Scheduler preflight and each new upgrade require a synced local node, even with mainnet recovery enabled.
 - Without a live grant, registration stops with `no live delegation covers the selected node for gate <app>`.
 
 **Enrollment (getting a grant during registration)**
@@ -111,7 +110,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\
 If no grant exists and you run the helper in a terminal, it starts enrollment. The full flow is in [Authorize upgrades (the grant)](USER-GUIDE.md#authorize-upgrades-the-grant). In short:
 
 1. The node must be synced. Enrollment uses the node's own AVM 13 `goal`.
-2. Check the accounts it lists. Choose the delegate (B) or let it create one (import B into Pera), enter the last round of the grant, then type `yes` to accept the amount. When it resumes a saved request, it shows the saved B and expiry instead.
+2. Check the accounts it lists. Choose the delegate (B) or let it create one (back up B and verify its address), enter the last round of the grant, then type `yes` to accept the amount. When it resumes a saved request, it shows the saved B and expiry instead.
 3. In Pera Wallet, pick the owner wallet (A) it names and scan the QR. It is one ordinary payment of the exact amount shown. Leave the note empty.
 4. The escrow (D), a one-time program account, settles the grant on chain.
 
@@ -133,10 +132,25 @@ In a terminal, the helper then shows one checkbox: `Nodely telemetry (anonymous 
 - The box starts at the node's current setting.
 - Ticking it turns on Nodely telemetry with an anonymous name. Leaving it unchanged keeps the current provider and name. Unticking it turns telemetry off.
 - The change takes effect when the node next restarts.
-- Upgrade events use a public token built into NodeUp. There is no token to set up. In 0.5.6 the setup menu still mentions an updater token; ignore it.
+- Upgrade events use a public token built into NodeUp. There is no token to set up.
 - Without Nodely telemetry, preflight warns that remote upgrade monitoring is off. The local log still works. See [Telemetry](USER-GUIDE.md#telemetry).
 
 Unattended registration (no terminal) keeps the existing profile, grant and telemetry setting. It never starts enrollment.
+
+## Named schedulers
+
+Use these options with the manual registration helpers after 0.5.8. Omit the instance name for the existing default job. Give each node a separate profile, data directory, binaries, state directory and log. On Linux and macOS, supply a [complete installation inventory](USER-GUIDE.md#advanced-setups).
+
+Choose a name of 1–32 lowercase letters, digits or hyphens, starting with a letter. Keep the same name when refreshing and removing the job. For example, to manage `blue` alongside the default job, choose the row for your platform.
+
+| Platform | Register | Refresh or remove |
+|---|---|---|
+| Linux | `sudo /opt/nodely-updater/install-scheduler.sh --instance blue /etc/nodely-updater/blue.json` | `sudo /opt/nodely-updater/install-scheduler.sh --instance blue --refresh` or replace `--refresh` with `--uninstall` |
+| macOS | `sudo /opt/nodely-updater/examples/launchd/register.sh --instance blue --config /etc/nodely-updater/blue.json` | Use `--instance blue --refresh` or `--instance blue --uninstall`. A prepared plist needs the label `org.nodely.updater-blue` and its own log |
+| Windows FUNC | Add `-Instance blue -Config PATH` to the registration command | Add `-Refresh` to the original command, or run the same helper with `-Instance blue -Uninstall` |
+| Windows scheduler for WSL | Add `-Instance blue -Config PATH` to the registration command and choose a distinct `-LogFile` | Add `-Refresh` to the original command, or run the helper with `-Distribution DISTRO -Instance blue -Uninstall` |
+
+Linux creates `nodely-updater-blue.timer` and `nodely-updater-blue.service`. macOS creates `org.nodely.updater-blue`. Windows adds ` (blue)` to the task name and WSL gives each instance its own keep-running task. Naming a Windows scheduler leaves the native FUNC service requirement unchanged. Do not schedule the same validator twice. Remove any named schedulers sharing the standard installation before using the one-line installer to replace or remove its scripts.
 
 ## Linux and WSL with systemd
 
@@ -206,8 +220,8 @@ Registration reads the distro's automatic update setup:
 | Remove the job | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` | Stops the timer and deletes both units. Units you changed are saved next to the original as `<unit>.saved.XXXXXXXX` |
 | Register despite an automatic update conflict | `sudo /opt/nodely-updater/install-scheduler.sh /etc/nodely-updater/node.json --force` | See the table above |
 
-- `--uninstall` takes no other arguments. If a poll is running, it disables the timer and stops with `timer disabled; retry after the current apply finishes`. Run it again when the poll ends.
-- Removing the job leaves the scripts, the profile and the state directory in place. There is no full uninstall command. See [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup).
+- `--uninstall` takes no other arguments. A running poll keeps its timer enabled. Retry once the poll finishes.
+- Removing the job leaves the scripts, the profile and the state directory in place. See [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup).
 - A new install over different, unmanaged units stops with `existing nodely-updater.service differs; use --refresh for a previous standard installation`.
 - If you write your own unit for the `goal` controller, add `KillMode=process`. The poll refuses to run without it. `examples/systemd/goal-controller.conf` is a drop-in with that line.
 
@@ -230,7 +244,7 @@ Registration reads the distro's automatic update setup:
 
 | Task | What it does | Triggers |
 |---|---|---|
-| `Nodely Algorand Updater - <distro>` | runs `examples/windows/wsl-apply.sh` inside the distro, which runs `updater.sh apply` | every five minutes, first run 1 to 5 minutes after registration |
+| `Nodely Algorand Updater - <distro>` | runs `examples/windows/wsl-apply.sh` inside the distro, which runs `updater.sh apply` | every five minutes, first run 1 to 290 seconds after registration |
 | `Nodely Algorand Updater - <distro> - Keep running` | keeps a WSL client open as Linux user `nobody` (`/bin/sleep infinity`), so the distro and the validator stay up | at Windows startup and on the poll schedule; started right after registration |
 
 - Both tasks run whether or not you are logged on, start late if a run was missed, ignore a second start while one runs, and may run on battery.
@@ -312,7 +326,7 @@ Tested: on a Windows 11 host, WSL nodes kept the same process after a scheduled 
 | Schedule | at load and at minutes 0, 5, 10 ... 55. The poll then waits a stable delay of up to 290 seconds for this host and profile (`--splay 290`) |
 | Missed runs | launchd runs missed calendar triggers once after wake |
 | `AbandonProcessGroup` | on. Keep it on with the `goal` controller, so launchd leaves the restarted node running |
-| Log | `/var/log/nodely-updater.log` (standard output and error) |
+| Log | `/var/log/nodely-updater.log` for root, `~/nodely-updater.log` for the node owner |
 | Saved copy for refresh | `/Library/Application Support/Nodely Updater/scheduler/base.plist` |
 
 ### Register
@@ -346,7 +360,7 @@ Who runs the job:
 - Keep user-owned Homebrew folders out of the `PATH` of a root job.
 - Apple Silicon Homebrew usually lives in `/opt/homebrew`, Intel Homebrew in `/usr/local`. A Homebrew prefix the helper cannot detect stops with `use a prepared plist for a custom Homebrew PATH`.
 - When the job runs as a non-root account, give it a log file and a private state folder it can write.
-- NodeUp does not rotate the log on macOS. Set up rotation for `/var/log/nodely-updater.log` yourself.
+- The current template passes `--log-file`. NodeUp rotates the log to `.1` at 1 MiB. Root jobs use `/var/log/nodely-updater.log`. For non-root jobs look in the scheduled account’s home directory for `nodely-updater.log`. A named job adds its instance before the extension, for example `nodely-updater-blue.log`.
 
 ### Permissions for a non-root job
 
@@ -363,7 +377,7 @@ Who runs the job:
 For custom settings, prepare your own plist and pass it to the helper.
 
 1. Copy the template to a root-owned path, for example `/Library/Application Support/Nodely Updater/prepared.plist`.
-2. Replace the fourth `ProgramArguments` string (`/etc/nodely-updater/node.json`, the one after `apply`; PlistBuddy index 3) with the absolute profile path. Set `UserName`, `EnvironmentVariables.HOME`, `EnvironmentVariables.PATH` and both log paths for the job account.
+2. Replace the fourth `ProgramArguments` string (`/etc/nodely-updater/node.json`, the one after `apply`; PlistBuddy index 3) with the absolute profile path. Set `UserName`, `EnvironmentVariables.HOME`, `EnvironmentVariables.PATH` and the path after `--log-file` (index 7) for the job account. The log directory must be writable by that account.
 3. Register it (macOS):
 
    ```sh
@@ -458,7 +472,7 @@ Before the first live upgrade:
 | Refresh | the original `register.ps1` command plus `-Refresh` | Keeps your triggers, account and settings. Raises a time limit that is too short. Stops with `Existing action differs from the selected installation` if the task runs a different command |
 | Remove | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` | Exports the task as XML to `C:\Program Files\Nodely Updater\scheduler-backups\`, prints the path, then deletes the task |
 
-- Refresh with the same arguments as the first registration, including `-RemoteSigned` if it was used. Otherwise the command differs and refresh stops.
+- Refresh retains the existing task’s process-scoped `RemoteSigned` policy when you omit `-RemoteSigned`.
 - Add `-Updater <path to updater.ps1>` to `-Uninstall` if NodeUp is not in `C:\Program Files\Nodely Updater`.
 - Remove stops while a poll runs (`Retry after the current apply finishes`). It also refuses a task it did not create (`Unmanaged scheduled task`).
 - `register.ps1` has no force option. A FUNC node must have its own automatic updates set to manual or notify.

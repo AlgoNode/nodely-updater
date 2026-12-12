@@ -36,3 +36,24 @@ scheduler_merge_plist() {
         else error("conflicting launchd settings") end;
       select(length==3)|merge([.[0]];[.[1]];[.[2]])[0]' "$1"
 }
+
+scheduler_poll_idle() {
+    case $(systemctl show --property=ActiveState --value "$1") in
+        inactive|failed) return 0;;
+        *) return 1;;
+    esac
+}
+
+scheduler_disable_timer() {
+    local timer=$1 service=$2 running=false
+    # Keep the timer intact while a poll is running. Check again after
+    # stopping it in case the timer fired between the first check and stop.
+    scheduler_poll_idle "$service" || die 'retry after the current apply finishes'
+    if systemctl is-active --quiet "$timer"; then running=true; fi
+    systemctl stop "$timer"
+    if ! scheduler_poll_idle "$service"; then
+        if [[ $running == true ]]; then systemctl start "$timer"; fi
+        die 'retry after the current apply finishes'
+    fi
+    systemctl disable "$timer"
+}

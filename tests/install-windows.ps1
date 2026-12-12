@@ -10,6 +10,7 @@ if (!$failed) { throw 'FAIL installer accepted an invalid telemetry choice' }
 & $installer -Yes -Delegate 'not-an-address' 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { throw 'FAIL installer accepted an invalid delegate' }
 Write-Output 'PASS installer argument handling'
+& (Join-Path $PSScriptRoot 'installer-native.ps1')
 
 # No script assigns a read-only automatic variable or names a parameter after one: $HOME stopped the installer
 # on hosts with gpg.exe.
@@ -47,7 +48,7 @@ $text=Get-Content -LiteralPath $installer -Raw
 foreach ($stale in 'Approve the upgrade window in Pera','Fund the delegate with') {
     if ($text.Contains($stale)) { throw "FAIL installer still prints: $stale" }
 }
-foreach ($needed in 'already funded the delegate','booking-request','Pera Wallet cannot sign bookings','for about 11 bookings','blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking') {
+foreach ($needed in 'already funded the delegate','booking-request','See the signing instructions at','for about 11 bookings','blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking') {
     if (!$text.Contains($needed)) { throw "FAIL closing lines lack: $needed" }
 }
 if ((Get-Content -LiteralPath (Join-Path $root 'lib/windows.ps1') -Raw).Contains('an updater token')) {
@@ -60,6 +61,77 @@ $step=$text.IndexOf("Step 'Binary-only releases'")
 $line=$text.IndexOf('Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build')
 if ($step -lt 0 -or $line -lt $step -or $line -gt $text.IndexOf('if ($Plan) {')) { throw 'FAIL installer lacks the Binary-only releases step before the plan' }
 Write-Output 'PASS installer step "Binary-only releases" says they are not available on Windows'
+
+# Use the installer's actual argument checks and arithmetic without a live node.
+if ($text -match 'releases/latest|raw.githubusercontent.com/.*/main/') { throw 'FAIL floating release' }
+$expiryChecks=[scriptblock]::Create($text.Substring($text.IndexOf('if ($Expiry -cnotin'),$text.IndexOf('if ($env:OS')-$text.IndexOf('if ($Expiry -cnotin')))
+$expiryCalc=[scriptblock]::Create($text.Substring($text.IndexOf('$expiryRound=if'),$text.IndexOf('# FUNC binaries')-$text.IndexOf('$expiryRound=if')))
+& {
+    function Stop-With($message) { throw $message }
+    $script:nodeRound=1000
+    foreach ($preset in 7776000,31536000,63072000) {
+        $Expiry="${preset}r"; . $expiryChecks; . $expiryCalc
+        if ($expiryRound -ne (1000+$preset)) { throw "FAIL $Expiry" }
+    }
+    $Expiry='64000000'; . $expiryChecks; . $expiryCalc
+    if ($expiryRound -ne 64000000) { throw 'FAIL absolute round' }
+    foreach ($Expiry in '90d','1y','2y','42r','0') {
+        $rejected=$false
+        try { . $expiryChecks } catch { $rejected=$true }
+        if (!$rejected) { throw "FAIL accepted expiry $Expiry" }
+    }
+}
+Write-Output 'PASS Windows expiry arguments and round counts'
+
+# Temporary installation with no access to the host task scheduler.
+& {
+    $source=$root
+    . (Join-Path $source 'lib/uninstall.ps1')
+    $tempRoot=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    $cfgDir=Join-Path $tempRoot 'config'
+    $scripts=Join-Path $tempRoot 'scripts'
+    $config=Join-Path $cfgDir 'node.json'
+    $stateDir=Join-Path $cfgDir 'state'
+    $logFile=Join-Path $cfgDir 'updater.log'
+    $powershell='powershell.exe'
+    $task=@{TaskName='Nodely Algorand Updater';Description=$managedTaskDescription;State='Ready'
+        Actions=@(@{Execute=$powershell; Arguments=('-ExecutionPolicy RemoteSigned -NoProfile -NonInteractive -File "{0}" apply "{1}" -LogFile "{2}"' -f (Join-Path $scripts 'updater.ps1'),$config,$logFile)})}
+    $removed=Join-Path $tempRoot 'removed'
+    function Get-ScheduledTask { if (!(Test-Path -LiteralPath $removed)) { $task } }
+    function Unregister-ScheduledTask { [IO.File]::WriteAllText($removed,'removed') }
+    function Export-ScheduledTask { '<test/>' }
+    function Write-Line {}
+    function Assert-TrustedPath($path) { if (!$path.StartsWith($tempRoot)) { throw "Unexpected path $path" } }
+    try {
+        $null=[IO.Directory]::CreateDirectory($stateDir)
+        $null=[IO.Directory]::CreateDirectory($scripts)
+        [IO.File]::WriteAllText($config,(@{state_dir=$stateDir;app_id=1}|ConvertTo-Json))
+        [IO.File]::WriteAllText((Join-Path $cfgDir 'delegate.mnemonic'),'fixture')
+        $other=Join-Path $cfgDir 'other.json'
+        [IO.File]::Copy($config,$other)
+        try { Remove-NodeUpInstallation; throw 'FAIL moved a second profile' } catch {
+            if ($_ -notmatch 'Multiple profiles') { throw }
+        }
+        [IO.File]::Delete($other)
+        $journal=Join-Path $stateDir 'transaction.json'
+        [IO.File]::WriteAllText($journal,'{}')
+        try { Remove-NodeUpInstallation; throw 'FAIL removed with journal' } catch {
+            if ($_ -notmatch 'Interrupted transaction') { throw }
+        }
+        [IO.File]::Delete($journal)
+        $busy=[IO.File]::Open((Join-Path $stateDir 'lock'),'OpenOrCreate','ReadWrite','None')
+        try { Remove-NodeUpInstallation; throw 'FAIL removed despite lock' } catch [IO.IOException] {
+            # Expected exclusive lock refusal.
+        } finally { $busy.Dispose() }
+        if (Test-Path -LiteralPath $removed) { throw 'FAIL removed task before checks' }
+        Remove-NodeUpInstallation
+        if (!(Test-Path -LiteralPath $removed) -or (Test-Path -LiteralPath $cfgDir) -or (Test-Path -LiteralPath $scripts) -or
+            !(Test-Path -Path "$cfgDir.removed-*/delegate.mnemonic") -or !(Test-Path -Path "$cfgDir.removed-*/scheduler-backups/*.xml")) {
+            throw 'FAIL uninstall did not preserve recovery material and remove the active installation'
+        }
+    } finally { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
+}
+Write-Output 'PASS Windows uninstall blocks recovery and busy state and archives private files and task'
 
 if ($env:OS -ne 'Windows_NT') {
     & $installer -Yes -Plan 2>$null | Out-Null

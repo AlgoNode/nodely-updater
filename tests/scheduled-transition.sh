@@ -32,6 +32,7 @@ wait_result() {
 verify_transition() {
     local deadline=$((SECONDS+1000)) expect
     case $transition in
+      recovery) expect='Authorization requires a synced local node';;
       future) expect='Release cached; outside booking window';;
       missed) observed_since=$end; while (( $(date +%s)<end+1 )); do sleep 1; done
         systemctl --user start "$name.timer"; expect='No currently authorized release';;
@@ -77,7 +78,7 @@ verify_transition() {
         touch "$lab/release-staging"
         expect='authorization or installation changed during staging'
         if [[ $transition == replace ]]; then expect='booking changed during staging'; fi
-        if [[ $transition == diverge ]]; then expect='disagree on the block hash'; fi;;
+        if [[ $transition == diverge ]]; then expect='Authorization requires a synced local node'; fi;;
     esac
     wait_result "$expect"
     if [[ $transition == long-run ]]; then

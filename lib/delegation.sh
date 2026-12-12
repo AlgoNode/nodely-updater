@@ -163,7 +163,7 @@ delegation_registry() {
     code=$(jq -er '.params."approval-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
     clear=$(jq -er '.params."clear-state-program"' "$2/registry" | openssl base64 -A -d | delegation_digest)
     if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" ]] &&
-        jq -e --arg d "$code" '."approval-program"==$d or ."immutable-approval-program"==$d' "$root/lib/delegation-pins.json" >/dev/null; then
+        jq -e --arg d "$code" '."approval-program"==$d or ."immutable-approval-program"==$d or ."v0.5.8-approval-program"==$d' "$root/lib/delegation-pins.json" >/dev/null; then
         return 0
     fi
     if [[ $clear == "$(jq -er '."clear-state-program"' "$root/lib/delegation-pins.json")" &&
@@ -301,16 +301,16 @@ select_delegation_address() (
             unset output line
             [[ ${phrase:-} =~ ^[a-z]{1,8}([[:space:]][a-z]{1,8}){24}$ ]] && delegation_key "${address:-}" >/dev/null || die 'invalid algokey output'
             printf 'Private recovery phrase for B. Anyone with these words or this QR can sign as B.\n%s\n' "$phrase" >&2
-            printf 'In Pera choose %s, then Scan QR Code on the passphrase screen.\n' "$screen" >&2
+            printf 'For optional Pera recovery choose %s, then Scan QR Code. Never enter words on a website.\n' "$screen" >&2
             printf '%s\n' "$phrase" | LC_ALL=C awk -v recovery=1 -f "$root/lib/payment-qr.awk" | draw_delegation_qr >&2 || die 'could not render recovery QR'
             if [[ -n ${enroll_mnemonic_out:-} ]]; then
                 printf '%s\n' "$phrase" > "$enroll_mnemonic_out" || die 'cannot write the delegate words'
             fi
             unset phrase
             if [[ ${enroll_assume_yes:-0} == 1 ]]; then
-                printf 'Delegate (B) %s\nImport these words into Pera with the QR above.\n' "$address" >&2
+                printf 'Delegate (B) %s\nVerify your backup against this address before funding the grant.\n' "$address" >&2
             else
-                printf 'Delegate (B) %s\nSave the words and enter the address shown in Pera to confirm the backup: ' "$address" >&2
+                printf 'Delegate (B) %s\nSave the words and enter the address shown by your wallet to confirm the backup: ' "$address" >&2
                 IFS= read -r response && [[ $response == "$address" ]] || die 'imported address does not match B; enrollment cancelled'
             fi;;
         *) die 'choose 1, 2 or 3';;
@@ -563,7 +563,33 @@ manage_delegation() {
     if [[ ${record:208:2} == 00 || $round -ge $expiry ]]; then printf 'Delegated authority has ended.\n'; return; fi
     [[ ${record:208:2} == 01 ]] || die 'invalid grant status'
     revocation_file="$(dirname "$file")/revoke-$key.json"
-    if ((EUID==0)); then trusted_path "$root/lib/payment-qr.awk"; if [[ -e $revocation_file ]]; then trusted_path "$revocation_file"; fi; fi
+    if ((EUID==0)); then trusted_path "$root/lib/payment-qr.awk"; fi
+    if [[ -e $revocation_file || -L $revocation_file ]]; then
+        [[ -f $revocation_file && ! -L $revocation_file ]] || die 'invalid saved revocation request'
+        if ((EUID==0)); then trusted_path "$revocation_file"; fi
+        jq -e --arg owner "$owner" --arg s "$key" --arg g "$genesis" --argjson app "$registry" \
+            '.kind==1 and .owner==$owner and .delegate==$owner and .scope==$s and .genesis==$g and .registry==$app' "$revocation_file" >/dev/null ||
+            die 'saved revocation request does not match this grant'
+        local saved_d saved_box saved_deadline saved_amount backup
+        saved_d=$(compile_delegation "$work" "$revocation_file") || die 'invalid saved revocation request'
+        [[ $saved_d == "$(jq -er .escrow "$revocation_file")" ]] || die 'could not reproduce saved revocation escrow'
+        saved_box=$(delegation_box "$registry" "$(delegation_key "$saved_d")" "$work/revoke-record") || die 'could not read saved revocation status'
+        if [[ -z $saved_box ]]; then
+            saved_deadline=$(jq -er '.settle_by//.expiry' "$revocation_file")
+            api "/v2/accounts/$saved_d?exclude=all" "$work/saved-revoke"
+            saved_amount=$(jq -er --arg d "$saved_d" 'select(.address==$d)|.amount|select(type=="number" and .>=0 and floor==.)' "$work/saved-revoke") ||
+                die 'invalid revocation escrow account'
+            if (( round >= saved_deadline )) || { (( saved_amount == 0 )) && { (( round+1 >= saved_deadline )) || ! jq -e --argjson f "$fee" '.min_fee==$f' "$revocation_file" >/dev/null; }; }; then
+                backup="$revocation_file.$saved_d.saved"
+                if [[ -e $backup || -L $backup ]]; then
+                    [[ ! -L $backup && $backup -ef $revocation_file ]] || die "saved request archive already exists: $backup"
+                else ln "$revocation_file" "$backup" || die 'could not preserve old revocation request'; fi
+                rm -- "$revocation_file"
+                printf 'Previous request preserved at %s\n' "$backup" >&2
+                if (( saved_amount > 0 )); then printf 'Settlement ended for %s; refund it using %s\n' "$saved_d" "$backup" >&2; fi
+            fi
+        fi
+    fi
     until=$expiry
     printf 'Revoke grant %s from %s to %s for %s microAlgos. Type yes to continue: ' "$escrow" "$owner" "$delegate" "$((115700+16*fee))" >&2
     IFS= read -r reply && [[ $reply == yes ]] || die 'revocation cancelled'

@@ -1,6 +1,6 @@
 # Linux five-minute scheduling acceptance, 2026-12-05
 
-The test host was `testbox`, Ubuntu 24.04.5 LTS on x86-64. The user and system timers used the shipped five-minute calendar, fixed per-host delay of up to 290 seconds, one-second accuracy and persistence. All upgrade authorizations, keys and node restarts belonged to disposable private networks. The sleep and reboot affected guests on the host. Cleanup removed the test container, guest disks and temporary testbox directory. [Reproduction](../../docs/TESTING.md#reproduce-the-extended-linux-tests) · [Selected test output](linux-full-2026-12-05.txt)
+The test host ran Ubuntu 24.04.5 LTS on x86-64. The user and system timers used the shipped five-minute calendar, fixed per-host delay of up to 290 seconds, one-second accuracy and persistence. All upgrade authorizations, keys and node restarts belonged to disposable private networks. The sleep and reboot affected guests on the host. Cleanup removed the test container, guest disks and temporary test directory. [Reproduction](../../docs/TESTING.md#reproduce-the-extended-linux-tests) · [Selected test output](linux-full-2026-12-05.txt)
 
 ## Installation results
 

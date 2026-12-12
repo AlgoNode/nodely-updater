@@ -75,7 +75,7 @@ export class DelegationRegistry extends BaseContract {
     if (revoke) {
       assert(a.equals(b) && amount === Global.minBalance + storage + 16 * Global.minTxnFee)
       const [grant, exists] = op.Box.get(scope)
-      assert(exists && grant.length === 105 && grant.slice(0,32).equals(a) && op.getByte(grant,104) === 1)
+      assert(exists && grant.length === 105 && op.extract(grant,0,32).equals(a) && op.getByte(grant,104) === 1)
       op.Box.replace(scope,104,Bytes.fromHex('00'))
     } else {
       // Conservative upper bound: a Falcon call plus the full 256 inner-transaction allowance.

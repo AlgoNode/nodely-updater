@@ -3,10 +3,21 @@
 set -euo pipefail
 export LC_ALL=C
 root=$(cd -P -- "$(dirname -- "$0")" && pwd)
-mode=install
-case ${1:-} in --refresh|--uninstall) mode=${1#--}; shift;; esac
+mode=install suffix=''
+while (( $# )); do
+    case $1 in
+        --refresh|--uninstall)
+            [[ $mode == install ]] || { echo 'Choose refresh or uninstall' >&2; exit 2; }
+            mode=${1#--}; shift;;
+        --instance)
+            [[ -z $suffix && ${2:-} =~ ^[a-z][a-z0-9-]{0,31}$ ]] ||
+                { echo 'Supply one instance name of 1-32 lowercase letters, digits or hyphens, starting with a letter' >&2; exit 2; }
+            suffix=-$2; shift 2;;
+        *) break;;
+    esac
+done
 if [[ $# -gt 2 || ( $# == 2 && $2 != --force ) || ( $# -gt 0 && $1 != /* && $1 != --force ) || ( $# == 2 && $1 == --force ) ]]; then
-    echo 'Usage: install-scheduler.sh [--refresh|--uninstall] [absolute-node.json] [--force]' >&2; exit 2
+    echo 'Usage: install-scheduler.sh [--refresh|--uninstall] [--instance NAME] [absolute-node.json] [--force]' >&2; exit 2
 fi
 [[ $EUID == 0 && -d /run/systemd/system ]] || { echo 'Install as root on a running systemd host' >&2; exit 1; }
 # shellcheck source=/dev/null
@@ -25,29 +36,37 @@ terminal_line '🧰' 'Checking scheduler installation tools'
 require_tools systemctl install cmp sed cp mktemp jq
 trusted_path "$root/lib/scheduler-files.sh"
 source "$root/lib/scheduler-files.sh"
-service=nodely-updater.service; timer=nodely-updater.timer; base=/etc/systemd/system
-managed=/var/lib/nodely-updater-scheduler
+service=nodely-updater$suffix.service; timer=nodely-updater$suffix.timer; base=/etc/systemd/system
+managed=/var/lib/nodely-updater-scheduler$suffix
 if [[ -e $managed || -L $managed ]]; then trusted_path "$managed"; fi
 if [[ $mode == uninstall ]]; then
     [[ $# == 0 && -f $managed/$timer && -f $managed/$service ]] || die 'no managed system timer to uninstall'
-    systemctl disable --now "$timer"
-    case $(systemctl show --property=ActiveState --value "$service") in
-        inactive|failed) ;;
-        *) die 'timer disabled; retry after the current apply finishes';;
-    esac
+    scheduler_disable_timer "$timer" "$service"
     for name in "$timer" "$service"; do scheduler_remove "$base/$name" "$managed/$name"; done
     systemctl daemon-reload
     rm -f "$managed/$timer" "$managed/$service" "$managed/config"; rmdir "$managed"
     exit 0
 fi
+require_tools diff3
 if [[ $mode == refresh && -s $managed/config && ( $# == 0 || $1 == --force ) ]]; then set -- "$(cat "$managed/config")" "$@"; fi
 systemd_version=$(systemctl --version | awk 'NR==1 {sub(/[^0-9].*$/, "", $2); print $2}')
 [[ $systemd_version =~ ^[0-9]+$ && $systemd_version -ge 247 ]] || die 'systemd 247 or newer is required for FixedRandomDelay'
 if [[ $# == 0 || $1 == --force ]]; then
+    [[ -z $suffix ]] || die 'supply an absolute profile for this instance'
     config=$("$root/updater.sh" select-node)
     set -- "$config" "$@"
 fi
 config=$1
+for saved in /var/lib/nodely-updater-scheduler{,-*}/config; do
+    [[ -f $saved ]] || continue
+    trusted_path "$saved"
+    previous=$(cat "$saved")
+    if [[ $saved == "$managed/config" ]]; then
+        [[ $previous == "$config" ]] || die 'existing scheduler targets another profile'
+    elif [[ $previous == "$config" || $previous -ef $config ]]; then
+        die 'profile already scheduled under another instance'
+    fi
+done
 for path in "$root" "$root/install-scheduler.sh" "$root/examples/systemd/nodely-updater.service" "$root/examples/systemd/nodely-updater.timer"; do trusted_path "$path"; done
 controller=$(jq -er .controller "$config")
 adapter=$(jq -er .adapter "$config")
@@ -77,13 +96,13 @@ quote_unit() {
     printf '"%s"' "$v"
 }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-sed '/^ExecStart=/d' "$root/examples/systemd/$service" > "$tmp/$service"
+sed '/^ExecStart=/d' "$root/examples/systemd/nodely-updater.service" > "$tmp/$service"
 {
     printf 'ExecStart=/bin/bash %s apply %s\n' "$(quote_unit "$root/updater.sh")" "$(quote_unit "$config")"
     printf 'User=%s\n' "$uid"
     if [[ $controller == goal ]]; then echo 'KillMode=process'; fi
 } >> "$tmp/$service"
-cp "$root/examples/systemd/$timer" "$tmp/$timer"
+cp "$root/examples/systemd/nodely-updater.timer" "$tmp/$timer"
 # Older installers generated this unit with a fixed 45-minute timeout.
 cp "$tmp/$service" "$tmp/legacy"
 health=$(jq -er '.health_timeout // 600 | select(type=="number" and floor==. and .>=1 and .<=86400)' "$config")

@@ -152,7 +152,7 @@ else
     deadline=$((start+900))
 fi
 echo "${3:-booked} grant start=$start end=$end reserved=$weight at $(date +%s), PID $pid"
-if [[ -n $transition && $transition != recovery ]]; then verify_transition; exit; fi
+if [[ -n $transition ]]; then verify_transition; exit; fi
 while [[ $(date +%s) -lt $start ]]; do [[ $(cat "$ALGORAND_DATA/algod.pid") == "$pid" ]]; sleep 1; done
 while (( $(date +%s)<deadline )); do
     if journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'Verified the installed daemon and advancing ledger' >/dev/null; then break; fi
@@ -170,13 +170,6 @@ actual=$(journalctl --user -u "$name.service" -o short-unix --no-pager | awk '/S
 # The installed release record that same-version replacement reads.
 jq -e --arg t "$(awk '/^algod /{print $2}' "$lab/args")" --arg m "$(awk '/^manifest /{print $2}' "$lab/args")" \
     '.target==$t and .version=="5.1.1" and .manifest==$m and .binary_only==false' "$lab/state/installed-release.json" >/dev/null
-if [[ $transition == recovery ]]; then
-    for provider in primary secondary; do
-        [[ $(grep -c '/hash$' "$lab/$provider.requests") -ge 2 ]]
-        grep -Fq "/v2/applications/$app" "$lab/$provider.requests"
-    done
-    journalctl --user -u "$name.service" -o cat --no-pager | grep -F 'consulting both mainnet recovery endpoints'
-fi
 if [[ ${3:-} == reti ]]; then
     local_port=$(cat "$ALGORAND_DATA/algod.net")
     printf 'X-Algo-API-Token: %s\n' "$(cat "$ALGORAND_DATA/algod.admin.token")" | curl -fsS --noproxy '*' -H @- "http://127.0.0.1:${local_port##*:}/v2/participation" |

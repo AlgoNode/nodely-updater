@@ -1,6 +1,6 @@
 # NodeUp reference
 
-Lookup tables for NodeUp 0.5.8. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+These tables cover NodeUp 0.5.8 and the changes in this checkout. The PowerShell `help` command, direct telemetry disable options, `configure` health timeout options and named schedulers require scripts newer than 0.5.8. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
 
 Paths in the examples are the ones the one-line installers create:
 
@@ -16,7 +16,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 
 | Unix | Windows | What it does | Changes the node? |
 |---|---|---|---|
-| `updater.sh help` | none | Prints usage | No |
+| `updater.sh help` | `updater.ps1 help` | Prints usage | No |
 | `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.8`) | No |
 | `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
 | `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
@@ -24,12 +24,12 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | `updater.sh check node.json [--log-file LOG]` | `updater.ps1 check Config [-LogFile LOG]` | Downloads and verifies the approved release, ignores the booking window, prints `Verified X.Y.Z; ready to apply` | No. Writes the state directory |
 | `updater.sh apply node.json [--splay SECONDS] [--log-file LOG]` | `updater.ps1 apply Config [-LogFile LOG]` | One poll. This is what the scheduled job runs. `upgrade` is an alias | Yes, inside a booked window |
 | `updater.sh rollback node.json [--log-file LOG]` | `updater.ps1 rollback Config [-LogFile LOG]` | Restores the previous executables (archive and FUNC only) and declines that booking | Yes |
-| `updater.sh telemetry [node.json] [--public-name NAME]` | `updater.ps1 telemetry [Config] [-PublicName NAME]` | Points algod telemetry at Nodely as `anon` or `@NAME`. Takes effect at the next algod restart | Yes, `logging.config` |
+| `updater.sh telemetry [node.json] [--public-name NAME \| --off]` | `updater.ps1 telemetry [Config] [-PublicName NAME \| -Off]` | Enables Nodely telemetry as `anon` or `@NAME`, or disables telemetry for this node. Takes effect at the next algod restart | Yes, `logging.config` |
 | `updater.sh enroll node.json --delegate ed25519\|falcon\|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out FILE]` | `updater.ps1 enroll Config -Delegate ... -ExpiryRound N [-AssumeYes] [-MnemonicOut FILE]` | Creates the grant: delegate key, escrow (D) and the owner's payment request. Needs an interactive terminal and a synchronized node | Chain, plus the profile (`delegation_grants`) and the saved grant request next to it |
-| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] [--early [--manifest SHA256] \| --binary-only] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] [-Early [-Manifest SHA256] \| -BinaryOnly] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign. `--early` and `--binary-only`: next gate only ([Release tiers](USER-GUIDE.md#release-tiers)). Windows refuses `-BinaryOnly` | No. Writes one file |
-| `updater.sh set-level [node.json] --level manual\|critical\|no-consensus\|all --out FILE` | `updater.ps1 set-level [Config] -Level manual\|critical\|no-consensus\|all -OutputFile FILE` (also 0-3) | Writes an unsigned `setLevel` group for B: the automatic upgrade level. Next gate only | No. Writes one file |
-| `updater.sh decline-release [node.json] --target SHA256 --out FILE` | `updater.ps1 decline-release [Config] -TargetDigest SHA256 -OutputFile FILE` | Writes an unsigned `setLevel` call for B that keeps the level and declines one binary. Next gate only | No. Writes one file |
-| `updater.sh releases [node.json] [--all] [--json]` | `updater.ps1 releases [Config] [-All] [-Json]` | Lists this platform's release proposals from the local node: version, digest, flags, state, and the booking command. Without `--all`, only versions newer than the installed one. Next gate only | No |
+| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] [--early [--manifest SHA256] \| --binary-only] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] [-Early [-Manifest SHA256] \| -BinaryOnly] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign. `--early` and `--binary-only` require gate format 2 or 3 ([Release tiers](USER-GUIDE.md#release-tiers)). Windows refuses `-BinaryOnly` | No. Writes one file |
+| `updater.sh set-level [node.json] --level manual\|critical\|no-consensus\|all --out FILE` | `updater.ps1 set-level [Config] -Level manual\|critical\|no-consensus\|all -OutputFile FILE` (also 0-3) | Writes an unsigned `setLevel` group for B: the automatic upgrade level. Requires gate format 2 or 3 | No. Writes one file |
+| `updater.sh decline-release [node.json] --target SHA256 --out FILE` | `updater.ps1 decline-release [Config] -TargetDigest SHA256 -OutputFile FILE` | Writes an unsigned `setLevel` call for B that keeps the level and declines one binary. Requires gate format 2 or 3 | No. Writes one file |
+| `updater.sh releases [node.json] [--all] [--json]` | `updater.ps1 releases [Config] [-All] [-Json]` | Lists this platform's release proposals from the local node: version, digest, flags, state, and the booking command. Without `--all`, only versions newer than the installed one. Requires gate format 2 or 3 | No |
 | `updater.sh revoke-delegation node.json request.json` | `updater.ps1 revoke-delegation Config -Request FILE` | Revokes a grant. Needs an interactive terminal | Chain only |
 | `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
 | `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
@@ -45,7 +45,7 @@ Helper scripts:
 | Script | Usage | What it does |
 |---|---|---|
 | `dry-upgrade.sh` | `dry-upgrade.sh [node.json]` | Runs `updater.sh preview`. On Git Bash, MSYS or Cygwin it runs `updater.ps1 preview` |
-| `enable-nodely-telemery.sh` (the file name is spelled this way) | `enable-nodely-telemery.sh [node.json] [--public-name NAME]` | Runs `updater.sh telemetry`, or `updater.ps1 telemetry` on Windows shells |
+| `enable-nodely-telemetry.sh` | `enable-nodely-telemetry.sh [node.json] [--public-name NAME]` | Runs `updater.sh telemetry`, or `updater.ps1 telemetry` on Windows shells. The original 0.5.8 spelling `enable-nodely-telemery.sh` still works |
 | `install-scheduler.sh` | `install-scheduler.sh [--refresh] [node.json] [--force]` or `install-scheduler.sh --uninstall` | Installs, refreshes or removes the Linux systemd timer. Run as root |
 | `examples/launchd/register.sh` | `register.sh [--refresh] [prepared.plist] [--force]` or `register.sh --uninstall` | Installs, refreshes or removes the macOS LaunchDaemon. Run as root |
 | `examples/windows/register.ps1` | `register.ps1 [-Updater PATH] [-Config PATH] [-Refresh] [-Uninstall] [-RemoteSigned]` | Installs, refreshes or removes the Windows task. Run elevated |
@@ -57,17 +57,19 @@ Helper scripts:
 
 ## Installer options
 
-The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. Options you add override these defaults.
+The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. The verified dispatcher pins these values and the archive digest.
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
 | `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
+| `--uninstall` | `-Uninstall` | off | [Remove a standard one-line installation](#uninstall-nodeup). Available after 0.5.8 |
+| `--nodekit PATH` | none | off | Linux DEB with `algorand.service`. Supply the absolute path of a root-owned NodeKit executable |
 | `--custom` | `-Custom` | off | Asks about telemetry, delegate type and expiry |
 | `--telemetry on\|off` | `-Telemetry on\|off` | `on` | `off` skips enabling Nodely telemetry. It does not turn off telemetry that is already on |
 | `--public-name NAME` | `-PublicName NAME` | `anon` | Telemetry name `@NAME`, up to 254 characters |
 | `--delegate ed25519\|falcon\|ADDRESS` | `-Delegate ...` | `ed25519` | New Ed25519 key (25 words for Pera), new Falcon-1024 key, or an existing delegate address |
-| `--expiry ROUND\|90d\|1y\|2y` | `-Expiry ...` | `1y` | Last round of the grant. See the preset table below |
+| `--expiry ROUND\|7776000r\|31536000r\|63072000r` | `-Expiry ...` | `31536000r` | Last round of the grant. See the preset table below |
 | `--app-id ID` | `-AppId ID` | nup.run: `781362887` | Gate application ID |
 | `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
@@ -77,13 +79,13 @@ The nup.run one-liners already pass the testnet gate (app `781362887`), its crea
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
 
-Expiry presets count rounds from the node's current round, at one round per second. When rounds take longer than one second, the grant lasts longer in calendar time.
+An `r` suffix means rounds added to the current round. A bare number is an absolute end round. Calendar duration depends on block time. The round labels replace the time labels after 0.5.8. For compatibility across versions use an absolute round.
 
 | Preset | Rounds added |
 |---|---|
-| `90d` | 7,776,000 |
-| `1y` | 31,536,000 |
-| `2y` | 63,072,000 |
+| `7776000r` | 7,776,000 |
+| `31536000r` | 31,536,000 |
+| `63072000r` | 63,072,000 |
 
 How to pass options through a one-liner:
 
@@ -92,7 +94,22 @@ How to pass options through a one-liner:
 | Linux and macOS | `bash ./check.sh --plan` |
 | Windows FUNC | `.\check.ps1 -Plan` |
 
-- The dispatcher pins the gate and release parameters. Only enrollment options can be changed.
+The dispatcher pins the gate and release parameters.
+
+### Uninstall NodeUp
+
+For standard one-line installations, use a verified installer newer than 0.5.8. To end delegate authority, [revoke the grant](USER-GUIDE.md#renew-revoke-or-refund-a-grant) **before** uninstalling. The grant stays valid on chain until revoked or expired.
+
+| Platform | Preview | Remove |
+|---|---|---|
+| Linux and macOS | `bash ./check.sh --uninstall --plan` | `bash ./check.sh --uninstall` |
+| Windows FUNC (Administrator) | `.\check.ps1 -Uninstall -Plan` | `.\check.ps1 -Uninstall` |
+
+Preview prints the intended changes. Removal downloads the signed release to run its removal helpers, so keep GnuPG installed. If a poll is running, wait for it to finish. If `transaction.json` exists, use the installed updater's `apply` to complete recovery first.
+
+The installer removes the managed job and renames the script, profile and state directories in place, appending `.removed-…` and printing the backup paths. Windows stores a task XML backup with the archived profile. Keep backups private, especially `delegate.mnemonic` and saved requests needed for refunds or revocation. Verify your independent backups before deleting anything. Removing NodeUp leaves the node, its data and [telemetry settings](USER-GUIDE.md#telemetry) alone.
+
+On Linux, removing the NodeUp APT exclusion can let unattended upgrades update Algorand again. Other policy lines stay. On macOS, the installer removes the standard launchctl sudoers rule and leaves customized rules for review. The log and prepared plist remain on disk.
 
 ## Profile (node.json)
 
@@ -118,10 +135,10 @@ How to pass options through a one-liner:
 | `installation_inventory` | List of all installations on the host | Absent. See [Advanced setups](USER-GUIDE.md#advanced-setups) | `--installation-inventory FILE` | none |
 | `release_keyring` | Keyring for detached signatures | Absent. See [Signing keys](#signing-keys) | `--keyring PATH` | `-Keyring PATH` |
 | `require_signature` | Always demand a detached signature | `true` when a keyring is given | via `--keyring` | via `-Keyring` |
-| `mainnet_recovery` | Cross-check two public mainnet endpoints when the local node is not synced | `false` | `--mainnet-recovery` | `-MainnetRecovery` |
+| `mainnet_recovery` | Allow diagnostic reads from two public endpoints in `preview` and `configure` while the local node is out of sync | `false` | `--mainnet-recovery` | `-MainnetRecovery` |
 | `reti_validator`, `reti_node` | Réti pool validator ID and node slot 1 to 8 | Absent. Give both or neither | `--reti-validator`, `--reti-node` | `-RetiValidator`, `-RetiNode` |
 | `delegation_grants` | Grant IDs recorded by enrollment | Written by `enroll` and `scheduler-preflight --onboard`. Do not edit | none | none |
-| `health_timeout` | Seconds to wait for a healthy node after an upgrade | 600, range 1 to 86400. Not generated: add it by hand | none | none |
+| `health_timeout` | Seconds to wait for a healthy node after an upgrade | 600, range 1 to 86400 | `--health-timeout` | `-HealthTimeout` |
 
 ## State directory
 
@@ -139,8 +156,8 @@ The state directory must be owned by the account that runs the job and have mode
 | `official-records-v1/` | Saved GitHub release records that prove a release is official | Yes. Needs network to rebuild |
 | `official-channel-v1/` | Receipts of direct downloads from the Algorand release channel | Yes. Needs network to rebuild |
 | `vendor-keys/` | Cached Algorand package signing keys (Unix) | Yes. Fetched again |
-| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target`, `pending_upgrades` while a contract upgrade is pending, and on the next gate `booking` (`normal`, `early`, `binary-only` or `automatic`) and `flags` when a booking was decided, and `running_binary_only` | Yes. Rewritten next poll |
-| `installed-release.json` | Linux and macOS, next gate: the last release NodeUp installed (`target`, `version`, `manifest`, `binary_only`). Lets a public build replace a binary-only build of the same version | Yes, but then a binary-only build is kept until the next version |
+| `last-poll.json` | Result of the last `apply`: `time`, `outcome`, `phase`, `reason`, `target`, `pending_upgrades` while a contract upgrade is pending, and on gate formats 2 and 3 `booking` (`normal`, `early`, `binary-only` or `automatic`) and `flags` when a booking was decided, and `running_binary_only` | Yes. Rewritten next poll |
+| `installed-release.json` | Linux and macOS, gate formats 2 and 3, the last release NodeUp installed (`target`, `version`, `manifest`, `binary_only`). Lets a public build replace a binary-only build of the same version | Yes, but then a binary-only build is kept until the next version |
 | `last-reported-heartbeat` | Time of the last accepted heartbeat | Yes. Sends a heartbeat next poll |
 | `last-reported-intent` | Approval already reported as `Intent` | Yes. Reports it again |
 | `last-reported-upgrades` | Pending contract upgrades already reported as `UpgradePending` | Yes. Reports them again |
@@ -157,13 +174,15 @@ Files next to the profile:
 
 ## Scheduler jobs and logs
 
+For additional jobs use `--instance NAME` or `-Instance NAME` with the [manual scheduler helpers](SCHEDULING.md#named-schedulers).
+
 Every job runs one poll every five minutes with a fixed per-host delay, so nodes do not all poll at the same second. Manual registration and refresh details are in [SCHEDULING.md](SCHEDULING.md).
 
 | | Linux systemd | macOS launchd | Windows FUNC | WSL |
 |---|---|---|---|---|
 | Job | `nodely-updater.timer` and `nodely-updater.service` | `org.nodely.updater` | task `Nodely Algorand Updater` | tasks `Nodely Algorand Updater - DISTRO` and `... - Keep running` |
 | Schedule | `*:0/5`, catches up missed runs | minutes 0, 5, ... 55 and at load | every 5 minutes | every 5 minutes, plus keep-running at startup |
-| Per-host delay | 0 to 290 s, fixed per host | 0 to 289 s (`--splay 290`) | 1 to 290 s, picked at registration | 1 to 5 min, picked at registration |
+| Per-host delay | 0 to 290 s, fixed per host | 0 to 289 s (`--splay 290`) | 1 to 290 s, picked at registration | 1 to 290 s, picked at registration |
 | Timeout | max(2700 s, `health_timeout` + 2100 s) | none | max(2700 s, `health_timeout` + 2100 s) | same as Windows |
 | Runs as | root; the data directory owner for standalone archive nodes with the `goal` controller | root for FUNC; the node owner for Homebrew and standalone nodes | SYSTEM | the Windows owner of the distro, then `-LinuxUser` |
 | Log | `sudo journalctl -u nodely-updater.service -n 40` | `sudo tail -n 40 /var/log/nodely-updater.log` | `Get-Content "$env:ProgramData\Nodely Updater\updater.log" -Tail 40` | the `-LogFile` path inside the distro |
@@ -171,12 +190,12 @@ Every job runs one poll every five minutes with a fixed per-host delay, so nodes
 | Refresh | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` | `sudo /opt/nodely-updater/examples/launchd/register.sh --refresh '/Library/Application Support/Nodely Updater/prepared.plist'` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Refresh -RemoteSigned` | `register-wsl.ps1 ... -Refresh` |
 | Remove | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` | `register-wsl.ps1 -Uninstall -Distribution DISTRO` |
 
-- Removing the job leaves the scripts, profile, state and logs in place. NodeUp has no full uninstall command.
-- Removal refuses while a poll is running. On Linux the timer is disabled before that check: after `timer disabled; retry after the current apply finishes`, run `--uninstall` again when the poll ends, or keep the job with `sudo systemctl enable --now nodely-updater.timer`.
+- Removing the job leaves the scripts, profile, state and logs in place. For complete removal see [Uninstall NodeUp](#uninstall-nodeup).
+- Removal refuses while a poll is running. Retry after it finishes.
 - Linux and macOS save job files you edited. Windows saves the task definition under `scheduler-backups` (WSL: `%LOCALAPPDATA%\Nodely Updater\Scheduler Backups`).
 - macOS one-liner installs keep their prepared plist at the path in the Refresh row. Refreshing without it rebuilds the job from the template and can change the job account and `PATH`.
-- On Windows, pass `-RemoteSigned` on refresh when the installer created the task. The refresh must reproduce the same task action.
-- Log files written with `--log-file` or `-LogFile` rotate to `LOG.1` at 1 MiB. The macOS log does not rotate.
+- Windows refresh preserves the task’s `RemoteSigned` policy automatically.
+- Log files written with `--log-file` or `-LogFile` rotate to `LOG.1` at 1 MiB. New macOS templates use `--log-file`. For non-root jobs check `~/nodely-updater.log` as the scheduled user.
 
 ## Exit codes
 
@@ -201,7 +220,7 @@ On unattended nodes, alert on:
 
 | OS | Installation | How NodeUp updates it | Controller | One-liner | Tested |
 |---|---|---|---|---|---|
-| Ubuntu, Debian | DEB package `algorand` | Verifies the signed DEB and the daemon inside it, simulates APT, installs with dpkg | systemd, NodeKit, `goal` | Yes, systemd only | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
+| Ubuntu, Debian | DEB package `algorand` | Verifies the signed DEB and the daemon inside it, simulates APT, installs with dpkg | systemd, NodeKit, `goal` | Yes, systemd or NodeKit | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
 | Fedora, RHEL family | RPM package | Verifies the detached and embedded signatures and the daemon digest, runs an RPM test transaction, upgrades | systemd, NodeKit, `goal` | No | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
 | Linux | Standalone archive or Algorand `update.sh` layout | Replaces the existing executables from the approved archive | `goal`, systemd | Yes | Real host, VM, WSL: [linux-booking](../tests/results/linux-booking-2026-12-05.md), [native-installer](../tests/results/native-installer-2026-12-06.md) |
 | Linux | FUNC (`/usr/share/func/bin`) | Replaces executables, controls `algorand.service` | systemd | Yes, not yet tested | VM, WSL: [linux-full](../tests/results/linux-full-2026-12-05.md) |
@@ -238,7 +257,7 @@ Refused or unsupported:
 | Linux only | `flock` |
 | macOS only | `shlock`, `lsof`, `/usr/bin/shasum` with SHA-512/256 (part of macOS) |
 | DEB, RPM, or any signature check | `gpgv` or `gpgv2`. DEB and RPM also need `gpg`. A check with the profile's own keyring (`--keyring`, `require_signature`) takes any executable one, also in a root job |
-| Binary-only releases, and early releases on a platform Algorand signs (next gate) | `gpgv` or `gpgv2`. A job that runs as root uses only a root-owned one: the file and every folder above it owned by root and not writable by others; on macOS also every library it loads outside `/usr/lib` and `/System` (otherwise `missing root-owned gpgv or gpgv2`) |
+| Binary-only releases, and early releases on a platform Algorand signs (gate formats 2 and 3) | `gpgv` or `gpgv2`. A job that runs as root uses only a root-owned one: the file and every folder above it owned by root and not writable by others; on macOS also every library it loads outside `/usr/lib` and `/System` (otherwise `missing root-owned gpgv or gpgv2`) |
 | Grant enrollment | The node's own AVM 13 `goal`, and `contract/delegation/escrow.teal` next to the scripts |
 | Windows | 64-bit Windows PowerShell 5.1+, `tar.exe`. `gpgv.exe` only when signatures are required: a native build such as GnuPG for Windows. The MSYS `gpgv.exe` of Git for Windows is refused (`gpgv.exe is the MSYS build from Git for Windows, ...`): it cannot read a keyring at a Windows path |
 
@@ -269,7 +288,7 @@ Refused or unsupported:
 | Algorand release channel | `https://releases.algorand.com/channel/...` with an allowed file name. No redirects. Hash checked on download |
 | Package signing keys | `https://releases.algorand.com/key.pub` (DEB), `https://releases.algorand.com/rpm/rpm_algorand.pub` (RPM) |
 | Homebrew tap | `algorandfoundation/homebrew-node`, branch `main`, `Formula/algorand.rb` |
-| Mainnet recovery endpoints | `https://mainnet-api.4160.nodely.dev`, `https://algorand.drpc.org` (only with `mainnet_recovery`) |
+| Mainnet recovery endpoints | `https://mainnet-api.4160.nodely.dev`, `https://algorand.drpc.org` (only with `mainnet_recovery`). Nodely's `.dev` route allows anonymous reads. Its `.io` counterpart requires a token. |
 | Manifest mirrors | From your profile, not from this file. Trust comes from the on-chain manifest hash |
 
 | The gate can | The gate cannot |
@@ -282,7 +301,7 @@ Refused or unsupported:
 
 The right column holds for every program, including one installed by a [contract upgrade](GOVERNANCE.md#upgrade-the-contracts), because the node checks it against its own files. The one exception is "Change or delete a proposal": only the current program forbids it.
 
-Next gate keys in the same file:
+Gate formats 2 and 3 use these additional keys in the same file.
 
 | Key | Meaning |
 |---|---|
@@ -301,12 +320,12 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 2 | Lock | State directory private, one poll at a time | No | Exit 1 `another poll is running` |
 | 3 | Recovery | An unfinished journal is recovered and the run ends | No | Exit 1 if recovery fails |
 | 4 | Layout | `algod.pid`, executable, data lock, API port and service match the profile. No other unknown `algod`. Installation owner unchanged. No package auto-update or FUNC auto-update for algorand | Before stop, twice | Exit 1 |
-| 5 | Decision | Network and build, node synced, gate ID and creator, the gate program ([Contract programs](#contract-programs)), on an upgradable gate a gate `format` NodeUp knows (2) and its registry bound to this gate with a registry `format` NodeUp knows (1), gate open, local keys match on-chain registration, live grant from each owner, booking for this node. Pending contract upgrades are read and reported | Before stop. The gate's and the registry's programs and formats must not change between the first read and the re-reads (`gate program changed during this pass; the next pass starts fresh`) | Exit 1, or exit 0 `No currently authorized release` |
+| 5 | Decision | Network and build, node synced, gate ID and creator, the gate program ([Contract programs](#contract-programs)), on an upgradable gate a gate `format` NodeUp knows (2 or 3 in this checkout) and its registry bound to this gate with a registry `format` NodeUp knows (1), gate open, local keys match on-chain registration, live grant from each owner, booking for this node. Pending contract upgrades are read and reported | Before stop. The gate's and the registry's programs and formats must not change between the first read and the re-reads (`gate program changed during this pass; the next pass starts fresh`) | Exit 1, or exit 0 `No currently authorized release` |
 | 6 | No-op | Approved daemon already installed, or this booking declined after a rollback | No | Exit 0 |
 | 7 | Manifest | Downloaded from your mirrors, SHA-256 equals the on-chain manifest hash, at most 1 MiB | No | Exit 1 |
 | 8 | Release rules | Entry for this platform, daemon hash equals the approved hash, channel `stable`, version strictly newer | No | Exit 1 `release mismatch or downgrade` |
 | 8a | Proposal | Gate on the format path only (the `approval-program` pin or an upgraded program with a known `format`): box `p` + manifest hash + flags byte read under the same round rules as the other gate reads; value 24 + 40n bytes with n from 1 to 8; the booked daemon hash is in its list; its `major.minor.patch` equals the version of this platform's entry. Older pinned programs: skipped | The box is read with step 5, so again before stop | Exit 1 `release proposal mismatch` |
-| 8b | Release tier | Next gate. Booking kind 0 (normal) needs flags without binary-only; kind 2 (acknowledged) needs binary-only; kind 3 (automatic) takes either. Kind 1 (early): the early record is still open, or the majority approved the same manifest without binary-only. Binary-only on Windows: refused. A live booking that is not automatic (this pause cycle, window and expiry not passed) and cannot install is reported as holding the automatic slot until its window ends, whatever the reason it was skipped (release, stake above its share, other accounts, revoked grant). A booking whose window has ended is dropped without a message | With step 5 | Exit 0 with a `Booking skipped: ...` line, or exit 1 |
+| 8b | Release tier | On gate formats 2 and 3, booking kind 0 (normal) needs flags without binary-only; kind 2 (acknowledged) needs binary-only; kind 3 (automatic) takes either. Kind 1 (early): the early record is still open, or the majority approved the same manifest without binary-only. Binary-only on Windows: refused. An unfinished manual booking in this cycle holds the automatic slot even if the node skips it. On format 3, an unfinished automatic booking holds the slot across cycles, except when the public build replaces a binary-only build of the same version. A booking whose window has ended is dropped without a message | With step 5 | Exit 0 with a `Booking skipped: ...` line, or exit 1 |
 | 8c | Same version | A release of the running version installs only when `installed-release.json` names the running build as binary-only, the gate marked it binary-only, the new flags are not binary-only, the booking is normal or automatic, and the install is archive or FUNC | No | Exit 1 `release mismatch or downgrade`, or `same-version replacement needs a newer package version` on DEB, RPM and Homebrew |
 | 9a | Pinned signature | Binary-only releases, and early releases on a platform Algorand signs (repository marked `signed` in the whitelist, asset not in `unsigned_assets`) or whose manifest entry has a signature: `gpgv` with [lib/algorand-keys.gpg](../lib/algorand-keys.gpg) only, before any byte is staged. Early releases also need the GitHub release record; the Algorand release channel shortcut is not used | No | Exit 1 (see [Pinned Algorand keys](#pinned-algorand-keys)) |
 | 9 | Source | Every URL in the local whitelist. Official GitHub record or direct channel download confirms the hash | No | Exit 1 |
@@ -318,9 +337,9 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 15 | Install | Files swapped or package installed, installed hash equals the approved hash | — | Archive and FUNC: old executables restored and restarted. DEB, RPM, Homebrew: old build restarted only if the package manager left it intact. Otherwise exit 1 (for example `incomplete installation; inspect package and journal`), journal kept, node stopped |
 | 16 | Health | See the health table below | — | Journal kept, no automatic downgrade |
 
-- Step 8a works the same on Linux, macOS and Windows. Where the preview (`apply --dry`, Windows `preview`) or `check` shows the release version from the manifest, it stops with the same `release proposal mismatch`.
-- The testnet gate runs the `v0.5.2-approval-program` pin, which has no proposals, so step 8a is skipped there. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
-- In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`). Next gate: also on the early record (reported as `... on validator authorization at round N`) and the level record (`... on the level record at round N`; Windows: `Mainnet recovery endpoints disagree on the level record at round N`).
+- Step 8a works the same on Linux, macOS and Windows. Both previews check that the proposal lists the booked digest. If a verified manifest is cached, they also compare its version to the proposal. A mismatch stops the preview with `release proposal mismatch`.
+- Testnet gate 781362887 uses proposals. The older gate 781261064 runs the `v0.5.2-approval-program` pin and skips step 8a. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
+- In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`). For gate formats 2 and 3 they must also agree on the early record (reported as `... on validator authorization at round N`) and the level record (`... on the level record at round N`; Windows: `Mainnet recovery endpoints disagree on the level record at round N`).
 
 ### Contract programs
 
@@ -333,7 +352,7 @@ flowchart TD
     L -- yes --> C{"Clear program equals clear-state-program?"}
     C -- no --> U["Stop: unrecognized contract"]
     C -- yes --> O["Legacy rules: no proposals, no upgrades"]
-    L -- "no (current pin or any other)" --> F{"format is a number NodeUp knows (2)?"}
+    L -- "no (current pin or any other)" --> F{"Known gate format (2 or 3 in this checkout)?"}
     F -- no --> U
     F -- yes --> R{"Registry gate equals this gate?"}
     R -- no --> B["Stop: delegation registry is bound to another gate"]
@@ -345,11 +364,12 @@ flowchart TD
 | Pin in `lib/contract-pins.json` | Program | Path |
 |---|---|---|
 | `v0.5.0-approval-program`, `v0.5.1-approval-program` | Immutable, no calendar | Legacy. Clear program must match `clear-state-program` |
-| `fixed-reserve-calendar-approval-program`, `v0.5.2-approval-program` | Immutable, with calendar. The testnet gate runs v0.5.2 | Legacy, calendar on. Clear program must match |
-| `approval-program` | Upgradable, the next gate at creation | Format path |
+| `fixed-reserve-calendar-approval-program`, `v0.5.2-approval-program` | Immutable, with calendar. Testnet gate 781261064 runs v0.5.2 | Legacy, calendar on. Clear program must match |
+| `approval-program` | Upgradable, format 3 in this checkout | Format path |
 | no pin | What an executed upgrade installed | Format path |
 | `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
 
+- NodeUp 0.5.8 accepts gate format 2. This checkout accepts 2 and 3. Testnet gate 781362887 launched with format 2. See [Interface number](GOVERNANCE.md#interface-number).
 - The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
 - An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
 - NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.
@@ -358,9 +378,9 @@ flowchart TD
 
 | Pin | Accepted when |
 |---|---|
-| `approval-program` (upgradable), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
+| `approval-program` (this checkout), `v0.5.8-approval-program` (testnet registry 781362885 at launch), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
 | `v0.5.0-approval-program` | Clear program matches (version 1 requests) |
-| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 |
+| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 or 3 in this checkout |
 
 Otherwise enrollment and revocation stop with `unrecognized delegation registry program`.
 
@@ -394,7 +414,7 @@ Version rules:
 | Channel | Manifest and running node `stable` | Running node `stable`, or `dev` with a verified hash |
 | GitHub tag | `vX.Y.Z-stable`, not draft, not prerelease | Same |
 | Release proposal (current program only) | Lists the approved daemon hash, and its version equals the manifest version | Same |
-| Same version (next gate) | Only a public build replacing a binary-only build, archive and FUNC installs ([step 8c](#verification-steps)) | Never: Windows never installs binary-only builds |
+| Same version (gate formats 2 and 3) | Only a public build replacing a binary-only build, archive and FUNC installs ([step 8c](#verification-steps)) | Never: Windows never installs binary-only builds |
 | Staged daemon reports | `X.Y.Z.stable` | `X.Y.Z.stable` or `X.Y.Z.dev` |
 | DEB | Package version higher, installed with `--refuse-downgrade` | n/a |
 
@@ -438,7 +458,7 @@ Every mode checks the release origin, the manifest hash and the file hash. Detac
 
 ### Pinned Algorand keys
 
-Next gate only. Used for binary-only releases on Linux and macOS, and for early releases on a platform Algorand signs or whose manifest entry has a signature.
+With gate formats 2 and 3, NodeUp uses these keys for binary-only releases on Linux and macOS, and for early releases on a platform Algorand signs or whose manifest entry has a signature.
 
 - [release-sources.json](../release-sources.json) marks the `algorand` repository `signed: true` and lists `unsigned_assets` (the per-architecture macOS archives). An early release of a signed asset needs the signature even when the manifest leaves it out.
 - Windows FUNC (GalaxyPay) stays unsigned: early releases there need only the GitHub release record.
@@ -514,7 +534,7 @@ To replace NodeUp by hand, see [Update or remove NodeUp](USER-GUIDE.md#update-or
 
 ## Telemetry events
 
-NodeUp reports upgrade progress only when the node's algod telemetry points at Nodely (`https://tel.4160.nodely.io`) with a valid GUID, on mainnet or testnet. No separate switch or token is needed. See [Telemetry](USER-GUIDE.md#telemetry) to turn it on.
+NodeUp reports upgrade progress only when the node's algod telemetry points at Nodely (`https://tel.4160.nodely.io`) with a valid GUID, on mainnet or testnet. NodeUp sends its built-in bearer token. Each edge limits requests per source IP to one per second with a burst of 16. See [Telemetry](USER-GUIDE.md#telemetry) to turn it on.
 
 | Network | Endpoint |
 |---|---|
@@ -530,7 +550,7 @@ NodeUp reports upgrade progress only when the node's algod telemetry points at N
 | `Started` | The release file is downloaded and hash-checked, and the booked start is within 300 s. Signature and content checks follow. If the window closes before the stop, no further event is sent |
 | `Succeeded` | The health check passed |
 | `Failed` | An `apply` ended with an error. `code` is `layout`, `authorization`, `recovery`, `preparation`, `apply` or `restart` |
-| `UpgradePending` | An `apply` reads a pending contract upgrade it has not reported yet. Once per decision; `state/last-reported-upgrades` remembers the decisions still pending |
+| `UpgradePending` | An `apply` reads a pending contract upgrade it has not reported yet. Only an HTTP 202 marks a decision as reported in `state/last-reported-upgrades`. Older receivers reject this phase and NodeUp retries while it remains pending |
 
 | Field | Value |
 |---|---|

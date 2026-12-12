@@ -31,13 +31,13 @@ function Get-BookingBox($App,[string]$Key,$Tip,[string]$PublicEndpoint) {
     if ((Get-UInt $box.round) -ne $Tip.round) { $Tip.retry=$true; return '' }
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
-# A live booking that is not automatic stops automatic bookings until it ends (the gate's 'manual booking pending'
-# in bookAuto): a permit of another kind, of the current cycle, whose window has not ended and whose expiry round
-# has not passed, whether or not it can install here. Status and releases name it. As held_permit in booking.sh.
+# As in held_permit, format 3 keeps unfinished automatic reservations across
+# resumes. Manual reservations block automation in their own cycle.
 function Set-HeldPermit($Tip,[string]$Raw,$Cycle) {
     $kind=[Convert]::ToByte($Raw.Substring(224,2),16); $expiry=[Convert]::ToUInt64($Raw.Substring(192,16),16)
     $end=[Convert]::ToUInt64($Raw.Substring(306,16),16)
-    if ($kind -ne 3 -and $end -gt $Tip.time -and $expiry -ge $Tip.round -and [Convert]::ToUInt64($Raw.Substring(208,16),16) -eq $Cycle) {
+    if ($end -gt $Tip.time -and $expiry -ge $Tip.round -and
+        (($kind -eq 3 -and $Tip.accountMarkers) -or ($kind -ne 3 -and [Convert]::ToUInt64($Raw.Substring(208,16),16) -eq $Cycle))) {
         $Tip.held=@{kind=$kind;end=$end;expiry=$expiry}
     }
 }

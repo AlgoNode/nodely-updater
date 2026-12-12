@@ -4,8 +4,13 @@ function Get-UpdaterBuild([string]$Root) {
         $build=[IO.File]::ReadAllText((Join-Path $Root 'lib/BUILD')).Trim()
         if ($build.StartsWith('$Format:') -and (Test-Path -LiteralPath (Join-Path $Root '.git'))) {
             $git=Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1
-            $build=& $git.Source -C $Root log -1 '--format=%H %(describe:tags,match=v[0-9]*)' HEAD 2>$null
-            if ($LASTEXITCODE -ne 0) { return }
+            $preference=$ErrorActionPreference
+            try {
+                $ErrorActionPreference='Continue'
+                $build=& $git.Source -C $Root log -1 '--format=%H %(describe:tags,match=v[0-9]*)' HEAD 2>$null
+                $code=$LASTEXITCODE
+            } finally { $ErrorActionPreference=$preference }
+            if ($code -ne 0) { return }
         }
         if ($build -cmatch '\A([0-9a-f]{40}|[0-9a-f]{64})(?: ([A-Za-z0-9][A-Za-z0-9.+_-]{0,95}))? *\z') {
             $tag=if ($Matches[2]) { $Matches[2] } else { 'untagged' }

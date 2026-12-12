@@ -4,6 +4,7 @@
 !release-sources.json
 !lib/terminal.sh
 !lib/sources.sh
+!lib/algorand-keys.gpg
 !autoattest/autoattest.sh
 !autoattest/publish-s3.sh
 !autoattest/tiers.py

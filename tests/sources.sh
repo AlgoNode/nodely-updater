@@ -26,6 +26,10 @@ for bad in "https://example.invalid/node" "${url/algorand\/go-algorand/other\/go
 done
 jq '.signature.urls=["https://example.invalid/node.sig"]' "$tmp/item" > "$tmp/bad"
 refuse 'outside the local release whitelist' check_source_urls "$tmp/bad"
+for invalid in 'https://cdn.invalid/' 'https://cdn.invalid/{id}/../' 'https://cdn.invalid/?other=/{id}/'; do
+    jq --arg url "$invalid" '.delivery_base+=[$url]' "$policy" > "$tmp/missing-id"
+    policy=$tmp/missing-id refuse 'unsupported platform or invalid local release whitelist' source_paths linux-amd64-deb 5.1.1
+done
 refuse 'invalid stable version' source_paths linux-amd64-deb '../other'
 refuse 'unsupported platform or invalid local release whitelist' source_paths windows-arm64-func 5.1.1
 source_paths linux-amd64-deb 5.1.1

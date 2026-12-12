@@ -442,6 +442,49 @@ echo "PASS historical PAY and three D signatures; registry MBR increased by $sto
 if [[ ${TEST_DELEGATION_PAYSET:-0} == 1 ]]; then
     jq -e '.idx>0 and .treedepth>=2 and (.proof|length)>0' proof >/dev/null
     echo "PASS standalone PAY settled from a multi-transaction consensus block, leaf $(jq -r .idx proof) at depth $(jq -r .treedepth proof)"
+    # A leftmost revocation at depth seven used to exhaust the AVM budget.
+    # Submit the payment first, followed by 64 standalone self-payments.
+    make_request 1 "$owner" 900 "$granthex"
+    goal clerk send -f "$owner" -t "$d" -a "$quote" --noteb64 '' --out revoke
+    goal clerk sign -i revoke -o revoke.signed
+    for n in {1..64}; do
+        goal clerk send -f "$owner" -t "$owner" -a "$((1000+n))" --out filler
+        goal clerk sign -i filler -o "filler.$n"
+    done
+    txid=$(python3 - "$endpoint" "$ALGORAND_DATA" <<'PYTHON'
+from http.client import HTTPConnection
+from pathlib import Path
+import json, sys
+client = HTTPConnection(sys.argv[1], timeout=20)
+headers = {"X-Algo-API-Token": (Path(sys.argv[2]) / "algod.token").read_text().strip()}
+def call(route, payload=None):
+    client.request("GET" if payload is None else "POST", "/v2/" + route, payload, headers)
+    response = client.getresponse()
+    data = response.read()
+    assert response.status == 200, data
+    return json.loads(data)
+call("status/wait-for-block-after/" + str(call("status")["last-round"]))
+payment = call("transactions", Path("revoke.signed").read_bytes())["txId"]
+for n in range(1, 65):
+    call("transactions", Path(f"filler.{n}").read_bytes())
+for _ in range(10):
+    tip = call("status")["last-round"]
+    receipt = call("transactions/pending/" + payment)
+    if receipt.get("confirmed-round"):
+        break
+    assert not receipt.get("pool-error"), receipt["pool-error"]
+    call("status/wait-for-block-after/" + str(tip))
+else:
+    raise SystemExit("Revocation payment was not confirmed")
+print(payment)
+PYTHON
+)
+    load_funding_proof
+    jq -e '.idx==0 and .treedepth==7' proof >/dev/null
+    group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
+    goal clerk rawsend -f signed >/dev/null
+    [[ $(grant_record | openssl base64 -A -d | od -An -tu1 -j104 | xargs) == 0 ]]
+    echo 'PASS depth-seven leaf-zero revocation settled and disabled the grant'
     exit 0
 fi
 if [[ ${TEST_STAKE_DRIFT:-0} == 1 ]]; then
@@ -525,7 +568,15 @@ if [[ ${TEST_DELEGATION_MANAGEMENT:-0} == 1 ]]; then
                 '.kind==1 and .owner==$owner and .delegate==$owner and .scope==$grant and .amount==131700' "$revoke" >/dev/null
             goal clerk send -f "$owner" -t "$(jq -er .escrow "$revoke")" -a 131700 --noteb64 '' >/dev/null
         }
+        prior_file=$lab/product/revoke-$granthex.json
+        prior_addr=$(prepare_delegation "$tmp" "$prior_file" "$owner" "$owner" "$app" "$round" "$granthex" 1 "$genesis" "$((round-2))" 1000)
+        cp "$prior_file" "$tmp/original"
+        goal clerk send -f "$owner" -t "$prior_addr" -a 131700 --noteb64 '' >/dev/null
         manage_delegation "$lab/product/grant.json" <<< yes
+        cmp "$tmp/original" "$prior_file.$prior_addr.saved"
+        api "/v2/accounts/$prior_addr" "$tmp/funded"
+        [[ $(jq -er .escrow "$prior_file") != "$prior_addr" && $(jq -er '.amount - .rewards' "$tmp/funded") == 131700 ]]
+        echo 'PASS expired funded revocation preserved for refund and a fresh request settled'
     )
 else
     make_request 1 "$owner" 900 "$granthex"

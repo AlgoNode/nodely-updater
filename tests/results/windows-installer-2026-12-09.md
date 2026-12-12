@@ -1,6 +1,6 @@
 # Windows one-line installer run, 2026-12-09
 
-Host: Windows 11 Home, PowerShell 5.1.26100, user `inval`, elevated ssh session. No Algorand
+Host: Windows 11 Home, PowerShell 5.1.26100, elevated SSH session. No Algorand
 installation was present, so the GalaxyPay go-algo-win 5.1.1 node package was unpacked to
 `%ProgramData%\func` (binaries and a private `goal network` node under `func\algorand`, key valid
 to round 500000), run through a service named `Algorand Node`, and the delegation registry (1001),

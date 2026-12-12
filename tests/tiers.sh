@@ -22,12 +22,15 @@ started=$SECONDS
 mkdir "$lab/bin"
 for tool in algod goal kmd algocfg algokey; do cp "$(command -v "$tool")" "$lab/bin/$tool"; done
 export PATH=$lab/bin:$PATH
-# Validator is a small validator; V1 and V2 hold 6% and Big 11% of the online stake.
+# Validator is small. V1 and V2 hold 6% each, V3 holds 3% and Big holds 11%.
+# The wallets already allocate all 10 billion ALGO. Keep the extra dev-mode
+# rewards pool at minimum balance so the client's supply check still holds
+# after the consensus balance lookback starts including later rounds.
 cat > "$lab/template.json" <<'JSON'
-{"Genesis":{"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"V1","Stake":6,"Online":true},
- {"Name":"V2","Stake":6,"Online":true},{"Name":"Big","Stake":11,"Online":true},{"Name":"Other","Stake":76.5,"Online":true}]},
+{"Genesis":{"RewardsPoolBalance":100000,"LastPartKeyRound":1000,"Wallets":[{"Name":"Validator","Stake":0.5,"Online":true},{"Name":"V1","Stake":6,"Online":true},
+ {"Name":"V2","Stake":6,"Online":true},{"Name":"V3","Stake":3,"Online":true},{"Name":"Big","Stake":11,"Online":true},{"Name":"Other","Stake":73.5,"Online":true}]},
  "Nodes":[{"Name":"Node","Wallets":[{"Name":"Validator","ParticipationOnly":false},{"Name":"V1","ParticipationOnly":false},
- {"Name":"V2","ParticipationOnly":false},{"Name":"Big","ParticipationOnly":false}]}]}
+ {"Name":"V2","ParticipationOnly":false},{"Name":"V3","ParticipationOnly":false},{"Name":"Big","ParticipationOnly":false}]}]}
 JSON
 goal network create --devMode -r "$net" -n tiers -t "$lab/template.json" >/dev/null
 algocfg set -d "$ALGORAND_DATA" -p EndpointAddress -v '127.0.0.1:0'
@@ -39,7 +42,7 @@ api() {
         curl -q --noproxy '*' -fsS --header @- "http://$endpoint$1"
 }
 wallet() { jq -er --arg w "$1" '.alloc[] | select(.comment==$w) | .addr' "$ALGORAND_DATA/genesis.json"; }
-parent=$(wallet Validator); V1=$(wallet V1); V2=$(wallet V2); big=$(wallet Big)
+parent=$(wallet Validator); V1=$(wallet V1); V2=$(wallet V2); V3=$(wallet V3); big=$(wallet Big)
 source "$root/tests/private-grants.sh"
 
 # Seats A0-A2, the guardian, automated attester keys U0-U4 and the delegate that books for every validator.
@@ -61,10 +64,10 @@ vbox=b64:dgAAAAAAAAAB
 goal app call --from "$parent" --app-id "$reti" --app-arg str:set --app-arg "addr:$reti_owner" --app-arg "addr:$reti_owner" \
     --app-arg "int:$reti" --box "$vbox" >/dev/null
 create_abi='create(address[],address,uint64,uint64,uint64)void'
-# create_gate <extra pages> <global uints> [registry]
+# create_gate <extra pages> <global uints> [registry] [upgrade wait]
 create_gate() {
     goal app method --create --from "$parent" --method "$create_abi" --arg "$(jq -cn --args '$ARGS.positional' "${A[@]}")" \
-        --arg "\"$guardian\"" --arg "$reti" --arg "${3:-$delegation}" --arg 259200 --foreign-app "${registry_ref:-$delegation}" \
+        --arg "\"$guardian\"" --arg "$reti" --arg "${3:-$delegation}" --arg "${4:-259200}" --foreign-app "${registry_ref:-$delegation}" \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --global-byteslices 44 \
         --extra-pages "$1" --global-ints "$2" --local-ints 0 --local-byteslices 0 --fee 20000
 }
@@ -344,6 +347,23 @@ vouch 2 "$Da" "$Ma" 0 0
 [[ $(early_hex "$Da") == "$(early_record "$Ma" 0 1 1 "$(generation)")" ]]
 echo "PASS (3.5.4d) attesters disagreeing on the manifest, or on the flags, block the early record for good"
 
+# Rotating the attesters replaces stale unmarked bundles without carrying votes.
+Dx=$(tgt Dx); Dy=$(tgt Dy); Mx=$(tgt Mx); My=$(tgt My)
+propose_release "${U[0]}" 5.2.2 "$Mx" "$Dx" "$Dy"
+propose_release "${U[0]}" 5.2.2 "$My" "$Dx"
+propose_flags=1 propose_release "${U[0]}" 5.2.2 "$Mx" "$Dy"
+vouch 0 "$Dx" "$Mx" 0 "$early_rent"
+vouch 0 "$Dy" "$Mx" 0 "$early_rent"
+blocked_before=$(early_hex "$Da")
+decide "$auto_abi" --arg "$roster3" --arg 1
+vouch 1 "$Dx" "$My" 0 0
+vouch 1 "$Dy" "$Mx" 1 0
+vouch 1 "$Da" "$Mb" 0 0
+[[ $(early_hex "$Dx") == "$(early_record "$My" 0 2 0 "$(generation)")" ]]
+[[ $(early_hex "$Dy") == "$(early_record "$Mx" 1 2 0 "$(generation)")" ]]
+[[ $(early_hex "$Da") == "$blocked_before" ]]
+echo "PASS fresh attesters replace stale manifests and flags but leave lasting blocks intact"
+
 # (7.12) B088 "Upgrade flags are set by whoever creates the voting bundle (autoattest or governor)":
 # a seat proposes the pipeline's manifest with other flags and the majority approves that bundle.
 M2=$(tgt M2); D4=$(tgt D4)
@@ -578,7 +598,7 @@ unpaid_book() {
     prepare_native "$@" || return 1
     goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
         --arg "$target" --arg "$(approval_arg "$(plain_b64 "$target")")" --arg "$consent" --arg "$(($(last_round) + ${unpaid_expiry:-20000}))" \
-        --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" --arg 0 --arg 0 "${refs[@]}" \
+        --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" --arg "${unpaid_hour:-0}" --arg 0 "${refs[@]}" \
         --box "b64:$(release_box "$(plain_b64 "$target")")" --fee 100000 > "$lab/out" 2>&1 || { cat "$lab/out"; return 1; }
     confirm "$lab/out"
 }
@@ -653,6 +673,15 @@ if [[ ${TEST_KEEPER:-0} == 1 ]]; then
     pass
     [[ $(funds "$worker") == "$before" ]]
     decide 'resume(uint64)void'
+    pass
+    [[ $(funds "$worker") == "$before" ]]
+    latest_end=0
+    for node_key in "$single_key" "$five_key" "$reti_key"; do
+        [[ $(level_hex | cut -c181-196) == "$(word_hex 0)" ]]
+        end=$(permit_end)
+        if ((end > latest_end)); then latest_end=$end; fi
+    done
+    at "$latest_end"
     pass
     for node_key in "$single_key" "$five_key" "$reti_key"; do
         [[ $(level_hex | cut -c181-196) == "$(word_hex 2)" ]]
@@ -815,6 +844,7 @@ for level in 0 1 2 3; do
         if [[ " ${covers[$level]} " == *" $f "* ]]; then
             auto_book "${R[$f]}" "$C"
             [[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "${R[$f]}")" ]]
+            at "$(permit_end)"
             matrix+=" L$level/F${F[$f]}=booked"
         else
             deny 'level does not cover release' auto_book "${R[$f]}" "$C"
@@ -838,6 +868,8 @@ deny 'release is for another platform' auto_book "$D4" "$P"
 auto_book "${R[1]}" "$P"
 echo 'PASS changing only the platform cancels an automatic permit and allows a newly eligible build'
 # A mistaken approval can advance the version before any host runs it.
+deny 'automatic booking pending' auto_book "$RP" "$P"
+at "$(permit_end)"
 auto_book "$RP" "$P"
 deny 'already booked or older' auto_book "${R[3]}" "$P"
 set_level 0 0 0 "$none" "$P"
@@ -903,8 +935,31 @@ auto_book "${R[3]}" "$N1"
 prepare_native "$V2"; end=$(permit_end); if ((end > $(now))); then at "$end"; fi
 set_level "$(level_rent 1)" 3 0 "$none" "$V2"
 measure_auto 'bookAuto (1 member, 6% validator)' "${R[3]}" "$V2"
-auto_book "${R[3]}" "$V2"
-[[ $(permit_kind) == 03 ]]
+# Same-hour retries and replacements. V2 would also skip the charged hour
+# because of the 10% cap. V3 still fits twice, so only its marker can stop it.
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$V3"
+permit_start() { local p; p=$(permit_hex); echo $((16#${p:290:16})); }
+for weighted in "$V2" "$V3"; do
+    hour=$(( $(now) / 3600 + 2 ))
+    at "$((hour * 3600))"
+    auto_book "${R[3]}" "$weighted"
+    [[ $(permit_kind) == 03 ]]
+    (( $(permit_start) == hour * 3600 + 300 ))
+    deny 'automatic booking pending' auto_book "$RP" "$weighted"
+    at "$(permit_start)"
+    deny 'automatic booking pending' auto_book "$RP" "$weighted"
+    at "$(permit_end)"
+    auto_book "${R[3]}" "$weighted"
+    (( $(permit_start) / 3600 == hour + 1 ))
+    [[ $(level_hex | cut -c197-198) == 01 ]]
+    if [[ $weighted == "$V3" ]]; then
+        unpaid_hour=$((hour * 3600)) deny 'member already charged this hour' unpaid_book "$RP" "$weighted"
+    fi
+    unpaid_book "$RP" "$weighted"
+    (( $(now) / 3600 == hour && $(permit_start) / 3600 == hour + 1 ))
+    [[ $(permit_kind) == 00 ]]
+done
+echo "PASS 6% and 3% automatic rebooks and manual replacements skip the already charged UTC hour"
 # Four offline members plus the online parent exercise all five markers.
 cancel "$parent"
 five=("$parent"); for k in 1 2 3 4; do five+=("$(member)"); done
@@ -941,7 +996,9 @@ p=$(permit_hex)
 [[ ${p:450:64} == "$(address_hex <<< "$delegate")" && ${p:514:64} == "$(delegation_key "$reti_grant")" ]]
 reti_refs
 goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
-    --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 >/dev/null
+    --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 > "$lab/out"
+confirm "$lab/out"
+[[ $(event_hex 'GateCancelled(address)') == "$(address_hex <<< "$reti_owner")" ]]
 [[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
 echo "PASS Réti pool validator: the delegate's setLevel pays the level record ($reti_level_rent) and the permit ($reti_permit_rent); the keeper's bookAuto writes the 289-byte permit (kind 3) naming the owner, the grant delegate and the grant, and logs RetiGateOpened(validator, node, target, expiry); the owner's cancelReti reads the new layout and keeps the emptied receipt"
 # (7.1, Réti) An early booking of a Réti node: D5 has one automated vouch and no majority approval. The node keeps
@@ -983,10 +1040,13 @@ deny 'already booked or older' auto_book "${R[b]}" "$SV"
 deny 'already booked or older' auto_book "$RP" "$SV"
 deny 'already booked or older' auto_book "$RP2" "$SV"
 echo "PASS A8 (12, 9.3) after the validator cancels RP, neither RB nor RP is booked again automatically in the same cycle ('already booked or older')"
-# SB holds an automatic booking of the binary-only RB across the pause.
-SB=$(member)
-set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 1 0 "$none" "$SB"
+# Carry a stake-weighted automatic booking of the binary-only RB across the pause.
+SB=$V3
+cancel "$SB"
+set_level 0 1 0 "$none" "$SB"
 auto_book "${R[b]}" "$SB"
+reserved=$(receipt_hex)
+(( $(permit_start) > $(now) && 16#${reserved:16:16} < 100000 ))
 # Paused: no automatic booking; after the majority resumes, the same approval books again in the new cycle.
 PZ=$(member)
 call "${A[0]}" 'pause()void'
@@ -1001,6 +1061,12 @@ set_level 0 2 0 "$none" "$PZ"
 echo "PASS (7.11) B088 \"Validators can change the opt-in from their delegated admin account whenever they want\": while the gate is paused (cycle 1) setLevel sets level 1, raises it to 3 and lowers it to 2"
 decide 'resume(uint64)void'
 consent=$(consent_arg)
+deny 'automatic booking pending' auto_book "${R[b]}" "$SB"
+approve "$RU" "$(tgt MRU)" 1
+deny 'automatic booking pending' auto_book "$RU" "$SB"
+[[ $(level_hex | cut -c181-196) == "$(word_hex 0)" && $(receipt_hex) == "$reserved" ]]
+at "$(permit_end)"
+echo "PASS resume cannot replace an unfinished automatic booking, even with a newer public release"
 auto_book "${R[3]}" "$N1"
 [[ $(level_hex | cut -c181-196) == "$(word_hex 2)" ]]
 echo "PASS (3.8.1) bookAuto is refused while paused ('paused'); after the resume the same approval is booked again in the new cycle"
@@ -1016,6 +1082,19 @@ done
 at "$(permit_end)"
 deny 'already booked or older' auto_book "${R[b]}" "$SB"
 echo "PASS (12, 3.8.6) a binary-only release is rebooked automatically after a pause and resume (same version, later cycle, counter 0); a re-roll in the new cycle is refused and the 3-rebook rule still holds (counter 1, 2, 3, the fourth refused)"
+
+# Governance retires old approvals so a new opt-in cannot be walked through
+# the old versions. Check refusal against each removed digest before RU.
+fresh=$(member)
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$fresh"
+for old in "${R[@]}" "$RP" "$RP2"; do
+    decide "$remove_abi" --arg "$old"
+    deny 'unknown release' auto_book "$old" "$fresh"
+done
+[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+auto_book "$RU" "$fresh"
+[[ $(permit_hex | cut -c1-64) == "$(arg_hex "$RU")" ]]
+echo "PASS removing superseded approvals prevents stepping through historical releases on a fresh level"
 # Section 9: the gate never pays anything out. Every inner transaction in the program is an application call
 # (type 6, no Amount, Receiver or CloseRemainderTo field); artifacts.py checks each one's exact shape.
 python3 "$root/contract/artifacts.py" --check >/dev/null
@@ -1124,4 +1203,85 @@ prepare_native "$parent"
 decide 'resume(uint64)void'
 echo 'PASS (7.11, client) updater.sh set-level --level all while the gate is paused: the signed group is accepted and the level record reads 3'
 echo "Attack rows stopped on-chain here: A1, A2, A3, A4, A5, A8, A9, A10, A16 (and A11, A13, A14 in step 1); client-side or pipeline rows: A12, A15, A17, A18, A19, A20; A6, A7 and A21 were dropped with the deposit refunds (section 9.1)"
+
+# Governance events on a fresh gate with the short deployment wait. A0 votes via
+# the ABI, then A1 passes minimal big-endian integers directly to the AVM. The
+# deciding vote must count with A0's and its event must match the ARC-56 widths.
+delegation=$(private_registry "$parent")
+app=$(create_gate 3 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
+app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+goal clerk send -f "$parent" -t "$app_address" -a 5000000 >/dev/null
+short_vote() {
+    local sig=$1 name=$2 seq value encoded hex event expected
+    local abi=() raw=()
+    shift 2
+    seq=$(sequence)
+    expected=''
+    for value in "$seq" "$@"; do
+        abi+=(--arg "$value")
+        if [[ $value == \"* ]]; then
+            encoded=$(plain_b64 "$value")
+            expected+=$(arg_hex "$value")
+        else
+            printf -v hex '%x' "$value"
+            if ((${#hex} % 2)); then hex=0$hex; fi
+            encoded=$(unhex "$hex" | openssl base64 -A)
+            expected+=$(word_hex "$value")
+        fi
+        raw+=(--app-arg "b64:$encoded")
+    done
+    case $name in
+        Abstained|VoteWithdrawn) expected+=$(word_hex 1);; # seat of A1
+        *) call "${A[0]}" "$sig" "${abi[@]}";;
+    esac
+    method_refs "${A[1]}" "$sig" "${abi[@]}"
+    goal app call --app-id "$app" --from "${A[1]}" --fee 20000 "${refs[@]}" \
+        --app-arg "b64:$(selector_b64 "$sig")" "${raw[@]}" > "$lab/out"
+    confirm "$lab/out"
+    event=$(jq -er --arg method "${sig%%(*}" --arg name "$name" '
+        .methods[] | select(.name==$method) | .events[] | select(.name==$name) |
+        .name+"("+([.args[].type]|join(","))+")"' "$root/contract/Updater.arc56.json")
+    [[ $(event_hex "$event") == "$expected" ]] || { echo "Wrong payload for $event" >&2; exit 1; }
+}
+short_vote 'abstain(uint64)void' Abstained
+short_vote 'withdrawVote(uint64)void' VoteWithdrawn
+short_vote 'setSmallPolicy(uint64,uint64,uint64,uint64)void' SmallPolicyChanged 15 20 10000
+short_vote 'setGrowthReserve(uint64,uint64)void' GrowthReserveChanged 500
+short_vote 'setHoldRounds(uint64,uint64)void' HoldRoundsChanged 1300
+target=$(tgt policy-target); manifest=$(tgt policy-manifest)
+propose_release "${A[0]}" 9.1.1 "$manifest" "$target"
+approve "$target" "$manifest"
+# Governance invalidates old permits without enumerating validator boxes.
+# A delegate can still return a future reservation while the gate is paused.
+escrow=$app_address
+consent=$(consent_arg)
+approval=$(approval_arg "$(plain_b64 "$target")")
+targ=$target book_mode=0 book_members "$(( ($(now) / 3600 + 2) * 3600 ))" "$V1"
+calendar_hex() { box_hex "$(printf calendar | openssl base64 -A)"; }
+old_permit=$(permit_hex); old_receipt=$(receipt_hex); charged=$(calendar_hex)
+[[ -n $old_permit && -n $old_receipt && -n $charged ]]
+unchanged_reservation() {
+    [[ $(permit_hex) == "$old_permit" && $(receipt_hex) == "$old_receipt" && $(calendar_hex) == "$charged" ]]
+}
+approve "$target" "$manifest"
+[[ $(approval_arg "$(plain_b64 "$target")") != "$approval" ]]
+unchanged_reservation
+short_vote "$remove_abi" ReleaseRemoved "$target"
+[[ -z $(release_hex "$target") ]]
+unchanged_reservation
+call "${A[0]}" 'pause()void'
+unchanged_reservation
+cancel "$V1"
+after_cancel=$(calendar_hex)
+[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" && -n $after_cancel && $after_cancel != "$charged" ]]
+echo "PASS reapproval, removal and pause preserve a future reservation until the delegate cancels it"
+up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
+for kind in 0 1; do
+    deny 'invalid upgrade sizes' call "${A[0]}" "$up" --arg "$(sequence)" --arg "$kind" \
+        --arg "$zero" --arg "$zero" --arg "$zero" --arg 4 --arg 17 --arg 44 --arg 3
+    decide "$up" --arg "$kind" --arg "$zero" --arg "$zero" --arg "$zero" --arg 3 --arg 17 --arg 44 --arg 3
+done
+short_vote 'cancelUpgrade(uint64,uint64)void' UpgradeCancelled 1
+short_vote 'enableUpgradeDelay(uint64)void' UpgradeDelayEnabled
+echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept three extra pages and refuse four"
 echo "Release tier tests passed in $((SECONDS - started)) s"

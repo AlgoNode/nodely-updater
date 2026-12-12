@@ -39,7 +39,7 @@ On a node of another network the installer stops with `this installer targets an
 Append the enrollment options to the verified command.
 
 ```powershell
-.\check.ps1 -Telemetry off -Expiry 2y
+.\check.ps1 -Telemetry off -Expiry 63072000r
 ```
 
 | Option | Effect |
@@ -50,10 +50,10 @@ Append the enrollment options to the verified command.
 | `-Telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `-Delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `-Delegate ADDRESS` uses an account you already have. |
-| `-Expiry 90d`, `1y`, `2y` or a round | Last round of the grant. Default `1y`. |
+| `-Expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
 | Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-The `-Expiry` presets are round counts added to the current round: `90d` = 7,776,000, `1y` = 31,536,000, `2y` = 63,072,000. They count one round per second. When rounds take longer, the grant lasts longer in calendar time.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
@@ -168,7 +168,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
 
    For a relocated FUNC installation, set `$env:FUNC_DATA_DIR` to its physical root before `configure`, and pass the actual node directory as `-DataDir`.
 
-6. Register the task (Windows PowerShell, as Administrator). If the node has no grant yet, follow the prompts: choose the delegate, import B into Pera, enter the last round of the grant, type `yes`, and send the payment from A. Registration checks tools with the machine PATH, as the SYSTEM job will.
+6. Register the task (Windows PowerShell, as Administrator). If the node has no grant yet, follow the prompts: choose the delegate, back up B and verify its address, enter the last round of the grant, type `yes`, and send the payment from A. Registration checks tools with the machine PATH, as the SYSTEM job will.
 
    ```powershell
    $register = Join-Path $scripts 'examples\windows\register.ps1'
@@ -214,10 +214,12 @@ Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid
 | Task | Command (Windows PowerShell, as Administrator) |
 |---|---|
 | Reinstall or update NodeUp | Run the one-liner again. It replaces `C:\Program Files\Nodely Updater`. |
-| Refresh the task after a script or profile change | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Config "$env:ProgramData\Nodely Updater\node.json" -RemoteSigned -Refresh` (leave out the last `-RemoteSigned` if you registered without it) |
+| Refresh the task after a script or profile change | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Config "$env:ProgramData\Nodely Updater\node.json" -Refresh` (retains the registered policy) |
 | Remove the task | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` |
 
-There is no full uninstall command. `-Uninstall` removes only the task and saves an XML copy of it under `C:\Program Files\Nodely Updater\scheduler-backups`. Scripts, profile, state and log stay.
+With a verified installer newer than 0.5.8, `.\check.ps1 -Uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+
+On the scheduler helper, `-Uninstall` removes only the task and saves an XML copy of it under `C:\Program Files\Nodely Updater\scheduler-backups`. Scripts, profile, state and log stay.
 
 Removing the task does not end the grant: [revoke it](../USER-GUIDE.md#renew-revoke-or-refund-a-grant) separately.
 

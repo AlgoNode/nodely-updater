@@ -18,7 +18,7 @@ fi
 echo 'PASS installer argument handling'
 
 # The closing lines name only steps that exist: the grant funds the delegate, and a booking is written by
-# booking-request and signed by the delegate, not approved in Pera Wallet.
+# booking-request and signed by the delegate.
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 closing_lines() { # $1 config directory
     (
@@ -33,7 +33,7 @@ out=$(closing_lines "$scratch")
 if grep -qi 'approve the upgrade window\|fund the delegate\|delegate\.mnemonic' <<< "$out"; then
     echo 'FAIL closing lines name a step that does not exist'; printf '%s\n' "$out" >&2; exit 1
 fi
-for expected_line in 'already funded the delegate' 'booking-request' 'Pera Wallet cannot sign bookings' \
+for expected_line in 'already funded the delegate' 'booking-request' 'See the signing instructions at' \
     'for about 11 bookings' 'blob/main/docs/USER-GUIDE.md#when-a-new-release-is-approved-booking'; do
     grep -qF -- "$expected_line" <<< "$out" || { echo "FAIL closing lines lack: $expected_line"; printf '%s\n' "$out" >&2; exit 1; }
 done
@@ -52,7 +52,7 @@ installer_functions() { # names...
     for name in "$@"; do awk -v n="$name" 'index($0, n "() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$installer"; done
 }
 
-# The plan states what this run will do: the digest check always, the signature only with gpg, and telemetry as chosen,
+# The plan states what this run will do: both mandatory release checks and telemetry as chosen,
 # noting that the custom setup asks again unless --yes rules the question out.
 plan_text() ( # $1 telemetry, $2 no_prompt
     eval "$(installer_functions show_plan)"
@@ -61,8 +61,8 @@ plan_text() ( # $1 telemetry, $2 no_prompt
     show_plan 2>&1
 )
 out=$(plan_text on true)
-grep -qF 'check its SHA-256 digest, and the maintainer signature when gpg is installed' <<< "$out" ||
-    { echo 'FAIL plan promises a signature check that needs gpg'; printf '%s\n' "$out" >&2; exit 1; }
+grep -qF 'Verify the signed checksum list with GnuPG and check the NodeUp archive against the pinned SHA-256' <<< "$out" ||
+    { echo 'FAIL plan lacks mandatory release checks'; printf '%s\n' "$out" >&2; exit 1; }
 grep -qx ' 5  Enable Nodely telemetry for remote upgrade monitoring' <<< "$out" ||
     { echo 'FAIL plan with telemetry on'; printf '%s\n' "$out" >&2; exit 1; }
 grep -qx ' 5  Leave Nodely telemetry off (--telemetry off)' <<< "$(plan_text off true)" ||
@@ -102,7 +102,7 @@ custom_rest() (
     # shellcheck disable=SC2154 # set by customize
     printf '%s %s %s\n' "$telemetry" "$delegate" "$expiry_spec"
 )
-[[ $(custom_rest) == 'off falcon 2y' ]] || { echo "FAIL custom answers ignored: $(custom_rest)"; exit 1; }
+[[ $(custom_rest) == 'off falcon 63072000r' ]] || { echo "FAIL custom answers ignored: $(custom_rest)"; exit 1; }
 for case_line in 'off - off' 'on - on' 'off y on' 'on n off' 'off N off'; do
     read -r given answer expected <<< "$case_line"
     [[ $answer != - ]] || answer=''
@@ -160,12 +160,13 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     printf '%s\n' "$$" > "$data/algod.pid"
     printf '127.0.0.1:%s\n' "$port" > "$data/algod.net"
     acct=$(printf 'B%.0s' $(seq 58)) round=1000
-    node_case() { # status-patch block-age-seconds participation-json account-participation-json
+    node_case() { # status-patch block-age-seconds participation-json account-participation-json [account-status]
         local now; now=$(date +%s)
         jq -n --argjson r "$round" "{\"last-round\":\$r,\"catchup-time\":0,\"time-since-last-round\":2000000000} | $1" > "$api/status.json"
         jq -n --argjson r "$round" --argjson ts "$((now - $2))" '{block:{rnd:$r,ts:$ts}}' > "$api/block.json"
         printf '%s\n' "$3" > "$api/participation.json"
-        jq -n --arg a "$acct" --argjson p "$4" '{address:$a,participation:$p}' > "$api/account-$acct.json"
+        jq -n --arg a "$acct" --argjson r "$round" --arg status "${5:-Online}" --argjson p "$4" \
+            '{address:$a,round:$r,status:$status,participation:$p}' > "$api/account-$acct.json"
         (
             eval "$(installer_functions api_get probe_node)"
             tmp=$scratch/probe; rm -rf "$tmp"; mkdir "$tmp"
@@ -173,13 +174,15 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
             probe_node "$$" "$data" /nowhere && printf 'ACCEPTED %s %s\n' "$node_round" "$node_user"
         ) 2>&1 || :
     }
-    key='{"vote-participation-key":"dm90ZQ==","selection-participation-key":"c2Vs"}'
+    vote=$(jq -nr '"B"*42+"E="')
+    selection=$(jq -nr '"C"*42+"I="')
+    key=$(jq -nc --arg v "$vote" --arg s "$selection" '{"vote-participation-key":$v,"selection-participation-key":$s}')
     keys() { # first last
         jq -nc --arg a "$acct" --argjson k "$key" --argjson f "$1" --argjson l "$2" \
             '[{address:$a,key:($k+{"vote-first-valid":$f,"vote-last-valid":$l})}]'
     }
     onchain() { # first last [vote key]
-        jq -nc --argjson k "$key" --argjson f "$1" --argjson l "$2" --arg v "${3:-dm90ZQ==}" \
+        jq -nc --argjson k "$key" --argjson f "$1" --argjson l "$2" --arg v "${3:-$vote}" \
             '$k+{"vote-first-valid":$f,"vote-last-valid":$l,"vote-participation-key":$v}'
     }
     out=$(node_case . 3 "$(keys 1 2000)" "$(onchain 1 2000)")
@@ -197,8 +200,15 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     refuse_node 'no participation key' . 3 '[]' "$(onchain 1 2000)"
     refuse_node 'an expired participation key' . 3 "$(keys 1 900)" "$(onchain 1 900)"
     refuse_node 'a participation key not yet valid' . 3 "$(keys 1500 3000)" "$(onchain 1500 3000)"
-    refuse_node 'an account that is offline on chain' . 3 "$(keys 1 2000)" null
-    refuse_node 'another key registered on chain' . 3 "$(keys 1 2000)" "$(onchain 1 2000 b3RoZXI=)"
+    refuse_node 'no on-chain registration' . 3 "$(keys 1 2000)" null
+    refuse_node 'an offline account with stale registration' . 3 "$(keys 1 2000)" "$(onchain 1 2000)" Offline
+    refuse_node 'another key registered on chain' . 3 "$(keys 1 2000)" "$(onchain 1 2000 "$selection")"
+    refuse_node 'a superseded local key' . 3 "$(keys 1 2000 | jq '.[0]."effective-last-valid"=999')" "$(onchain 1 2000)"
+    refuse_node 'a pending local key' . 3 "$(keys 1 2000 | jq '.[0]."effective-first-valid"=1001')" "$(onchain 1 2000)"
+    refuse_node 'missing matching key fields' . 3 "$(keys 1 2000 | jq 'del(.[0].key."selection-participation-key")')" \
+        "$(onchain 1 2000 | jq 'del(."selection-participation-key")')"
+    refuse_node 'zero key material' . 3 "$(keys 1 2000 | jq '.[0].key."vote-participation-key"=("A"*43+"=")')" \
+        "$(onchain 1 2000 | jq '."vote-participation-key"=("A"*43+"=")')"
     printf '%s\n' 999999 > "$data/algod.pid"
     refuse_node 'algod.pid naming another process' . 3 "$(keys 1 2000)" "$(onchain 1 2000)"
     printf '%s\n' "$$" > "$data/algod.pid"
@@ -213,6 +223,54 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     ) || :
     grep -qF 'DIE no running algod' <<< "$out" || { echo 'FAIL installer went on without a running algod'; exit 1; }
     echo 'PASS installer refuses a node that is not running, not synced or without a registered active key'
+
+    # Run the setup menu through the plan exit, with real REST calls to
+    # the fixture. Stub only the host tools and process enumeration. No
+    # release fetch or installation code is included in the test shell.
+    mkdir -p "$scratch"/{brew,func}/bin
+    touch "$scratch/brew/bin/algod" "$scratch/func/bin/algod"
+    jq -n --arg creator "$creator" '{params:{creator:$creator}}' > "$api/app-123.json"
+    plan_body=$(awk '/^show_plan$/ {p=1} p {print} /"Plan only: / {end=1} end && /^fi$/ {exit}' "$installer")
+    [[ $plan_body == *'"Plan only: '* && $plan_body != *'fetch_release'* ]] || { echo 'FAIL missing plan boundary'; exit 1; }
+    # shellcheck disable=SC2034 # variables used by the installer code
+    fixture_plan() { # adapter, initial telemetry, answers, [gate app], [creator]
+        eval "$(grep -E '^(say|die|step)\(\) \{.*\}$' "$installer")"
+        eval "$(installer_functions show_plan ask customize api_get probe_node discover_node decide_node check_gate expiry_round binary_only_releases)"
+        local tmp=$scratch/probe FUNC_DATA_DIR=$scratch/func fixture_data=$data
+        setup=auto no_prompt=false plan_only=true telemetry=$2 delegate=ed25519 expiry_spec=31536000r
+        local prompt_fd=3 app_id=${4:-123} creator=${5:-$creator} node_port='' gpgv_dir=''
+        exec 3<<< "$3"
+        fixture_bin="$scratch/$1/bin"
+        ensure_tools() { :; }
+        find_running_nodes() { printf '%s\t%s\t%s\n' "$$" "$fixture_data" "$fixture_bin" > "$tmp/candidates"; }
+        find_label() { return 1; }
+        find_brew() { brew_bin=$scratch/brew/bin/brew; brew_owner=$(id -un); }
+        sudo() {
+            [[ $* == *' --prefix algorandfoundation/node/algorand' ]] || return 1
+            printf '%s\n' "$scratch/brew"
+        }
+        root_owned_tool() { return 1; }
+        dscacheutil() { printf 'dir: %s\n' "$scratch"; }
+        eval "$plan_body"
+        echo 'FAIL missing plan exit'; exit 1
+    }
+    for pair in 'brew / goal' 'func / launchd'; do
+        for choice in on off; do
+            out=$(fixture_plan "${pair%% *}" "$choice" A 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+            grep -qF "Plan only: $pair, telemetry $choice, delegate ed25519, expiry 31537000" <<< "$out" ||
+                { echo 'FAIL automatic plan'; printf '%s\n' "$out" >&2; exit 1; }
+            grep -qF 'Gate app 123 found' <<< "$out" || { echo 'FAIL missing gate confirmation'; exit 1; }
+        done
+        out=$(fixture_plan "${pair%% *}" on $'C\nn\n2\n3' 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+        grep -qF "Plan only: $pair, telemetry off, delegate falcon, expiry 63073000" <<< "$out" ||
+            { echo 'FAIL custom plan'; printf '%s\n' "$out" >&2; exit 1; }
+        echo "PASS mock $pair plans with telemetry on, off and custom setup"
+    done
+    if out=$(fixture_plan brew on A 999 2>&1); then echo 'FAIL missing gate accepted'; exit 1; fi
+    grep -qF "does not exist on this node's network" <<< "$out" || { printf '%s\n' "$out" >&2; exit 1; }
+    if out=$(fixture_plan func off A 123 "$acct" 2>&1); then echo 'FAIL wrong gate creator accepted'; exit 1; fi
+    grep -qF 'was not created by the gate creator' <<< "$out" || { printf '%s\n' "$out" >&2; exit 1; }
+    echo 'PASS mock plans refuse missing gate and wrong gate creator'
 else
     echo 'SKIP node refusal checks need python3, jq and curl'
 fi
@@ -265,6 +323,7 @@ if gpgv_path=$(type -P gpgv); then
         source "$root/lib/sources.sh"
         # shellcheck disable=SC2329 # Called by pinned_verification_problem.
         privileged() { return 0; }
+        # shellcheck disable=SC2123 # isolate discovery to the fixture
         PATH=$scratch/user-gpgv
         pinned_verification_problem
     )

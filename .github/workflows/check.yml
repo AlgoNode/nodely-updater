@@ -35,6 +35,15 @@ jobs:
       - run: sudo bash tests/privileged-log.sh
       - run: sudo bash tests/scheduler-lifecycle.sh
       - run: bash tests/check.sh
+      - name: Check installer pins and mandatory signatures on a signed NodeUp release
+        run: |
+          release=$(mktemp -d)
+          for file in SHA256SUMS SHA256SUMS.asc nodely-updater-0.5.8.tar.gz; do
+            curl -qfsSL --proto '=https' --retry 3 -o "$release/$file" \
+              "https://github.com/AlgoNode/nodely-updater/releases/download/v0.5.8/$file"
+          done
+          echo "ad6c1b03f6bf4529bbe1c1db60274e351f14c221093bf3a2917c09fbb240c80f  $release/nodely-updater-0.5.8.tar.gz" | sha256sum -c
+          bash tests/installer-release.sh "$release"
       - name: Check embedded RPM signatures and the pinned RPM key in isolated RPM databases
         run: |
           sudo apt-get install -y --no-install-recommends rpm

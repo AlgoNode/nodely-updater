@@ -8,7 +8,11 @@ source_paths() {
       select($entry|type=="array" and length>=2) | .repositories[$entry[0]] as $repo |
       def expand: split("{version}")|join($v)|split("{repo}")|join($repo.slug)|split("{id}")|join($repo.id);
       (.asset_base|expand) as $base | [$entry[1:][] | $base+expand] as $assets |
-      {channel:((.release_channel // "") + "/"),api:(.release_api|expand),cdn:(.delivery_base | if type=="string" then [.] else . end | map(expand) | select(length>0 and all(.[];startswith("https://") and endswith("/")))),id:$repo.id,tag:("v"+$v+"-stable"),
+      (.delivery_base | if type=="string" then [.] else . end) as $delivery |
+      select(($repo.id | test("^[1-9][0-9]*\\z")) and ($delivery | type=="array" and length>0 and
+        all(.[]; type=="string" and contains("/{id}/") and
+          (expand | test("^https://[a-zA-Z0-9.-]+/([a-zA-Z0-9_-][a-zA-Z0-9._-]*/)+\\z"))))) |
+      {channel:((.release_channel // "") + "/"),api:(.release_api|expand),cdn:($delivery|map(expand)),id:$repo.id,tag:("v"+$v+"-stable"),
        assets:$assets,signatures:[$assets[] + $policy.signature_suffix]}' "$policy" > "$tmp/paths" ||
         die "unsupported platform or invalid local release whitelist"
 }
@@ -22,6 +26,18 @@ check_source_urls() {
       (.urls|allowed($rules[0].assets)) and
       (.signature==null or (.signature.urls|allowed($rules[0].signatures)))' "$1" >/dev/null ||
         die "asset or signature URL is outside the local release whitelist"
+}
+# Only manifest builders pass a header file. Never follow a redirect with it.
+fetch_release_record() {
+    local api=$1 dest=$2 header=${3:-} code auth=()
+    if [[ -n $header ]]; then
+        [[ $api == https://api.github.com/repos/* ]] || die 'refusing GitHub authorization for another origin'
+        auth=(--header "@$header")
+    fi
+    code=$(curl -q --globoff --proto '=https' -sS --connect-timeout 12 --max-time 30 --max-filesize 2097152 \
+        ${auth[@]+"${auth[@]}"} -o "$dest" -w '%{http_code}' -- "$api") || die "official release record unavailable"
+    [[ $code != 403 && $code != 429 ]] || die "official release API access or rate limit (HTTP $code); retry later"
+    [[ $code == 200 ]] || die "official release API returned HTTP $code"
 }
 # An early release needs the GitHub release record: pass "github" to skip the release channel.
 official_record() {
@@ -53,17 +69,14 @@ official_record() {
         mv "$tmp/next-blobs" "$tmp/repository-blobs"
     done < <(jq -c '(. + {limit:536870912}), (.signature|select(.!=null) + {limit:1048576})' "$tmp/item")
     [[ $(cat "$tmp/repository-blobs") != '[]' ]] || return 0
-    local api id tag file record code staged
+    local api id tag file record staged
     api=$(jq -er .api "$tmp/paths"); id=$(jq -er .id "$tmp/paths"); tag=$(jq -er .tag "$tmp/paths")
     mkdir -p "$state/official-records-v1"
     file=$state/official-records-v1/$id-$tag.json
     record=$file
     # Only an HTTPS 200 from the configured repository can create a record.
     if [[ ! -f $file ]]; then
-        code=$(curl -q --globoff --proto '=https' -sS --connect-timeout 12 --max-time 30 --max-filesize 2097152 -o "$tmp/record" -w '%{http_code}' -- "$api") ||
-            die "official release record unavailable"
-        [[ $code != 403 && $code != 429 ]] || die "official release API access or rate limit (HTTP $code); retry later"
-        [[ $code == 200 ]] || die "official release API returned HTTP $code"
+        fetch_release_record "$api" "$tmp/record" "${NODEUP_RELEASE_STATE:+${AUTOATTEST_GITHUB_HEADER_FILE:-}}"
         record=$tmp/record
     fi
     jq -e --slurpfile blobs "$tmp/repository-blobs" --arg tag "$tag" '

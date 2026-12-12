@@ -193,7 +193,7 @@ Because `allocate` has no knowledge of the validator's `charged` hour in `m||...
 
 1. **`bookAuto` Has No `requested` Parameter (Complete 55-Minute Automation Blackout)**: `bookAuto` (`updater.algo.ts:979`) hardcodes `requested = 0`. Neither `autoattest/tiers.py` nor any other keeper can pass `requested = (H + 1) * 3600`. Consequently, if a stake-weighted validator's window opens at `H:00:00` (ending `H:05:00`), then for the remaining **50 minutes** until `H:55:00` UTC:
    - Automatic rebooking of a missed 5-minute window (`tries = 1..3`, `updater.algo.ts:959-965`) **always reverts**.
-   - Same-cycle transition from an embargoed binary-only release to its newly disclosed public build (`GOVERNANCE.md:661`) **always reverts**.
+   - Same-cycle transition from a binary-only release to its newly disclosed public build (`GOVERNANCE.md:661`) **always reverts**.
    - Re-booking after admins approve a flag-corrected bundle (`GOVERNANCE.md:544`) or an urgent hotfix release **always reverts**.
    - In `autoattest/tiers.py:748-752`, `keeper()` simulates `bookAuto`, sees `'member already charged this hour'`, logs `keeper simulation declined`, and skips the validator.
 2. **Default Manual Bookings (`updater.sh booking-request` without `--hour`)**: Manual bookings default to `requested = 0` (*"first available"*). Any stake-weighted delegate replacing an opened early booking (e.g., after an attester concern blocks the early release) or rebooking after a missed early-hour slot receives `'member already charged this hour'` unless they manually calculate and pass `--hour $(( (now/3600 + 1) * 3600 ))`.

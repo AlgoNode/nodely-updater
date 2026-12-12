@@ -18,7 +18,10 @@ cat > "$lab/template" <<'JSON'
 JSON
 # Genesis stake is a percentage of 10 billion ALGO. Check the generated balances
 # below so that rounding cannot silently move either test across the boundary.
-jq '([{Name:"Below",Stake:0.00029999999999,Online:true},{Name:"Floor",Stake:0.0003,Online:true}] +
+# Keep rewards from pushing the all-online fixture above the real network's
+# supply limit during the optional Réti participation lookback.
+jq '.Genesis.RewardsPoolBalance=100000 |
+    ([{Name:"Below",Stake:0.00029999999999,Online:true},{Name:"Floor",Stake:0.0003,Online:true}] +
     [range(20)|{Name:("Small"+tostring),Stake:0.1,Online:true}]) as $extra |
     .Genesis.Wallets[-1].Stake -= ($extra|map(.Stake)|add) |
     .Genesis.Wallets += $extra |
@@ -340,7 +343,7 @@ medium_grant=$(delegation_address "$grants_hex")
 private_grant "$medium" "$medium" "$(delegation_key "$medium_grant")" '' 1 >/dev/null
 advance_to "$((start+1))"
 owner_cancel "$medium" "$medium" >/dev/null
-# Exactly 10% cannot fit once the opened window's 5% remains charged.
+# A validator at or just below 10% cannot fit beside the opened window's 5%.
 deny 'requested hour full' book "$ten" "$future"
 echo 'PASS owner cancellation reclaimed a future reservation while the delegate stayed revoked, and preserved the charge after opening'
 printf 'Maximum confirmed inner transactions across these booking cases: %s\n' "$(sort -nr "$lab/inner-counts" | head -1)"

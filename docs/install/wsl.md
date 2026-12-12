@@ -69,7 +69,7 @@ WSL2 was tested only on December 4–5, before v0.5.0, with Ubuntu 24.04 (DEB), 
      -LogFile /var/log/nodely-updater.log
    ```
 
-   If the node has no grant yet, complete the prompts: choose the delegate, import B into Pera and type the address Pera shows, enter the last round of the grant, type `yes`, and send the payment from A. A checkbox screen then sets Nodely telemetry, with or without a new grant: Space toggles, Enter on **Apply choices**.
+   If the node has no grant yet, complete the prompts: choose the delegate, verify B in your signing wallet and type its address, enter the last round of the grant, type `yes`, and send the payment from A. A checkbox screen then sets Nodely telemetry, with or without a new grant: Space toggles, Enter on **Apply choices**.
 
 ### Standalone node without systemd
 
