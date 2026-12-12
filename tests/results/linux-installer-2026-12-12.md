@@ -1,0 +1,196 @@
+# Linux one-line installer and testnet 5.0.5 → 5.1.1 upgrade, 2026-12-12
+
+Times are UTC (Warsaw = UTC+1).
+
+## Setup
+
+- Two KVM guests on a test host (4 vCPU, 8 GiB, 100 GiB disk each, user-mode network). These are VMs, not
+  physical hosts.
+  - **Debian 13 (trixie)** genericcloud image. Official Algorand APT package `algorand` 5.0.5 under
+    `algorand.service`, pinned with `/etc/apt/preferences.d/algorand.pref` (`Pin: version 5.0.5`, priority 1001).
+    Daemon SHA-256 before the upgrade `37a5c1d2…952e`.
+  - **Ubuntu 24.04.5** cloud image. GalaxyPay FUNC 5.5.4 `func_5.5.4_linux-amd64.deb` (SHA-256
+    `bbcc02de…a661`, matches the release `.sha256`). The node was created through the FUNC API
+    (`POST /algorand`), which installed algod 5.1.1 into `/usr/share/func/bin` and wrote
+    `/lib/systemd/system/algorand.service` (`ExecStart=/usr/share/func/bin/algod -d /usr/share/func/algorand`,
+    user `func-node`).
+- Network: Algorand testnet. Both guests used fast catchup to catchpoint `70150000#QC4J5TDT…HX3Q`
+  (official catchpoint service). About 35 minutes to a synced node.
+- Accounts: one participation account per guest, funded with 9 testnet ALGO from the testnet treasury. A
+  participation key valid for rounds 70154000–71200000 was made with `goal account addpartkey` on the guest and
+  registered online with a keyreg signed off the guest with py-algorand-sdk (not through the guest's kmd).
+- Installer under test: `install-linux.sh` from the signed GitHub release **v0.5.10**. Archive SHA-256
+  `ade232ce…8b60`. `SHA256SUMS.asc` verified with fingerprint B13C12D9898E128C1136B022931AB1B112491E63.
+  `install-linux.sh` is identical to the tagged commit d493300 (SHA-256 `a0a322b8…959d`). It was run as root in a
+  pseudo-terminal (`script`) with the operator's command, without `--yes`, answering `A` (automated) to the one
+  question:
+
+  ```
+  bash install-linux.sh --app-id 781362887 --creator COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E \
+    --mirror https://nup.run/m --version 0.5.10 --archive-sha256 ade232ce…8b60 --telemetry off|on
+  ```
+
+- The owner payment (Pera step) was sent from the participation account (A) with py-algorand-sdk: exact amount,
+  empty note, while the installer waited.
+- Each guest ran telemetry **off** first, from a disabled `logging.config`. The grant was then revoked
+  (`updater.sh revoke-delegation`), the old delegate closed back to the treasury, and the installer ran again with
+  telemetry **on**. That way each run created its own delegate, words and QR. The Debian guest stayed installed
+  for the upgrade test.
+
+## B052 results
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| Debian 13, DEB adapter, telemetry off | PASS | `Adapter deb · controller systemd (algorand.service) · job runs as root`; `Signature verified for B13C…1E63`; `algod excluded from unattended upgrades`, `/etc/apt/apt.conf.d/99-nodely-updater` = `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };`; `Nodely telemetry left disabled`, `logging.config` `Enable:false`; recovery words line and 2 QR blocks (recovery + payment, 54 QR lines); `delegate.mnemonic` 25 words, mode 600; escrow paid 3,281,300 µA in round 70155419, settled in round 70155421, `Delegated authority is live for this node`; `Timer nodely-updater.timer is active`; `NodeUp 0.5.10 is installed.`, summary `Telemetry off`. Service runs without `User=` (root). First poll 19:03:09: `No currently authorized release`, `last-poll.json` `succeeded` / `authorization`. Exit status: see the note below. |
+| Debian 13, DEB adapter, telemetry on | PASS | Same adapter line; `/etc/apt/apt.conf.d/99-nodely-updater is current`; `Nodely enabled (anonymous name) · instance configuration`, `logging.config` `Enable:true, Name:anon`; new delegate `ICXMHB67…FZFM`, words and 2 QR blocks, 25 words; grant settled in round 70155670 (previous request kept as `….saved`); timer active; `INSTALLER_RC=0`, summary `Telemetry on`. |
+| Ubuntu 24.04, FUNC adapter, telemetry off | PASS | `Adapter func · controller systemd (algorand.service) · job runs as root`; profile `adapter func`, `data_dir /usr/share/func/algorand`, `unit algorand.service`; no APT policy file (correct, FUNC is not a package node); `Nodely telemetry left disabled`, `Enable:false`; words, 2 QR blocks, 25 words; grant settled in round 70155496; timer active; summary `Telemetry off`. First poll 19:03:11 `No currently authorized release`, `succeeded`. Exit status: see the note below. |
+| Ubuntu 24.04, FUNC adapter, telemetry on | PASS | Same adapter line; `Nodely enabled (anonymous name)`, `Enable:true, Name:anon`; new delegate `ZK5AT5R4…WCYA`, words, 2 QR blocks, 25 words; grant settled in round 70155672; timer active; `INSTALLER_RC=0`. |
+| Refusal: Debian guest, `algorand.service` stopped | PASS | `🛑 Stopped: no running algod: start the node and wait for it to sync, then rerun this installer`, rc 1, after the gpgv check and before any download: no `Downloading` line, `/opt/nodely-updater` and `/etc/nodely-updater` absent afterwards. |
+
+The off runs printed the full summary (`NodeUp 0.5.10 is installed.`, the last step). Their exit status was not
+captured: the test harness closed the pseudo-terminal's input after the run and `script` reported 143 for the
+already finished command. The on runs logged the exit status inside the terminal: `INSTALLER_RC=0`.
+
+Revocations of the first grants: `Revoke grant … for 131700 microAlgos`, the owner payment in round 70155607 (DEB)
+and 70155609 (FUNC), then `Revoked grant MQWR27TU…RGMM.` and `Revoked grant 4GAP4MWO…OYXQ.`, `REVOKE_RC=0`.
+
+### nup.run dispatcher (`curl -fsSL https://nup.run/install.sh | sudo bash -s -- --plan`)
+
+The dispatcher still pins NodeUp 0.5.8. Both guests: rc 0, nothing installed.
+
+- Debian: `Running validator PID 1647 at /var/lib/algorand`, `Active participation key registered on chain at round
+  70155333`, `Adapter deb · controller systemd (algorand.service) · job runs as root`, `Gate app 781362887 found on
+  this node's network`, `Plan only: deb / systemd, telemetry on, delegate ed25519, expiry 101691333`.
+- Ubuntu FUNC: `Running validator PID 2618 at /usr/share/func/algorand`, `Adapter func · controller systemd
+  (algorand.service) · job runs as root`, `Gate app 781362887 found`, `Plan only: func / systemd, telemetry on,
+  delegate ed25519, expiry 101691461`.
+
+### FUNC layout check (finding, not a pass)
+
+A fresh FUNC 5.5.4 install with one Algorand node left none of the files the updater refuses: no `algorand.json`,
+no `voi` or `voi.data`, no `node-update.json` in `/usr/share/func` (FUNC's default node-update mode is `notify`
+when the file is absent). FUNC did write `health-algorand.json`, `health-voi.json`, `auth.json` and
+`sessions.json`, which the updater ignores. Adopting an existing node in FUNC or running a Voi node was not tested,
+so the refusal paths in `lib/install.sh` were not exercised by real FUNC.
+
+FUNC cannot create a testnet node itself. Its `Templates/algorand.tar` holds the mainnet genesis and a
+`config.json` with `"DNSBootstrapID": "<network>.algonode.org"` and `"EndpointAddress": "0.0.0.0:8081"`. For this
+test the FUNC node was switched to testnet by hand: `genesis.json` replaced with FUNC's own
+`/usr/share/func/genesis/testnet/genesis.json`, `mainnet-v1.0` removed and `DNSBootstrapID` dropped (testnet has no
+`testnet.algonode.org` SRV record, so the node found no peers). The FUNC API stays on `0.0.0.0:8081`
+(`algod.net` = `[::]:8081`); NodeUp accepted it (`PID 2618 holds the data lock and owns http://127.0.0.1:8081`).
+
+## B060 telemetry (dw2)
+
+`algonode.telemetry_4160_upgrader WHERE network = 'testnet-v1.0'`, filtered by the two guests' `logging.config`
+GUIDs:
+
+| ts (UTC) | phase | uuid | install_type | algod | func |
+|---|---|---|---|---|---|
+| 2026-12-12 19:07:11.940 | Installed | f028ae07-1f96-4755-b760-67771bd52b69 | deb | 5.0.5 | |
+| 2026-12-12 19:07:17.257 | Installed | 765a5d12-8217-43fd-a360-dfcf9bdea53b | func | 5.1.1 | 5.5.4 |
+| 2026-12-12 19:08:03.573 | Heartbeat | f028ae07-1f96-4755-b760-67771bd52b69 | deb | 5.0.5 | |
+| 2026-12-12 19:08:06.534 | Heartbeat | 765a5d12-8217-43fd-a360-dfcf9bdea53b | func | 5.1.1 | 5.5.4 |
+
+No rows for either GUID while telemetry was off (18:55–19:07).
+
+## B056 Linux: real 5.0.5 → 5.1.1 upgrade through gate 781362887 (Debian guest, DEB adapter)
+
+The Debian guest ran the official `algorand` 5.0.5 package (`/usr/bin/algod` `37a5c1d2…952e`), with NodeUp 0.5.10 installed by
+the telemetry-on run above (delegate `ICXMHB67…FZFM`). The APT pin (`algorand.pref`, 5.0.5 at priority 1001) does not
+block the updater's own check: `apt-get --simulate --no-download --no-remove --no-install-recommends install
+./algorand_5.1.1_amd64.deb` gives `Inst algorand [5.0.5] (5.1.1 …, local-deb)`.
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| `updater.sh releases` | 19:08 | `5.1.1  9b45c6d6…c7c6  flags none  approved` for linux-amd64-deb |
+| `booking-request --target 9b45c6d6… --expiry 70160700 --out /var/tmp/booking.txn` | 19:08 | Refused: `Stopped: writable privileged path: /var/tmp` (see defects) |
+| Same with `--out /root/b052/booking.txn` | 19:08 | Two-member group: permit deposit 131,400 µA to the gate account and a booking call (fee 257,000 µA), window 0 (earliest), mode 0 |
+| Signed as B (py-algorand-sdk, words read from `delegate.mnemonic` on the guest, never printed), simulated (no failure), sent with `goal clerk rawsend` on the guest | 19:08:58 | `committed in round 70155711` (txids `MZVHZ425…`, `RXCSHHVN…`) |
+| Preview `apply --dry` | 19:09 | `Booking waiting  2026-12-12 20:28:00 UTC → 2026-12-12 20:33:00 UTC` |
+| Polls 19:13 to 20:18 | every 5 min | `Release cached; outside booking window` |
+| Poll 20:23:03 | 20:23:05 | Downloaded the package and verified the Algorand signature (`Good signature from "Algorand developers"`), then waited for the window |
+| Swap | 20:28:06 | `Starting scheduled upgrade at decision round 70157463`, `algorand.service` stopped, `Unpacking algorand (5.1.1) over (5.0.5)` |
+| Same run | 20:28:08 | The package's postinst started `algorand.service` itself. The run then stopped with `Stopped: another algod is running; supply a complete installation inventory` and exit 1 (defect below) |
+| Next poll (the 20:28:03 tick, held back while the 20:23 run was active) | 20:28:08 → 20:28:14 | Journal recovery: `Verified the installed daemon and advancing ledger`, `last-poll.json` `succeeded` / phase `recovery` |
+| Installed daemon | 20:28:31 | `/usr/bin/algod` SHA-256 **9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6**, `dpkg-query` `algorand 5.1.1`, `installed-release.json` target 9b45c6d6…, version 5.1.1, manifest `a5356787…0027`, `binary_only:false` |
+| Rounds after the swap | 20:28:59–20:29:19 | 70157483 → 70157486 → 70157490; participation key still registered (`yes … 70154000 71200000`) |
+| Next poll | 20:33:03 | `No currently authorized release` (the window closed at 20:33:00), algod PID 45394 unchanged, no transaction journal, `succeeded` / `authorization`, same daemon hash |
+
+Telemetry for the Debian guest's GUID (dw2, `network='testnet-v1.0'`):
+
+| ts (UTC) | phase | algod | target | code |
+|---|---|---|---|---|
+| 19:13:04.334 | Intent | 5.0.5 | 9b45c6d6 | |
+| 20:23:04.555 | Started | 5.0.5 | 9b45c6d6 | |
+| 20:28:08.924 | Failed | | 9b45c6d6 | restart |
+
+No `Succeeded` row followed: the run that recovered did not report success.
+
+Verdict: the node was upgraded inside the booked window to the approved digest and kept advancing, and the next
+poll changed nothing. The scheduled apply itself **failed** and the next poll's recovery finished the job, so the
+upgrade is recorded as **PASS with defect**, not a clean pass.
+
+### Pause and revoke
+
+- **Pause: NOT RUN.** The only pause is gate-wide (`pause()void` by the guardian or one admin). It would cancel
+  every booking on shared gate 781362887, including the Windows session's 5.1.1 booking, and a resume needs a
+  2-of-3 vote the operator has not approved. The guardian `pause()` call was simulated (no failure, gate at
+  cycle 0, sequence 5) and never sent. The gate was left active.
+- **Revoke:** `updater.sh revoke-delegation` on both guests, with the owner payment of 131,700 µA in round
+  70157666 (DEB) and 70157668 (FUNC). Results: `Revoked grant E42ZL3MR…YXWY.` and `Revoked grant JFQTCGZX…W7UM.`,
+  `REVOKE_RC=0`. Preview on the Debian guest after the revocation: `installed 5.1.1 (stable)`, `No currently
+  authorized release. Action: leave the node running.`
+
+## Testnet ALGO
+
+From the treasury: 18.000 ALGO (9 to each participation account). Returned by closing both delegates of each guest
+and both participation accounts after keyreg offline: 17.173 ALGO. **Net spent: about 0.83 ALGO**. That covers 4
+grants (0.0573 locked in the registry and 0.016 fees each), 4 revocations (0.0317 net each), one booking (0.257 fee
++ 0.1314 permit deposit + 0.001) and transaction fees. All test accounts are closed and none is online.
+
+## Defects
+
+1. **DEB upgrade: the package postinst restarts algod, and the scheduled apply then fails.** v0.5.10
+   `updater.sh` (`install_prepared`, then `recover` → `start_if_needed`, `lib/recovery.sh:41`). The Debian
+   `algorand` package's postinst runs `deb-systemd-invoke start algorand.service`, so algod runs again within
+   about 2 s of `dpkg --install`. `start_if_needed` sees no running daemon yet (`algod.pid` not rewritten) and
+   calls `check_binary_users ''`. That finds the new PID and dies in `check_installation_scope`
+   (`lib/install.sh:115`) with `another algod is running; supply a complete installation inventory`. Effects:
+   - the apply exits 1;
+   - telemetry sends `Failed` with code `restart`;
+   - the next poll's journal recovery verifies the daemon and finishes;
+   - no `Succeeded` event is ever sent.
+
+   Reproduction: a Debian 13 node with the official `algorand` 5.0.5 under `algorand.service` and NodeUp 0.5.10
+   from the one-liner. Book 5.1.1 (`9b45c6d6…`) and let the timer run in the window. The journal at 20:28:08
+   shows `Started algorand.service` from the postinst, then `Stopped: another algod is running`. This is a race,
+   so a slower postinst may pass. The private-ledger rehearsal used the archive adapter and did not cover it.
+2. **The documented booking path is refused.** USER-GUIDE (d493300, lines 269, 300, 304, 484, 527, 568, 616)
+   tells Linux users to write and copy files in `/var/tmp`. `sudo /opt/nodely-updater/updater.sh booking-request
+   /etc/nodely-updater/node.json --target 9b45c6d6… --expiry 70160700 --out /var/tmp/booking.txn` stops with
+   `Stopped: writable privileged path: /var/tmp`. A root-only directory works. `goal clerk rawsend -f
+   /var/tmp/booking.signed` works.
+3. **Telemetry gap after recovery.** dw2 has no `Succeeded` or recovery row after the `Failed` row, so remote
+   monitoring shows a failed upgrade on a node that runs the target build. Same run as defect 1.
+
+FUNC-side notes, not NodeUp defects: FUNC 5.5.4 cannot create a testnet node (mainnet genesis and
+`<network>.algonode.org` bootstrap in its template). The FUNC refusal files were never present (see above).
+
+## Deviations from the plan
+
+- Participation keys were registered with a keyreg signed off the guest (py-algorand-sdk), not from the guest's
+  kmd. The escrow payments that stand in for the Pera step were sent the same way.
+- The exit status of the two telemetry-off runs was not captured (the harness closed the terminal input after
+  the run). Both printed the final summary.
+- The "off then on" pairs used a revocation between runs, so every run made a fresh delegate. The
+  `--telemetry off` run on a node whose telemetry was already on was not tested.
+- The apt pin was a preferences file, not `apt-mark hold`, which the updater refuses (`algorand is held`).
+- No Pera phone scan and no QR decode: QR presence was counted from the terminal output (2 blocks per install,
+  1 per revocation).
+
+## Cleanup
+
+Both guests were shut down and their disks and scratch directory deleted on the test host. The qemu packages
+(`qemu-system-x86`, `qemu-utils`, `cloud-image-utils`, `genisoimage`) stay installed there. All test accounts were
+taken offline and closed back to the treasury. The gate was not changed.
