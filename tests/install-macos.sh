@@ -409,6 +409,78 @@ else
     echo 'SKIP no gpgv for the updater root-owned gpgv check'
 fi
 
+# B112: on macOS 26 `plutil -replace ProgramArguments.7` inserts a ninth argument instead of replacing the log path,
+# and updater.sh then refuses every poll with its usage text. The fake plutil follows that insert behaviour; both
+# the installer's register_job and register.sh's template path must end with exactly the eight intended arguments.
+if command -v python3 >/dev/null; then
+    fake_plist=$root/tests/fixtures/fake-plist-tools.py
+    # The stubs replace the absolute PlistBuddy path, which bash would never resolve to a function.
+    plist_tools() {
+        plutil() { python3 -I "$fake_plist" plutil "$@"; }
+        PlistBuddy() { python3 -I "$fake_plist" PlistBuddy "$@"; }
+    }
+    unstub_plistbuddy() { sed 's#/usr/libexec/PlistBuddy#PlistBuddy#g' "$@"; }
+    job_arguments() { python3 -I -c 'import json, plistlib, sys; print(json.dumps(plistlib.load(open(sys.argv[1], "rb"))["ProgramArguments"], separators=(",", ":")))' "$1"; }
+    expected_arguments() { # updater, profile, log
+        jq -cn --arg u "$1" --arg c "$2" --arg l "$3" '["/bin/bash",$u,"apply",$c,"--splay","290","--log-file",$l]'
+    }
+    installer_job() ( # $1 scheduled uid, $2 scheduled user: prints the prepared plist's ProgramArguments
+        prefix=$scratch/installer-job-$1; mkdir -p "$prefix/install/examples/launchd" "$prefix/install/lib" "$prefix/tmp" "$prefix/prepared"
+        cp "$root/examples/launchd/org.nodely.updater.plist" "$prefix/install/examples/launchd/"
+        unstub_plistbuddy "$root/lib/scheduler-files.sh" > "$prefix/install/lib/scheduler-files.sh"
+        printf '#!/bin/bash\n' > "$prefix/install/examples/launchd/register.sh"
+        plist_tools
+        install() { [[ $1 != -d ]] || return 0; cp "${@: -2:1}" "${@: -1}"; }
+        step() { :; }; say() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+        eval "$(installer_functions register_job | unstub_plistbuddy)"
+        # shellcheck disable=SC2034 # read by register_job
+        install_dir=$prefix/install tmp=$prefix/tmp prepared_dir=$prefix/prepared config_file=/etc/nodely-updater/node.json \
+            scheduled_uid=$1 scheduled_user=$2 job_path=/usr/bin:/bin job_home=/Users/$2 \
+            log_file=/var/log/nodely-updater.log job_label=org.nodely.updater
+        register_job >&2
+        job_arguments "$prefix/prepared/prepared.plist"
+    )
+    template_block=$(awk 'index($0, "template=$root/examples/launchd/org.nodely.updater.plist") {p=1} p {print} p && /plutil -replace EnvironmentVariables.PATH/ {exit}' "$root/examples/launchd/register.sh")
+    [[ $template_block == *'plutil -replace EnvironmentVariables.PATH'* ]] || { echo 'FAIL register.sh template block not found'; exit 1; }
+    register_job_from_template() ( # $1 adapter, $2 controller, $3 data owner uid, $4 instance suffix
+        jobdir=$scratch/register-$1$4; mkdir -p "$jobdir/data" "$jobdir/home" "$jobdir/brew/bin" "$jobdir/brew/opt/algorand/bin"
+        printf '#!/bin/sh\n' > "$jobdir/brew/bin/brew"; chmod 755 "$jobdir/brew/bin/brew"
+        jq -n --arg a "$1" --arg c "$2" --arg d "$jobdir/data" --arg b "$jobdir/brew/opt/algorand/bin" \
+            '{adapter:$a,controller:$c,data_dir:$d,binary_dir:$b}' > "$jobdir/node.json"
+        plist_tools
+        eval "$(unstub_plistbuddy "$root/lib/scheduler-files.sh")"
+        trusted_path() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+        fake_uid=$3
+        stat() { printf '%s\n' "$fake_uid"; }
+        id() { if [[ $fake_uid == 0 ]]; then echo root; else echo alice; fi; }
+        dscacheutil() { printf 'dir: %s\n' "$jobdir/home"; }
+        # shellcheck disable=SC2034 # read by the template block
+        cfg=$jobdir/node.json label=org.nodely.updater$4 suffix=$4
+        # The block writes its plist under register.sh's scratch directory; use this case's directory instead.
+        eval "$(unstub_plistbuddy <<< "${template_block//\$scratch/\$jobdir}")"
+        # shellcheck disable=SC2154 # set by the template block
+        job_arguments "$plist"
+    )
+    for job_case in '0 root /var/log/nodely-updater.log' '501 alice /Users/alice/nodely-updater.log'; do
+        read -r job_uid job_user job_log <<< "$job_case"
+        got=$(installer_job "$job_uid" "$job_user" 2>"$scratch/job-error") ||
+            { echo "FAIL installer job for uid $job_uid"; cat "$scratch/job-error" >&2; exit 1; }
+        want=$(expected_arguments /opt/nodely-updater/updater.sh /etc/nodely-updater/node.json "$job_log")
+        [[ $got == "$want" ]] || { echo "FAIL installer job ProgramArguments for uid $job_uid"; printf 'got  %s\nwant %s\n' "$got" "$want" >&2; exit 1; }
+    done
+    for job_case in "func launchd 0 _ /var/log/nodely-updater.log" "brew goal 501 -blue $scratch/register-brew-blue/home/nodely-updater-blue.log"; do
+        read -r job_adapter job_controller job_uid job_suffix job_log <<< "$job_case"
+        [[ $job_suffix != _ ]] || job_suffix=''
+        got=$(register_job_from_template "$job_adapter" "$job_controller" "$job_uid" "$job_suffix" 2>"$scratch/job-error") ||
+            { echo "FAIL register.sh job for $job_adapter"; cat "$scratch/job-error" >&2; exit 1; }
+        want=$(expected_arguments "$root/updater.sh" "$scratch/register-$job_adapter$job_suffix/node.json" "$job_log")
+        [[ $got == "$want" ]] || { echo "FAIL register.sh job ProgramArguments for $job_adapter"; printf 'got  %s\nwant %s\n' "$got" "$want" >&2; exit 1; }
+    done
+    echo 'PASS launchd jobs have exactly eight ProgramArguments with the intended log (installer and register.sh, root and non-root)'
+else
+    echo 'SKIP launchd ProgramArguments check needs python3'
+fi
+
 if [[ $(uname -s) != Darwin ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-macOS host'; exit 1

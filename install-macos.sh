@@ -622,7 +622,9 @@ register_job() {
         plutil -insert EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" || die 'cannot set the job HOME'
     # The updater rotates its own log. Non-root jobs need a writable parent.
     if [[ $scheduled_uid != 0 ]]; then log_file=$job_home/nodely-updater.log; fi
-    plutil -replace ProgramArguments.7 -string "$log_file" "$tmp/job.plist" || die 'cannot set the job log'
+    # shellcheck source=lib/scheduler-files.sh
+    source "$install_dir/lib/scheduler-files.sh"
+    launchd_set_log "$tmp/job.plist" "$log_file"
     install -m 644 -o root -g wheel "$tmp/job.plist" "$plist"
     /bin/bash "$install_dir/examples/launchd/register.sh" "$plist" </dev/null || die 'launchd registration was refused'
     say '✅' "Job $job_label installed; log $log_file"

@@ -49,6 +49,11 @@ fi
 trap 'if [[ -d $baseline-$instance ]]; then "$reg" --instance "$instance" --uninstall || :; fi; if [[ -d $tmp/legacy-state && ! -e $baseline ]]; then mv "$tmp/legacy-state" "$baseline"; fi; if [[ -d $baseline ]]; then "$reg" --uninstall || :; fi; rm -rf "$tmp"' EXIT
 "$reg"
 [[ $(cat "$tmp/events") == installed ]]
+if [[ $(uname -s) == Darwin ]]; then
+    # B112: exactly eight arguments, the last the root job's log (macOS 26 plutil inserted a ninth).
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:7' "$live") == /var/log/nodely-updater.log ]]
+    if /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:8' "$live" >/dev/null 2>&1; then exit 1; fi
+fi
 mkdir "$tmp/other" "$tmp/other/data"
 jq --arg d "$tmp/other/data" '.data_dir=$d' "$tmp/node.json" > "$tmp/other/node.json"
 cp "$live" "$tmp/original"

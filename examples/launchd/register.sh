@@ -77,7 +77,7 @@ else
         args=$(plutil -extract ProgramArguments json -o - "$template" |
             jq -ce --arg updater "$root/updater.sh" --arg config "$cfg" '.[1]=$updater | .[3]=$config')
         plutil -replace ProgramArguments -json "$args" "$plist"
-        plutil -replace ProgramArguments.7 -string "/var/log/nodely-updater$suffix.log" "$plist"
+        log_path=/var/log/nodely-updater$suffix.log
         adapter=$(jq -er .adapter "$cfg")
         controller=$(jq -er .controller "$cfg")
         job_path=/usr/bin:/bin:/usr/sbin:/sbin
@@ -88,9 +88,7 @@ else
             user_home=$(dscacheutil -q user -a uid "$uid" | awk '/^dir: / {sub(/^dir: /,""); print; exit}')
             [[ $user_home == /* ]] || die 'cannot resolve scheduled user home directory'
             # Rotation requires write access to the log's parent directory.
-            if [[ $uid != 0 ]]; then
-                plutil -replace ProgramArguments.7 -string "$user_home/nodely-updater$suffix.log" "$plist"
-            fi
+            if [[ $uid != 0 ]]; then log_path=$user_home/nodely-updater$suffix.log; fi
             plutil -insert UserName -string "$user" "$plist"
             plutil -insert EnvironmentVariables.HOME -string "$user_home" "$plist"
             if [[ $adapter == brew ]]; then
@@ -101,6 +99,7 @@ else
                 job_path=$job_path:$prefix/bin
             fi
         fi
+        launchd_set_log "$plist" "$log_path"
         if ! PATH=$job_path command -v jq >/dev/null; then
             jq_path=$(command -v jq)
             if [[ ${uid:-0} == 0 ]]; then trusted_path "$jq_path"; fi
