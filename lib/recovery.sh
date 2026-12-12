@@ -39,9 +39,12 @@ stop_rebooted_swap() {
 }
 # The DEB postinst starts algorand.service itself (deb-systemd-invoke). When that
 # unit is the configured controller, adopt its main process once it is this data
-# directory's algod: running algod.pid and holding the data lock. Prints the PID.
+# directory's algod: running algod.pid and holding the data lock. Sets
+# package_pid. Called directly, not in $(...), whose expected failure would
+# trip Bash 3.2's inherited ERR trap.
 package_start_wait=60
 package_started_daemon() {
+    package_pid=''
     [[ $adapter == deb && -d /run/systemd/system ]] || return 1
     [[ $controller == nodekit || ( $controller == systemd && $unit == algorand.service ) ]] || return 1
     local main exe end=$((SECONDS+package_start_wait))
@@ -53,19 +56,18 @@ package_started_daemon() {
         [[ -n $exe && $exe -ef $bin/algod ]] || return 1
         if [[ -f $data/algod.pid && $(cat "$data/algod.pid" 2>/dev/null || :) == "$main" ]] &&
             (running_daemon) >/dev/null 2>&1; then
-            printf '%s\n' "$main"; return 0
+            package_pid=$main; return 0
         fi
         ((SECONDS < end)) || return 1
         sleep 1
     done
 }
 start_if_needed() {
-    local main
     running_daemon && return 0
-    if main=$(package_started_daemon); then
+    if package_started_daemon; then
         # Any other process running the configured algod is still refused.
-        check_binary_users "$main"
-        log "Adopted PID $main, started by the package's maintainer script"
+        check_binary_users "$package_pid"
+        log "Adopted PID $package_pid, started by the package's maintainer script"
         return 0
     fi
     check_binary_users ''; service_action start

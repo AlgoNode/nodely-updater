@@ -79,7 +79,9 @@ check_data_process() {
             if [[ $fd -ef $data/algod.lock ]]; then return 0; fi
         done
     else
-        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null || :)
+        # A failed lsof proves nothing; drop its output without failing the substitution.
+        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null || echo 'lsof failed')
+        [[ $holders != *'lsof failed' ]] || holders=''
         if grep -Fxq "p$node_pid" <<< "$holders"; then return 0; fi
     fi
     die "algod PID does not hold the configured data directory's lock file"

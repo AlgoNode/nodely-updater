@@ -52,3 +52,17 @@ run running_early source
 ((rc == 0)) || { echo 'FAIL running_early with a binary-only build'; cat "$t/out" >&2; exit 1; }
 grep -Fxq "box 65$running" "$t/boxes" || { echo 'FAIL running_early did not read the binary-only build'; exit 1; }
 echo 'PASS running_early: no "Command failed" for a public build, binary-only build still read'
+
+# Starting a node that is not a DEB package: the package-start probe declines without logging.
+(
+    eval "$(awk '/^package_start_wait=/; /^package_started_daemon\(\) \{$/,/^}$/; /^start_if_needed\(\) \{$/,/^}$/' "$root/lib/recovery.sh")"
+    running_daemon() { return 1; }
+    check_binary_users() { :; }
+    service_action() { echo "service $1"; }
+    log() { echo "$*"; }
+    adapter=archive controller=goal unit=''
+    run start_if_needed
+    ((rc == 0)) && grep -Fxq 'service start' "$t/out" || { echo 'FAIL start_if_needed for an archive node'; cat "$t/out" >&2; exit 1; }
+    if grep -Fq 'Command failed' "$t/out"; then echo 'FAIL start_if_needed logged the declined package-start probe'; cat "$t/out" >&2; exit 1; fi
+) || exit 1
+echo 'PASS start_if_needed: no "Command failed" when the package-start probe declines'

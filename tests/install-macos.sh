@@ -427,7 +427,6 @@ if command -v python3 >/dev/null; then
     installer_job() ( # $1 scheduled uid, $2 scheduled user: prints the prepared plist's ProgramArguments
         prefix=$scratch/installer-job-$1; mkdir -p "$prefix/install/examples/launchd" "$prefix/install/lib" "$prefix/tmp" "$prefix/prepared"
         cp "$root/examples/launchd/org.nodely.updater.plist" "$prefix/install/examples/launchd/"
-        unstub_plistbuddy "$root/lib/scheduler-files.sh" > "$prefix/install/lib/scheduler-files.sh"
         printf '#!/bin/bash\n' > "$prefix/install/examples/launchd/register.sh"
         plist_tools
         install() { [[ $1 != -d ]] || return 0; cp "${@: -2:1}" "${@: -1}"; }
