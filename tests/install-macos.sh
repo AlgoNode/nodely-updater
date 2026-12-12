@@ -112,6 +112,35 @@ for case_line in 'off - off' 'on - on' 'off y on' 'on n off' 'off N off'; do
 done
 echo 'PASS installer custom setup keeps --telemetry as the default'
 
+# The release is archived with umask 0002 (docs/GOVERNANCE.md). --uninstall runs register.sh / install-scheduler.sh
+# from the unpacked tree, whose helpers refuse a group-writable privileged path, so the unpack drops group and other
+# write bits on both platforms.
+release_tree=$scratch/release-src/nodely-updater-1.2.3
+mkdir -p "$release_tree/lib"
+printf '#!/bin/bash\n' > "$release_tree/updater.sh"; printf '{}\n' > "$release_tree/release-sources.json"
+printf '#!/bin/bash\n' > "$release_tree/lib/scheduler-files.sh"
+chmod 775 "$release_tree" "$release_tree/lib"; chmod 664 "$release_tree/release-sources.json" "$release_tree/lib/scheduler-files.sh"
+chmod 775 "$release_tree/updater.sh"
+tar -czf "$scratch/nodely-updater-1.2.3.tar.gz" -C "$scratch/release-src" nodely-updater-1.2.3
+for unix_installer in "$root/install-macos.sh" "$root/install-linux.sh"; do
+    out=$(
+        tmp=$scratch/unpack-${unix_installer##*-}; mkdir "$tmp"; cp "$scratch/nodely-updater-1.2.3.tar.gz" "$tmp/"
+        eval "$(awk 'index($0, "extract_release() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$unix_installer")"
+        die() { printf 'DIE %s\n' "$*"; exit 1; }
+        # shellcheck disable=SC2034 # read by extract_release
+        release_name=nodely-updater-1.2.3.tar.gz version=1.2.3
+        extract_release
+        find "$tmp/extract" -perm -g+w -o -perm -o+w
+    ) || { echo "FAIL ${unix_installer##*/} did not unpack the release"; printf '%s\n' "$out" >&2; exit 1; }
+    [[ -z $out ]] || { echo "FAIL ${unix_installer##*/} left writable paths in the unpacked release"; printf '%s\n' "$out" >&2; exit 1; }
+done
+echo 'PASS both installers unpack a umask-0002 release without group or other write bits'
+# gpg and jq can be in Homebrew only, outside a sudo PATH: --uninstall looks for Homebrew before it fetches the release.
+uninstall_block=$(awk '/^if \[\[ \$uninstall == true \]\]; then$/ {p=1} p {print} p && /^fi$/ {exit}' "$installer")
+grep -n 'find_brew\|fetch_release' <<< "$uninstall_block" | head -1 | grep -q find_brew ||
+    { echo 'FAIL --uninstall fetches the release before looking for Homebrew'; exit 1; }
+echo 'PASS --uninstall finds Homebrew gpg and jq before it fetches the release'
+
 # Setup installs a missing jq with Homebrew. curl, tar and shasum come with macOS (Homebrew's curl is keg-only and would
 # not reach PATH), so a PATH without them stops with a pointer to /usr/bin instead of a Homebrew install.
 tools_farm=$scratch/tools; mkdir "$tools_farm"

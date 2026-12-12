@@ -426,6 +426,9 @@ extract_release() {
     tar -tvzf "$tmp/$release_name" | awk 'substr($1,1,1)=="l" {print; bad=1} END {exit bad}' ||
         die 'the release archive contains a symlink'
     tar -xzf "$tmp/$release_name" -C "$stage" || die 'cannot unpack the release archive'
+    # The release is archived with umask 0002 and root keeps those modes; uninstall runs helpers from here, and they
+    # refuse a group-writable privileged path.
+    chmod -R go-w "$stage" || die 'cannot protect the unpacked release'
     source=$stage/nodely-updater-$version
     [[ -f $source/updater.sh && -f $source/release-sources.json ]] || die 'release archive is incomplete'
 }
