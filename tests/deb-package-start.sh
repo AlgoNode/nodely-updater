@@ -2,7 +2,7 @@
 # B115: the DEB postinst starts algorand.service itself (deb-systemd-invoke start). Recovery must adopt that
 # unit's daemon once it is the configured data directory's algod, and still refuse any other algod.
 # Stub functions below are called by lib/install.sh and lib/recovery.sh.
-# shellcheck disable=SC2329,SC2034
+# shellcheck disable=SC2329,SC2034,SC2016,SC2015
 set -Eeuo pipefail
 [[ $(uname -s) == Linux ]] || { echo 'SKIP DEB package start needs Linux /proc'; exit 0; }
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
