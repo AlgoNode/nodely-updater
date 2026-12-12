@@ -22,7 +22,7 @@ echo 'PASS installer argument handling'
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 closing_lines() { # $1 config directory
     (
-        eval "$(awk '/^summary\(\) \{$/,/^}$/' "$installer")"
+        eval "$(awk '/^(algod_telemetry_on|telemetry_state|summary)\(\) \{$/,/^}$/' "$installer")"
         # shellcheck disable=SC2034
         version=9.9.9 install_dir=/opt/x config_file=$1/node.json state_dir=/var/x telemetry=on \
             delegate_address=DELEGATE config_dir=$1 job_label=job scheduled_user=nobody log_file=/var/x/log
@@ -46,6 +46,46 @@ grep -qF "A copy is in $scratch/delegate.mnemonic" <<< "$out" ||
 rm -f "$scratch/delegate.mnemonic"
 echo 'PASS installer closing lines'
 
+# B111 "Report the real state": --telemetry off never disables algod telemetry, so on a node whose logging.config
+# already has Enable true the telemetry step and the closing summary say telemetry is on. Also without jq.
+# The installer functions read these variables and call say; the subshell's PATH is meant to stay local.
+# shellcheck disable=SC2034,SC2030,SC2329
+telemetry_report() { # $1 --telemetry, $2 Enable in the node's logging.config (true, false or none), $3 PATH
+    (
+        eval "$(awk '/^(algod_telemetry_on|telemetry_state|summary|enable_telemetry)\(\) \{$/,/^}$/' "$installer")"
+        say() { printf '%s  %s\n' "$1" "$2" >&2; }
+        node_data=$scratch/node-$2 node_uid=''
+        mkdir -p "$node_data"
+        [[ $2 == none ]] || printf '{"Enable":%s,"URI":"https://tel.example","GUID":"x"}\n' "$2" > "$node_data/logging.config"
+        version=9.9.9 install_dir=/opt/x config_file=$scratch/node.json state_dir=/var/x telemetry=$1 \
+            delegate_address='' config_dir=$scratch job_label=job scheduled_user=nobody log_file=/var/x/log
+        # shellcheck disable=SC2123
+        PATH=$3
+        if [[ $1 == off ]]; then enable_telemetry; fi
+        summary
+    ) 2>&1
+}
+nojq=$scratch/nojq; mkdir -p "$nojq"
+for tool in cat grep mkdir; do ln -sf "$(command -v "$tool")" "$nojq/$tool"; done
+# shellcheck disable=SC2031
+for path in "$PATH" "$nojq"; do
+    out=$(telemetry_report off true "$path")
+    if ! grep -qx '  Telemetry      on (already enabled on this node)' <<< "$out" ||
+        ! grep -qF "📡  Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration" <<< "$out" ||
+        grep -qF 'left disabled' <<< "$out"; then
+        echo "FAIL --telemetry off on a node with algod telemetry on (PATH $path)"; printf '%s\n' "$out" >&2; exit 1
+    fi
+    for state in false none; do
+        out=$(telemetry_report off "$state" "$path")
+        if ! grep -qx '  Telemetry      off' <<< "$out" || ! grep -qF '📡  Nodely telemetry left disabled' <<< "$out"; then
+            echo "FAIL --telemetry off on a node with algod telemetry $state (PATH $path)"; printf '%s\n' "$out" >&2; exit 1
+        fi
+    done
+done
+# shellcheck disable=SC2031
+grep -qx '  Telemetry      on' <<< "$(telemetry_report on false "$PATH")" || { echo 'FAIL --telemetry on summary'; exit 1; }
+echo 'PASS installer reports the real telemetry state: off + algod on says on (already enabled), off + off says off, on says on'
+
 # Pull named installer functions into the current shell; the tests below stub what they call.
 installer_functions() { # names...
     local name
@@ -65,9 +105,9 @@ grep -qF 'Verify the signed checksum list with GnuPG and check the NodeUp archiv
     { echo 'FAIL plan lacks mandatory release checks'; printf '%s\n' "$out" >&2; exit 1; }
 grep -qx ' 5  Enable Nodely telemetry for remote upgrade monitoring' <<< "$out" ||
     { echo 'FAIL plan with telemetry on'; printf '%s\n' "$out" >&2; exit 1; }
-grep -qx ' 5  Leave Nodely telemetry off (--telemetry off)' <<< "$(plan_text off true)" ||
+grep -qx " 5  Do not enable Nodely telemetry (--telemetry off); telemetry already on in algod's configuration stays on" <<< "$(plan_text off true)" ||
     { echo 'FAIL plan with telemetry off still says it enables telemetry'; exit 1; }
-grep -qx ' 5  Leave Nodely telemetry off (--telemetry off); the custom setup asks first' <<< "$(plan_text off false)" ||
+grep -qx " 5  Do not enable Nodely telemetry (--telemetry off); telemetry already on in algod's configuration stays on; the custom setup asks first" <<< "$(plan_text off false)" ||
     { echo 'FAIL plan does not say the custom setup asks about telemetry'; exit 1; }
 grep -qF 'a few ALGO, shown first' <<< "$out" || { echo 'FAIL plan hides that the grant costs ALGO'; exit 1; }
 echo 'PASS installer plan text follows the chosen setup'
@@ -264,7 +304,7 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     # shellcheck disable=SC2034 # variables used by the installer code
     fixture_plan() { # adapter, initial telemetry, answers, [gate app], [creator]
         eval "$(grep -E '^(say|die|step)\(\) \{.*\}$' "$installer")"
-        eval "$(installer_functions show_plan ask customize api_get probe_node discover_node decide_node check_gate expiry_round binary_only_releases)"
+        eval "$(installer_functions show_plan ask customize api_get probe_node discover_node decide_node check_gate expiry_round binary_only_releases algod_telemetry_on telemetry_state)"
         local tmp=$scratch/probe FUNC_DATA_DIR=$scratch/func fixture_data=$data
         setup=auto no_prompt=false plan_only=true telemetry=$2 delegate=ed25519 expiry_spec=31536000r
         local prompt_fd=3 app_id=${4:-123} creator=${5:-$creator} node_port='' gpgv_dir=''
@@ -295,6 +335,13 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
             { echo 'FAIL custom plan'; printf '%s\n' "$out" >&2; exit 1; }
         echo "PASS mock $pair plans with telemetry on, off and custom setup"
     done
+    # B111: the plan line names the real state of a node whose algod telemetry is already on.
+    printf '{"Enable":true}\n' > "$data/logging.config"
+    out=$(fixture_plan brew off A 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+    rm -f "$data/logging.config"
+    grep -qF 'Plan only: brew / goal, telemetry on (already enabled on this node), delegate ed25519' <<< "$out" ||
+        { echo 'FAIL plan with --telemetry off on a node with algod telemetry on'; printf '%s\n' "$out" >&2; exit 1; }
+    echo 'PASS mock plan with --telemetry off on a node with algod telemetry on says on (already enabled)'
     if out=$(fixture_plan brew on A 999 2>&1); then echo 'FAIL missing gate accepted'; exit 1; fi
     grep -qF "does not exist on this node's network" <<< "$out" || { printf '%s\n' "$out" >&2; exit 1; }
     if out=$(fixture_plan func off A 123 "$acct" 2>&1); then echo 'FAIL wrong gate creator accepted'; exit 1; fi
@@ -430,7 +477,9 @@ else echo 'SKIP the root job PATH check needs the FUNC layout'; fi
 for telemetry in on off; do
     out=$(plan "$telemetry") || { echo "FAIL plan with telemetry $telemetry"; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'Adapter brew\|Adapter func\|Adapter archive' <<< "$out" || { echo 'FAIL no adapter detected'; printf '%s\n' "$out" >&2; exit 1; }
-    grep -q "telemetry $telemetry" <<< "$out" || { echo "FAIL telemetry $telemetry not planned"; printf '%s\n' "$out" >&2; exit 1; }
+    # --telemetry off leaves algod telemetry that the node already has on (B111).
+    planned="telemetry $telemetry,"; [[ $telemetry == on ]] || planned='telemetry (off|on \(already enabled on this node\)),'
+    grep -qE "$planned" <<< "$out" || { echo "FAIL telemetry $telemetry not planned"; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'delegate ed25519' <<< "$out" || { echo 'FAIL delegate choice not planned'; printf '%s\n' "$out" >&2; exit 1; }
     grep -qE 'expiry [0-9]+' <<< "$out" || { echo 'FAIL expiry round not planned'; printf '%s\n' "$out" >&2; exit 1; }
     if [[ -n $expected ]]; then

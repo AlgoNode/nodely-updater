@@ -21,7 +21,7 @@ echo 'PASS installer argument handling'
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 closing_lines() { # $1 config directory
     (
-        eval "$(awk '/^summary\(\) \{$/,/^}$/' "$installer")"
+        eval "$(awk '/^(algod_telemetry_on|telemetry_state|summary)\(\) \{$/,/^}$/' "$installer")"
         # shellcheck disable=SC2034
         version=9.9.9 install_dir=/opt/x config_file=$1/node.json state_dir=/var/x telemetry=on \
             delegate_address=DELEGATE config_dir=$1 job_label=job scheduled_user=nobody log_file=/var/x/log
@@ -47,6 +47,46 @@ if grep -qF 'an updater token' "$root/lib/terminal.sh"; then
     echo 'FAIL the setup menu still asks for an updater token'; exit 1
 fi
 echo 'PASS installer closing lines'
+
+# B111 "Report the real state": --telemetry off never disables algod telemetry, so on a node whose logging.config
+# already has Enable true the telemetry step and the closing summary say telemetry is on. Also without jq.
+# The installer functions read these variables and call say; the subshell's PATH is meant to stay local.
+# shellcheck disable=SC2034,SC2030,SC2329
+telemetry_report() { # $1 --telemetry, $2 Enable in the node's logging.config (true, false or none), $3 PATH
+    (
+        eval "$(awk '/^(algod_telemetry_on|telemetry_state|summary|enable_telemetry)\(\) \{$/,/^}$/' "$installer")"
+        say() { printf '%s  %s\n' "$1" "$2" >&2; }
+        node_data=$scratch/node-$2 node_uid=''
+        mkdir -p "$node_data"
+        [[ $2 == none ]] || printf '{"Enable":%s,"URI":"https://tel.example","GUID":"x"}\n' "$2" > "$node_data/logging.config"
+        version=9.9.9 install_dir=/opt/x config_file=$scratch/node.json state_dir=/var/x telemetry=$1 \
+            delegate_address='' config_dir=$scratch job_label=job scheduled_user=nobody log_file=/var/x/log
+        # shellcheck disable=SC2123
+        PATH=$3
+        if [[ $1 == off ]]; then enable_telemetry; fi
+        summary
+    ) 2>&1
+}
+nojq=$scratch/nojq; mkdir -p "$nojq"
+for tool in cat grep mkdir; do ln -sf "$(command -v "$tool")" "$nojq/$tool"; done
+# shellcheck disable=SC2031
+for path in "$PATH" "$nojq"; do
+    out=$(telemetry_report off true "$path")
+    if ! grep -qx '  Telemetry      on (already enabled on this node)' <<< "$out" ||
+        ! grep -qF "📡  Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration" <<< "$out" ||
+        grep -qF 'left disabled' <<< "$out"; then
+        echo "FAIL --telemetry off on a node with algod telemetry on (PATH $path)"; printf '%s\n' "$out" >&2; exit 1
+    fi
+    for state in false none; do
+        out=$(telemetry_report off "$state" "$path")
+        if ! grep -qx '  Telemetry      off' <<< "$out" || ! grep -qF '📡  Nodely telemetry left disabled' <<< "$out"; then
+            echo "FAIL --telemetry off on a node with algod telemetry $state (PATH $path)"; printf '%s\n' "$out" >&2; exit 1
+        fi
+    done
+done
+# shellcheck disable=SC2031
+grep -qx '  Telemetry      on' <<< "$(telemetry_report on false "$PATH")" || { echo 'FAIL --telemetry on summary'; exit 1; }
+echo 'PASS installer reports the real telemetry state: off + algod on says on (already enabled), off + off says off, on says on'
 
 # (4.4) The "Binary-only releases" step reports gpgv: found, or missing with the package to install
 # (--plan installs nothing; setup offers it). Run with a PATH that has no gpgv.
@@ -168,7 +208,9 @@ for telemetry in on off; do
     out=$(plan "$telemetry") || { echo "FAIL plan with telemetry $telemetry"; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'Adapter deb\|Adapter func\|Adapter archive' <<< "$out" || { echo 'FAIL no adapter detected'; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'controller systemd\|controller goal' <<< "$out" || { echo 'FAIL no controller detected'; printf '%s\n' "$out" >&2; exit 1; }
-    grep -q "telemetry $telemetry" <<< "$out" || { echo "FAIL telemetry $telemetry not planned"; printf '%s\n' "$out" >&2; exit 1; }
+    # --telemetry off leaves algod telemetry that the node already has on (B111).
+    planned="telemetry $telemetry,"; [[ $telemetry == on ]] || planned='telemetry (off|on \(already enabled on this node\)),'
+    grep -qE "$planned" <<< "$out" || { echo "FAIL telemetry $telemetry not planned"; printf '%s\n' "$out" >&2; exit 1; }
     grep -q 'delegate ed25519' <<< "$out" || { echo 'FAIL delegate choice not planned'; printf '%s\n' "$out" >&2; exit 1; }
     grep -qE 'expiry [0-9]+' <<< "$out" || { echo 'FAIL expiry round not planned'; printf '%s\n' "$out" >&2; exit 1; }
     if [[ -n $expected ]]; then

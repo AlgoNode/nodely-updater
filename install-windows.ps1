@@ -39,6 +39,20 @@ function Write-Line([string]$Icon,[string]$Message) {
 }
 function Step([string]$Message) { Write-Line '' ''; Write-Line ([char]::ConvertFromUtf32(0x1F527)) $Message }
 function Stop-With([string]$Message) { Write-Line ([char]::ConvertFromUtf32(0x1F6D1)) "Stopped: $Message"; exit 1 }
+# The telemetry this node ends up with: -Telemetry off never turns off algod's own telemetry, so a node whose
+# logging.config already has Enable true keeps it on.
+function Get-TelemetryState([string]$Choice,[string]$DataDir) {
+    if ($Choice -eq 'on') { return 'on' }
+    if (!$DataDir) { return 'off' }
+    $file=Join-Path $DataDir 'logging.config'
+    try {
+        if ([IO.File]::Exists($file)) {
+            $enable=(ConvertFrom-Json ([IO.File]::ReadAllText($file))).Enable
+            if ($enable -is [bool] -and $enable) { return 'on (already enabled on this node)' }
+        }
+    } catch { }
+    return 'off'
+}
 function Show-Plan {
     Write-Line ([char]::ConvertFromUtf32(0x1F4CB)) 'NodeUp - Windows FUNC setup'
     $steps=@(
@@ -46,7 +60,8 @@ function Show-Plan {
         'Locate the running validator and prove it is synced with an active participation key',
         'Download NodeUp from GitHub and verify the signed release archive',
         'Replace any previous installation and write the node profile',
-        'Enable Nodely telemetry for remote upgrade monitoring',
+        $(if ($Telemetry -eq 'on') { 'Enable Nodely telemetry for remote upgrade monitoring' }
+          else { "Do not enable Nodely telemetry (-Telemetry off); telemetry already on in algod's configuration stays on" }),
         'Create the upgrade delegate wallet and show its private recovery words and QR',
         'Print the payment QR and wait while your validator owner wallet funds the grant',
         'Register the five-minute scheduled task as SYSTEM and confirm the scheduler',
@@ -183,7 +198,7 @@ if ($Uninstall) {
     Write-Line ([char]::ConvertFromUtf32(0x26A0)) 'Binary-only releases are not available on Windows: Windows builds carry no Algorand signature; this node waits for the public build'
 
     if ($Plan) {
-        Write-Line ([char]::ConvertFromUtf32(0x1F9ED)) "Plan only: FUNC / service, telemetry $Telemetry, delegate $Delegate, expiry $expiryRound"
+        Write-Line ([char]::ConvertFromUtf32(0x1F9ED)) "Plan only: FUNC / service, telemetry $(Get-TelemetryState $Telemetry $script:nodeData), delegate $Delegate, expiry $expiryRound"
         exit 0
     }
     if (!$AppId -or $AppId -notmatch '\A[1-9][0-9]*\z') { Stop-With 'supply -AppId from the deployment operator' }
@@ -305,7 +320,9 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
         Write-Line ([char]::ConvertFromUtf32(0x1F4C8)) 'Upgrade events report to Nodely with the built-in updater token (mainnet and testnet)'
         if ($Token) { Write-Line ([char]::ConvertFromUtf32(0x2139)) '-Token is no longer used: the updater ships its own events token' }
     } else {
-        Write-Line ([char]::ConvertFromUtf32(0x1F4E1)) 'Nodely telemetry left disabled'
+        if ((Get-TelemetryState $Telemetry $script:nodeData) -ne 'off') {
+            Write-Line ([char]::ConvertFromUtf32(0x1F4E1)) "Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration"
+        } else { Write-Line ([char]::ConvertFromUtf32(0x1F4E1)) 'Nodely telemetry left disabled' }
     }
 
     Step 'Creating the upgrade delegate'
@@ -344,7 +361,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     Write-Line '' "  State          $stateDir"
     Write-Line '' "  Task           Nodely Algorand Updater (SYSTEM, every five minutes)"
     Write-Line '' "  Log            $logFile"
-    Write-Line '' "  Telemetry      $Telemetry"
+    Write-Line '' "  Telemetry      $(Get-TelemetryState $Telemetry $script:nodeData)"
     if ($delegateAddress) { Write-Line '' "  Delegate       $delegateAddress" }
     if (Test-Path -LiteralPath $mnemonicOut) {
         Write-Line '' "  Delegate words $mnemonicOut"

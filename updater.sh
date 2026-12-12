@@ -585,7 +585,7 @@ case $action in
         exit 0;;
     telemetry)
         layout
-        if [[ $terminal == true ]]; then report_layout; fi
+        if [[ $terminal == true ]]; then report_layout no-telemetry; fi
         enable_telemetry; exit 0;;
     scheduler-installed)
         if [[ -n $(updater_events_network) ]] && read_updater_build; then

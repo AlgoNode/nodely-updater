@@ -120,7 +120,7 @@ trap cleanup EXIT
 
 show_plan() {
     local telemetry_line='Enable Nodely telemetry for remote upgrade monitoring'
-    [[ $telemetry == on ]] || telemetry_line='Leave Nodely telemetry off (--telemetry off)'
+    [[ $telemetry == on ]] || telemetry_line="Do not enable Nodely telemetry (--telemetry off); telemetry already on in algod's configuration stays on"
     # The custom setup asks again, defaulting to this choice; --yes never asks.
     [[ $no_prompt == true ]] || telemetry_line="$telemetry_line; the custom setup asks first"
     sed "s/TELEMETRY_LINE/$telemetry_line/" >&2 <<'EOF'
@@ -258,6 +258,28 @@ check_gate() {
 }
 
 node_pid='' node_data='' node_bin='' node_round='' node_uid='' node_user='' node_port=''
+
+# algod's own telemetry switch on the selected node: Enable in the instance logging.config, else in the daemon
+# account's ~/.algorand/logging.config, as algod reads them. --telemetry off never turns it off.
+algod_telemetry_on() {
+    local file=$node_data/logging.config home
+    [[ -n $node_data ]] || return 1
+    if [[ ! -e $file && ! -L $file ]]; then
+        [[ -n $node_uid ]] || return 1
+        home=$(dscacheutil -q user -a uid "$node_uid" 2>/dev/null | awk '/^dir: /{sub(/^dir: /,""); print; exit}') || home=''
+        [[ $home == /* ]] || return 1
+        file=$home/.algorand/logging.config
+    fi
+    [[ -f $file && ! -L $file && -r $file ]] || return 1
+    if command -v jq >/dev/null 2>&1; then jq -e '.Enable==true' "$file" >/dev/null 2>&1
+    else grep -Eq '"Enable"[[:space:]]*:[[:space:]]*true' "$file"; fi
+}
+# The telemetry this node ends up with, for the plan line, the telemetry step and the summary.
+telemetry_state() {
+    if [[ $telemetry == on ]]; then echo on
+    elif algod_telemetry_on; then echo 'on (already enabled on this node)'
+    else echo off; fi
+}
 
 probe_node() { # pid, data dir, binary dir
     local pid=$1 data=$2 bin=$3 net port round acct
@@ -531,7 +553,11 @@ write_profile() {
 }
 
 enable_telemetry() {
-    [[ $telemetry == on ]] || { say '📡' 'Nodely telemetry left disabled'; return 0; }
+    if [[ $telemetry != on ]]; then
+        if algod_telemetry_on; then say '📡' "Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration"
+        else say '📡' 'Nodely telemetry left disabled'; fi
+        return 0
+    fi
     step '📡  Enabling Nodely telemetry'
     local name_args=()
     [[ -z $public_name ]] || name_args=(--public-name "$public_name")
@@ -612,7 +638,7 @@ NodeUp $version is installed.
   State          $state_dir
   Job            $job_label (every five minutes, runs as $scheduled_user)
   Log            $log_file
-  Telemetry      $telemetry
+  Telemetry      $(telemetry_state)
 EOF
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
     [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2
@@ -670,7 +696,7 @@ job_home=$(dscacheutil -q user -a uid "$scheduled_uid" | awk '/^dir: /{sub(/^dir
 [[ $job_home == /* ]] || die "cannot read the home directory of $scheduled_user"
 
 if [[ $plan_only == true ]]; then
-    say '🧭' "Plan only: $adapter / $controller, telemetry $telemetry, delegate $delegate, expiry $(expiry_round)"
+    say '🧭' "Plan only: $adapter / $controller, telemetry $(telemetry_state), delegate $delegate, expiry $(expiry_round)"
     exit 0
 fi
 

@@ -147,3 +147,17 @@ echo 'PASS opt-in, built-in token, mainnet and testnet paths, silent private net
         < <(grep '^{' "$t/args") >/dev/null
 )
 echo 'PASS heartbeat first-run retry, 24-hour boundary, catch-up, clock rollback and receipt repair'
+
+# B111: the telemetry action shows the status after its change, not the stale one before it.
+(
+    source "$root/lib/preview.sh"
+    report_line() { printf '%s %s\n' "$1" "$2"; }
+    telemetry_status() { echo 'disabled · instance configuration'; }
+    controller=goal pid=1 endpoint=http://127.0.0.1:1 adapter=archive inventory=''
+    grep -qF '📡 Telemetry   disabled' <<< "$(report_layout)"
+    if grep -qF '📡' <<< "$(report_layout no-telemetry)"; then exit 1; fi
+    grep -qF 'then report_layout no-telemetry; fi' "$root/updater.sh"
+    # shellcheck disable=SC2016
+    grep -qF 'if ($terminal) { Show-Layout -NoTelemetry }' "$root/updater.ps1"
+)
+echo 'PASS the telemetry action leaves the pre-change status out of its layout lines'

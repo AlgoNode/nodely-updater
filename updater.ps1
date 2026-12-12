@@ -61,11 +61,12 @@ function Write-Step([int]$Icon, [string]$Message) {
 function Write-Result([int]$Icon, [string]$Message) {
     if ($terminal) { Write-Step $Icon $Message } else { Write-Output $Message }
 }
-function Show-Layout {
+# -NoTelemetry leaves the telemetry line out: the telemetry action prints the status after its change.
+function Show-Layout([switch]$NoTelemetry) {
     $idValue=[IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim()
     Write-Result 0x2705 "PID $idValue owns the API listener at $script:endpoint"
     Write-Result 0x1F527 'Adapter     FUNC / Controller  Windows service (Algorand Node)'
-    Write-Result 0x1F4E1 "Telemetry   $(Get-NodelyTelemetry $cfg.data_dir)"
+    if (!$NoTelemetry) { Write-Result 0x1F4E1 "Telemetry   $(Get-NodelyTelemetry $cfg.data_dir)" }
 }
 function Show-Decision($Gate) {
     Write-Result 0x1F511 "$($Gate.keyCount) local participation key(s), $($Gate.matchingAccounts.Count) matching registered account(s)"
@@ -245,7 +246,7 @@ function Invoke-Update {
     }
     if ($Action -eq 'telemetry') {
         Test-Layout
-        if ($terminal) { Show-Layout }
+        if ($terminal) { Show-Layout -NoTelemetry }
         $name=if ($Off) { 'off' } else { 'anon' }
         if ($PSBoundParameters.ContainsKey('PublicName') -or $PublicName) {
             $name=$PublicName -replace '^@',''
@@ -254,7 +255,7 @@ function Invoke-Update {
         }
         Set-NodelyTelemetry $cfg.data_dir $name
         if ($Off) { Write-Result 0x1F4E1 'Telemetry disabled for the selected node. Effective on its next restart.'; return }
-        Write-Result 0x1F4E1 'Nodely telemetry configured for the selected node. Effective on its next restart.'
+        Write-Result 0x1F4E1 "Telemetry   $(Get-NodelyTelemetry $cfg.data_dir). Effective at the selected node's next restart."
         return
     }
     if ($Action -eq 'preview') {

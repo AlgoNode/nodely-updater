@@ -1,4 +1,5 @@
 # Present checks already made by the current action. Messages never supply decision inputs.
+# With no-telemetry the telemetry line is left out: the telemetry action prints the status after its change.
 report_layout() {
     local d b seen neighbor_pid service=$controller
     case $controller in systemd) service="$controller ($unit)";; launchd) service="$controller ($label)";; esac
@@ -16,7 +17,7 @@ report_layout() {
             report_line '  ' "$(printf '%-20s %q → %q' "$seen" "$d" "$b")"
         done < "$tmp/installations"
     fi
-    report_line '📡' "Telemetry   $(telemetry_status)"
+    [[ ${1:-} == no-telemetry ]] || report_line '📡' "Telemetry   $(telemetry_status)"
 }
 report_decision() {
     local snapshot=$tmp account owner

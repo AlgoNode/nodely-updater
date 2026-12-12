@@ -83,6 +83,38 @@ $expiryCalc=[scriptblock]::Create($text.Substring($text.IndexOf('$expiryRound=if
 }
 Write-Output 'PASS Windows expiry arguments and round counts'
 
+# B111 "Report the real state": -Telemetry off never disables algod telemetry, so on a node whose logging.config
+# already has Enable true the plan line, the telemetry step and the closing summary say telemetry is on.
+$tokens=$null; $problems=$null
+$installerAst=[Management.Automation.Language.Parser]::ParseFile($installer,[ref]$tokens,[ref]$problems)
+$stateFunction=$installerAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-TelemetryState' },$true)
+if (!$stateFunction) { throw 'FAIL installer lacks Get-TelemetryState' }
+& {
+    . ([ScriptBlock]::Create($stateFunction.Extent.Text))
+    $node=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($node)
+    try {
+        $settings=Join-Path $node 'logging.config'
+        [IO.File]::WriteAllText($settings,'{"Enable":true,"URI":"https://tel.example"}')
+        if ((Get-TelemetryState 'off' $node) -cne 'on (already enabled on this node)') { throw 'FAIL -Telemetry off on a node with algod telemetry on' }
+        if ((Get-TelemetryState 'on' $node) -cne 'on') { throw 'FAIL -Telemetry on' }
+        [IO.File]::WriteAllText($settings,'{"Enable":false}')
+        if ((Get-TelemetryState 'off' $node) -cne 'off') { throw 'FAIL -Telemetry off on a node with algod telemetry off' }
+        [IO.File]::WriteAllText($settings,'{"Enable":"true"}')
+        if ((Get-TelemetryState 'off' $node) -cne 'off') { throw 'FAIL a non-boolean Enable taken for on' }
+        [IO.File]::WriteAllText($settings,'not json')
+        if ((Get-TelemetryState 'off' $node) -cne 'off') { throw 'FAIL an unreadable logging.config taken for on' }
+        [IO.File]::Delete($settings)
+        if ((Get-TelemetryState 'off' $node) -cne 'off') { throw 'FAIL -Telemetry off on a node without logging.config' }
+        if ((Get-TelemetryState 'off' '') -cne 'off') { throw 'FAIL -Telemetry off before the node is known' }
+    } finally { Remove-Item -LiteralPath $node -Recurse -Force }
+}
+foreach ($needed in '"  Telemetry      $(Get-TelemetryState $Telemetry $script:nodeData)"','"Plan only: FUNC / service, telemetry $(Get-TelemetryState $Telemetry $script:nodeData), delegate',
+    "Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration") {
+    if (!$text.Contains($needed)) { throw "FAIL installer lacks: $needed" }
+}
+Write-Output 'PASS installer reports the real telemetry state: off + algod on says on (already enabled), off + off says off, on says on'
+
 # Temporary installation with no access to the host task scheduler.
 & {
     $source=$root
@@ -158,7 +190,9 @@ foreach ($telemetry in 'on','off') {
     $out=Invoke-Installer -Yes -Plan -Telemetry $telemetry
     if ($LASTEXITCODE -ne 0) { throw ("FAIL plan with telemetry $telemetry`n" + ($out -join "`n")) }
     if (!($out -match 'Plan only: FUNC')) { throw 'FAIL no adapter detected' }
-    if (!($out -match "telemetry $telemetry")) { throw "FAIL telemetry $telemetry not planned" }
+    # -Telemetry off leaves algod telemetry that the node already has on (B111).
+    $planned=if ($telemetry -eq 'on') { 'telemetry on,' } else { 'telemetry (off|on \(already enabled on this node\)),' }
+    if (!($out -match $planned)) { throw "FAIL telemetry $telemetry not planned" }
     if (!($out -match 'delegate ')) { throw 'FAIL delegate choice not planned' }
     if (!($out -match 'expiry \d+')) { throw 'FAIL expiry round not planned' }
     Write-Output "PASS installer plan with telemetry $telemetry"
