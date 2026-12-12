@@ -8,9 +8,16 @@ set -Eeuo pipefail
 root=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
 source "$root/lib/install.sh"
 source "$root/lib/recovery.sh"
-t=$(mktemp -d); daemons=()
-cleanup() { for p in ${daemons[@]+"${daemons[@]}"}; do kill "$p" 2>/dev/null || :; done; rm -rf "$t"; }
-trap cleanup EXIT
+t=$(mktemp -d)
+# Daemons are recorded in a file: recovery runs in a subshell and starts some of them there.
+daemons() { cat "$t/daemons" 2>/dev/null || :; }
+stop_daemons() {
+    local p
+    for p in $(daemons); do kill "$p" 2>/dev/null || :; done
+    for p in $(daemons); do while kill -0 "$p" 2>/dev/null; do sleep 0.05; done; done
+    rm -f "$t/daemons"
+}
+trap 'stop_daemons; rm -rf "$t"' EXIT
 die() { echo "$*" >&2; exit 1; }
 log() { echo "$*"; }
 hash_file() { sha256sum < "$1" | cut -d' ' -f1; }
@@ -25,7 +32,7 @@ mkdir -p "$bin" "$data" "$other" "$state" "$tmp" "$work"
 cp "$(type -P bash)" "$bin/algod"
 target=$(hash_file "$bin/algod")
 # Only the fixture's daemons are enumerated; /proc still shows any process sharing the executable.
-ps() { local p; for p in ${daemons[@]+"${daemons[@]}"}; do printf '%d S algod\n' "$p"; done; }
+ps() { local p; for p in $(daemons); do printf '%d S algod\n' "$p"; done; }
 systemctl() {
     [[ $* == 'show -p MainPID --value algorand.service' ]] || return 2
     cat "$t/mainpid" 2>/dev/null || echo 0
@@ -34,17 +41,16 @@ systemctl() {
 start_algod() {
     : > "$1/algod.lock"
     "$bin/algod" -c 'exec 7<>"$1/algod.lock"; sleep "$2"; echo $$ > "$1/algod.pid.new"; mv "$1/algod.pid.new" "$1/algod.pid"; while :; do sleep 1; done' _ "$1" "$2" &
-    daemons+=($!)
+    echo $! >> "$t/daemons"
 }
 reset() {
-    local p
-    for p in ${daemons[@]+"${daemons[@]}"}; do kill "$p" 2>/dev/null || :; wait "$p" 2>/dev/null || :; done
-    daemons=(); rm -f "$t/mainpid" "$t/actions" "$data/algod.pid" "$other/algod.pid"
+    stop_daemons
+    rm -f "$t/mainpid" "$t/actions" "$data/algod.pid" "$other/algod.pid"
     : > "$t/actions"
     jq -n --arg t "$target" '{phase:"starting",target:$t,old:("0"*64),version:"5.1.1",previous:"5.0.5",round:1}' > "$journal"
 }
 # The package postinst: deb-systemd-invoke start algorand.service for the data directory $1.
-dpkg() { start_algod "$1" 2; echo "${daemons[-1]}" > "$t/mainpid"; }
+dpkg() { start_algod "$1" 2; tail -n 1 "$t/daemons" > "$t/mainpid"; }
 service_action() { echo "$1" >> "$t/actions"; [[ $1 != start ]] || start_algod "$data" 0; }
 recovered() { (recover) > "$t/out" 2>&1; }
 
