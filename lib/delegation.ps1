@@ -735,31 +735,44 @@ function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,
     $work=New-RequestWork $Output
     try {
         # Every read checked against the decision round (the receipt here, then 74, 65 and 70) comes before the
-        # release verification and its downloads, as in Bash; Add-RequestContext then reuses the receipt.
-        $ctx=@{}
-        if ($Gate.tiers) {
-            $ctx.receipt=Get-BookingBox $cfg.app_id ('62'+$terms.key) $Gate ''
-            Assert-That (!$Gate.retry) 'Ledger moved during preparation, retry'
+        # release verification and its downloads, as in Bash; Add-RequestContext then reuses the receipt. A read
+        # answered at a newer round repeats the decision and every read at the new round, up to five attempts.
+        for ($attempt=1; ; $attempt++) {
+            if ($attempt -gt 1) {
+                Assert-That ($attempt -le 5) 'Release changed during booking preparation, retry'
+                [Console]::Error.WriteLine("Ledger advanced during booking preparation; reading again at a new round (attempt $attempt of 5)")
+                $Gate=Get-Decision
+                Assert-That (!$Gate.public -and $Gate.enrolled.Count -eq 1) 'Booking requires a synchronized local node and live grants for every member'
+                $terms=$Gate.bookingTerms
+                Assert-That ($Until -gt $Gate.round -and $Until -le $Gate.round+60000 -and $terms.cycle%2 -eq 0) 'Gate paused or booking expiry outside the next 60000 rounds'
+            }
+            $ctx=@{}
+            if ($Gate.tiers) {
+                $ctx.receipt=Get-BookingBox $cfg.app_id ('62'+$terms.key) $Gate ''
+                if ($Gate.retry) { continue }
+            }
+            $release=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
+            if ($Gate.retry) { continue }
+            $refs=@('--box',(Get-GoalBytes ('74'+$Target)))
+            if ($Early) {
+                Assert-That (!$release) 'Release approved, book it without -Early'
+                $record=Get-BookingBox $cfg.app_id ('65'+$Target) $Gate ''
+                if ($Gate.retry) { continue }
+                Assert-That ($record.Length -eq 86 -and (Test-EarlyOpen $Gate $record)) 'Release not open early'
+                Assert-That (!$Manifest -or $Manifest -ceq $record.Substring(0,64)) 'The attesters vouched for another manifest'
+                $proposal=Get-BookingBox $cfg.app_id ('70'+$record.Substring(0,66)) $Gate ''
+                if ($Gate.retry) { continue }
+                $approval='0'*64
+                $refs+=@('--box',(Get-GoalBytes ('65'+$Target)))
+            } else {
+                $size=128; if ($Gate.tiers) { $size=194 }
+                Assert-That ($release.Length -eq $size) 'Target has no current release approval'
+                if ($Gate.tiers) { Assert-That (!([Convert]::ToByte($release.Substring(128,2),16) -band 4)) $BinaryOnlyRefusal }
+                $approval=$release.Substring(0,64)
+            }
+            break
         }
-        $release=Get-BookingBox $cfg.app_id ('74'+$Target) $Gate ''
-        Assert-That (!$Gate.retry) 'Target has no current release approval or the round changed'
-        $refs=@('--box',(Get-GoalBytes ('74'+$Target)))
-        if ($Early) {
-            Assert-That (!$release) 'Release approved, book it without -Early'
-            $record=Get-BookingBox $cfg.app_id ('65'+$Target) $Gate ''
-            Assert-That (!$Gate.retry -and $record.Length -eq 86 -and (Test-EarlyOpen $Gate $record)) 'Release not open early'
-            Assert-That (!$Manifest -or $Manifest -ceq $record.Substring(0,64)) 'The attesters vouched for another manifest'
-            $proposal=Get-BookingBox $cfg.app_id ('70'+$record.Substring(0,66)) $Gate ''
-            Assert-That (!$Gate.retry) 'Release changed during booking preparation, retry'
-            Confirm-BookingRelease $Gate $Target $record.Substring(0,64) $proposal $work
-            $approval='0'*64
-            $refs+=@('--box',(Get-GoalBytes ('65'+$Target)))
-        } else {
-            $size=128; if ($Gate.tiers) { $size=194 }
-            Assert-That ($release.Length -eq $size) 'Target has no current release approval or the round changed'
-            if ($Gate.tiers) { Assert-That (!([Convert]::ToByte($release.Substring(128,2),16) -band 4)) $BinaryOnlyRefusal }
-            $approval=$release.Substring(0,64)
-        }
+        if ($Early) { Confirm-BookingRelease $Gate $Target $record.Substring(0,64) $proposal $work }
         Add-RequestContext $ctx $Gate $work $Until
         $ctx.refs+=$refs
         Write-Output "Gate $($cfg.app_id), delegate $($ctx.delegate), SHA-256 $Target, expiry round $Until, requested window $Hour (0 = earliest, 1 = priority), booking mode $mode (0 normal, 1 early, 2 binary-only)"

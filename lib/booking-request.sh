@@ -29,7 +29,8 @@ request_context() {
     # A format gate's permit has a kind byte, and its rent with the receipt b||key is paid while the receipt is absent.
     permit_rent=0
     if [[ -n ${gate_format:-} ]]; then
-        box_read api "$app" "62$key" "$tmp/receipt" || die 'ledger moved during preparation, retry'
+        # A newer round here is the caller's to handle (round_moved): every value must come from one round.
+        if ! box_read api "$app" "62$key" "$tmp/receipt"; then round_moved=true; return 0; fi
         [[ -s $tmp/receipt ]] || permit_rent=$((5000+400*(${#key}+bytes+1+17)))
     elif [[ -z $(cat "$tmp/delegated-permit") ]]; then
         permit_rent=$((2500+400*(${#key}/2+bytes)))
@@ -117,22 +118,20 @@ verify_booking_release() {
     fi
     printf 'Verified %s %s for %s\n' "${reason:-release}" "$newver" "$platform-$arch-$adapter"
 }
-build_booking_request() {
-    local target=$booking_target release early manifest flags=0 approval deposit method
-    local key delegate_key delegate summary registry refs marker_refs grants args members_hex slots permit_rent fee gate_address
-    if [[ $booking_mode == 2 ]] && [[ -n $(pinned_verification_problem) ]]; then
-        die "binary-only release needs gpgv and the pinned Algorand keyring ($(pinned_verification_problem))"
-    fi
+# The request context and the gate's release records at the decision round. A read answered at a newer round sets
+# round_moved and stops; build_booking_request then repeats the decision and every read.
+booking_snapshot() {
     request_context
+    [[ $round_moved == false ]] || return 0
     [[ $round -lt $booking_expiry && $booking_expiry -le $((round+60000)) && $(( $(cat "$tmp/cycle")%2 )) == 0 ]] || die 'gate paused or booking expiry outside the next 60000 rounds'
     consent=$(jq -er '.params."global-state"[]|select(.key=="Y29uc2VudA==")|.value.bytes' "$tmp/app")
-    box_read api "$app" "74$target" "$tmp/release" || die 'release changed during booking preparation, retry'
+    if ! box_read api "$app" "74$target" "$tmp/release"; then round_moved=true; return 0; fi
     release=$(cat "$tmp/release")
     if [[ $booking_mode == 1 ]]; then
         # Early (mode 1): no majority approval yet, an open early record and the approval argument zero.
         [[ -n ${gate_format:-} ]] || die 'this gate has no early releases'
         [[ -z $release ]] || die 'release approved, book it without --early'
-        box_read api "$app" "65$target" "$tmp/early" || die 'release changed during booking preparation, retry'
+        if ! box_read api "$app" "65$target" "$tmp/early"; then round_moved=true; return 0; fi
         early=$(cat "$tmp/early"); early_open "$early" || die 'release not open early'
         manifest=${early:0:64}; flags=$((16#${early:64:2}))
         [[ -z $booking_manifest || $booking_manifest == "$manifest" ]] || die 'the attesters vouched for another manifest'
@@ -146,9 +145,28 @@ build_booking_request() {
         else [[ $booking_mode == 0 ]] || die 'release is not binary-only'; fi
     fi
     if ((booking_mode)); then
-        box_read api "$app" "70$manifest$(printf '%02x' "$flags")" "$tmp/proposal" || die 'release changed during booking preparation, retry'
-        verify_booking_release "$manifest" "$flags" "$(cat "$tmp/proposal")"
+        if ! box_read api "$app" "70$manifest$(printf '%02x' "$flags")" "$tmp/proposal"; then round_moved=true; return 0; fi
     fi
+}
+build_booking_request() {
+    local target release early manifest flags approval deposit method attempt round_moved
+    local key delegate_key delegate summary registry refs marker_refs grants args members_hex slots permit_rent fee gate_address
+    if [[ $booking_mode == 2 ]] && [[ -n $(pinned_verification_problem) ]]; then
+        die "binary-only release needs gpgv and the pinned Algorand keyring ($(pinned_verification_problem))"
+    fi
+    # Every value the request uses comes from one round. A block between two reads makes a read answer at a newer
+    # round: the decision and all reads are then repeated at the new round, a bounded number of times.
+    for attempt in 1 2 3 4 5; do
+        if ((attempt > 1)); then
+            printf 'Ledger advanced during booking preparation; reading again at a new round (attempt %s of 5)\n' "$attempt" >&2
+            decision
+        fi
+        target=$booking_target; flags=0; round_moved=false
+        booking_snapshot
+        [[ $round_moved == true ]] || break
+        ((attempt < 5)) || die 'release changed during booking preparation, retry'
+    done
+    if ((booking_mode)); then verify_booking_release "$manifest" "$flags" "$(cat "$tmp/proposal")"; fi
     if [[ $booking_mode == 2 ]]; then binary_only_acknowledgement; fi
     refs+=(--box "b64:$(booking_b64 "74$target")")
     args=(--arg "$(abi_bytes "$target")" --arg "$(abi_bytes "$approval")" --arg "\"$consent\"" --arg "$booking_expiry")
@@ -202,8 +220,10 @@ build_level_request() {
     local key delegate_key delegate summary registry refs marker_refs grants args members_hex slots permit_rent fee gate_address
     local level declined platform_bit lkey current deposit=0 level_rent=0 names=(manual critical no-consensus all) zero permit problem
     [[ -n ${gate_format:-} ]] || die 'this gate has no automatic upgrades'
+    local round_moved=false
     booking_expiry=''
     request_context
+    [[ $round_moved == false ]] || die 'ledger moved during preparation, retry'
     zero=$(printf '%064d' 0)
     lkey=6c$key
     box_read api "$app" "$lkey" "$tmp/level-now" || die 'level record changed during preparation, retry'
