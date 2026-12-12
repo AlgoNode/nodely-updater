@@ -337,6 +337,7 @@ Each poll runs these checks in order. The node keeps running until the stop step
 | 15 | Install | Files swapped or package installed, installed hash equals the approved hash | — | Archive and FUNC: old executables restored and restarted. DEB, RPM, Homebrew: old build restarted only if the package manager left it intact. Otherwise exit 1 (for example `incomplete installation; inspect package and journal`), journal kept, node stopped |
 | 16 | Health | See the health table below | — | Journal kept, no automatic downgrade |
 
+- DEB: the package's maintainer script starts `algorand.service` itself. When that unit is the profile's controller (systemd `algorand.service`, or NodeKit), the start step waits up to 60 s for the unit's main process to write `algod.pid` and hold the data lock, then adopts it instead of starting the node again. Any other process running the configured `algod` still stops the run (`another algod is running` or `another process shares algod`).
 - Step 8a works the same on Linux, macOS and Windows. Both previews check that the proposal lists the booked digest. If a verified manifest is cached, they also compare its version to the proposal. A mismatch stops the preview with `release proposal mismatch`.
 - Testnet gate 781362887 uses proposals. The older gate 781261064 runs the `v0.5.2-approval-program` pin and skips step 8a. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
 - In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`). For gate formats 2 and 3 they must also agree on the early record (reported as `... on validator authorization at round N`) and the level record (`... on the level record at round N`; Windows: `Mainnet recovery endpoints disagree on the level record at round N`).
@@ -548,7 +549,7 @@ NodeUp reports upgrade progress only when the node's algod telemetry points at N
 | `Heartbeat` | On an `apply` when the last accepted heartbeat is 24 hours old or missing |
 | `Intent` | A new approved release is found, once per approval |
 | `Started` | The release file is downloaded and hash-checked, and the booked start is within 300 s. Signature and content checks follow. If the window closes before the stop, no further event is sent |
-| `Succeeded` | The health check passed |
+| `Succeeded` | The health check passed. Also sent by a later poll whose recovery finishes the upgrade, after that pass's `Failed`. Recovery that restores the old build, and a rollback, send nothing |
 | `Failed` | An `apply` ended with an error. `code` is `layout`, `authorization`, `recovery`, `preparation`, `apply` or `restart` |
 | `UpgradePending` | An `apply` reads a pending contract upgrade it has not reported yet. Only an HTTP 202 marks a decision as reported in `state/last-reported-upgrades`. Older receivers reject this phase and NodeUp retries while it remains pending |
 

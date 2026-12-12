@@ -125,5 +125,15 @@ try {
     Write-AtomicJson $journal @{phase='starting';target=('f'*64)}
     $record=Write-PollStatus failed
     if ($record.reason -cne 'restart' -or $record.target -cne ('f'*64)) { throw 'Failed restart missing target or reason' }
+    # B115: recovery that finishes an upgrade reports Succeeded for the journal's target; a restored old build does not.
+    $seen.Clear(); $stopped=$false
+    $daemon=Join-Path $state 'algod.exe'; [IO.File]::WriteAllText($daemon,'upgraded daemon')
+    $installed=Get-Sha $daemon
+    if (!(Send-RecoveredUpgrade @{phase='starting';target=$installed} $daemon)) { throw 'Finished recovery not reported' }
+    if (Send-RecoveredUpgrade @{phase='stopping';target=('f'*64)} $daemon) { throw 'Restored old build reported as Succeeded' }
+    $event=$seen[0] | ConvertFrom-Json
+    if ($seen.Count -ne 1 -or $event.phase -cne 'Succeeded' -or $event.target -cne $installed) { throw 'Unexpected recovery event' }
+    $source=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot) 'updater.ps1'))
+    if (!$source.Contains('Resume-Transaction $recovered $healthTimeout') -or !$source.Contains('$null=Send-RecoveredUpgrade $recovered $binary')) { throw 'Recovery path does not report Succeeded' }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }

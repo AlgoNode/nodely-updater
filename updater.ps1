@@ -329,7 +329,10 @@ function Invoke-Update {
             Assert-That ($Action -eq 'apply') 'Interrupted transaction; use apply for recovery'
             Write-Step 0x1F527 'Recovering the interrupted transaction'
             $pollPhase='recovery'
-            Resume-Transaction (Read-JsonFile $journal) $healthTimeout; return
+            $recovered=Read-JsonFile $journal
+            Resume-Transaction $recovered $healthTimeout
+            $null=Send-RecoveredUpgrade $recovered $binary
+            return
         }
         $cache=Join-Path $state cache; $null=[IO.Directory]::CreateDirectory($cache)
         Remove-StaleCache $cache

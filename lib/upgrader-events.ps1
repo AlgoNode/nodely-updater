@@ -115,6 +115,17 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
     } catch { return $false }
 }
 
+# A later poll's recovery that finishes an upgrade reports Succeeded for the journal's target.
+# Restoring the old build or a rollback leaves another daemon installed and reports nothing.
+function Send-RecoveredUpgrade($Tx, [string]$Binary) {
+    try {
+        $target=[string]$Tx.target
+        if ($target -cnotmatch '\A[a-f0-9]{64}\z' -or (Get-Sha $Binary) -cne $target) { return $false }
+        $reportTarget=$target
+        return Send-UpgradeEvent Succeeded
+    } catch { return $false }
+}
+
 # Only the locked apply path calls this. Keep a failed heartbeat due for the next poll.
 function Send-DueHeartbeat {
     try {
