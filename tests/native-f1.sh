@@ -531,7 +531,8 @@ for sig in "${sigs[@]}"; do
       bookReti) why='no reti registry'
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"
                 --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --arg 0 --box "b64:$(release_box "${target#b64:}")");;
-      cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1");;
+      # The stale check reads the Réti permit r||1||1 first (absent here).
+      cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1" --box "b64:$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)");;
       setLevel) why='invalid delegation'
           args=(--arg 0 --arg 0 --arg "$zero24" --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 1 --arg 0 --arg "$t1"
                 --access --foreign-app "$delegation")
