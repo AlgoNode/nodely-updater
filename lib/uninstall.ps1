@@ -57,6 +57,7 @@ function Remove-NodeUpInstallation {
         Assert-TrustedPath (Join-Path $scripts 'updater.ps1')
     }
     $lock=Open-InstalledState
+    $saved=@()
     try {
         $taskName='Nodely Algorand Updater'
         $tasks=@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object { $_.TaskName -eq $taskName })
@@ -69,17 +70,30 @@ function Remove-NodeUpInstallation {
             }
             $backups=Join-Path $cfgDir 'scheduler-backups'
             if (Test-Path -LiteralPath $backups) { Assert-TrustedPath $backups }
-            Remove-ManagedTask $taskName $backups
+            # Printed after the folder moves below, with the path the definition ends up at.
+            $saved=@(Remove-ManagedTask $taskName $backups)
             if (Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object { $_.TaskName -eq $taskName }) {
                 throw 'Scheduled task still registered'
             }
         }
     } finally { $lock.Dispose() }
     $suffix='.removed-'+[guid]::NewGuid().ToString('N')
-    foreach ($path in $cfgDir,$scripts) {
-        if (Test-Path -LiteralPath $path) {
-            [IO.Directory]::Move($path,$path+$suffix)
-            Write-Line '' "Saved $path$suffix"
+    $moved=$false
+    try {
+        foreach ($path in $cfgDir,$scripts) {
+            if (Test-Path -LiteralPath $path) {
+                [IO.Directory]::Move($path,$path+$suffix)
+                if ($path -eq $cfgDir) { $moved=$true }
+                Write-Line '' "Saved $path$suffix"
+            }
+        }
+    } finally {
+        $prefix='Saved scheduler definition '+$cfgDir+[IO.Path]::DirectorySeparatorChar
+        foreach ($line in $saved) {
+            if ($moved -and $line.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
+                $line='Saved scheduler definition '+$cfgDir+$suffix+$line.Substring($prefix.Length-1)
+            }
+            $line
         }
     }
 }
