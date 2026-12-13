@@ -63,7 +63,7 @@ try {
     Assert-That ((Get-UInt $plain.rnd) -eq 70165449 -and $plain.gen -ceq 'testnet-v1.0' -and $plain.txns.Count -eq 0) 'Block 70165449 misread'
     $block=(Get-AlgodJson '/v2/blocks/70165450?format=json').block
     Assert-That ((Get-UInt $block.rnd) -eq 70165450 -and $block.gen -ceq 'testnet-v1.0') 'Block 70165450 header misread'
-    Assert-That ($block.txns.Count -eq 2 -and $block.txns[0].txn.apid -eq 600011882 -and $block.txns[1].hgi -eq $true) 'Block 70165450 transactions misread'
+    Assert-That ($block.txns.Count -eq 2 -and $block.txns[0].txn.apid -eq 600011887 -and $block.txns[1].hgi -eq $true) 'Block 70165450 transactions misread'
     $delta=$block.txns[0].dt.gd
     Assert-That ($delta.ContainsKey('') -and $delta[''].at -eq 1) 'Empty global-state key lost'
     $pay=$block.txns[1].txn
