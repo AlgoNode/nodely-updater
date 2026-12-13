@@ -369,3 +369,135 @@ including the account state and the copied delegate words, was deleted. Nothing 
    Reproduction: Debian 13, official `algorand` repo configured and updated, 5.0.5 pinned, no
    `algorand_5.1.1_amd64.deb` in `/var/cache/apt/archives`. Book 5.1.1.
 2. **False `Command failed at lib/recovery.sh:164`** during the post-swap health retries (B114 class, pre-existing).
+
+## B116 stock-node rerun
+
+Run 2026-12-13 00:25 to 02:15 UTC: one booked 5.0.5 → 5.1.1 upgrade on testnet through gate 781362887, on a stock
+DEB node, with branch `b112-b115-fixes` at 777285e (`Record the B115 DEB rerun on testnet`) placed over the signed
+0.5.10 install. Result: **PASS**.
+
+### Setup (stock node, nothing hand-seeded)
+
+- One fresh KVM guest on a test host: Debian 13.8 genericcloud (image checked against Debian's `SHA512SUMS`), 4 vCPU,
+  8 GiB, 100 GiB disk, user-mode network.
+- Official APT repo as documented by Algorand: key `releases.algorand.com/key.pub`, source
+  `deb [arch=amd64] https://releases.algorand.com/deb/ stable main`, then `apt-get update`. `apt-cache policy` listed
+  5.1.1 at 500 and 5.0.5 pinned at 1001 (`/etc/apt/preferences.d/algorand.pref`). `apt-get install algorand`
+  installed 5.0.5 (`/usr/bin/algod` `37a5c1d2…952e`) under `algorand.service` (`User=algorand`).
+- No `apt-get install --download-only`, nothing copied into `/var/cache/apt/archives`, no `apt-get` run after the
+  install other than `--simulate` by the updater itself.
+- Switched to testnet, fast catchup to `70160000#H2LYJEVG…6XSQ` (about 55 min).
+- Participation account `SAE4QXJT…7DLI` funded with 6 testnet ALGO. Partkey (rounds 70163400–71200000) made with
+  `goal account addpartkey` on the guest, registered online with a keyreg signed off the guest (round 70163472).
+- NodeUp installed from the signed v0.5.10 release: `SHA256SUMS.asc` good signature from
+  B13C12D9898E128C1136B022931AB1B112491E63, archive `ade232ce…8b60`, `install-linux.sh` `a0a322b8…959d` (same as
+  d493300). Run as root in a pty with `--app-id 781362887 --creator COOP4HTK…6P2E --mirror https://nup.run/m
+  --version 0.5.10 --archive-sha256 ade232ce…8b60 --telemetry on`, answering `A`. The installer output was kept in a
+  root-only file on the guest and read only through an allow-list filter, so the delegate words never left the guest
+  except as a 600 file for signing.
+  - `Signature verified for B13C12D9898E128C1136B022931AB1B112491E63`
+  - `Adapter deb · controller systemd (algorand.service) · job runs as root`
+  - delegate `SUX3NID5…GTINU`, escrow `VUKRO7M6…GS77A` paid 3,281,300 µA from A with an empty note (round
+    70163490), grant settled in round 70163493
+  - `Delegated authority is live for this node`, `Timer nodely-updater.timer is active`, `NodeUp 0.5.10 is
+    installed.`, `Telemetry on`, `INSTALLER_RC=0`
+  - telemetry GUID `f9089f88-b74b-4e94-b98e-0299357cc1c4`
+
+### Test overlay
+
+Copied over `/opt/nodely-updater` at 01:01 with `install -o root -g root -m <original mode>` then `mv`, while
+`nodely-updater.service` was inactive. Each file passed `bash -n`:
+
+| File | Mode | SHA-256 (branch 777285e) |
+|---|---|---|
+| `lib/install.sh` | 644 | `a08974b712521ec5e51eb70c21b088bd6b15f0000287314924a5ebc6a0f90903` |
+| `lib/ledger.sh` | 644 | `7b5dabdab5e044838e98b36564e8de473e8367158ecffac42abe9ddfca96a0b7` |
+| `lib/recovery.sh` | 644 | `eaf56d81da6ed4c1f001797110cc454ab3a9c2cbee7a6e69a1be28179978152a` |
+| `lib/scheduler-files.sh` | 644 | `479a10c340c0bf918ada712ebf8b7067c3f79c423735a9ec0a4c7d2f14813b56` |
+| `lib/telemetry.sh` | 644 | `90be40220f37ba4cca67aeca4a33096e95d9e796859146e40f6d89f0ca815b75` |
+| `updater.sh` | 755 | `be9e5975fe323af2c7d03566b084b152abe74c9fe2729672108a485a6cdf16b7` |
+
+The hashes matched after the overlay, at 01:56 (before the window) and at 02:12 (after the swap). Not overlaid, as in
+the B115 rerun: `lib/booking-request.sh` (B110), `lib/preview.sh` and `install-linux.sh` (B111), which are already
+on main, and the Windows files. `releases` listed `5.1.1  9b45c6d6…c7c6  flags none  approved` for linux-amd64-deb.
+
+### APT cache before the window
+
+At 01:01 and again at 01:56: `/var/cache/apt/archives` held only `algorand_5.0.5_amd64.deb` (from the install) and
+the gnupg/jq packages; `partial/` was empty; `apt-cache policy algorand` `Installed: 5.0.5`, `Candidate: 5.0.5`.
+After the swap (02:12) the cache still held no `algorand_5.1.1` file.
+
+### The booked window
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| `booking-request --target 9b45c6d6… --expiry 70169000 --out /root/b116/booking.txn` | 01:01 | Permit deposit 131,400 µA + booking call (fee 257,000 µA), window 0 |
+| Signed as B off the guest, simulated (no failure), `goal clerk rawsend` on the guest | 01:01:40 | committed in round 70163519 |
+| Preview | 01:01 | `Booking waiting`, `2026-12-13 02:00:00 UTC → 2026-12-13 02:05:00 UTC` |
+| Polls 01:05 to 01:50 | every 5 min | `Release cached; outside booking window` |
+| Poll 01:55:45 (bash PID 25576) | 01:55:48 | `gpgv: Good signature from "Algorand developers <dev@algorand.com>"`, then waited for the window |
+| Swap, same run | 02:00:07 | `Starting scheduled upgrade at decision round 70164811 (ledger timestamp 1797127201)`, `Stopped algorand.service`, `Unpacking algorand (5.1.1) over (5.0.5) ...` |
+| Same run | 02:00:10 | postinst: system journal `Started algorand.service`, `MainPID=28235` |
+| Same run | 02:00:11 | `Adopted PID 28235, started by the package's maintainer script` |
+| Same run | 02:00:18 | `Verified the installed daemon and advancing ledger`, `nodely-updater.service: Deactivated successfully` (exit 0) |
+| Poll 02:00:45 | 02:00:47 | `Approved daemon already installed`, exit 0 |
+| Poll 02:05:45 | 02:05:46 | `No currently authorized release`, exit 0 |
+| Poll 02:10:45 | 02:10:46 | `No currently authorized release`, exit 0; `last-poll.json` `succeeded` / `authorization` |
+
+The job log was:
+
+```
+2026-12-13T01:55:48Z gpgv: Good signature from "Algorand developers <dev@algorand.com>"
+2026-12-13T02:00:07Z Starting scheduled upgrade at decision round 70164811 (ledger timestamp 1797127201)
+2026-12-13T02:00:07Z Unpacking algorand (5.1.1) over (5.0.5) ...
+2026-12-13T02:00:09Z Setting up algorand (5.1.1) ...
+2026-12-13T02:00:11Z Adopted PID 28235, started by the package's maintainer script
+2026-12-13T02:00:18Z Verified the installed daemon and advancing ledger
+2026-12-13T02:00:18Z nodely-updater.service: Deactivated successfully.
+```
+
+Whole `nodely-updater.service` journal since the install: `another algod is running` 0, `Unable to fetch` 0,
+`Command failed` 0. The postinst also printed `algorand@* is a disabled or a static unit not running, not starting
+it.` (the package's own template-unit check, harmless).
+
+After the swap (02:12): `/usr/bin/algod` SHA-256 **9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6**,
+`dpkg-query` `algorand 5.1.1`, `installed-release.json` target 9b45c6d6…, version 5.1.1, manifest
+`a5356787…0027`, `binary_only:false`; rounds 70165079 → 70165081 → 70165082; algod PID 28235 unchanged; partkey
+still installed (70163400–71200000).
+
+Telemetry (dw2 `algonode.telemetry_4160_upgrader`, uuid `f9089f88-…c1c4`, all `deb`, `testnet-v1.0`):
+
+| ts (UTC) | phase | algod | target | code |
+|---|---|---|---|---|
+| 2026-12-13 01:00:35.940 | Installed | 5.0.5 | | |
+| 2026-12-13 01:05:46.243 | Heartbeat | 5.0.5 | | |
+| 2026-12-13 01:05:47.310 | Intent | 5.0.5 | 9b45c6d6 | |
+| 2026-12-13 01:55:47.509 | Started | 5.0.5 | 9b45c6d6 | |
+| 2026-12-13 02:00:18.642 | Succeeded | 5.1.1 | 9b45c6d6 | |
+
+No `Failed` row.
+
+Verdict: **PASS**. On a stock node with the official repo listing 5.1.1 and no 5.1.1 archive in APT's cache, the
+scheduled run in the one booked window prepared without `--no-download` (B116), adopted the package-started daemon
+(B115), finished the swap with exit 0 and reported `Succeeded`, with no false `Command failed` line (B114).
+
+### Revoke and pause
+
+- **Pause: not sent.**
+- **Revoke:** `updater.sh revoke-delegation /etc/nodely-updater/node.json …delegation-b6366b66….json`, answering
+  `yes`. The owner paid 131,700 µA to `NEMC6NIL…F6FEY` with an empty note (round 70165093); revocation committed in
+  round 70165095: `Revoked grant VUKRO7M6SGJMJXS4DL3566YYZOWOI3FNFDPY2BQI646ZT4VCYEBGLGS77A.`, `REVOKE_RC=0`.
+- Preview after the revocation: `No currently authorized release. Action: leave the node running.`
+
+### Testnet ALGO
+
+- From the treasury: 6.000 ALGO, plus 0.001 fee.
+- Returned: 5.4996 ALGO. A went offline (keyreg, round 70165102); the delegate closed with 2.8186 (round 70165104)
+  and A with 2.6830 (round 70165106), less 0.001 fee each.
+- **Net spent: about 0.50 ALGO** (grant, one booking, revocation, keyreg and close fees).
+- Both accounts are closed (0 balance) and offline.
+
+### Cleanup
+
+The guest was stopped and its disk and scratch directory deleted on the test host. The local scratch, including the
+account state, the API token copy and the copied delegate words, was deleted. Nothing was committed.
