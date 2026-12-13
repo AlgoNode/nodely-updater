@@ -126,8 +126,10 @@ assert_event_last() {
 }
 hour=$(( ($(timestamp) / 3600 + 2) * 3600 ))
 failed=0
+# STALE_CASE=<function> runs only that case.
 run_case() {
     local name=$1; shift
+    [[ -z ${STALE_CASE:-} || $1 == "$STALE_CASE" ]] || return 0
     set +e
     ( set -Eeuo pipefail; "$@" ) > "$lab/case.log" 2>&1
     local rc=$?
@@ -263,6 +265,7 @@ format3_receipt() {
     escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$admin" -t "$escrow" -a 8000000 >/dev/null
     [[ $(state_field Zm9ybWF0 uint) == 3 ]]
+    consent=$(consent_arg)
     propose_release "$admin" 5.1.1 "\"$r1\"" "\"$r1\""
     approve "$r1"
     target=$r1
