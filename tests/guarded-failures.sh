@@ -66,3 +66,31 @@ echo 'PASS running_early: no "Command failed" for a public build, binary-only bu
     if grep -Fq 'Command failed' "$t/out"; then echo 'FAIL start_if_needed logged the declined package-start probe'; cat "$t/out" >&2; exit 1; fi
 ) || exit 1
 echo 'PASS start_if_needed: no "Command failed" when the package-start probe declines'
+
+# The post-upgrade health probe: a probe that fails while algod comes up is retried without logging.
+# Not in a || list: that context would suppress the ERR trap this checks.
+(
+    eval "$(awk '/^health\(\) \{$/,/^}$/' "$root/lib/recovery.sh")"
+    probes=0
+    layout() { :; }
+    read_build() { version=5.1.1 channel=stable; }
+    read_synced_round() {
+        probes=$(( $(cat "$t/probes" 2>/dev/null || echo 0) + 1 )); echo "$probes" > "$t/probes"
+        ((probes > 2)) || die 'algod API not answering yet'
+        round=$((100 + probes))
+    }
+    hash_file() { echo want; }
+    sleep() { :; }
+    tmp=$t bin=$t/bin health_timeout=60
+    run health want 5.1.1 100 upgrade
+    ((rc == 0)) || { echo 'FAIL health did not pass after the daemon came up'; cat "$t/out" >&2; exit 1; }
+    if grep -Fq 'Command failed' "$t/out"; then echo 'FAIL health logged a retried probe failure'; cat "$t/out" >&2; exit 1; fi
+    # A daemon that never answers still fails the check.
+    echo -1000 > "$t/probes"; health_timeout=1
+    sleep() { command sleep 1; }
+    run health want 5.1.1 100 upgrade
+    if ((rc == 0)) || ! grep -Fq 'Stopped: Could not confirm post-upgrade sync' "$t/out"; then
+        echo 'FAIL health accepted a daemon that never answered'; cat "$t/out" >&2; exit 1
+    fi
+)
+echo 'PASS health: no "Command failed" for a retried probe, a dead daemon still fails'

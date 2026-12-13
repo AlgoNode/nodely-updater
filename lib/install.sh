@@ -470,7 +470,9 @@ prepare() {
         apt-mark showhold > "$tmp/holds"; if grep -qx algorand "$tmp/holds"; then die "algorand is held"; fi
         dpkg-deb -x "$pkg" "$work/deb"
         [[ ! -L $work/deb/usr/bin/algod && $(hash_file "$work/deb/usr/bin/algod") == "$target" ]] || die "DEB daemon digest mismatch"
-        apt-get --simulate --no-download --no-remove --no-install-recommends install "$pkg" > "$tmp/apt"
+        # Simulation never downloads; --no-download would refuse when the node's APT lists
+        # carry the same version from the vendor repo and APT plans that copy instead (B116).
+        apt-get --simulate --no-remove --no-install-recommends install "$pkg" > "$tmp/apt"
         changes=$(awk '/^(Inst|Remv|Conf) /{print $2}' "$tmp/apt" | sort -u)
         [[ $changes == algorand ]] || die "APT would change other packages"
         printf '%s\n' "$old" > "$work/old-package";;

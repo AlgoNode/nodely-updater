@@ -35,6 +35,8 @@ jobs:
       - run: sudo bash tests/privileged-log.sh
       - run: sudo bash tests/scheduler-lifecycle.sh
       - run: bash tests/check.sh
+      - name: DEB pre-check on a stock Debian node with the Algorand repo (container)
+        run: bash tests/deb-apt-precheck.sh
       - name: Check installer pins and mandatory signatures on a signed NodeUp release
         run: |
           release=$(mktemp -d)

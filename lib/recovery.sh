@@ -153,6 +153,8 @@ health() {
     local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+${health_timeout:-600})) observed='' first='' rc
     while ((SECONDS < end)); do
         # Run probes in a separate strict subshell so a failed assertion can be retried.
+        # Its non-zero exit would trip the caller's ERR trap (errexit off or not), so park it.
+        local saved_err; saved_err=$(trap -p ERR); trap - ERR
         set +e
         (
             set -e
@@ -163,6 +165,7 @@ health() {
             echo "$round"
         ) > "$tmp/healthy" 2>"$tmp/probe-error"
         rc=$?; set -e
+        [[ -z $saved_err ]] || eval "$saved_err"
         if ((rc==0)); then
             observed=$(tail -n 1 "$tmp/healthy")
             if ((observed > baseline)); then
