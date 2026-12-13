@@ -8,14 +8,14 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781362887 and installs NodeUp v0.5.8. No mainnet gate is deployed yet.
+- Your node is on Algorand **testnet**. The [protected one-liner](../../README.md#install-copy-and-paste) targets testnet gate 781362887 and installs NodeUp v0.5.8. It checks the installer hash against testnet installer registry 781436871. No mainnet gate or registry is deployed yet; mainnet is pending independent admins.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - You run the command in a terminal you can type into. The install shows secret words and QR codes and waits for your payment.
 
 ### Run it
 
 Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
-The registry is pending deployment. Install GnuPG first. A missing registry or an unapproved download stops installation.
+The testnet installer registry is 781436871; mainnet is pending independent admins. The [protected one-liner](../../README.md#install-copy-and-paste) runs the same check and takes the same options at its end. Install GnuPG first. A missing registry or an unapproved download stops installation.
 
 1. Check the node without installing NodeUp (Linux):
 
@@ -228,7 +228,7 @@ Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid
 
 | Task | Command (Linux) |
 |---|---|
-| Reinstall or update NodeUp | Run the one-liner again. It replaces `/opt/nodely-updater`. |
+| Reinstall or update NodeUp | Run the protected one-liner or `bash ./check.sh` again. It replaces `/opt/nodely-updater`. |
 | Refresh the timer after a script or profile change | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` |
 | Register the timer while an APT auto-install policy still covers algorand | Add `--force` to the registration command. Every poll still refuses to upgrade until you add the `Package-Blacklist` entry from step 4. |
 | Remove the timer and service | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` |

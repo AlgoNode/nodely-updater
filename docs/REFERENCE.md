@@ -87,12 +87,14 @@ An `r` suffix means rounds added to the current round. A bare number is an absol
 | `31536000r` | 31,536,000 |
 | `63072000r` | 63,072,000 |
 
-How to pass options through a one-liner:
+How to pass options through the protected one-liner ([README](../README.md#install-copy-and-paste)) or its `check.sh` / `check.ps1` files:
 
 | Platform | Command |
 |---|---|
-| Linux and macOS | `bash ./check.sh --plan` |
-| Windows FUNC | `.\check.ps1 -Plan` |
+| Linux and macOS, files | `bash ./check.sh --plan` |
+| Windows FUNC, files | `.\check.ps1 -Plan` |
+| Linux and macOS, one-liner | Add a space and the options after its last word `nodeup` |
+| Windows FUNC, one-liner | Add a space and the options after its closing `}` |
 
 The dispatcher pins the gate and release parameters.
 
