@@ -5,8 +5,9 @@
 # Run from an elevated, native 64-bit Windows PowerShell 5.1 or newer session.
 # It refuses before downloading unless a running, synchronized FUNC node holds
 # an active participation key registered for its account. One prompt offers the
-# automated setup or a custom one; the only other pause is the owner funding the
-# delegation escrow from Pera Wallet.
+# automated setup or a custom one; the other pauses are the owner funding the
+# delegation escrow from Pera Wallet and, when this run turns Nodely telemetry on,
+# a question whether to restart the node now (default no; never with -Yes).
 #requires -Version 5.1
 [CmdletBinding()]
 param(

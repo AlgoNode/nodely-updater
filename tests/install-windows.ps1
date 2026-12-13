@@ -163,7 +163,8 @@ Write-Output 'PASS installer refuses a synced node without a registered particip
 # B122 telemetry restart with consent (operator: "Restart with consent"): algod reads logging.config only when it
 # starts. When this run has just turned Nodely telemetry on for a running node, the installer asks (default no);
 # -Yes never restarts. Both print that telemetry starts at the node's next restart, in the step line and the summary.
-$telemetryStep=Get-InstallerBlock "    if (`$Telemetry -eq 'on') {`n        Step 'Enabling Nodely telemetry'" "    Step 'Creating the upgrade delegate'"
+# Single-line anchors: the Windows job checks the scripts out with CRLF line ends.
+$telemetryStep=Get-InstallerBlock "    if (`$Telemetry -eq 'on') {" "    Step 'Creating the upgrade delegate'"
 $telemetrySummary=Get-InstallerBlock "    Write-Line '' `"  Telemetry      " "    if (`$delegateAddress)"
 $prompt='Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]'
 function Invoke-TelemetryStep([bool]$FixtureYes,[string]$FixtureAnswer,[string]$FixtureBefore) {

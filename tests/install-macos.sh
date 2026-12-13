@@ -306,8 +306,8 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     }
     no_key='DIE the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun'
     for from in install-macos.sh install-linux.sh; do
-        for case in 'no participation key|[]|null' "another key registered on chain|$(keys 1 2000)|$(onchain 1 2000 "$selection")"; do
-            IFS='|' read -r label local_keys registration <<< "$case"
+        for fixture in 'no participation key|[]|null' "another key registered on chain|$(keys 1 2000)|$(onchain 1 2000 "$selection")"; do
+            IFS='|' read -r label local_keys registration <<< "$fixture"
             out=$(discover_refusal "$from" . 3 "$local_keys" "$registration")
             [[ $out == "$no_key" ]] || { echo "FAIL $from refused a synced node with $label as: $out"; exit 1; }
         done

@@ -595,7 +595,7 @@ function Get-DaemonEndpoint([int]$DaemonId) {
 }
 # The running daemon's version for telemetry events, read like event_algod_version in lib/telemetry.sh: algod.pid
 # names the selected algod.exe, which owns the API listener. The rest of Test-Layout guards upgrades, not a version
-# label, and refuses while FUNC.exe runs a short-lived "algod -v" (B123), which left Heartbeat without algod_version.
+# label; any refusal there, such as FUNC.exe's short-lived "algod -v" (B123), would leave events without algod_version.
 function Get-RunningAlgodVersion {
     if (!(Test-DaemonStarted)) { return '' }
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
