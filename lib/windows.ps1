@@ -89,10 +89,22 @@ function Stop-RebootedSwap($Tx,[string]$Reason) {
     Set-NodeService stop
     Assert-That ($process.WaitForExit(60000)) 'Previous daemon is still running'
 }
-function Assert-StoppedBinaryDirectory([int]$AllowedPid=0) {
+# B123: the FUNC app runs `algod.exe -v` about once a minute. A process that cannot be verified or runs from the
+# selected directory is re-read by ProcessId and creation time until it exits or the shared bound ends; one that
+# outlives the bound meets the same refusals as before. The command line alone never exempts a process.
+function Assert-StoppedBinaryDirectory([int]$AllowedPid=0,[int]$TransientMilliseconds=10000) {
     $selected=Get-DirectoryIdentity $cfg.binary_dir
+    $deadline=[DateTime]::UtcNow.AddMilliseconds($TransientMilliseconds)
     foreach ($process in Get-CimInstance Win32_Process -Filter "Name='algod.exe'" -ErrorAction Stop) {
         if ($process.ProcessId -eq $AllowedPid) { continue }
+        $id=$process.ProcessId; $created=$process.CreationDate
+        while ($process -and [DateTime]::UtcNow -lt $deadline -and !($process.ExecutablePath -and
+                (Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))) -cne $selected)) {
+            Start-Sleep -Milliseconds 250
+            $process=Get-CimInstance Win32_Process -Filter "ProcessId=$id AND Name='algod.exe'" -ErrorAction Stop |
+                Where-Object { $_.CreationDate -eq $created }
+        }
+        if (!$process) { continue }
         Assert-That $process.ExecutablePath 'Cannot verify a running algod process'
         $other=Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))
         Assert-That ($other -cne $selected) 'Previous daemon is still running in the selected binary directory'

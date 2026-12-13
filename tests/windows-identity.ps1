@@ -27,5 +27,9 @@ try {
     try { Assert-StoppedBinaryDirectory; throw 'Live process accepted' }
     catch { if ($_.Exception.Message -notlike 'Previous daemon is still running*') { throw } }
 } finally { $child.Kill(); $child.WaitForExit(); $child.Dispose() }
+# B123: a short-lived process from the selected directory (FUNC's `algod.exe -v`) exits within the bound.
+$short=Start-Process $binary -ArgumentList '-n','3','127.0.0.1' -WindowStyle Hidden -PassThru
+try { Assert-StoppedBinaryDirectory; Assert-That $short.HasExited 'Accepted a process that is still running' }
+finally { if (!$short.HasExited) { $short.Kill() }; $short.WaitForExit(); $short.Dispose() }
 Assert-StoppedBinaryDirectory
-'PASS physical data and binary directory identity and lingering daemon refusal'
+'PASS physical data and binary directory identity, lingering daemon refusal and short-lived process acceptance'
