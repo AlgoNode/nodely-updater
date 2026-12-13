@@ -157,8 +157,12 @@ jobs:
             curl.exe -fsSL --retry 3 -o "gnupg-dl/$f" "https://gnupg.org/ftp/gcrypt/binary/$f"
             if ($LASTEXITCODE -ne 0) { throw "GnuPG download failed: $f" }
           }
-          $status=& 'C:\Program Files\Git\usr\bin\gpgv.exe' --status-fd 1 --keyring ./tests/fixtures/gnupg-dist-signing.gpg "./gnupg-dl/$name.sig" "./gnupg-dl/$name" 2>&1
-          if ($LASTEXITCODE -ne 0 -or -not ($status -match '^\[GNUPG:\] VALIDSIG 6DAA6E64A76D2840571B4902528897B826403ADA ')) { $status; throw 'GnuPG installer signature not verified' }
+          # Windows PowerShell 5.1 turns gpgv's success diagnostics on stderr into errors: relax only for this call.
+          $ErrorActionPreference='Continue'
+          $status=@(& 'C:\Program Files\Git\usr\bin\gpgv.exe' --status-fd 1 --keyring ./tests/fixtures/gnupg-dist-signing.gpg "./gnupg-dl/$name.sig" "./gnupg-dl/$name" 2>$null)
+          $code=$LASTEXITCODE
+          $ErrorActionPreference='Stop'
+          if ($code -ne 0 -or -not ($status -match '^\[GNUPG:\] VALIDSIG 6DAA6E64A76D2840571B4902528897B826403ADA ')) { $status; throw 'GnuPG installer signature not verified' }
           $setup=(Resolve-Path "gnupg-dl/$name").Path
           if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne '2924FD01AE92803A8BEA9A0EE5EA3B04B92BF099666E8F40DE326515872CDC04') { throw 'GnuPG download has another digest' }
           $gnupg=Join-Path $env:RUNNER_TEMP 'gnupg'
