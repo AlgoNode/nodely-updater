@@ -9,8 +9,8 @@ jobs:
       # Direct fixture invocations are manual. Test timer units get their own ID from systemd.
       INVOCATION_ID: ''
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
       - name: Reproduce immutable application programs and ARC-56 specification
@@ -103,7 +103,7 @@ jobs:
     env:
       INVOCATION_ID: ''
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download the 5.0.5 and 5.1.1 archives
         run: |
           cd "$RUNNER_TEMP"
@@ -116,7 +116,7 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tests/listener-scope.py
       # Homebrew's gpgv belongs to the runner user: the installer and the updater must refuse it for a root job.
       - name: Check the macOS installer and the root-owned gpgv rule
@@ -126,7 +126,7 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - shell: powershell
         run: |
           $dest=Join-Path $env:ProgramFiles ('NodeUp QA '+[guid]::NewGuid())
