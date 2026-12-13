@@ -1747,7 +1747,7 @@ printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- "$ALGOD_U
 ```
 
 - The second line estimates only one native account per receipt. Include all pages of boxes, extra native accounts and unwritten markers. From `spendable`, subtract these future booking costs, 54,500 per unfilled release slot, 1,285,700 if the calendar is absent and 32,900 per future app-funded early record. Top up if less than 5,000,000 microAlgo remains.
-- Every `setLevel` of a node that never booked adds a receipt without a booking box. So does every cancel, decline or lowered level.
+- Every `setLevel` of a node that never booked adds a receipt without a booking box. So does every decline or lowered level, and on formats 2 and 3 every cancel. On format 4 a cancel deletes the receipt and refunds its rent, unless a level record keeps it; old 16-byte receipts from an upgraded gate go on their next cancel.
 - Validator costs (grant, revoke, booking) are in [What it costs](USER-GUIDE.md#what-it-costs).
 
 ### Measured calls

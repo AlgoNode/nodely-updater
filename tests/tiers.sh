@@ -1306,7 +1306,7 @@ call "${A[0]}" 'pause()void'
 unchanged_reservation
 cancel "$V1"
 after_cancel=$(calendar_hex)
-[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" && -n $after_cancel && $after_cancel != "$charged" ]]
+[[ -z $(permit_hex) && -z $(receipt_hex) && -n $after_cancel && $after_cancel != "$charged" ]]
 echo "PASS reapproval, removal and pause preserve a future reservation until the delegate cancels it"
 up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
 for kind in 0 1; do

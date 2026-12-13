@@ -18,6 +18,15 @@ for outcome in opened expired revoked; do
     # The gate refuses a manual booking whose expiry may come before its window ends (2 s per round):
     # 2,000 rounds cover a window ending within 4,000 s, the next UTC hour included.
     booking_expiry=$(( $(last_round) + 2000 ))
+    if [[ $outcome == expired ]]; then
+        # The clock moves past the earlier booking's neighborhood to 10 s before a five-minute start, which
+        # the empty calendar assigns: the window ends 310 s ahead, so 200 rounds outlive it (155 needed).
+        # The rounds stay below the genesis participation keys' last round (1000).
+        aligned=$(( ($(block_time) + 3600) / 300 * 300 + 290 ))
+        set_offset "$((aligned - $(block_time)))"; next_block; set_offset 1
+        [[ $(block_time) == "$aligned" ]]
+        booking_expiry=$(( $(last_round) + 200 ))
+    fi
     book
     goal clerk rawsend -f signed >/dev/null
     snapshot "staged-$outcome"
