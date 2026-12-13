@@ -1389,7 +1389,31 @@ public class RangeFixture : HttpMessageHandler {
     Write-AtomicJson $journal $tx
     function Assert-StoppedBinaryDirectory {}
     function Set-NodeService($Action) {}
-    function Test-Layout {}
+    $cfg.data_dir=$tmp
+    $daemonPidFile=Join-Path $tmp 'algod.pid'
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
+    function Test-Layout { Assert-That ([IO.File]::ReadAllText($daemonPidFile) -ceq "$PID") 'Layout checked before the new daemon started' }
+    # B117: while the service starts, algod.pid still names the exited daemon and then the node catches up. Both
+    # are expected: the wait records no error, because Windows PowerShell's transcript logs every caught one.
+    $script:startup=0
+    function Start-Sleep($Seconds) {
+        $script:startup++
+        if ($script:startup -eq 1) { [IO.File]::WriteAllText($daemonPidFile,"$PID"); $script:catchupTime=100 }
+        elseif ($script:startup -eq 2) { $script:catchupTime=0 }
+        else { $script:fixtureRound++ }
+    }
+    [IO.File]::WriteAllText($daemonPidFile,'2147483646')
+    Assert-That (!(Test-DaemonStarted)) 'An exited daemon counted as started'
+    $Error.Clear()
+    $message=Resume-Transaction $tx
+    Assert-That ($message -like '*advancing ledger*' -and $script:startup -eq 3) 'Startup wait did not recover'
+    Assert-That ($Error.Count -eq 0) "The startup wait recorded errors: $($Error[0])"
+    [IO.File]::Delete($daemonPidFile)
+    Expect-Failure { Resume-Transaction $tx 0 } '^Node health check failed; journal retained\. algod is not running yet$'
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
+    'PASS the Windows health wait records no error while the daemon starts and catches up'
+    Write-AtomicJson $journal $tx
+    $script:fixtureRound=10
     $script:advance=$false
     function Start-Sleep($Seconds) { if ($script:advance) { $script:fixtureRound++ } }
     Expect-Failure { Resume-Transaction $tx 0 } 'last verified fresh round 10.*https://g\.nodely\.io'

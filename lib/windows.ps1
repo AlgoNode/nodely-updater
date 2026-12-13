@@ -528,6 +528,13 @@ function Assert-ApiListener([int]$DaemonId,[IPAddress]$Selected,$Listeners) {
     $owners=@($(if ($exact.Count) { $exact } else { $wildcard }) | Select-Object -Unique)
     Assert-That ($owners.Count -eq 1 -and $owners[0] -eq $DaemonId) 'Unexpected API listener'
 }
+# Whether algod.pid names a live process: during a restart it may be missing or name the exited daemon.
+function Test-DaemonStarted {
+    $daemonId=0
+    $pidFile=Join-Path $cfg.data_dir 'algod.pid'
+    if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$daemonId)) { return $false }
+    return [bool](Get-Process -Id $daemonId -ErrorAction Ignore)
+}
 function Test-Layout {
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
     $daemon = Get-Process -Id $daemonId
@@ -1254,15 +1261,24 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
     do {
         $checkingSync=$false
         $reason=''
+        # Expected states while the service starts (no new daemon yet, catching up) are not errors: Windows
+        # PowerShell's transcript records every caught error, so they never throw here.
         try {
-            Test-Layout
-            $build=Get-NodeBuild
-            Assert-That ($build.channel -ceq $channel -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
-            $checkingSync=$true
-            $observed=Get-SyncedRound
-            if ($observed -gt $Tx.round) {
-                if ($null -ne $first -and $observed -gt $first) { break }
-                $first=$observed
+            if (!(Test-DaemonStarted)) { $reason='algod is not running yet' }
+            else {
+                Test-Layout
+                $build=Get-NodeBuild
+                Assert-That ($build.channel -ceq $channel -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
+                $checkingSync=$true
+                $probe=Get-RoundStatus
+                if ($probe.problem) { $reason=$probe.problem }
+                else {
+                    $observed=$probe.round
+                    if ($observed -gt $Tx.round) {
+                        if ($null -ne $first -and $observed -gt $first) { break }
+                        $first=$observed
+                    }
+                }
             }
         } catch { $reason=$_.Exception.Message }
         Start-Sleep -Seconds 2

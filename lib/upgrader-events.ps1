@@ -55,9 +55,11 @@ function Get-UpdaterEnvironment {
         if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
     } catch { } # A stopped daemon can still report a poll failure.
     $uninstall='Microsoft\Windows\CurrentVersion\Uninstall\{5A7F3586-4D20-473C-8D0D-851B2B6E20DE}_is1'
-    foreach ($branch in 'HKLM:\SOFTWARE','HKLM:\SOFTWARE\WOW6432Node') {
+    # FUNC is a 32-bit installer: its key is in the WOW6432Node view. A missing key is expected and records no error.
+    foreach ($branch in 'HKLM:\SOFTWARE\WOW6432Node','HKLM:\SOFTWARE') {
         try {
-            $entry=Get-ItemProperty -LiteralPath "$branch\$uninstall" -ErrorAction Stop
+            $entry=Get-ItemProperty -LiteralPath "$branch\$uninstall" -ErrorAction Ignore
+            if (!$entry) { continue }
             $installed=$entry.DisplayVersion
             if ($entry.DisplayName -eq 'FUNC' -or $entry.DisplayName -like 'FUNC version *') {
                 if ($installed.Length -le 64 -and $installed -cmatch $versionPattern) {

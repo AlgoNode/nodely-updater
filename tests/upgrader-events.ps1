@@ -19,8 +19,11 @@ try {
     $arch='arm64'
     function Test-Layout { }
     function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
-    function Get-ItemProperty($LiteralPath,$ErrorAction) {
+    # As on a real host, the 32-bit FUNC installer's key exists only in the WOW6432Node view.
+    function Get-ItemProperty {
+        [CmdletBinding()] param([string]$LiteralPath)
         if ($LiteralPath -notlike '*5A7F3586*') { throw 'unexpected FUNC key' }
+        if ($LiteralPath -notlike 'HKLM:\SOFTWARE\WOW6432Node\*') { Write-Error "Cannot find path '$LiteralPath' because it does not exist."; return }
         return @{DisplayName='FUNC';DisplayVersion='5.5.4'}
     }
     $reportTarget='f'*64
@@ -135,5 +138,10 @@ try {
     if ($seen.Count -ne 1 -or $event.phase -cne 'Succeeded' -or $event.target -cne $installed) { throw 'Unexpected recovery event' }
     $source=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot) 'updater.ps1'))
     if (!$source.Contains('Resume-Transaction $recovered $healthTimeout') -or !$source.Contains('$null=Send-RecoveredUpgrade $recovered $binary')) { throw 'Recovery path does not report Succeeded' }
+    # B117: a running node's environment, read on every SYSTEM poll, records no error (the transcript logs caught ones).
+    $Error.Clear()
+    $environment=Get-UpdaterEnvironment
+    if ($environment.func_version -cne '5.5.4' -or $environment.algod_version -cne '5.1.1') { throw 'FUNC version not read from the 32-bit view' }
+    if ($Error.Count) { throw "Environment lookup recorded errors: $($Error[0])" }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }
