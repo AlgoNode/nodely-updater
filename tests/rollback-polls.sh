@@ -45,7 +45,7 @@ for poll_number in 1 2; do
 done
 "$root/updater.sh" preview "$config" | grep -F 'Operator rolled back this booking'
 endpoint=$(cat "$data/algod.net")
-booking_expiry=801
+booking_expiry=8001
 book
 goal clerk rawsend -f signed >/dev/null
 "$root/updater.sh" preview "$config" | grep -F 'Planned actions'

@@ -16,7 +16,7 @@ generate_booking() {
     [[ -s $config ]] || make_config "$config" "$grant_id" "$@"
     local requested=0 encoded priority=() ps_priority=()
     if [[ $kind == renewal ]]; then requested=1; priority=(--priority); ps_priority=(-Priority); fi
-    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 800 ${priority[@]+"${priority[@]}"} --out "$unsigned" > "$lab/$kind-display"
+    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 8000 ${priority[@]+"${priority[@]}"} --out "$unsigned" > "$lab/$kind-display"
     grep -F "Permit deposit $expected microAlgos" "$lab/$kind-display"
     grep -F "delegate $grant_delegate" "$lab/$kind-display"
     local files=("$unsigned")

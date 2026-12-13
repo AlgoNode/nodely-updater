@@ -219,7 +219,7 @@ book() {
     refs+=(--access --box str:calendar --box "b64:$(unhex "6d$members" | openssl base64 -A)")
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
-        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
+        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-8000}" \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
         --arg "${booking_hour:-0}" --arg 0 "${refs[@]}" --fee "${booking_fee:-12000}" --out book
     if [[ ${1:-} == reuse ]]; then
@@ -319,7 +319,8 @@ mkdir product
 # Compare the product's persisted request against the independent test encoder.
 first_round=$(api /v2/status | jq -er '."last-round"')
 genesis=$(jq -er '."genesis-hash"' network.json)
-grant_expiry=900
+# The product grant outlives a small validator's next-hour window: the gate refuses a booking that may expire first.
+grant_expiry=9000
 # The reserved-window case books windows up to an hour ahead, which the gate lets expire no sooner than 2,000 rounds ahead.
 if [[ ${TEST_LONG_REFUND:-0} == 1 || ${TEST_BOOKING_LAG:-0} == 1 ]]; then grant_expiry=50000; fi
 d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)

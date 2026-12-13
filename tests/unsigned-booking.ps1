@@ -10,7 +10,7 @@ $policy=Read-JsonFile (Join-Path $root 'release-sources.json'); $arch='amd64'
 $script:endpoint=$cfg.algod_url
 $localClient=New-HttpClient $false
 try {
-    if ($Action -eq 'booking-request') { New-UnsignedBooking (Get-Decision) $Target 800 0 $OutputPath -Priority:$Priority }
+    if ($Action -eq 'booking-request') { New-UnsignedBooking (Get-Decision) $Target 8000 0 $OutputPath -Priority:$Priority }
     elseif ($Action -eq 'set-level') { New-UnsignedLevel (Get-Decision) $Level '' $OutputPath }
     else { New-UnsignedLevel (Get-Decision) '' $Target $OutputPath }
 }
