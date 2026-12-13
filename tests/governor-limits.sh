@@ -65,7 +65,8 @@ pk() { address_hex <<< "$1"; }
 tgt() { printf '%s' "$1" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .; }
 hold_abi='hold(byte[32])void'
 rej=$reject_abi
-gr='setGrowthReserve(uint64,uint64)void'
+# Distinct policy votes (growth reserve i, other values at their defaults) fill the ballots.
+gr='setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void'
 auto=$auto_abi
 attest=$attest_abi
 gov_abi='replaceAdmins(uint64,address[])void'
@@ -222,7 +223,7 @@ done
 pass 22 "$auto" --arg "$(jq -cn --args '$ARGS.positional' "${U[@]}")" --arg 1
 for i in {0..4}; do [[ $(global_hex "75$(word_hex "$i")") == "$(pk "${U[i]}")" ]]; done
 s=$(sequence)
-for i in {22..32}; do gov "$i" "$gr" --arg "$s" --arg "$i"; done
+for i in {22..32}; do gov "$i" "$gr" --arg "$s" --arg 15 --arg 20 --arg 10000 --arg "$i" --arg 30900; done
 [[ $(sequence) == "$s" && $(state_field Z3Jvd3RoQnBz uint) == 500 ]]
 full='a=11 c=1 g=1 h=11 s=1 u=5 uint=17 v=11'
 [[ $(census) == "$full" ]]
@@ -363,7 +364,7 @@ deny 'not a current admin' as_attester "$rej" --arg "$s" --arg "$D1" --arg "$M1"
 deny 'not a current admin' as_attester 'abstain(uint64)void' --arg "$s"
 deny 'not a current admin' as_attester 'withdrawVote(uint64)void' --arg "$s"
 deny 'not a current admin' as_attester 'checkIn()void'
-deny 'not a current admin' as_attester "$gr" --arg "$s" --arg 100
+deny 'not a current admin' as_attester "$gr" --arg "$s" --arg 15 --arg 20 --arg 10000 --arg 100 --arg 30900
 [[ $(census) == "${full/h=11/h=10}" && $(sequence) == "$s" ]]
 echo "PASS proposeRelease refuses a wrong argument count; the automated attester cannot approve its own proposal or cast any other vote"
 
@@ -378,7 +379,7 @@ for i in {0..10}; do
     paid_hold "$i" "$W" "$amount"
 done
 s=$(sequence)
-for i in {0..10}; do gov "$i" "$gr" --arg "$s" --arg "$i"; done
+for i in {0..10}; do gov "$i" "$gr" --arg "$s" --arg 15 --arg 20 --arg 10000 --arg "$i" --arg 30900; done
 [[ $(census) == "$full" ]]
 echo "PASS replaceAdmins 11 -> 11 different addresses from the fullest state; the state refills to exactly 41 byte slices"
 echo "Governor limits passed in $((SECONDS - started)) s"

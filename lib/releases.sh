@@ -80,7 +80,7 @@ list_releases() {
                     elif [[ ${t:0:64} == "$last_id" && $last_cycle == "$cycle_now" ]]; then automatic=booked
                     elif [[ ${value:0:48} < "$last_version" ]]; then automatic='no (older than your last automatic booking)'
                     elif [[ ${value:0:48} == "$last_version" && $last_cycle == "$cycle_now" ]] &&
-                        (( (flags & 4) || (gate_format == 3 && !(16#${level:196:2} & 4)) )); then
+                        (( (flags & 4) || (gate_format >= 3 && !(16#${level:196:2} & 4)) )); then
                         automatic='no (same version already booked this cycle)'
                     elif [[ $held_kind == 3 ]] && { [[ ${value:0:48} != "$last_version" ]] || (( (flags & 4) || !(16#${level:196:2} & 4) )); }; then
                         automatic='no (automatic booking pending)'

@@ -242,8 +242,11 @@ check_view; [[ ! -s $tmp/gates ]]
 deny 'assignment changed' reti "$delegate" 1
 assign "$two" "$registry"
 reti_cancel() {
+    local all=("${res[@]}")
+    mapfile -t -O "${#all[@]}" all < <(cancel_refs "72$(word_hex 1)$(word_hex 1)" no-release)
+    unique_refs all
     goal app method --from "$1" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' \
-        --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$reti_grant")")" "${res[@]}" --fee 100000
+        --arg 1 --arg 1 --arg "\"$slots\"" --arg "$(json_bytes "$(delegation_key "$reti_grant")")" "${all[@]}" --fee 100000
 }
 reti_cancel "$delegate" >/dev/null
 reti "$delegate" 1
@@ -268,8 +271,9 @@ read -r partial_start _ partial_charge <<< "$before_partial"
 ((partial_start/3600==reserve_hour/3600 && partial_charge>=36997 && partial_charge<=37002 && large_charge+partial_charge==100000))
 deny 'requested hour full' book "$two" "$reserve_hour"
 
-reserve_abi='setGrowthReserve(uint64,uint64)void'
-reserve_vote() { call "$1" "$reserve_abi" --arg "$2" --arg "$3"; }
+# The growth reserve is part of the one policy vote; the other values keep their defaults.
+reserve_abi='setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void'
+reserve_vote() { call "$1" "$reserve_abi" --arg "$2" --arg 15 --arg 20 --arg 10000 --arg "$3" --arg 30900; }
 reserve_bps() { state_field Z3Jvd3RoQnBz uint; }
 seq=$(sequence)
 [[ $(reserve_bps) == 500 ]]
@@ -321,7 +325,8 @@ echo "PASS $HOSTNAME: unrelated application calls preserve charge, opened capaci
 owner_cancel() {
     local signer=$1 member=$2
     prepare_native "$member"
-    mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
+    mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key")
+    unique_refs refs
     goal app method --from "$signer" --app-id "$app" --method 'cancel(byte[],byte[])void' \
         --arg "$(json_bytes "$members_hex")" --arg '""' "${refs[@]}" --fee 100000
 }

@@ -227,7 +227,7 @@ book() {
         return
     fi
     # A new permit pays for itself and its receipt b||key.
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+16) + 22100))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+56) + 22100))" --out rent
     sign_booking
 }
 sign_booking() {
@@ -672,7 +672,7 @@ reti_booking() {
         --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
         --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(unhex "6d$reti_key" | openssl base64 -A)" --box "b64:$(release_box "$target")" \
         --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 20000 --out book
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+16) + 16100))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+56) + 16100))" --out rent
     sign_booking
 }
 assign_pool "$owner" "$grant_delegate" "$reti"

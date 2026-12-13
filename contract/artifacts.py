@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 def check_inner_transactions(teal):
-    """Verify the complete field sequence of budget top-ups, registry reads and the bind call."""
+    """Verify the complete field sequence of budget top-ups, registry reads, the bind call and the rent refund."""
     integer_constants = []
     byte_constants = []
     block = None
@@ -35,6 +35,20 @@ def check_inner_transactions(teal):
         ("pushbytes", '"bind"'), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
+    # cancelBooking pays the receipt's payer (bytes 16..48) the box rent it paid (bytes 48..56).
+    # The receipt (frame 2), padded so a 16-byte one pays 0 to the caller, is deleted
+    # (frame 1) and its payer gets its rent: the only payment the gate sends.
+    refund_source = [
+        ("frame_dig", "2"), ("txn", "Sender"), ("concat",), ("pushint", "8"), ("bzero",), ("concat",),
+        ("frame_dig", "1"), ("box_del",), ("pop",),
+    ]
+    rent_refund = [
+        ("dup",), ("extract", "16", "32"), ("swap",), ("pushint", "48"), ("extract_uint64",),
+        ("itxn_field", "Amount"), ("itxn_field", "Receiver"),
+        ("pushint", "1"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
+    ]
+    refunds = 0
+    subroutine = None
     previous = []
     prefix = []
     registry_source = [("pushbytes", '"registry"'), ("app_global_get",), ("dup",), ("assert",)]
@@ -47,6 +61,8 @@ def check_inner_transactions(teal):
         if not fields:
             continue
         op = fields[0]
+        if op.endswith(":") and "@" not in op:
+            subroutine = op[:-1]
         if op == "intcblock":
             integer_constants = fields[1:]
         elif op == "bytecblock":
@@ -60,9 +76,12 @@ def check_inner_transactions(teal):
                 raise SystemExit("Unexpected registry method selector")
         if op == "itxn_begin" and block is None:
             prefix = previous[-len(registry_source):]
+            refund_prefix = previous[-len(refund_source):]
             block = []
         elif op == "itxn_submit":
-            if block not in (budget, grant, bind) and (block != registry or prefix != registry_source):
+            if block == rent_refund and subroutine == "cancelBooking" and refund_prefix == refund_source:
+                refunds += 1
+            elif block not in (budget, grant, bind) and (block != registry or prefix != registry_source):
                 raise SystemExit("Unexpected inner transaction shape or destination")
             block = None
         elif block is not None:
@@ -72,6 +91,8 @@ def check_inner_transactions(teal):
         previous.append(tuple(fields))
     if block is not None:
         raise SystemExit("Unexpected inner transaction shape")
+    if refunds > 1:
+        raise SystemExit("Unexpected second rent refund")
 
 
 def check_arity_table(spec, teal):
@@ -96,12 +117,10 @@ def check_arity_table(spec, teal):
 # Events the gate logs by hand (log, not emit), so Puya leaves them out of the ARC-56 file:
 # name, argument types, the event they follow in the list, the methods that log them, and whether to prepend.
 HAND_LOGGED = (
-    ("SmallPolicyChanged", ("uint64", "uint64", "uint64", "uint64"), "Vote", ("setSmallPolicy",), False),
-    ("GrowthReserveChanged", ("uint64", "uint64"), "SmallPolicyChanged", ("setGrowthReserve",), False),
+    ("PolicyChanged", ("uint64", "uint64", "uint64", "uint64", "uint64", "uint64"), "Vote", ("setPolicy",), False),
     ("VoteWithdrawn", ("uint64", "uint64"), "HoldEnded", ("withdrawVote",), False),
     ("Abstained", ("uint64", "uint64"), "VoteWithdrawn", ("abstain",), False),
     ("Rejected", ("uint64", "uint64", "byte[32]", "byte[32]", "uint8"), "Abstained", ("reject",), False),
-    ("HoldRoundsChanged", ("uint64", "uint64"), "Held", ("setHoldRounds",), False),
     ("ReleaseApproved", ("uint64", "byte[32]", "byte[32]", "uint8"), "ReleaseProposed", ("approveRelease",), False),
     ("ReleaseRemoved", ("uint64", "byte[32]"), "ReleaseApproved", ("removeRelease",), False),
     ("GuardianChanged", ("uint64", "address"), "RosterChanged", ("rotateGuardian",), False),

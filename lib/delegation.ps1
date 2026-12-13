@@ -615,7 +615,7 @@ function Add-RequestContext($Ctx,$Gate,[string]$Work,[uint64]$Until) {
     $Ctx.refs+=@('--box','str:calendar')
     $Ctx.permitRent=0
     if ($Gate.tiers) {
-        if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+17) }
+        if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+1+$Gate.receiptBytes) }
     } elseif (!$terms.exists) { $Ctx.permitRent=2500+400*($terms.key.Length/2+$bytes) }
     $Ctx.markerRefs=@()
     if ($Gate.accountMarkers) {

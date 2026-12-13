@@ -263,8 +263,8 @@ At the 0.001 ALGO minimum network fee:
 | Action | Who pays | Amount |
 |---|---|---|
 | Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 11 bookings. |
-| Each booking | Delegate (B) | 0.257 ALGO. A first booking for one native account also deposits 0.1314 on format 2 or 0.1535 on format 3. See [fees and deposits](docs/USER-GUIDE.md#what-it-costs). |
-| Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.1999 ALGO on format 2 or 0.222 on format 3, plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
+| Each booking | Delegate (B) | 0.257 ALGO. A first booking for one native account also deposits 0.1314 on format 2, 0.1535 on format 3 or 0.1695 on format 4 (format 4 returns 0.1474 on cancel). See [fees and deposits](docs/USER-GUIDE.md#what-it-costs). |
+| Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.1999 ALGO on format 2, 0.222 on format 3 or 0.238 on format 4, plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 
 The installer adds 7,776,000, 31,536,000 (default) or 63,072,000 rounds to the current round. Use `--expiry ROUND` or `-Expiry ROUND` for an exact end round. The calendar duration varies with block time.

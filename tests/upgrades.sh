@@ -154,7 +154,7 @@ goal clerk send -f "$parent" -t "$app_address" -a 3000000 >/dev/null
 app_state() { api "/v2/applications/$app"; }
 source "$root/tests/governance.sh"
 [[ $(registry_state gate) == "$app" ]]
-[[ $(state_field Zm9ybWF0 uint) == 3 && $(state_field d2FpdA== uint) == "$wait_s" ]]
+[[ $(state_field Zm9ybWF0 uint) == 4 && $(state_field d2FpdA== uint) == "$wait_s" ]]
 [[ $(state_field ZXBvY2g= uint) == 0 && $(state_field cmVub3VuY2Vk uint) == 0 ]]
 app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":17} and .params."extra-program-pages" == 3' >/dev/null
 api "/v2/applications/$delegation" | jq -e '(.params."global-state-schema" | ."num-uint" == 3 and (."num-byte-slice" // 0) == 0) and .params."extra-program-pages" == 1' >/dev/null
@@ -194,7 +194,7 @@ client_stops() {
     if ((client_rc == 0)) || ! grep -Fq -- "$1" "$lab/client"; then cat "$lab/client" >&2; return 1; fi
 }
 client_proceeds
-echo "PASS a NodeUp client run reads the new gate (format 3, no pending decision)"
+echo "PASS a NodeUp client run reads the new gate (format 4, no pending decision)"
 
 size() { api "/v2/applications/$1" | jq -er ".params.\"$2\"" | openssl base64 -A -d | wc -c; }
 gate_size=$(size "$app" approval-program); gate_clear=$(size "$app" clear-state-program)
@@ -334,11 +334,11 @@ lifecycle_refusals
 echo "PASS before an upgrade: delete, opt-in, close-out, a bare update, an update through checkIn and upgrade() as delete or NoOp are refused"
 
 # (a) The deciding vote stores the decision with ready = block time + the stored wait.
-# B keeps format 3, so clients follow the gate through it.
-approve 0 "$lab/B.teal" "$lab/Cb.teal" 0 0 0 3
+# B keeps format 4, so clients follow the gate through it.
+approve 0 "$lab/B.teal" "$lab/Cb.teal" 0 0 0 4
 ready=$(($(confirmed_ts) + wait_s))
 fields=$(event_hex "$approved_event")
-expected=$(word_hex "$(($(sequence) - 1))")$(word_hex 0)$(hash_hex "$lab/B.teal")$(hash_hex "$lab/Cb.teal")$(arg_hex "$commit")00000003$(word_hex "$ready")$(word_hex 0)
+expected=$(word_hex "$(($(sequence) - 1))")$(word_hex 0)$(hash_hex "$lab/B.teal")$(hash_hex "$lab/Cb.teal")$(arg_hex "$commit")00000004$(word_hex "$ready")$(word_hex 0)
 [[ $fields == "$expected" ]]
 [[ $(pending_hex 0) == "${expected:32}" ]]
 deny 'still waiting' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal"
@@ -382,14 +382,14 @@ before=$(snapshot)
 address_before=$app_address
 upgrade "$N" "$lab/B.teal" "$lab/Cb.teal"
 [[ $(confirmed_ts) == "$ready" ]]
-[[ $(event_hex "$upgraded_event") == "$(hash_hex "$lab/B.teal")$(hash_hex "$lab/Cb.teal")$(arg_hex "$commit")03" ]]
+[[ $(event_hex "$upgraded_event") == "$(hash_hex "$lab/B.teal")$(hash_hex "$lab/Cb.teal")$(arg_hex "$commit")04" ]]
 same_program "$app" approval-program "$lab/B.bin"
 # program-hash.sh over the bytes algod now serves gives the hash the contract accepted.
 program_b64 "$app" approval-program | openssl base64 -A -d > "$lab/onchain.bin"
 [[ $(hash_hex "$lab/onchain.bin") == "$(event_hex "$upgraded_event" | cut -c1-64)" ]]
 same_program "$app" clear-state-program "$lab/Cb.bin"
 [[ $(goal app info --app-id "$app" | awk '/Application account:/{print $NF}') == "$address_before" ]]
-[[ $(state_field Zm9ybWF0 uint) == 3 && -z $(pending_hex 0) ]]
+[[ $(state_field Zm9ybWF0 uint) == 4 && -z $(pending_hex 0) ]]
 [[ $(snapshot) == "$before" ]]
 gate_teal=$lab/B.teal
 echo "PASS (m) the guardian could neither cancel nor block the pending upgrade: it ran while paused"
@@ -399,7 +399,7 @@ decide 'resume(uint64)void'
 consent=$(consent_arg)
 book_members 0 "$parent"
 [[ $(ls -d "$lab"/grants/*) == "$grant_dir" ]]
-echo "PASS (d) a non-admin ran the upgrade to a different program at its exact ready time (program-hash.sh matches the contract's hash); the ID, address, global state, release, proposal and permit boxes survive, format stays 3 and a booking with the earlier grant works"
+echo "PASS (d) a non-admin ran the upgrade to a different program at its exact ready time (program-hash.sh matches the contract's hash); the ID, address, global state, release, proposal and permit boxes survive, format stays 4 and a booking with the earlier grant works"
 client_proceeds
 if command -v pwsh >/dev/null; then
     mkdir "$lab/func"
@@ -411,7 +411,7 @@ if command -v pwsh >/dev/null; then
 else
     echo 'SKIP PowerShell preview on the upgraded gate (pwsh unavailable)'
 fi
-echo "PASS a NodeUp client run follows the gate after an executed upgrade to a different program with format 3"
+echo "PASS a NodeUp client run follows the gate after an executed upgrade to a different program with format 4"
 
 # (e) A decision runs once.
 deny 'no approved upgrade' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal"
@@ -420,7 +420,7 @@ lifecycle_refusals
 echo "PASS (j) after an upgrade: the same lifecycle calls are still refused"
 
 # (n) A later call in the same group as the update runs the new program.
-approve 0 "$lab/C.teal" "$lab/Cb.teal" 0 0 0 4
+approve 0 "$lab/C.teal" "$lab/Cb.teal" 0 0 0 5
 jump $((wait_s + 10))
 goal app method --app-id "$app" --from "$N" --method 'upgrade()void' --on-completion UpdateApplication \
     --approval-prog "$lab/C.teal" --clear-prog "$lab/Cb.teal" --fee 2000 --out "$lab/g-update" >/dev/null
@@ -436,7 +436,7 @@ same_program "$app" approval-program "$lab/C.bin"
 gate_teal=$lab/C.teal
 echo "PASS (n) in a group [upgrade(), checkIn()] the later checkIn already runs the NEW program (its first log is C's marker)"
 client_stops 'unrecognized contract'
-echo "PASS a NodeUp client run stops with 'unrecognized contract' after an upgrade to format 4"
+echo "PASS a NodeUp client run stops with 'unrecognized contract' after an upgrade to format 5"
 
 # (f) replaceAdmins and rotateGuardian each void a pending upgrade.
 approve 0 "$lab/D.teal" "$lab/Cb.teal" 0 0 0 4
@@ -470,7 +470,7 @@ deny 'invalid upgrade target' call "${A[0]}" "$cancel_abi" --arg "$(sequence)" -
 echo "PASS approveUpgrade refuses format 0, more than 64 global entries and a target above 2"
 
 # (k) A sized upgrade: one more global uint. The sender sponsors the sizes.
-approve 0 "$lab/F.teal" "$lab/Cb.teal" 3 18 44 3
+approve 0 "$lab/F.teal" "$lab/Cb.teal" 3 18 44 4
 ready=$(($(confirmed_ts) + wait_s))
 # The last second of the 30-day window still accepts.
 at $((ready + window))
@@ -481,12 +481,12 @@ n_min=$(min_of "$N"); creator_min=$(min_of "$parent")
 upgrade "$N" "$lab/F.teal" "$lab/Cb.teal" --extra-pages 3 --global-ints 18 --global-byteslices 44
 [[ $(confirmed_ts) == $((ready + window)) ]]
 app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":18} and .params."extra-program-pages" == 3' >/dev/null
-[[ $(state_field Zm9ybWF0 uint) == 3 ]]
+[[ $(state_field Zm9ybWF0 uint) == 4 ]]
 gate_teal=$lab/F.teal
 echo "Sized upgrade: sender minimum balance $n_min -> $(min_of "$N"), creator $creator_min -> $(min_of "$parent")"
 echo "PASS (k) a sized upgrade (18 global uints) works when the sender is funded and fails with 'below min' when not, at the last second of its window"
 client_proceeds
-echo "PASS a NodeUp client run follows the gate again after an upgrade back to format 3"
+echo "PASS a NodeUp client run follows the gate again after an upgrade back to format 4"
 
 # (l) The registry: approved by the gate's majority, waits, runs once, keeps grants.
 # Only its own gate's decision counts: another application holding a ready upg1 does not.
