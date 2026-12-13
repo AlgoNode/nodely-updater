@@ -266,7 +266,7 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
    ```sh
    # Linux and macOS
    sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json \
-     --target SHA256 --expiry ROUND --out /var/tmp/booking.txn
+     --target SHA256 --expiry ROUND --out /etc/nodely-updater/booking.txn
    ```
 
    ```powershell
@@ -277,6 +277,7 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
    ```
 
    On Windows the output folder must be writable only by Administrators and SYSTEM. A folder under your user profile is refused.
+   On Linux and macOS a root job needs an output folder that only root can write, such as `/etc/nodely-updater`. A shared folder such as `/var/tmp` or `/tmp` is refused with `writable privileged path`. Read the file from there with `sudo`.
 
 2. Check what it printed: gate, delegate, SHA-256, expiry, accounts, owners, deposit and fee. Copy the file to B's signing machine and inspect it with `goal clerk inspect booking.txn`. On format 3, four or five native accounts add a `resources()void` call first to provide account box references. Expect the optional deposit immediately before the final booking call. Sign every transaction in order.
 3. Sign it as B.
@@ -481,7 +482,7 @@ The early path lets you upgrade before the admins vote, once the automated attes
    ```sh
    # Linux and macOS
    sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json \
-     --target SHA256 --early --manifest MANIFEST_SHA256 --expiry ROUND --out /var/tmp/booking.txn
+     --target SHA256 --early --manifest MANIFEST_SHA256 --expiry ROUND --out /etc/nodely-updater/booking.txn
    ```
 
    ```powershell
@@ -524,7 +525,7 @@ A binary-only release has no public source code yet. Algorand signed the files; 
 
    ```sh
    sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json \
-     --target SHA256 --binary-only --expiry ROUND --out /var/tmp/booking.txn
+     --target SHA256 --binary-only --expiry ROUND --out /etc/nodely-updater/booking.txn
    ```
 
 3. NodeUp verifies the release and prints `BINARY ONLY: the source code of this critical release is not public yet; Algorand-signed; approved by the admin majority`. In a terminal, type `yes` to go on. Any other answer stops with `booking cancelled`.
@@ -565,7 +566,7 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 
    ```sh
    # Linux and macOS
-   sudo /opt/nodely-updater/updater.sh set-level /etc/nodely-updater/node.json --level critical --out /var/tmp/level.txn
+   sudo /opt/nodely-updater/updater.sh set-level /etc/nodely-updater/node.json --level critical --out /etc/nodely-updater/level.txn
    ```
 
    ```powershell
@@ -578,7 +579,7 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
    ```text
    Gate 1017, delegate ADDRESS, automatic level 1 (critical), platform linux-amd64-archive (bit 4), declined 0000…0000
    Deposit 222000 microAlgos to GATE_ADDRESS (level record 68500, permit and receipt 153500), application call fee 20000 microAlgos
-   Unsigned transaction file /var/tmp/level.txn
+   Unsigned transaction file /etc/nodely-updater/level.txn
    ```
 
    | Deposit line | When |
@@ -613,7 +614,7 @@ Change your mind at any time:
 
 ```sh
 # Linux and macOS: decline one binary
-sudo /opt/nodely-updater/updater.sh decline-release /etc/nodely-updater/node.json --target SHA256 --out /var/tmp/decline.txn
+sudo /opt/nodely-updater/updater.sh decline-release /etc/nodely-updater/node.json --target SHA256 --out /etc/nodely-updater/decline.txn
 ```
 
 ```powershell

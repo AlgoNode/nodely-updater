@@ -133,7 +133,7 @@ For Pera, follow the [Validator panel instructions](docs/USER-GUIDE.md#when-a-ne
    ```bash
    # Linux and macOS, when the installer summary says the job runs as root.
    # If it names another user, replace "sudo" with "sudo -u THAT_USER".
-   sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json --target <ALGOD_SHA256> --expiry <ROUND> --out /var/tmp/booking.txn
+   sudo /opt/nodely-updater/updater.sh booking-request /etc/nodely-updater/node.json --target <ALGOD_SHA256> --expiry <ROUND> --out /etc/nodely-updater/booking.txn
    ```
    ```powershell
    # Windows (elevated Windows PowerShell)
