@@ -179,7 +179,8 @@ signed_booking() {
         jq -e '."confirmed-round">0 and .txn.pqsig.sch=="ZjE="' "$lab/confirmed.json" >/dev/null
     fi
 }
-gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 900; }
+# A 0.5% validator books the next UTC hour: the gate refuses an expiry that may come before that window ends.
+gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 9000; }
 # A [deposit, proposeRelease] group signed with the proposer's F1 key:
 #   f1_propose <key> <sender> <major.minor.patch> <manifest> <digest>...
 f1_propose() {
@@ -204,12 +205,12 @@ reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(se
 reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 900
+signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 9000
 vote creator 'withdrawVote(uint64)void' 1
 vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
+signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 9000 --rekey-to "$third"
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 0
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 80000
 gate "$validator"
@@ -221,11 +222,11 @@ pre_pause=$(consent_arg)
 method "$lab/admin.key" "$admin" 'pause()void'
 poll 'No currently authorized release'
 signed_booking "$validator" cancel accepted
-signed_booking "$validator" book paused "$(approval_arg "$target")" "$(consent_arg)" 900
+signed_booking "$validator" book paused "$(approval_arg "$target")" "$(consent_arg)" 9000
 reject 'not a current admin' "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
 vote creator 'resume(uint64)void' 3
 vote third 'resume(uint64)void' 3
-signed_booking "$validator" book 'consent predates resume' "$(approval_arg "$target")" "$pre_pause" 900
+signed_booking "$validator" book 'consent predates resume' "$(approval_arg "$target")" "$pre_pause" 9000
 gate "$validator"
 method "$lab/validator.key" "$validator" 'pause()void'
 vote admin 'resume(uint64)void' 5
@@ -249,7 +250,7 @@ vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
 vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 900
+signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 9000
 poll 'No currently authorized release'
 gate "$parent"
 poll 'Approved daemon already installed'
@@ -524,11 +525,11 @@ for sig in "${sigs[@]}"; do
       removeRelease) args=(--arg "$seq" --arg "$t1");;
       approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0);;
       bookNative) why='invalid delegation'
-          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
+          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"
                 --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 0 --arg 0 --access --foreign-app "$delegation")
           while IFS= read -r id; do args+=(--box "$delegation,addr:$id"); done < "$lab/grants-$validator";;
       bookReti) why='no reti registry'
-          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
+          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"
                 --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --arg 0 --box "b64:$(release_box "${target#b64:}")");;
       cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1");;
       setLevel) why='invalid delegation'
@@ -716,7 +717,7 @@ still_held() {
 }
 still_held
 # Decision 3: the hold blocks release approval only; booking the approved release still works.
-signed_booking "$parent" book accepted "$(approval_arg "$target")" "$(consent_arg)" "$(($(last_round) + 500))"
+signed_booking "$parent" book accepted "$(approval_arg "$target")" "$(consent_arg)" "$(($(last_round) + 5000))"
 poll 'Approved daemon already installed'
 signed_booking "$parent" cancel accepted
 # Decisions 10 and 11: abstain, check-in, attestation and policy votes keep the hold.
