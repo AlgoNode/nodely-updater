@@ -209,12 +209,25 @@ marked() {
     awk -v m="$marker" -v e="$effect" '!done && !/^#pragma/{print "    pushbytes \"" m "\""; print "    " e; done=1}{print}' "$source" > "$lab/$name.teal"
     goal clerk compile -o "$lab/$name.bin" "$lab/$name.teal" > "$lab/compile.out" 2>&1 || { cat "$lab/compile.out" >&2; return 1; }
 }
-# One-character gate markers (4 bytes each) leave the gate room to grow within 3 pages.
+# The gate has almost no room left within 3 pages, so its replacements keep the size:
+# the marker takes the first byte of the CheckedIn selector, and checkIn's first log starts with it.
+gate_marked() {
+    local marker=$1 name=$2 hex
+    hex=$(printf '%s\0\0\0' "$marker" | od -An -v -tx1 | tr -d ' \n')
+    grep -c '^    pushbytes 0xb5afbb8f // method "CheckedIn(uint64)"$' "$root/contract/approval.teal" | grep -qx 1
+    sed "s|^    pushbytes 0xb5afbb8f // method \"CheckedIn(uint64)\"\$|    pushbytes 0x$hex|" "$root/contract/approval.teal" > "$lab/$name.teal"
+    goal clerk compile -o "$lab/$name.bin" "$lab/$name.teal" > "$lab/compile.out" 2>&1 || { cat "$lab/compile.out" >&2; return 1; }
+    [[ $(wc -c < "$lab/$name.bin") == $(wc -c < "$lab/A.bin") ]]
+}
+goal clerk compile -o "$lab/A.bin" "$root/contract/approval.teal" > "$lab/compile.out" 2>&1 || { cat "$lab/compile.out" >&2; exit 1; }
 for name in B B2 C D E F G H; do
     marker=$name; [[ $name == B2 ]] && marker=b
-    marked "$root/contract/approval.teal" "$marker" log "$name"
+    gate_marked "$marker" "$name"
 done
-marked "$root/contract/clear.teal" c pop Cb
+# The clear program returns 2 instead of 1: same size, another hash.
+sed 's/^    pushint 1$/    pushint 2/' "$root/contract/clear.teal" > "$lab/Cb.teal"
+goal clerk compile -o "$lab/Cb.bin" "$lab/Cb.teal" > "$lab/compile.out" 2>&1 || { cat "$lab/compile.out" >&2; exit 1; }
+if cmp -s "$lab/Cb.teal" "$root/contract/clear.teal"; then exit 1; fi
 marked "$root/contract/delegation/approval.teal" 'NodeUp registry R' pop R
 marked "$root/contract/delegation/approval.teal" 'NodeUp registry R2' pop R2
 marked "$root/contract/delegation/approval.teal" 'NodeUp registry R3' pop R3
@@ -381,7 +394,7 @@ same_program "$app" clear-state-program "$lab/Cb.bin"
 gate_teal=$lab/B.teal
 echo "PASS (m) the guardian could neither cancel nor block the pending upgrade: it ran while paused"
 call "${A[0]}" 'checkIn()void'
-[[ $(jq -r '.logs[0]' "$lab/confirmed.json" | openssl base64 -A -d) == B ]]
+[[ $(jq -r '.logs[0]' "$lab/confirmed.json" | openssl base64 -A -d | head -c 1) == B ]]
 decide 'resume(uint64)void'
 consent=$(consent_arg)
 book_members 0 "$parent"
@@ -418,7 +431,7 @@ goal clerk sign -i "$lab/g.grp" -o "$lab/g.stxn" >/dev/null
 goal clerk rawsend -f "$lab/g.stxn" > "$lab/g.out"
 last=$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/g.out")
 api "/v2/transactions/pending/$last" > "$lab/confirmed.json"
-[[ $(jq -r '.logs[0]' "$lab/confirmed.json" | openssl base64 -A -d) == C ]]
+[[ $(jq -r '.logs[0]' "$lab/confirmed.json" | openssl base64 -A -d | head -c 1) == C ]]
 same_program "$app" approval-program "$lab/C.bin"
 gate_teal=$lab/C.teal
 echo "PASS (n) in a group [upgrade(), checkIn()] the later checkIn already runs the NEW program (its first log is C's marker)"
