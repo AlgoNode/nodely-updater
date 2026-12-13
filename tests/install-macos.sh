@@ -92,6 +92,90 @@ installer_functions() { # names...
     for name in "$@"; do awk -v n="$name" 'index($0, n "() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$installer"; done
 }
 
+# B122 telemetry restart with consent (operator: "Restart with consent", "Yes, same on all three"): algod reads
+# logging.config only when it starts. When this run turned Nodely telemetry on for a running node, the installer
+# asks (default no); --yes never restarts. Both print that telemetry starts at the next restart, in the step line
+# and the summary. Each installer's own functions run with the updater stubbed.
+nodely_settings='{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"a5b382aa-f797-42bb-bc8a-000000000123","Name":"anon"}'
+# shellcheck disable=SC2034,SC2329,SC2030,SC2031
+telemetry_restart_case() { # installer, no_prompt, answer (none: no terminal), logging.config before ('' for none)
+    local from=$1 node=$scratch/restart-node
+    rm -rf "$node"; mkdir -p "$node"
+    [[ -z $4 ]] || printf '%s\n' "$4" > "$node/logging.config"
+    (
+        eval "$(installer=$root/$from installer_functions ask algod_telemetry_on telemetry_state enable_telemetry confirm_telemetry_restart restart_node summary)"
+        say() { printf '%s  %s\n' "$1" "$2" >&2; }; step() { printf '%s\n' "$1" >&2; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+        run_as_scheduled() { # The updater: telemetry writes logging.config as it does; restart-node is recorded.
+            case $3 in
+                telemetry) printf '%s\n' "$nodely_settings" > "$node_data/logging.config";;
+                restart-node) echo 'UPDATER restart-node' >&2;;
+                *) return 1;;
+            esac
+        }
+        node_data=$node node_uid='' node_pid=$$ telemetry=on no_prompt=$2 public_name='' token=''
+        version=9.9.9 install_dir=/opt/x config_file=$scratch/node.json state_dir=/var/x delegate_address='' \
+            config_dir=$scratch job_label=job scheduled_user=nobody log_file=/var/x/log
+        if [[ $3 == none ]]; then prompt_fd=''; else prompt_fd=4; exec 4<<< "$3"; fi
+        enable_telemetry
+        echo '--- summary' >&2
+        summary
+    ) 2>&1
+}
+restart_prompt='Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]: '
+later="Nodely telemetry starts at the node's next restart"
+for from in install-linux.sh install-macos.sh; do
+    check_restart_case() { # label, expected prompts, expected restarts, next-restart lines expected (yes|no), case arguments...
+        local label=$1 prompts=$2 restarts=$3 note=$4 out step_part summary_part; shift 4
+        out=$(telemetry_restart_case "$from" "$@")
+        step_part=${out%%--- summary*}; summary_part=${out#*--- summary}
+        if [[ $(grep -cF -- "$restart_prompt" <<< "$out") != "$prompts" || $(grep -c '^UPDATER restart-node$' <<< "$out") != "$restarts" ]] ||
+            grep -q '^DIE' <<< "$out"; then
+            echo "FAIL $from $label: expected $prompts question(s) and $restarts restart(s)"; printf '%s\n' "$out" >&2; exit 1
+        fi
+        if [[ $note == yes ]]; then
+            if ! grep -qF "$later" <<< "$step_part" || ! grep -qF "$later" <<< "$summary_part"; then
+                echo "FAIL $from $label does not say telemetry starts at the next restart"; printf '%s\n' "$out" >&2; exit 1
+            fi
+        elif grep -qF "$later" <<< "$out"; then
+            echo "FAIL $from $label says telemetry starts at the next restart"; printf '%s\n' "$out" >&2; exit 1
+        fi
+    }
+    check_restart_case '--yes' 0 0 yes true y ''
+    check_restart_case 'answer n' 1 0 yes false n '{"Enable":false}'
+    check_restart_case 'the default answer' 1 0 yes false '' ''
+    check_restart_case 'answer y' 1 1 no false y ''
+    check_restart_case 'without a terminal' 0 0 yes false none ''
+    check_restart_case 'telemetry already on' 0 0 no false y "$nodely_settings"
+    # --plan exits before the telemetry step, so it never asks or restarts.
+    # shellcheck disable=SC2016 # literal installer text
+    plan_exit=$(grep -n '^if \[\[ \$plan_only == true \]\]; then$' "$root/$from" | head -n 1 | cut -d: -f1)
+    telemetry_call=$(grep -n '^enable_telemetry$' "$root/$from" | cut -d: -f1)
+    # shellcheck disable=SC2016 # literal installer text
+    if [[ -z $plan_exit || -z $telemetry_call ]] || ((plan_exit > telemetry_call)) ||
+        ! grep -qF 'restart-node "$config_file"' "$root/$from"; then
+        echo "FAIL $from: the restart question is reachable with --plan, or the restart does not go through the updater"; exit 1
+    fi
+done
+# The updater's restart-node: one stop through the controller, one start, then a new daemon with advancing rounds.
+restart_out=$(
+    (
+        tmp=$scratch/restart-updater; rm -rf "$tmp"; mkdir -p "$tmp"; echo 0 > "$tmp/probes"
+        # shellcheck source=lib/recovery.sh
+        source "$root/lib/recovery.sh"
+        die() { echo "DIE $*"; exit 1; }; terminal_line() { :; }; report_line() { echo "REPORT $2"; }; sleep() { :; }
+        service_action() { echo "SERVICE $1"; }; start_if_needed() { echo 'SERVICE start'; }
+        process_path() { return 1; }
+        layout() { local n; n=$(( $(cat "$tmp/probes") + 1 )); echo "$n" > "$tmp/probes"; if ((n < 2)); then pid=100; else pid=200; fi; }
+        read_synced_round() { round=$((1000 + $(cat "$tmp/probes"))); }
+        pid=100 round=1000 controller=systemd bin=/nowhere health_timeout=30
+        restart_node
+        echo "PROBES $(cat "$tmp/probes")"
+    ) 2>&1
+)
+[[ $restart_out == $'SERVICE stop\nSERVICE start\nREPORT Node restarted: algod PID 200 is synced at round 1003\nPROBES 3' ]] ||
+    { echo 'FAIL the updater restart-node sequence'; printf '%s\n' "$restart_out" >&2; exit 1; }
+echo 'PASS telemetry restart with consent on Linux and macOS: --yes and n never restart and say next restart, y restarts once, already on asks nothing'
+
 # The plan states what this run will do: both mandatory release checks and telemetry as chosen,
 # noting that the custom setup asks again unless --yes rules the question out.
 plan_text() ( # $1 telemetry, $2 no_prompt

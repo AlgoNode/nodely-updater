@@ -149,6 +149,44 @@ resume_rollback() {
     rm -f "$journal"; sync; rm -rf "$work"
     log "Previous installation restored"
 }
+# Restart the selected daemon through its controller and wait up to health_timeout for a new daemon with fresh,
+# advancing rounds. The caller holds the update lock and has run layout and read_synced_round.
+restart_node() {
+    local oldpid=$pid live end first='' observed rc saved_err
+    terminal_line '🔄' "Restarting PID $oldpid via $controller"
+    service_action stop
+    end=$((SECONDS+60))
+    # A lookup failure is expected once the stopped process exits (Bash 3's inherited ERR trap, as in apply).
+    while live=$(process_path "$oldpid" 2>/dev/null || exit 1) && [[ "$live" -ef "$bin/algod" ]]; do
+        ((SECONDS < end)) || die "service failed to stop"; sleep 1
+    done
+    start_if_needed
+    end=$((SECONDS+${health_timeout:-600}))
+    while ((SECONDS < end)); do
+        saved_err=$(trap -p ERR); trap - ERR
+        set +e
+        (
+            set -e
+            layout
+            [[ $pid != "$oldpid" ]] || die "PID $oldpid is still the running daemon"
+            read_synced_round
+            echo "$pid $round"
+        ) > "$tmp/restarted" 2>"$tmp/probe-error"
+        rc=$?; set -e
+        [[ -z $saved_err ]] || eval "$saved_err"
+        if ((rc==0)); then
+            observed=$(tail -n 1 "$tmp/restarted")
+            if [[ -n $first ]] && ((${observed#* } > first)); then
+                report_line '✅' "Node restarted: algod PID ${observed%% *} is synced at round ${observed#* }"
+                return 0
+            fi
+            first=${observed#* }
+        fi
+        sleep 2
+    done
+    cat "$tmp/probe-error" >&2
+    die "the node did not come back synced within ${health_timeout:-600} seconds of the restart"
+}
 health() {
     local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+${health_timeout:-600})) observed='' first='' rc
     while ((SECONDS < end)); do

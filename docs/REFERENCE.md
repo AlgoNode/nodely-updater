@@ -34,6 +34,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
 | `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
 | `updater.sh scheduler-preflight [--onboard] node.json [--force]` | `updater.ps1 scheduler-preflight Config [-Onboard]` | Checks tools, layout, package update policy and the grant. `--onboard` adds enrollment and the telemetry choice | Only with `--onboard` |
+| `updater.sh restart-node node.json` | - | Internal. The installer's consented restart: stops and starts the node through its controller while holding the update lock, then waits for a new daemon with advancing rounds | No |
 | `updater.sh scheduler-installed node.json` | `updater.ps1 scheduler-installed Config` | Internal. Sends the `Installed` event after scheduler registration | No |
 
 - Unix paths for `node.json`, `--log-file` and `--out` must be absolute.

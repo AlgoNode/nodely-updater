@@ -117,6 +117,7 @@ usage() {
     echo '       updater.sh help|version'
     echo '       updater.sh preview [node.json]'
     echo '       updater.sh telemetry [node.json] [--public-name NAME | --off]'
+    echo '       updater.sh restart-node /absolute/path/to/node.json'
     echo '       updater.sh select-node'
     echo '       updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR | --priority] [--early [--manifest SHA256] | --binary-only] --out /absolute/path/group.txn'
     echo '       updater.sh set-level [node.json] --level manual|critical|no-consensus|all --out /absolute/path/group.txn'
@@ -231,7 +232,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 tmp=$(mktemp -d); tmp_root=$tmp
 action=${1:-help}
-case "$action" in configure|apply|check|rollback|preview|telemetry|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|set-level|decline-release|releases|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
+case "$action" in configure|apply|check|rollback|preview|telemetry|restart-node|enroll|scheduler-preflight|scheduler-installed|select-node|booking-request|set-level|decline-release|releases|refund-delegation|revoke-delegation) shift;; *) usage >&2; exit 2;; esac
 
 if [[ ( $action == revoke-delegation || $action == refund-delegation ) && ${1:-} == --data-dir ]]; then
     [[ $# == 3 && $2 == /* && -d $2 && $3 == /* && -f $3 && ! -L $3 ]] || { usage >&2; exit 2; }
@@ -587,6 +588,14 @@ case $action in
         layout
         if [[ $terminal == true ]]; then report_layout no-telemetry; fi
         enable_telemetry; exit 0;;
+    restart-node)
+        # The installer's consented restart, so algod reads the telemetry it just turned on. Holds the poll's lock.
+        layout; read_synced_round
+        lock_update_state
+        [[ ! -e $state/transaction.json ]] || die 'apply must recover the interrupted transaction before a restart'
+        # shellcheck source=lib/recovery.sh
+        source "$root/lib/recovery.sh"
+        restart_node; exit 0;;
     scheduler-installed)
         if [[ -n $(updater_events_network) ]] && read_updater_build; then
             [[ $(owner_of "$state") == "$EUID" && $(mode_of "$state") == 700 ]] || exit 0
