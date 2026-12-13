@@ -194,3 +194,178 @@ FUNC-side notes, not NodeUp defects: FUNC 5.5.4 cannot create a testnet node (ma
 Both guests were shut down and their disks and scratch directory deleted on the test host. The qemu packages
 (`qemu-system-x86`, `qemu-utils`, `cloud-image-utils`, `genisoimage`) stay installed there. All test accounts were
 taken offline and closed back to the treasury. The gate was not changed.
+
+## B115 rerun with the fix (test overlay)
+
+Run 2026-12-12 22:00 to 2026-12-13 00:16 UTC: a real booked 5.0.5 → 5.1.1 upgrade on testnet through gate 781362887,
+with the B115 fix from branch `b112-b115-fixes` (5235ca8) placed over the signed 0.5.10 install.
+
+### Setup
+
+- One fresh KVM guest on a test host: Debian 13.8 genericcloud, 4 vCPU, 8 GiB, 100 GiB disk, user-mode network.
+- Official APT repo `releases.algorand.com/deb stable`, `algorand` 5.0.5 (`/usr/bin/algod` `37a5c1d2…952e`) under
+  `algorand.service` (`User=algorand`). Pinned with `/etc/apt/preferences.d/algorand.pref` (`Pin: version 5.0.5`,
+  priority 1001), not `apt-mark hold`.
+- Switched to testnet (`genesis/testnet/genesis.json`), fast catchup to `70150000#QC4J5TDT…HX3Q` (about 40 min).
+- Participation account `JCJ4EQNW…CMDE` funded with 6 testnet ALGO from the treasury. The partkey (rounds
+  70158900–71200000) was made with `goal account addpartkey` on the guest and registered online with a keyreg signed
+  off the guest (round 70158963).
+- NodeUp installed exactly as before: signed v0.5.10 `install-linux.sh` (`a0a322b8…959d`, same as d493300), run as
+  root in a pty with `--app-id 781362887 --creator COOP4HTK…6P2E --mirror https://nup.run/m --version 0.5.10
+  --archive-sha256 ade232ce…8b60 --telemetry on`, answering `A`. Results:
+  - `Signature verified for B13C12D9898E128C1136B022931AB1B112491E63`
+  - `Adapter deb / Controller systemd (algorand.service)`
+  - delegate `NIFNCQ6F…SGUQ`
+  - escrow `KPWKUB6S…H6MU4` paid 3,281,300 µA from A with an empty note (round 70159793)
+  - grant settled in round 70159796
+  - `Timer nodely-updater.timer is active`, `NodeUp 0.5.10 is installed.`, `INSTALLER_RC=0`
+  - telemetry GUID `ee303489-2c73-4446-9e94-0fd6e954c6b9`
+
+### Test overlay
+
+The fix is unreleased, and the installer accepts only releases signed with the pinned NodeUp key. Nothing was signed.
+These branch files were copied over `/opt/nodely-updater` with `install -o root -g root -m <original mode>`, then
+`mv`, while `nodely-updater.service` was inactive:
+
+- `lib/install.sh`, `lib/ledger.sh`, `lib/recovery.sh`, `lib/scheduler-files.sh` and `lib/telemetry.sh` (root:root
+  644)
+- `updater.sh` (755)
+
+`lib/upgrader-events.ps1` was skipped (Windows only). Each file passed `bash -n`. Their SHA-256 matched the branch
+after the overlay (22:13), before each window's poll (22:57, 23:56) and after the swap (00:11).
+
+- Branch `updater.sh` also carries the B111 one-line change (`report_layout no-telemetry`). 0.5.10's `lib/preview.sh`
+  ignores that argument.
+- The updater did not refuse the overlay. It has no self-hash check.
+- The dry preview still loaded the profile: `No currently authorized release. Action: leave the node running.`,
+  rc 0.
+- `releases` listed `5.1.1  9b45c6d6…c7c6  flags none  approved` for linux-amd64-deb.
+- Telemetry still reports git hash `d4933004…` (the release build), not the branch.
+
+### Window 1: FAIL on a new DEB defect (the B115 path was not reached)
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| `booking-request --target 9b45c6d6… --expiry 70165000 --out /root/b115/booking.txn` (root-only dir) | 22:14 | Permit deposit 131,400 µA + booking call (fee 257,000 µA), window 0 |
+| Signed as B off the guest (py-algorand-sdk), simulated (no failure), `goal clerk rawsend` | 22:14:25 | committed in round 70159817 |
+| Preview | 22:14 | `Booking waiting`, `2026-12-12 23:00:00 UTC → 2026-12-12 23:05:00 UTC` |
+| Polls 22:19 to 22:54 | every 5 min | `Release cached; outside booking window` |
+| Poll 22:59 | 22:59:04 | Algorand signature `Good signature`, then `E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?`, `Command failed at /opt/nodely-updater/lib/install.sh:473`, exit 100 |
+| Poll 23:04 | 23:04:04 | Same failure, exit 100 |
+| Poll 23:09 | 23:09:01 | `No currently authorized release` (window closed). Node still 5.0.5, `37a5c1d2…`, no transaction journal |
+
+Cause (reproduced by hand on the guest):
+
+- `prepare` runs `apt-get --simulate --no-download --no-remove --no-install-recommends install
+  /var/lib/nodely-updater/work/algorand.deb` (`lib/install.sh:473`).
+- The official repo's index lists the same `algorand` 5.1.1, so APT takes the package from the repo
+  (`Inst algorand [5.0.5] (5.1.1 Algorand:stable, local-deb [amd64])`).
+- With `-o Debug::pkgAcquire=1` it plans `Fetching
+  https://releases.algorand.com/deb/pool/main/a/algorand/algorand_stable_linux-amd64_5.1.1.deb to
+  /var/cache/apt/archives/partial/algorand_5.1.1_amd64.deb`, and `--no-download` refuses.
+- The same command without `--no-download` succeeds, and so does `--no-download` with
+  `/var/cache/apt/archives/algorand_5.1.1_amd64.deb` present.
+
+So any DEB node whose APT lists carry the target version, and whose APT cache lacks the archive, fails every scheduled
+apply in preparation. That is the standard install from the official repo. The `Command failed` lines here are a real
+unguarded failure, not the B114 false report. The earlier run on this page passed this step. Its guest probably had the
+archive cached, but that guest is gone, so this is unverified.
+
+### Window 2: B115 fix verified, with the 5.1.1 archive pre-cached
+
+Deviation from a stock node: APT's own cache was seeded with `apt-get install --download-only algorand=5.1.1`. The
+pin still held 5.0.5 (`Installed: 5.0.5`, `Candidate: 5.0.5`), and the cached file matched the updater's work copy
+(`229e86c0…1650`). The hand-run simulate then printed `Inst`/`Conf algorand … (5.1.1 Algorand:stable, local-deb)`.
+Nothing else changed: no NodeUp edit, no `apt-get update`, no pin change.
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| Second booking (`--expiry 70166122`, `--out /root/b115/booking2.txn`) | 23:13:30 | Booking call only (permit deposit 0, fee 257,000 µA), simulated, committed in round 70161126 |
+| Preview | 23:13 | `2026-12-13 00:00:00 UTC → 2026-12-13 00:05:00 UTC` |
+| Polls 23:19 to 23:54 | every 5 min | `Release cached; outside booking window` |
+| Poll 23:59 (bash PID 40227) | 23:59:02 | `Good signature from "Algorand developers"`, then waited for the window |
+| Swap, same run | 00:00:04 | `Starting scheduled upgrade at decision round 70162155 (ledger timestamp 1797120000)`, `Stopped algorand.service`, `Unpacking algorand (5.1.1) over (5.0.5)` |
+| Same run | 00:00:08 | The postinst started the unit: system journal `Started algorand.service`, `MainPID=42514`, `ExecMainStartTimestamp … 00:00:08` |
+| Same run | 00:00:09 | `Adopted PID 42514, started by the package's maintainer script` |
+| Same run | 00:00:16 | `Verified the installed daemon and advancing ledger`, `nodely-updater.service: Deactivated successfully` (exit 0) |
+| Installed daemon | 00:11 | `/usr/bin/algod` SHA-256 **9b45c6d67f995f6815323939776ee3a04e405fd8bc205fb4750422611058c7c6**, `dpkg-query` `algorand 5.1.1`; `installed-release.json` target 9b45c6d6…, version 5.1.1, manifest `a5356787…0027`, `binary_only:false`; algod PID 42514 unchanged |
+| Rounds | 00:11 | 70162409 → 70162411 → 70162413; partkey still installed (70158900–71200000) |
+| Poll 00:04 | 00:04:01 | `Approved daemon already installed`, exit 0 |
+| Poll 00:09 | 00:09:01 | `No currently authorized release`, exit 0, `last-poll.json` `succeeded` / `authorization` |
+
+There was no `another algod is running` in the job log (count 0).
+
+The same run logged two false `Command failed` lines:
+
+```
+2026-12-13T00:00:09Z Command failed at /opt/nodely-updater/lib/recovery.sh:164
+2026-12-13T00:00:11Z Command failed at /opt/nodely-updater/lib/recovery.sh:164
+```
+
+Line 164 is the strict probe subshell in `health()` (`( set -e; layout; read_build; … read_synced_round … ) >
+"$tmp/healthy"`). Its expected failures while the restarted daemon comes up are retried, but the inherited ERR trap
+logs them. This is the B114 class in a spot the B114 fix did not cover, and it predates this branch (`health()` is
+unchanged). The run still succeeded.
+
+Telemetry (dw2 `algonode.telemetry_4160_upgrader`, `network='testnet-v1.0'`, uuid `ee303489-…c6b9`):
+
+| ts (UTC) | phase | algod | target | code |
+|---|---|---|---|---|
+| 2026-12-12 22:13:35.808 | Installed | 5.0.5 | | |
+| 2026-12-12 22:19:00.798 | Heartbeat | 5.0.5 | | |
+| 2026-12-12 22:19:01.776 | Intent | 5.0.5 | 9b45c6d6 | |
+| 2026-12-12 22:59:01.807 | Started | 5.0.5 | 9b45c6d6 | |
+| 2026-12-12 22:59:04.881 | Failed | 5.0.5 | 9b45c6d6 | preparation |
+| 2026-12-12 23:04:02.235 | Started | 5.0.5 | 9b45c6d6 | |
+| 2026-12-12 23:04:04.433 | Failed | 5.0.5 | 9b45c6d6 | preparation |
+| 2026-12-12 23:59:02.030 | Started | 5.0.5 | 9b45c6d6 | |
+| 2026-12-13 00:00:16.614 | Succeeded | 5.1.1 | 9b45c6d6 | |
+
+The two `Failed` rows belong to window 1 (the APT defect). Window 2 shows `Started` then `Succeeded` and no `Failed`.
+
+Verdict:
+
+- B115 fix verified, with the 5.1.1 archive pre-cached. The scheduled run itself adopted the package-started daemon,
+  completed the swap with exit 0 and reported `Succeeded`.
+- The booked upgrade as a whole is **FAIL** on a stock node from the official APT repo: window 1 failed on the new
+  `--no-download` defect above.
+
+### Revoke and pause
+
+- **Pause: not sent.**
+- **Revoke:** `updater.sh revoke-delegation /etc/nodely-updater/node.json …delegation-036977f0….json`, answering
+  `yes`. The owner paid 131,700 µA to `XJL2VZOC…ZFII` with an empty note (round 70162467), and the revocation was
+  committed in round 70162469: `Revoked grant KPWKUB6SRB4PE65DUZI6POJNDST2YS324SQ3VWTEI6ZTRMVGZPWEWH6MU4.`,
+  `REVOKE_RC=0`.
+- Preview after the revocation: `installed 5.1.1 (stable)`, `No currently authorized release. Action: leave the
+  node running.`
+- The first try without `yes` stopped with `Stopped: revocation cancelled`, rc 1, as designed.
+
+### Testnet ALGO
+
+- From the treasury: 6.000 ALGO, plus 0.001 fee.
+- Returned: 5.2416 ALGO. The delegate closed with 2.5596 and A closed with 2.6820, after keyreg offline (round
+  70162483).
+- **Net spent: about 0.76 ALGO**:
+  - grant: 0.0733
+  - two bookings: 0.3904 + 0.257
+  - revocation: 0.1327
+  - keyreg and close fees
+- All accounts are closed (0 balance) and offline.
+
+### Cleanup
+
+The guest was stopped, and its disk and scratch directory were deleted on the test host. The local scratch,
+including the account state and the copied delegate words, was deleted. Nothing was committed.
+
+### Defects from this rerun
+
+1. **DEB apply fails in preparation when the APT lists carry the target version** (new, blocks DEB upgrades from the
+   official repo). Location: `lib/install.sh:473`, `apt-get --simulate --no-download … install "$pkg"`. Effects:
+   - APT resolves the local deb to the repo origin and needs a download, so `--no-download` exits 100;
+   - every poll in the window fails, telemetry `Failed`/`preparation`;
+   - the booking lapses.
+
+   Reproduction: Debian 13, official `algorand` repo configured and updated, 5.0.5 pinned, no
+   `algorand_5.1.1_amd64.deb` in `/var/cache/apt/archives`. Book 5.1.1.
+2. **False `Command failed at lib/recovery.sh:164`** during the post-swap health retries (B114 class, pre-existing).
