@@ -16,6 +16,8 @@ try {
     $mainnetGenesis='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
     $policy=@{mainnet_recovery=@{genesis_hash=$mainnetGenesis}}
     $cfg=@{data_dir=$state;genesis_hash=$mainnetGenesis}
+    $daemonPidFile=Join-Path $state 'algod.pid'
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
     $arch='arm64'
     function Test-Layout { }
     function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
@@ -118,7 +120,13 @@ try {
             (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'algod_version,arch,func_version,git_hash,install_type,os,phase,subsystem,tag,uuid') { throw 'Unexpected heartbeat payload' }
     }
     $seen.Clear()
+    # B117: after a failed swap algod.pid names the exited daemon; the failure event reads no version and records no error.
     $stopped=$true
+    [IO.File]::WriteAllText($daemonPidFile,'2147483646')
+    $Error.Clear()
+    $environment=Get-UpdaterEnvironment
+    if ($environment.algod_version -or $environment.func_version -cne '5.5.4' -or $Error.Count) { throw "Stopped daemon environment: $(@($Error) -join '; ')" }
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
     $pollTime=1800000000; $pollPhase='authorization'; $pollTarget=''
     $journal=Join-Path $state transaction.json
     $record=Write-PollStatus failed
