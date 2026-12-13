@@ -109,6 +109,8 @@ Preview prints the intended changes. Removal downloads the signed release to run
 
 The installer removes the managed job and renames the script, profile and state directories in place, appending `.removed-…` and printing the backup paths. Windows stores a task XML backup with the archived profile. Keep backups private, especially `delegate.mnemonic` and saved requests needed for refunds or revocation. Verify your independent backups before deleting anything. Removing NodeUp leaves the node, its data and [telemetry settings](USER-GUIDE.md#telemetry) alone.
 
+To remove GnuPG from Windows after NodeUp, run its own uninstaller in an elevated PowerShell: `& "C:\Program Files\GnuPG\gnupg-uninstall.exe" /S`. `winget uninstall --id GnuPG.GnuPG` reports success but leaves GnuPG installed.
+
 On Linux, removing the NodeUp APT exclusion can let unattended upgrades update Algorand again. Other policy lines stay. On macOS, the installer removes the standard launchctl sudoers rule and leaves customized rules for review. The log and prepared plist remain on disk.
 
 ## Profile (node.json)
