@@ -121,7 +121,9 @@ delegated_candidate() {
 }
 # Record unfinished bookings for status and releases, including those that cannot
 # install. Manual bookings hold the slot this cycle. On format 3, automatic
-# bookings hold it across resumes, except for same-version disclosure.
+# bookings hold it across resumes, except for same-version disclosure. The gate from
+# this source lets anyone cancel a stale booking (GOVERNANCE.md, Stale bookings); the
+# node signs nothing, so it only reports the booking until someone does.
 held_permit() {
     local state=$1 kind expiry end
     kind=$((16#${state:224:2})); expiry=$((16#${state:192:16})); end=$((16#${state:306:16}))

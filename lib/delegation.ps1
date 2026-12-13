@@ -732,6 +732,12 @@ function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,
         $Hour=1
         Write-Output 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.'
     }
+    # The gate refuses a manual booking whose expiry round comes before its window ends, counting a round as
+    # 2 seconds. A requested hour ends by the next UTC hour; the earliest window is chosen on-chain.
+    if ($Hour -ge 3600) {
+        $minimum=[uint64]$Gate.round+[uint64][Math]::Floor(([double]$Hour+3600-[double]$Gate.time+1)/2)
+        Assert-That ($Until -ge $minimum) "Booking expiry ends before the requested window; use at least round $minimum"
+    }
     $work=New-RequestWork $Output
     try {
         # Every read checked against the decision round (the receipt here, then 74, 65 and 70) comes before the

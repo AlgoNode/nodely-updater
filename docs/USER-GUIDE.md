@@ -256,7 +256,7 @@ An approval alone upgrades no node. Your node installs a release only after it i
 |---|---|
 | The `algod` SHA-256 for your platform | From the admins of the gate you use. On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 781362887` on testnet. |
 | The current round | The preview line `App … round N`, see [Watch an upgrade](#watch-an-upgrade) |
-| An expiry round | After your window, at most 60,000 rounds ahead, not after the grant expiry |
+| An expiry round | After your window ends, at most 60,000 rounds ahead, not after the grant expiry. The gate from this checkout refuses one that may come first (`expires before its window`): allow half the seconds to the window end in rounds, up to 43,350 for the earliest window |
 | B's signing key | A goal wallet (Ed25519) or a Falcon key file, on the signing machine |
 
 The commands use `sudo`. If [the job's account](#install) is not root, use `sudo -u USER` instead.
@@ -366,6 +366,7 @@ A booking stops working when:
 | `priority requires a small validator` | Your node is at or above 1% of online stake |
 | `node exceeds hourly capacity` | The node holds more than 10% of online stake |
 | `paused` | The gate is paused |
+| `expires before its window` | The expiry round may come before the window ends. Book again with a later expiry ([what you need](#when-a-new-release-is-approved-booking)) |
 
 Cancel or change a booking:
 
@@ -373,9 +374,10 @@ Cancel or change a booking:
 - NodeUp has no cancel command today. The gate's cancel methods can be signed by B, by any participation account in the booked set (native node), or by the current Réti validator owner (Réti node), as a hand-built application call. Simulate it first; the tests use a 100,000 microAlgo fee.
   - Native: `cancel(byte[],byte[])void`. `members` is the raw 32-byte public keys of every booked account, sorted in unsigned byte order and joined. `grants` is the 32-byte grant keys in the same order when B signs, or empty when an owner in the set signs.
   - Réti: `cancelReti(uint64,uint64,byte[24],byte[32])void` with the validator ID, the node slot, the three pool app IDs as big-endian uint64 in registry slot order (0 for an empty slot), and the grant ID.
-  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name) and `calendar`. Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
+  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name), `calendar` and, on the gate from this checkout, the release of the booked digest (`t` + SHA-256). Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
   - Before the start the reservation returns to the calendar. From the start onward the hour keeps its charge.
 - Revoking the grant makes your node ignore the booking, but does not free its calendar seat.
+- On the gate from this checkout, anyone can cancel a booking the node can no longer install: after a pause, a removal or reapproval of its release, or once a manual booking's window has ended ([stale bookings](GOVERNANCE.md#stale-bookings)).
 
 ## Release tiers
 

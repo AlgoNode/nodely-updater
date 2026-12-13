@@ -320,7 +320,8 @@ mkdir product
 first_round=$(api /v2/status | jq -er '."last-round"')
 genesis=$(jq -er '."genesis-hash"' network.json)
 grant_expiry=900
-if [[ ${TEST_LONG_REFUND:-0} == 1 ]]; then grant_expiry=50000; fi
+# The reserved-window case books windows up to an hour ahead, which the gate lets expire no sooner than 2,000 rounds ahead.
+if [[ ${TEST_LONG_REFUND:-0} == 1 || ${TEST_BOOKING_LAG:-0} == 1 ]]; then grant_expiry=50000; fi
 d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)
 [[ $d == "$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)" ]]
 python3 - <<'PYTHON'

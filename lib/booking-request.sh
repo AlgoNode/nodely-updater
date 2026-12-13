@@ -186,6 +186,12 @@ build_booking_request() {
         booking_window=1
         printf 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.\n'
     fi
+    # The gate refuses a manual booking whose expiry round comes before its window ends, counting a round as
+    # 2 seconds. A requested hour ends by the next UTC hour; the earliest window is chosen on-chain.
+    if ((booking_window >= 3600)); then
+        local minimum=$((round + (booking_window + 3600 - ledger_time + 1) / 2))
+        ((booking_expiry >= minimum)) || die "booking expiry ends before the requested window; use at least round $minimum"
+    fi
     printf 'Gate %s, delegate %s, SHA-256 %s, expiry round %s, requested window %s (0 = earliest, 1 = priority), booking mode %s (0 normal, 1 early, 2 binary-only)\n' \
         "$app" "$delegate" "$target" "$booking_expiry" "$booking_window" "$booking_mode"
     if [[ -n ${reti_validator:-} ]]; then

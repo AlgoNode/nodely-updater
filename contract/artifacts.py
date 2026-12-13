@@ -24,23 +24,20 @@ def check_inner_transactions(teal):
         ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     grant = [
-        ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
+        ("pushbytes", '"delegation"'), ("app_global_get",),
         ("pushbytes", '"grant"'), ("itxn_field", "ApplicationArgs"),
         ("uncover", "2"), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     # The gate's creation binds its own delegation registry, once.
     bind = [
-        ("pushint", "0"), ("pushbytes", '"delegation"'), ("app_global_get_ex",), ("assert",),
+        ("pushbytes", '"delegation"'), ("app_global_get",),
         ("pushbytes", '"bind"'), ("itxn_field", "ApplicationArgs"), ("itxn_field", "ApplicationID"),
         ("pushint", "6"), ("itxn_field", "TypeEnum"), ("pushint", "0"), ("itxn_field", "Fee"),
     ]
     previous = []
     prefix = []
-    registry_source = [
-        ("pushint", "0"), ("pushbytes", '"registry"'),
-        ("app_global_get_ex",), ("assert",), ("dup",), ("assert",),
-    ]
+    registry_source = [("pushbytes", '"registry"'), ("app_global_get",), ("dup",), ("assert",)]
     selectors = {
         ("pushbytes", "0x7bbb6c8d"),  # getNodePoolAssignments
         ("pushbytes", "0x2fa22c4b"),  # getValidatorOwnerAndManager
@@ -62,7 +59,7 @@ def check_inner_transactions(teal):
             if len(previous) < 2 or previous[-2] not in selectors or previous[-1][0] not in ("dig", "frame_dig", "swap"):
                 raise SystemExit("Unexpected registry method selector")
         if op == "itxn_begin" and block is None:
-            prefix = previous[-6:]
+            prefix = previous[-len(registry_source):]
             block = []
         elif op == "itxn_submit":
             if block not in (budget, grant, bind) and (block != registry or prefix != registry_source):

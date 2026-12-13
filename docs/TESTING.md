@@ -138,6 +138,7 @@ Run the complete offline Linux suite with `bash tests/check.sh` (includes PowerS
 - Both clients must accept the permit at its recorded charge.
 - Both must skip it when online supply drops one microAlgo below the boundary.
 - The companion `bash tests/bookings.sh` checks the default 5% reserve, partial reservations up to the 10% hourly cap, and majority changes that apply to future bookings.
+- `bash tests/stale-bookings.sh` checks [stale bookings](GOVERNANCE.md#stale-bookings): a third party cancels a booking after `removeRelease`, a reapproval, a pause (native and Réti) or the end of its window, and is refused while it is live. A manual booking that expires before its window ends is refused, and with a full release table the first vote for a new digest is refused. `NODEUP_GATE_APPROVAL=<approval.teal>` runs every case against another gate program and reports each case; against the format 3 program before B070 all cases fail except the live-booking refusal.
 
 **Installer and enrollment tests:**
 
@@ -222,6 +223,7 @@ Host requirements:
 bash tests/check.sh
 bash tests/native-f1.sh
 NODEUP_TEST_RETI_POOL=1 bash tests/bookings.sh
+bash tests/stale-bookings.sh
 bash tests/five-minute-timer.sh
 bash tests/booked-upgrade.sh /path/to/node_stable_linux-amd64_5.0.5.tar.gz /path/to/node_stable_linux-amd64_5.1.1.tar.gz
 ```
@@ -709,7 +711,7 @@ To reproduce the pinned programs and ARC-56, build the Algorand TypeScript with 
 
 | Area | What it proves |
 |---|---|
-| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 0, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,179 + 4 of 8,192, 9 free) |
+| Creation | Exactly 3 extra pages and 44 byte slices / 17 integers; 4 extra pages refused (`invalid schema`); `early` 0, `attesters` 0; refused registries (`unrecognized delegation registry`): registry 0, the pinned approval with another clear program, another approval program. Prints the program size (8,187 + 4 of 8,192, 1 free) |
 | Governance | Eight governance calls with short integer arguments emit full-width ARC-56 event fields. Upgrade votes accept 3 extra pages and reject 4 for both targets. Reapproval, removal and pause preserve a future reservation until cancellation. A Réti cancellation logs the caller. |
 | Proposals | Flags above 7, wrong mask lengths, duplicate digests, a zero mask and overlapping masks are refused; binary-only needs critical and a seat; the box and event carry flags and masks; one proposal per manifest and flags |
 | Attesters | Zero, duplicate and admin keys refused. Replacing admins also checks for overlap. The governor-limit fixture exercises the final attester and eighth digest with eleven seats |

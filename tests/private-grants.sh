@@ -86,7 +86,7 @@ book_members() {
     # An early booking (mode 1) reads the early record e||digest.
     if [[ ${book_mode:-0} == 1 ]]; then early=(--box "b64:$(early_box "$digest")"); fi
     goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
-        --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-10000}" --arg "$(json_bytes "$members_hex")" \
+        --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-50000}" --arg "$(json_bytes "$members_hex")" \
         --arg "$(json_bytes "$grants_hex")" --arg "$requested" --arg "${book_mode:-0}" "${refs[@]}" --box "b64:$(release_box "$digest")" \
         "${early[@]}" --fee 100000 --out "$lab/book" || return 1
     send_booking "$delegate" "$(native_permit_rent $#)"
@@ -95,8 +95,16 @@ book_members() {
 native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+16) + 22100*$1)); }
 reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+16) + 16100))
 book() { book_members "$2" "$1"; }
+# A cancel checks whether the booking is stale, which reads the release box t||target of
+# the booked permit. Prints that reference for the permit with this hex key, if it exists.
+permit_release_ref() {
+    local value
+    value=$({ api "/v2/applications/$app/box?name=b64:$(unhex "$1" | openssl base64 -A | jq -sRr @uri)" 2>/dev/null || :; } | jq -r '.value // empty')
+    [[ -z $value ]] || printf '%s\n' --box "b64:$(release_box "$(printf '%s' "$value" | openssl base64 -A -d | head -c 32 | openssl base64 -A)")"
+}
 cancel() {
     prepare_native "$@" || return 1
+    mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
     goal app method --from "$delegate" --app-id "$app" --method 'cancel(byte[],byte[])void' \
         --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" "${refs[@]}" --fee 100000 > "$lab/result"
 }

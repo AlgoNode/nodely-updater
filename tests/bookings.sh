@@ -103,7 +103,7 @@ echo 'PASS a new permit needs its exact storage deposit, paid by the caller to t
 book "$tiny" 0
 # The booking call is the last raw transaction of the group; its log carries GateOpened(sender, target, expiry, cycle).
 booked_event() { api "/v2/transactions/pending/$(awk '/^Raw transaction ID /{id=$4}END{print id}' "$lab/result")" > "$lab/confirmed.json"; event_hex "$1"; }
-[[ $(booked_event 'GateOpened(address,byte[32],uint64,uint64)') == "$(address_hex <<< "$delegate")$(arg_hex "$targ")$(word_hex 10000)$(word_hex 0)" ]]
+[[ $(booked_event 'GateOpened(address,byte[32],uint64,uint64)') == "$(address_hex <<< "$delegate")$(arg_hex "$targ")$(word_hex 50000)$(word_hex 0)" ]]
 echo 'PASS bookNative logs GateOpened(sender, target, expiry, cycle) with the same bytes as before the booking event moved into book()'
 read -r start end weight <<< "$(permit "$tiny")"
 ((start%3600==0 && end==start+300 && weight==1010000))
@@ -201,14 +201,14 @@ reti() {
     res=(--access --foreign-app "$registry" --foreign-app "$delegation" --box "$delegation,addr:$reti_grant" --box "$registry,$vbox"
         --box "b64:$rkey" --box "b64:$bkey" --box "b64:$(prefixed_box m "$rkey")" --box "b64:$(release_box "$(jq -r . <<< "$targ")")" --app-account "$pool" --box str:calendar)
     goal app method --app-id "$app" --from "$sender" --method 'bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void' \
-        --arg "$targ" --arg "$approval" --arg "$consent" --arg 10000 --arg 1 --arg "$node" --arg "\"$slots\"" \
+        --arg "$targ" --arg "$approval" --arg "$consent" --arg 50000 --arg 1 --arg "$node" --arg "\"$slots\"" \
         --arg "$(json_bytes "$(delegation_key "$reti_grant")")" --arg 0 --arg 0 "${res[@]}" --fee 100000 --out "$lab/book" || return 1
     send_booking "$sender" "$reti_permit_rent"
 }
 deny 'invalid delegation' reti "$medium" 1
 deny 'assignment changed' reti "$delegate" 2
 reti "$delegate" 1
-[[ $(booked_event 'RetiGateOpened(uint64,uint64,byte[32],uint64)') == "$(word_hex 1)$(word_hex 1)$(arg_hex "$targ")$(word_hex 10000)" ]]
+[[ $(booked_event 'RetiGateOpened(uint64,uint64,byte[32],uint64)') == "$(word_hex 1)$(word_hex 1)$(arg_hex "$targ")$(word_hex 50000)" ]]
 echo 'PASS bookReti logs RetiGateOpened(validator, node, target, expiry) with the same bytes as before the booking event moved into book()'
 # Read the real receipt with the production decoder and a scoped participation inventory.
 source "$root/lib/booking.sh"
@@ -321,6 +321,7 @@ echo "PASS $HOSTNAME: unrelated application calls preserve charge, opened capaci
 owner_cancel() {
     local signer=$1 member=$2
     prepare_native "$member"
+    mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
     goal app method --from "$signer" --app-id "$app" --method 'cancel(byte[],byte[])void' \
         --arg "$(json_bytes "$members_hex")" --arg '""' "${refs[@]}" --fee 100000
 }

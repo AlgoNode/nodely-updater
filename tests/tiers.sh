@@ -732,6 +732,15 @@ echo "PASS (7.4, bookAuto part; 7.10, on-chain part) B087 \"never before the maj
 
 # A4 re-roll, downgrade and repeat bookings.
 deny 'already booked or older' auto_book "${R[1]}" "$W"
+# B070: a live automatic booking is not stale; a third party with no grants cannot cancel it.
+third_cancel() {
+    prepare_native "$@" || return 1
+    mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
+    goal app method --from "$keeper" --app-id "$app" --method 'cancel(byte[],byte[])void' \
+        --arg "$(json_bytes "$members_hex")" --arg '""' "${refs[@]}" --fee 100000 > "$lab/out" 2>&1 || { cat "$lab/out"; return 1; }
+}
+deny 'current booking owner required' third_cancel "$W"
+echo "PASS B070 a third party cannot cancel a live automatic booking ('current booking owner required')"
 deny 'already booked or older' auto_book "${R[0]}" "$W"
 echo "PASS A4 (3.8.6) bookAuto of the same approval in the same cycle (a re-roll of the slot) and of an older version are refused ('already booked or older')"
 
@@ -742,6 +751,8 @@ for try in 1 2 3; do
     [[ $(level_hex | cut -c197-198) == "0$try" && $(permit_kind) == 03 ]]
 done
 at "$(permit_end)"
+# B070: a finished automatic booking is not stale either: bookAuto's rebooks need it.
+deny 'current booking owner required' third_cancel "$W"
 deny 'already booked or older' auto_book "${R[1]}" "$W"
 # A second public approval cannot reset the counter. Only the delegate
 # can deliberately delete history and re-enable the level.
@@ -821,9 +832,12 @@ auto_book "${R[b]}" "$M"
 # it no longer holds off automation.
 M2=$(member)
 set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$M2"
-unpaid_expiry=2 unpaid_book "${R[3]}" "$M2"
+# M2 is offline: an immediate 300 s window, which the gate lets expire no sooner than 150 rounds ahead.
+unpaid_expiry=140 deny 'expires before its window' unpaid_book "${R[3]}" "$M2"
+unpaid_expiry=160 unpaid_book "${R[3]}" "$M2"
 [[ $(permit_kind) == 00 ]]
-for _ in 1 2 3; do tick; done
+# Dev-mode blocks are 1 s apart: the expiry round passes after about 160 more blocks, the window end after 300 s.
+while (( $(permit_until) >= $(last_round) )); do tick; done
 (( $(permit_until) < $(last_round) && $(permit_end) > $(now) ))
 auto_book "${R[3]}" "$M2"
 [[ $(permit_kind) == 03 ]]
@@ -995,6 +1009,7 @@ p=$(permit_hex)
 [[ ${#p} == 578 && ${p:224:2} == 03 && ${p:338:48} == "$(arg_hex "\"$reti_slots\"")" && ${p:386:64} == "$(address_hex <<< "$reti_owner")" ]]
 [[ ${p:450:64} == "$(address_hex <<< "$delegate")" && ${p:514:64} == "$(delegation_key "$reti_grant")" ]]
 reti_refs
+mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
 goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
     --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 > "$lab/out"
 confirm "$lab/out"
@@ -1015,6 +1030,7 @@ reti_book 1 "$D5" "$zero"
 p=$(permit_hex)
 [[ ${#p} == 578 && ${p:224:2} == 01 && ${p:64:128} == "$(arg_hex "$zero")$(arg_hex "$M5")" && ${p:450:64} == "$(address_hex <<< "$delegate")" ]]
 reti_refs
+mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
 goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
     --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 >/dev/null
 [[ -z $(permit_hex) ]]

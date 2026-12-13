@@ -156,6 +156,7 @@ signed_booking() {
     while IFS= read -r id; do refs+=(--box "$delegation,addr:$id"); done < "$lab/grants-$sender"
     local args=(--arg "$encoded_members" --arg "$(cat "$lab/ids-$sender")")
     if [[ $operation == cancel ]]; then
+        mapfile -t -O "${#refs[@]}" refs < <(permit_release_ref "$node_key")
         goal app method --app-id "$app" --from "$sender" --method 'cancel(byte[],byte[])void' "${args[@]}" "${refs[@]}" --fee 20000 --out "$unsigned"
         submit "$lab/validator.key"
         return
@@ -271,7 +272,8 @@ for release in {1..63}; do
     vote admin "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))" --arg 0
 done
 seq=$(sequence)
-vote creator "$approve" "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
+# Each vote for a new digest is refused once the table is full, not only the deciding one.
+reject 'release table full' "$lab/creator.key" "$creator" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,

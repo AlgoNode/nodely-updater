@@ -123,7 +123,7 @@ Controlled only by each validator:
 - `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
-- The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. The deciding vote checks the 64-release limit when it would allocate a new slot (`release table full`). Earlier votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
+- The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. Every vote for a digest without a release box checks the 64-release limit (`release table full`), so a vote that could never execute is refused when it is stored. Votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
 
 ```mermaid
 sequenceDiagram
@@ -502,9 +502,27 @@ What happens to existing bookings:
 | Reapprove the same digest | Uses no new slot. The value gets the new approval ID (and the new manifest, if changed; a changed manifest needs its own proposal listing the digest). New bookings must quote the new approval ID (`release approval changed`). Old bookings stay in their boxes with their calendar charge. | The node compares each booking with the current release box and ignores the old one. The delegate must book again. |
 | Remove a release | Deletes the box. New bookings fail with `unknown release`. Old bookings and their calendar charge stay until rebooked or cancelled. On formats 2 and 3, the binary's early path closes for good. | The node no longer finds the release and does not use the booking, early bookings included. |
 
-The gate stores permits by node with no reverse index by release. A governance call cannot look up and refund every affected reservation. Reapproval, removal and [pause](#pause-and-resume) can therefore leave future starts charged even when the client will skip them. Ask owners or delegates to cancel unused bookings before their windows open. A delegate can instead book a replacement when the gate is running. Once a start has passed, its charge stays in that hour even after cancellation. Bulk cleanup would require a separate decision on who may release a reservation and how they prove that it is stale.
+The gate stores permits by node with no reverse index by release. A governance call cannot look up and refund every affected reservation. Reapproval, removal and [pause](#pause-and-resume) leave the bookings and their future charges in place. In the program from this checkout, anyone can then cancel them ([Stale bookings](#stale-bookings)). A delegate can instead book a replacement when the gate is running. Once a start has passed, its charge stays in that hour even after cancellation.
 
-Manual expiry uses rounds and the calendar uses block timestamps. The gate checks that expiry is in the next 60,000 rounds, but the round at a future start is unknown. A short-lived booking can expire before its window. Check both values and allow enough rounds for the wait and the window. Cancel or replace the booking if the margin is too small. A mandatory minimum horizon for manual bookings would change which grant lengths and short-notice bookings the gate accepts.
+Manual expiry uses rounds and the calendar uses block timestamps. In the program from this checkout, the gate refuses a manual booking (modes 0, 1 and 2) whose expiry comes before its window ends: `expiry - current round` must be at least half the seconds from the latest block to the window end (`expires before its window`). This counts a round as 2 seconds, shorter than any observed round, so an accepted booking outlives its window. An immediate window needs 150 rounds. A window 24 hours ahead needs up to 43,350, within the 60,000-round bound. `booking-request` (Windows `-ExpiryRound`) checks a requested hour before it writes the request. For the earliest window, which the gate picks, allow 43,350 rounds or simulate first. `bookAuto` is exempt: its expiry comes from the grants (at least 34,000 rounds ahead). Earlier programs accept a short-lived booking that the node then ignores.
+
+### Stale bookings
+
+In the program from this checkout, `cancel` and `cancelReti` accept any sender when the booking is stale: the node can no longer install it. A stale booking is one of these:
+
+| Booking | Stale when |
+|---|---|
+| Any kind | It was made in an earlier pause cycle (the gate was paused after it) |
+| Normal, binary-only or automatic | Its release box is gone (`removeRelease`) or names another approval ID (reapproval) |
+| Manual (normal, early, binary-only) | Its window has ended or its expiry round has passed |
+
+- A cancel of a stale booking needs no grant and no seat. Native: `cancel(members, "")` with the booked member list. Réti: `cancelReti(validator, node, …)`. The pool IDs and the grant are then not checked.
+- It works like an owner's cancel: an unstarted reservation returns to the calendar, the permit is deleted, the receipt is emptied and `GateCancelled(caller)` is logged. A started window keeps its charge.
+- Box rent is not paid out. The rent stays prepaid for the node's key, as after any cancel: the delegate's next booking of that node needs no deposit. The caller pays only the fee.
+- A live booking still needs its owner, delegate or Réti owner (`current booking owner required`, `invalid delegation`).
+- A finished automatic booking is not stale: `bookAuto` rebooks it (up to 3 times). An early booking is stale only by cycle, window or expiry: after `removeRelease` its early record is blocked and the node skips it, but the gate frees its charge only once the window passes.
+- Every cancel reads the release box of the booked target (`t` + digest) to decide. Add it to the box references.
+- NodeUp does not send cancels: the node signs no transactions. Admins, delegates or keepers can clear stale bookings after a removal, a reapproval or a pause.
 
 - How the approved digests reach delegates is defined by the deployment. On formats 2 and 3, each node lists them with `updater.sh releases` ([List releases](USER-GUIDE.md#list-releases)). This listing is unavailable on the older gate 781261064.
 - Delegates book with the steps in [When a new release is approved (booking)](USER-GUIDE.md#when-a-new-release-is-approved-booking).
@@ -790,7 +808,7 @@ stateDiagram-v2
 
 - While paused, every new booking fails with `paused`. Cancels and governance votes still work.
 - Release approvals survive a pause. Grants are not affected.
-- On-chain, a pause deletes no booking and frees no calendar capacity. The node ignores every booking made in an earlier cycle.
+- On-chain, a pause deletes no booking and frees no calendar capacity by itself. The node ignores every booking made in an earlier cycle. In the program from this checkout, anyone can cancel those bookings and return their future charges ([Stale bookings](#stale-bookings)).
 - The node checks the ledger again right before it stops the daemon. A node that has already started the shutdown finishes or recovers its journal.
 - After a resume, each validator's delegate must book again, quoting the new `consent`. A rebooking for the same node returns the old unstarted reservation to the calendar.
 - In format 3, after a resume, `bookAuto` can book the same version again once the old automatic permit finishes or the delegate cancels it. [Retire superseded approvals](#retire-superseded-releases) before voting to resume.
@@ -965,7 +983,7 @@ Effects:
 | Release tiers gate (testnet 781362887 at launch) | 2 | NodeUp 0.5.8 and this checkout |
 | Per-account calendar and immediate bookings (this source) | 3 | NodeUp from this source |
 
-- This checkout keeps all 28 v0.5.8 method signatures and adds `resources` and `enableUpgradeDelay`. It changes [booking deposits](#costs-and-funding), adds per-account markers and logs `GateCancelled` on Réti cancellations. Check the [build and audit record](../tests/results/contract-provenance-2026-12-12.md) against the exact release before relying on its behavior.
+- This checkout keeps all 28 v0.5.8 method signatures and adds `resources` and `enableUpgradeDelay`. It changes [booking deposits](#costs-and-funding), adds per-account markers and logs `GateCancelled` on Réti cancellations. It also lets anyone cancel [stale bookings](#stale-bookings), refuses manual bookings that expire before their window ends, and checks the release limit on every vote. These programs still set `format` 3; the next gate format (B095) carries them. Check the [build and audit record](../tests/results/contract-provenance-2026-12-12.md) against the exact release before relying on its behavior.
 - This gate sets `format` 3 at creation. NodeUp from this source understands formats 2 and 3.
 - A gate that reports 1 stops every poll with `unrecognized contract` (Windows: `Unrecognized application code`). Its layouts differ: it has no booking modes, flags or level records.
 - When installing this program on an existing gate use `3` as the final `approveUpgrade` argument ([step 3](#upgrade-step-by-step)).
@@ -1741,13 +1759,13 @@ These format 3 measurements vary with the search for a free start. They come fro
 
 | Item | Value |
 |---|---|
-| Approval program | 8,179 bytes |
+| Approval program | 8,187 bytes |
 | Clear program | 4 bytes (`0x0d810143`) |
 | Limit at 3 extra pages | 8,192 bytes, approval and clear together |
-| Free | 9 bytes |
-| `approval-program` pin (SHA-256) | `ad3ccee0a5a68d99423814bce88fd0f989498988d8fa2c3823dcd71ec682464a` |
+| Free | 1 byte |
+| `approval-program` pin (SHA-256) | `8162dcaf7e4fe5bac16bc45ac1df6d17bf0c51e0d89ad47961f58d1d86015f19` |
 | `clear-state-program` pin (SHA-256) | `ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33` |
-| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `67be4d079431562ec0c1039993a40d955603d73085ba754c30013e7a7cbad25e`, base64 `Z75NB5QxVi7AwQOZk6QNlVYD1zCFunVMMAE+eny60l4=` |
+| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `94f4df1dce0903c3ba0878073989fe6e1076f39b7e24ce720818cf068ec52e42`, base64 `lPTfHc4JA8O6CHgHOYn+bhB285t+JM5yCBjPBo7FLkI=` |
 | Upgrade program hash of `contract/clear.teal` | hex `a4a060e12f023d444bedf4233ac94bbf179d279169a1f081f6100c048c0f17d9`, base64 `pKBg4S8CPURL7fQjOslLvxedJ5FpofCB9hAMBIwPF9k=` |
 | Interface number | `format` 3 |
 
@@ -1894,8 +1912,8 @@ All methods are plain (NoOp) application calls, except `upgrade()`, which is an 
 | `bookReti(byte[32],byte[32],byte[32],uint64,uint64,uint64,byte[24],byte[32],uint64,uint8)void` | Delegate (B) of the Réti owner | Books a Réti node slot (1-8), same modes | `RetiGateOpened(validator, node, target, expiry)` |
 | `setLevel(uint64,uint64,byte[24],byte[],byte[],uint8,uint8,byte[32])void` | Delegate (B) of every grant; a payment first when the level record is new or the node has no receipt yet | Validator (0 = native), node, pool IDs, members, grants, level 0-3, platform bit, declined digest. No booking needed. Writes or deletes the level record; deletes the automatic booking on a platform change, level 0, a lower level or a decline of its binary | `LevelSet(key, level, platform, declined)` |
 | `bookAuto(byte[32],uint64,uint64,byte[24],byte[])void` | Anyone, no payment | Target, validator, node, pool IDs, members. Books an approved release the node's level covers, as kind 3, for the grants' delegate | `GateOpened(delegate, target, expiry, cycle)` (native) or `RetiGateOpened(validator, node, target, expiry)` (Réti), then `AutoBooked(key, target)` |
-| `cancel(byte[],byte[])void` | Delegate with live grants, or any account of the booked node with empty grants | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | `GateCancelled` |
-| `cancelReti(uint64,uint64,byte[24],byte[32])void` | Current Réti owner, or the delegate with a live grant | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | `GateCancelled` (caller) |
+| `cancel(byte[],byte[])void` | Delegate with live grants, or any account of the booked node with empty grants; anyone for a [stale booking](#stale-bookings) | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | `GateCancelled` (caller) |
+| `cancelReti(uint64,uint64,byte[24],byte[32])void` | Current Réti owner, or the delegate with a live grant; anyone for a [stale booking](#stale-bookings) | Deletes the booking, returns an unstarted reservation, keeps the emptied receipt | `GateCancelled` (caller) |
 
 Governor events (ARC-28):
 
