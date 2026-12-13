@@ -15,11 +15,25 @@ try {
     if ($reportBuild.tag -cne 'v1.2.3' -or $reportBuild.git_hash -cne ('a'*40)) { throw 'Invalid archive identity' }
     $mainnetGenesis='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
     $policy=@{mainnet_recovery=@{genesis_hash=$mainnetGenesis}}
-    $cfg=@{data_dir=$state;genesis_hash=$mainnetGenesis}
+    $binDir=Join-Path $state 'bin'
+    $cfg=@{data_dir=$state;genesis_hash=$mainnetGenesis;binary_dir=$binDir;algod_url='http://127.0.0.1:8080'}
     $daemonPidFile=Join-Path $state 'algod.pid'
     [IO.File]::WriteAllText($daemonPidFile,"$PID")
+    [IO.File]::WriteAllText((Join-Path $state 'algod.net'),'127.0.0.1:8080')
     $arch='arm64'
-    function Test-Layout { }
+    # B122: this test process stands in for the selected algod.exe, which owns the API listener. The full layout check
+    # refuses, as on a FUNC host while FUNC.exe runs a short-lived "algod -v" (B123): the version label must not
+    # depend on it, so every event below still carries algod_version (field Heartbeat 0.5.11 had it empty).
+    $daemonPath=Join-Path $binDir 'algod.exe'
+    function Get-Process {
+        [CmdletBinding()] param([int]$Id)
+        if ($Id -eq $PID) { [pscustomobject]@{Id=$PID;Path=$daemonPath} }
+    }
+    function Get-NetTCPConnection {
+        [CmdletBinding()] param([string]$State,[int]$LocalPort)
+        if ($LocalPort -eq 8080) { [pscustomobject]@{LocalAddress='127.0.0.1';OwningProcess=$PID} }
+    }
+    function Test-Layout { throw 'Previous daemon is still running in the selected binary directory' }
     function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
     # As on a real host, the 32-bit FUNC installer's key exists only in the WOW6432Node view.
     function Get-ItemProperty {
@@ -151,5 +165,11 @@ try {
     $environment=Get-UpdaterEnvironment
     if ($environment.func_version -cne '5.5.4' -or $environment.algod_version -cne '5.1.1') { throw 'FUNC version not read from the 32-bit view' }
     if ($Error.Count) { throw "Environment lookup recorded errors: $($Error[0])" }
+    # B122: the version comes from the selected daemon's own listener; another executable or listener owner gives none.
+    $daemonPath=Join-Path $state 'other\algod.exe'
+    if ((Get-UpdaterEnvironment).algod_version) { throw 'Version read from a daemon outside the selected binary directory' }
+    $daemonPath=Join-Path $binDir 'algod.exe'
+    [IO.File]::WriteAllText((Join-Path $state 'algod.net'),'127.0.0.1:9090')
+    if ((Get-UpdaterEnvironment).algod_version) { throw 'Version read from a port the daemon does not own' }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }

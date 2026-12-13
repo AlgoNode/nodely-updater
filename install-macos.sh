@@ -281,7 +281,9 @@ telemetry_state() {
     else echo off; fi
 }
 
+# probe_synced=true once the node passed the sync checks, so a refusal can tell catchup from a missing key.
 probe_node() { # pid, data dir, binary dir
+    probe_synced=false
     local pid=$1 data=$2 bin=$3 net port round acct
     [[ -f $data/algod.pid && $(cat "$data/algod.pid") == "$pid" ]] || return 1
     net=$(cat "$data/algod.net" 2>/dev/null) || return 1
@@ -294,6 +296,7 @@ probe_node() { # pid, data dir, binary dir
     api_get "$data" "$port" "/v2/blocks/$round?format=json&header-only=true" "$tmp/block" || return 1
     jq -e --argjson r "$round" --argjson now "$(date +%s)" \
         '.block|select(.rnd==$r and (.ts|type=="number") and .ts<=($now+30) and .ts>=($now-120))' "$tmp/block" >/dev/null || return 1
+    probe_synced=true
     api_get "$data" "$port" /v2/participation "$tmp/keys" || return 1
     # Match the updater's local effective windows as well as each key's
     # nominal vote interval. A superseded key can still be present on disk.
@@ -346,13 +349,17 @@ discover_node() {
     step '🔎  Finding the running validator'
     find_running_nodes
     [[ -s $tmp/candidates ]] || die 'no running algod: start the node and wait for it to sync, then rerun this installer'
-    local pid data bin count=0 found='' p d
+    local pid data bin count=0 found='' p d synced=false
     while IFS=$'\t' read -r pid data bin; do
         if probe_node "$pid" "$data" "$bin"; then
             count=$((count+1)); found="$pid"$'\t'"$data"$'\t'"$bin"
+        elif [[ $probe_synced == true ]]; then synced=true
         fi
     done < "$tmp/candidates"
-    (( count > 0 )) || die 'the running node is not synced with an active participation key: wait for catchup to finish and rerun'
+    if (( count == 0 )) && [[ $synced == true ]]; then
+        die 'the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun'
+    fi
+    (( count > 0 )) || die 'the running node is not synced: wait for catchup to finish and rerun'
     if (( count > 1 )); then
         printf 'More than one eligible node is running:\n' >&2
         while IFS=$'\t' read -r p d _; do printf '  PID %s  %q\n' "$p" "$d" >&2; done < "$tmp/candidates"

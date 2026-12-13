@@ -291,6 +291,32 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
         discover_node
     ) || :
     grep -qF 'DIE no running algod' <<< "$out" || { echo 'FAIL installer went on without a running algod'; exit 1; }
+    # B122: the refusal says why, with the same words on Linux, macOS and Windows: a synced node without an active
+    # participation key registered on chain is told to register one, not to wait for catchup.
+    discover_refusal() { # installer, node_case arguments...
+        local from=$1; shift
+        node_case "$@" >/dev/null
+        (
+            eval "$(installer=$root/$from installer_functions api_get probe_node discover_node)"
+            step() { :; }; say() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+            tmp=$scratch/probe; rm -rf "$tmp"; mkdir "$tmp"
+            find_running_nodes() { printf '%s\t%s\t%s\n' "$$" "$data" /nowhere > "$tmp/candidates"; }
+            discover_node
+        ) 2>&1 || :
+    }
+    no_key='DIE the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun'
+    for from in install-macos.sh install-linux.sh; do
+        for case in 'no participation key|[]|null' "another key registered on chain|$(keys 1 2000)|$(onchain 1 2000 "$selection")"; do
+            IFS='|' read -r label local_keys registration <<< "$case"
+            out=$(discover_refusal "$from" . 3 "$local_keys" "$registration")
+            [[ $out == "$no_key" ]] || { echo "FAIL $from refused a synced node with $label as: $out"; exit 1; }
+        done
+        out=$(discover_refusal "$from" '."catchup-time"=5000000000' 3 "$(keys 1 2000)" "$(onchain 1 2000)")
+        [[ $out == 'DIE the running node is not synced: wait for catchup to finish and rerun' ]] ||
+            { echo "FAIL $from refused a catching-up node as: $out"; exit 1; }
+    done
+    node_case . 3 "$(keys 1 2000)" "$(onchain 1 2000)" >/dev/null  # the plan scenarios below need the accepted node again
+    echo 'PASS macOS and Linux refusals tell catchup from a missing registered participation key'
     echo 'PASS installer refuses a node that is not running, not synced or without a registered active key'
 
     # Run the setup menu through the plan exit, with real REST calls to
