@@ -408,7 +408,7 @@ function ConvertTo-AlgodObject($Value) {
     return $Value
 }
 function ConvertFrom-AlgodJson([string]$Json) {
-    try { return (ConvertFrom-Json -InputObject $Json) } catch { Write-Verbose "Algod JSON has keys PowerShell objects cannot hold: $($_.Exception.Message)" }
+    try { return (ConvertFrom-Json -InputObject $Json -ErrorAction Stop) } catch { Write-Verbose "Algod JSON has keys PowerShell objects cannot hold: $($_.Exception.Message)" }
     if ($PSVersionTable.PSEdition -eq 'Core') { $tree=ConvertFrom-Json -InputObject $Json -AsHashtable }
     else {
         Add-Type -AssemblyName System.Web.Extensions
