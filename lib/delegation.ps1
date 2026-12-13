@@ -6,7 +6,9 @@ function Test-NodeKmd {
     $kmdId=0
     $pidFile=Join-Path (Join-Path $cfg.data_dir 'kmd-v0.5') 'kmd.pid'
     if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$kmdId)) { return $false }
-    return [bool](Get-Process -Id $kmdId -ErrorAction Ignore)
+    # A pid file left by an exited kmd may name a reused process ID.
+    $process=Get-Process -Id $kmdId -ErrorAction Ignore
+    return [bool]($process -and $process.ProcessName -eq 'kmd')
 }
 # A kmd that a goal call started is stopped when the call ends, so it holds no file in the data directory after
 # NodeUp exits. A kmd that was already running is the operator's and stays.

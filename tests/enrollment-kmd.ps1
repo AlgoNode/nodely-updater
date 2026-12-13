@@ -21,7 +21,7 @@ case "$1 $2" in
     'app info')
         mkdir -p "$kmd"
         if ! { [[ -f $kmd/kmd.pid ]] && kill -0 "$(cat "$kmd/kmd.pid")" 2>/dev/null; }; then
-            sleep 600 </dev/null >/dev/null 2>&1 &
+            "${data%/data}/bin/kmd" 600 </dev/null >/dev/null 2>&1 &
             echo $! > "$kmd/kmd.pid"
         fi
         echo 'Application account:    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ'
@@ -34,6 +34,10 @@ case "$1 $2" in
 esac
 '@)
 & chmod 755 $goal
+# A kmd stand-in: sleep under the name kmd.
+$kmdCopy=Join-Path $cfg.binary_dir 'kmd'
+[IO.File]::Copy((Get-Command sleep -CommandType Application | Select-Object -First 1).Source,$kmdCopy)
+& chmod 755 $kmdCopy
 $started=@()
 function Get-StopCount { if ([IO.File]::Exists($stops)) { @([IO.File]::ReadAllLines($stops)).Count } else { 0 } }
 try {
@@ -49,15 +53,18 @@ try {
     Remove-Item Env:NODEUP_FAKE_GOAL_FAIL
     Assert-That ((Get-StopCount) -eq 2 -and !(Test-NodeKmd)) 'kmd left running after a failed goal call'
     # The operator's kmd was already running: NodeUp leaves it alone.
-    $operator=Start-Process -FilePath sleep -ArgumentList 600 -PassThru
+    $operator=Start-Process -FilePath $kmdCopy -ArgumentList 600 -PassThru
     $started+=$operator
     [IO.File]::WriteAllText($pidFile,"$($operator.Id)")
     $null=Get-EnrollmentAppAddress 7
     Assert-That ((Get-StopCount) -eq 2 -and !$operator.HasExited -and [IO.File]::ReadAllText($pidFile).Trim() -ceq "$($operator.Id)") 'Stopped the operator kmd'
-    # A stale pid file of an exited kmd does not count as the operator's.
+    # A stale pid file of an exited kmd, or one whose ID now names another process, does not count as the operator's.
     $operator.Kill(); $operator.WaitForExit()
     $null=Get-EnrollmentAppAddress 7
     Assert-That ((Get-StopCount) -eq 3 -and !(Test-NodeKmd)) 'kmd left running after a stale pid file'
+    [IO.File]::WriteAllText($pidFile,"$PID")
+    Assert-That (!(Test-NodeKmd)) 'A reused process ID counted as kmd'
+    [IO.File]::Delete($pidFile)
     'PASS goal calls stop the kmd they start and keep an operator kmd'
 } finally {
     foreach ($process in $started) { if (!$process.HasExited) { $process.Kill() } }
