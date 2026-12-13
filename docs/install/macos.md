@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The one-liner targets testnet gate 781362887 and installs NodeUp v0.5.8. No mainnet gate is deployed yet.
+- Your node is on Algorand **testnet**. The [protected one-liner](../../README.md#install-copy-and-paste) targets testnet gate 781362887 and installs NodeUp v0.5.8. It checks the installer hash against testnet installer registry 781436871. No mainnet gate or registry is deployed yet; mainnet is pending independent admins.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - Homebrew is installed if your Mac lacks `jq`. Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
 - Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
@@ -18,7 +18,7 @@
 ### Run it
 
 Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
-The registry is pending deployment. Install GnuPG first. A missing registry or an unapproved download stops installation.
+The testnet installer registry is 781436871; mainnet is pending independent admins. The [protected one-liner](../../README.md#install-copy-and-paste) runs the same check and takes the same options at its end. Install GnuPG first. A missing registry or an unapproved download stops installation.
 
 1. Check the node without installing NodeUp (macOS):
 
@@ -247,7 +247,7 @@ The job runs at load and every five minutes while the Mac is awake. New template
 
 | Task | Command (macOS) |
 |---|---|
-| Reinstall or update NodeUp | Run the one-liner again. It replaces `/opt/nodely-updater`. |
+| Reinstall or update NodeUp | Run the protected one-liner or `bash ./check.sh` again. It replaces `/opt/nodely-updater`. |
 | Refresh the job after a script or plist change | `sudo /opt/nodely-updater/examples/launchd/register.sh --refresh "/Library/Application Support/Nodely Updater/prepared.plist"` |
 | Register the job while Homebrew autoupdate still upgrades packages | Add `--force` to the registration command. Every poll still refuses to upgrade until you remove the `brew upgrade` part of the autoupdate job. |
 | Remove the job | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` |

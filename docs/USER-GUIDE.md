@@ -99,19 +99,20 @@ You still trust the upstream maintainers, GitHub's release records, and whoever 
 
 Current status:
 
-- The nup.run one-line installers target **Algorand testnet** only (gate application 781362887) and install NodeUp v0.5.8.
+- The protected one-liners target **Algorand testnet** only (gate application 781362887, installer registry 781436871) and install NodeUp v0.5.8.
+- Mainnet has no installer registry yet. It is pending independent admins.
 - No mainnet gate is deployed yet. On a node of another network the installer stops with `this installer targets another network` and changes nothing.
 
 ## Install
 
-Prepare the [verified bootstrap files](../contract/installer/README.md#validator-bootstrap) from a signed site tag. Registry deployment is pending.
+Use the protected one-liner from [the README](../README.md#install-copy-and-paste): it reads the approved installer hash from testnet installer registry 781436871 and runs the nup.run installer only if it matches. Mainnet is pending independent admins. The same check, as local files `check.sh` and `check.ps1`, comes from the signed site tag `site-testnet-2026-12-13` ([validator bootstrap](../contract/installer/README.md#validator-bootstrap)). This guide shows the file form; the one-liner takes the same options.
 
 | System | Install | Dry run, does not install NodeUp |
 |---|---|---|
 | Ubuntu or Debian, macOS | `bash ./check.sh` | `bash ./check.sh --plan` |
 | Windows with FUNC, elevated Windows PowerShell | `.\check.ps1` | `.\check.ps1 -Plan` |
 
-Other options go after `bash -s --` on Linux and macOS, or after the scriptblock on Windows. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
+Other options go at the end: after `bash ./check.sh` or `.\check.ps1`, after the last word `nodeup` of the Linux and macOS one-liner, or after the closing `}` of the Windows one-liner. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
 
 What the installer does, in order:
 
@@ -756,7 +757,7 @@ With **scripts newer than 0.5.8**, you can also turn off telemetry for the selec
 | Linux or macOS | `sudo /opt/nodely-updater/updater.sh telemetry /etc/nodely-updater/node.json --off` |
 | Windows | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' telemetry "$env:ProgramData\Nodely Updater\node.json" -Off` |
 
-The installer option `--telemetry off` (Windows `-Telemetry off`) only skips turning it on. Running the installer again without it turns telemetry back on, so add it every time you rerun the one-liner to update or renew.
+The installer option `--telemetry off` (Windows `-Telemetry off`) only skips turning it on. Running the installer again without it turns telemetry back on, so add it every time you rerun the protected one-liner or `check.sh` to update or renew.
 
 ## Renew, revoke or refund a grant
 
@@ -767,12 +768,13 @@ Every action here needs your saved grant request. It is public data with no keys
 | Linux or macOS | `sudo ls /etc/nodely-updater/` |
 | Windows | `Get-ChildItem -LiteralPath "$env:ProgramData\Nodely Updater" -Filter 'node.json.delegation-*.json'` |
 
-**Renew after expiry.** Run the one-line installer again. To keep the same B, pass its address. If you turned telemetry off, also pass `--telemetry off` (Windows `-Telemetry off`). While a grant is still live, the installer keeps it unchanged, so to renew early or change B, revoke first.
+**Renew after expiry.** Run the protected one-liner or `check.sh` / `check.ps1` again ([Install](#install)). To keep the same B, pass its address at the end. If you turned telemetry off, also pass `--telemetry off` (Windows `-Telemetry off`). While a grant is still live, the installer keeps it unchanged, so to renew early or change B, revoke first.
 
 | System | Command |
 |---|---|
 | Linux or macOS | `bash ./check.sh --delegate B_ADDRESS` |
 | Windows | `.\check.ps1 -Delegate B_ADDRESS` |
+| Protected one-liner from [the README](../README.md#install-copy-and-paste) | Paste it, then add a space and `--delegate B_ADDRESS` after the last word `nodeup` (Windows: `-Delegate B_ADDRESS` after the closing `}`) |
 
 **Revoke.** Only A pays, B is not needed. The terminal asks you to type `yes`, then shows a Pera payment QR for 0.1317 ALGO. Keep it open until it prints `Revoked grant`.
 
@@ -913,11 +915,11 @@ The health check waits up to 600 seconds by default. Change it with `health_time
 
 ## Update or remove NodeUp
 
-**Update** by running the one-line installer again. It replaces the scripts with the version nup.run serves and keeps a live grant.
+**Update** by running the protected one-liner (or `check.sh` / `check.ps1`) again. It replaces the scripts with the version nup.run serves, after checking its hash against the installer registry, and keeps a live grant.
 
 1. Check that no upgrade is in progress: `transaction.json` must not exist in the state directory (`/var/lib/nodely-updater` or `%ProgramData%\Nodely Updater\state`).
 2. The verified installer requires GnuPG to check the release signature. Install it with `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows).
-3. Run the one-liner from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
+3. Run the protected one-liner or `bash ./check.sh` (Windows `.\check.ps1`) from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
 4. Check the version: `sudo /opt/nodely-updater/updater.sh version`, or on Windows `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' version`.
 
 To check a release archive by hand, verify it against the NodeUp release key, fingerprint `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63`. See [signing keys](REFERENCE.md#signing-keys).
