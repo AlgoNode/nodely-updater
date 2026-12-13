@@ -382,6 +382,43 @@ function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string[
     }
     throw 'All mirrors failed'
 }
+# Algod JSON, also when a key cannot become a PowerShell property. Block state deltas carry raw global- and
+# local-state keys, such as "" (testnet app 600011887) or keys that differ only in case, and ConvertFrom-Json
+# refuses those on Windows PowerShell 5.1 and PowerShell 7. Such a document is parsed again into case-sensitive
+# dictionaries (JavaScriptSerializer, the parser behind 5.1's ConvertFrom-Json; -AsHashtable on 7), and every object
+# whose keys fit becomes a PSCustomObject again, so callers read the usual shape. Objects with such keys, which no
+# caller reads, stay dictionaries.
+function ConvertTo-AlgodObject($Value) {
+    if ($Value -is [Collections.IDictionary]) {
+        $pairs=New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+        foreach ($key in $Value.Keys) { $pairs[[string]$key]=ConvertTo-AlgodObject $Value[$key] }
+        $object=New-Object PSObject
+        try {
+            foreach ($pair in $pairs.GetEnumerator()) {
+                $object.PSObject.Properties.Add((New-Object Management.Automation.PSNoteProperty($pair.Key,$pair.Value)))
+            }
+            return $object
+        } catch { return ,$pairs }
+    }
+    if ($Value -is [Collections.IList]) {
+        $items=New-Object object[] $Value.Count
+        for ($i=0;$i -lt $items.Length;$i++) { $items[$i]=ConvertTo-AlgodObject $Value[$i] }
+        return ,$items
+    }
+    return $Value
+}
+function ConvertFrom-AlgodJson([string]$Json) {
+    try { return (ConvertFrom-Json -InputObject $Json -ErrorAction Stop) } catch { Write-Verbose "Algod JSON has keys PowerShell objects cannot hold: $($_.Exception.Message)" }
+    if ($PSVersionTable.PSEdition -eq 'Core') { $tree=ConvertFrom-Json -InputObject $Json -AsHashtable }
+    else {
+        Add-Type -AssemblyName System.Web.Extensions
+        $serializer=New-Object Web.Script.Serialization.JavaScriptSerializer
+        $serializer.MaxJsonLength=[int]::MaxValue
+        $serializer.RecursionLimit=1024
+        $tree=$serializer.DeserializeObject($Json)
+    }
+    return (ConvertTo-AlgodObject $tree)
+}
 function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoint) {
     $base=$script:endpoint; $client=$localClient
     if ($PublicEndpoint) { $base=$PublicEndpoint; $client=$downloadClient }
@@ -397,11 +434,11 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
                 $raw = [Text.Encoding]::UTF8.GetString($memory.ToArray())
                 if ($Optional -and [int]$res.StatusCode -eq 404) {
                     $missing=if ($Route.Contains('/box?')) { 'box not found' } else { 'account application info not found' }
-                    if ((ConvertFrom-Json $raw).message -ceq $missing) { return $null }
+                    if ((ConvertFrom-AlgodJson $raw).message -ceq $missing) { return $null }
                 }
                 $null = $res.EnsureSuccessStatusCode()
                 # Preserve an empty or single-element participation JSON array on PS 5.1 as well.
-                $wrapped = ConvertFrom-Json -InputObject ('{"result":'+$raw+'}')
+                $wrapped = ConvertFrom-AlgodJson ('{"result":'+$raw+'}')
                 if ($Route -eq '/v2/participation' -and $null -eq $wrapped.result) { return ,@() }
                 return ,$wrapped.result
             } finally { $memory.Dispose() }
