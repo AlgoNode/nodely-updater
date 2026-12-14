@@ -1775,6 +1775,7 @@ The NodeUp maintainer signs NodeUp releases with the NodeUp release key:
 | Fingerprint | `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63` |
 | User ID | `security@nodely.io` |
 | Expires | 2028-01-12 |
+| Storage | OpenPGP card (YubiKey 5); every signature needs the card PIN and a touch. An encrypted offline backup restores it to a new card |
 | Public key | Embedded in `install-linux.sh`, `install-macos.sh` and `install-windows.ps1`, and in `keys/updater-release.asc` of the nup.run site repository |
 
 1. Set `lib/VERSION`, commit, then tag, build and sign from a clean checkout. Linux:
