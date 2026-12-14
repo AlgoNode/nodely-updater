@@ -62,7 +62,7 @@ The nup.run one-liners already pass the testnet gate (app `781362887`), its crea
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
-| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt. Windows `-Plan` asks nothing |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
 | `--uninstall` | `-Uninstall` | off | [Remove a standard one-line installation](#uninstall-nodeup). Available after 0.5.8 |
 | `--nodekit PATH` | none | off | Linux DEB with `algorand.service`. Supply the absolute path of a root-owned NodeKit executable |

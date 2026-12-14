@@ -30,6 +30,9 @@ $config=Join-Path $cfgDir 'node.json'
 $logFile=Join-Path $cfgDir 'updater.log'
 $systemAcl='*S-1-5-18:(OI)(CI)F'
 $adminAcl='*S-1-5-32-544:(OI)(CI)F'
+# Bounds on the node checks: each local algod read, and the WMI process query.
+$script:algodTimeout=12
+$script:wmiTimeout=30
 
 function Write-Line([string]$Icon,[string]$Message) {
     $encoding=[Console]::OutputEncoding
@@ -59,6 +62,16 @@ function Read-AlgodLogging([string]$DataDir) {
 function Test-NodelyTelemetryOn([string]$DataDir) {
     $settings=Read-AlgodLogging $DataDir
     return ($settings.Enable -is [bool] -and $settings.Enable -and ([string]$settings.URI).TrimEnd('/') -ceq 'https://tel.4160.nodely.io')
+}
+# Whether a person can answer at this console. Over ssh without a terminal, or with input piped in, standard input is
+# redirected and may never close: a question there would wait forever, so the installer never reads it.
+function Test-ConsoleInput { return ![Console]::IsInputRedirected }
+# One setup question; stops instead of waiting on input nobody can type.
+function Read-Answer([string]$Prompt) {
+    if (!(Test-ConsoleInput)) {
+        Stop-With "no interactive console to answer: $Prompt Run it in an elevated PowerShell window, or add -Yes and choose with -Telemetry, -Delegate and -Expiry"
+    }
+    return Read-Host $Prompt
 }
 function Show-Plan {
     Write-Line ([char]::ConvertFromUtf32(0x1F4CB)) 'NodeUp - Windows FUNC setup'
@@ -102,26 +115,41 @@ if ($Uninstall) {
     if ($Plan.IsPresent) { exit 0 }
 } else {
     Show-Plan
-    if (!$Yes) {
-        $answer=Read-Host 'Automated setup [A] or custom [C]? [A]'
+    # -Plan asks nothing: it prints the plan for the options given and exits.
+    if (!$Yes -and !$Plan) {
+        $answer=Read-Answer 'Automated setup [A] or custom [C]? [A]'
         if ($answer -match '^[cC]') { $Custom=$true }
     }
-    if ($Custom) {
-        $answer=Read-Host 'Enable Nodely telemetry? [Y/n]'
+    if ($Custom -and !$Plan) {
+        $answer=Read-Answer 'Enable Nodely telemetry? [Y/n]'
         if ($answer -match '^[nN]') { $Telemetry='off' }
-        $answer=Read-Host 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024'
+        $answer=Read-Answer 'Delegate wallet: [1] Ed25519 (Pera Algo25)  [2] Falcon-1024'
         if ($answer -eq '2') { $Delegate='falcon' } else { $Delegate='ed25519' }
-        $answer=Read-Host 'Grant length in rounds [1] 7,776,000  [2] 31,536,000  [3] 63,072,000'
+        $answer=Read-Answer 'Grant length in rounds [1] 7,776,000  [2] 31,536,000  [3] 63,072,000'
         if ($answer -eq '1') { $Expiry='7776000r' } elseif ($answer -eq '3') { $Expiry='63072000r' } else { $Expiry='31536000r' }
     }
 
-    # Local algod reads. The token stays on the machine and the API is loopback only.
+    # Local algod reads. The token stays on the machine and the API is loopback only. Each read is bounded.
     function Get-Algod([string]$Route) {
         $headers=@{'X-Algo-API-Token'=$script:algodToken}
-        Invoke-RestMethod -Uri "http://127.0.0.1:$($script:algodPort)$Route" -Headers $headers -TimeoutSec 12
+        $uri="http://127.0.0.1:$($script:algodPort)$Route"
+        $started=[DateTime]::UtcNow
+        try { Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec $script:algodTimeout }
+        catch {
+            # Windows PowerShell and PowerShell 7 raise different exception types for the same timeout.
+            if (([DateTime]::UtcNow-$started).TotalSeconds -ge $script:algodTimeout-1) {
+                throw "algod at 127.0.0.1:$($script:algodPort) did not answer $Route within $($script:algodTimeout) s"
+            }
+            throw
+        }
     }
     function Find-Node {
-        $proc=Get-CimInstance Win32_Process -Filter "Name='algod.exe'" | Select-Object -First 1
+        try {
+            $proc=Get-CimInstance Win32_Process -Filter "Name='algod.exe'" -OperationTimeoutSec $script:wmiTimeout -ErrorAction Stop |
+                Select-Object -First 1
+        } catch {
+            throw "Windows Management (WMI) could not list the algod.exe processes (bounded at $($script:wmiTimeout) s): $($_.Exception.Message)"
+        }
         if (!$proc) { return $false }
         $dataDir=''
         if ($proc.CommandLine -match '(?:^|\s)-d(?:\s+|=)(?:"([^"]+)"|(\S+))') { $dataDir=($matches[1]+$matches[2]).TrimEnd('\') }
@@ -177,7 +205,7 @@ if ($Uninstall) {
     # running node, ask before restarting it (default no); -Yes never restarts. Returns the summary's note.
     function Confirm-TelemetryRestart([bool]$WasOn) {
         if ($WasOn -or !(Test-NodelyTelemetryOn $script:nodeData)) { return '' }
-        if (!$Yes -and (Get-Process -Id $script:nodePid -ErrorAction SilentlyContinue)) {
+        if (!$Yes -and (Test-ConsoleInput) -and (Get-Process -Id $script:nodePid -ErrorAction SilentlyContinue)) {
             $reply=Read-Host 'Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]'
             if ($reply -match '^[yY]') { Restart-AlgorandNode; return '' }
         }
@@ -216,8 +244,9 @@ if ($Uninstall) {
     }
 
     Step 'Finding the running validator'
-    if (!(Find-Node)) { Stop-With 'no running algod.exe: start the Algorand Node service and wait for it to sync' }
-    switch (Get-NodeProblem) {
+    try { $found=Find-Node; $problem=if ($found) { Get-NodeProblem } else { '' } } catch { Stop-With "$($_.Exception.Message)" }
+    if (!$found) { Stop-With 'no running algod.exe: start the Algorand Node service and wait for it to sync' }
+    switch ($problem) {
         'catchup' { Stop-With 'the running node is not synced: wait for catchup to finish and rerun' }
         'partkey' { Stop-With 'the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun' }
     }
