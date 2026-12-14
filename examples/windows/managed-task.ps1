@@ -15,11 +15,20 @@ function Update-ManagedTask([string]$Name,$Action,[TimeSpan]$Limit) {
     }
     Set-ScheduledTask -InputObject $task | Out-Null
 }
-function Remove-ManagedTask([string]$Name,[string]$BackupDir) {
+# -StopRunning only from a caller that holds the updater lock: a running poll then has not taken it and is stopped.
+function Remove-ManagedTask([string]$Name,[string]$BackupDir,[switch]$StopRunning) {
     $task=Get-ScheduledTask -TaskName $Name -TaskPath '\' -ErrorAction SilentlyContinue
     if (!$task) { return }
     if ($task.Description -cne $managedTaskDescription) { throw "Unmanaged scheduled task: $Name" }
-    if ($task.State -eq 'Running' -and !$Name.EndsWith(' - Keep running')) { throw "Retry after the current apply finishes: $Name" }
+    if ($task.State -eq 'Running' -and !$Name.EndsWith(' - Keep running')) {
+        if (!$StopRunning) { throw "Retry after the current apply finishes: $Name" }
+        Stop-ScheduledTask -TaskName $Name -TaskPath '\'
+        $deadline=[DateTime]::UtcNow.AddSeconds(60)
+        while ((Get-ScheduledTask -TaskName $Name -TaskPath '\' -ErrorAction Stop).State -eq 'Running') {
+            if ([DateTime]::UtcNow -gt $deadline) { throw "Scheduled task did not stop, retry the uninstall: $Name" }
+            Start-Sleep -Seconds 1
+        }
+    }
     $null=[IO.Directory]::CreateDirectory($BackupDir)
     $snapshot=Join-Path $BackupDir ($Name+'-'+[guid]::NewGuid().ToString('N')+'.xml')
     $xml=Export-ScheduledTask -TaskName $Name -TaskPath '\'

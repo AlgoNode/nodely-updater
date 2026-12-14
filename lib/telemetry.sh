@@ -38,8 +38,15 @@ telemetry_status() {
         else "Nodely enabled (custom or default name)" end' "$telemetry_file" 2>/dev/null) || status='unknown (invalid configuration)'
     printf '%s · %s configuration\n' "$status" "$telemetry_scope"
 }
+# The settings algod runs with, normalized (a trailing slash on the URI makes no difference), or nothing when Nodely
+# telemetry is not on. Equal before and after enable_telemetry: the node already runs with them, no restart needed.
+telemetry_settings() {
+    [[ $(telemetry_status) == 'Nodely enabled ('* ]] || return 0
+    telemetry_source
+    jq -c '{Enable, URI: (.URI // "" | rtrimstr("/")), Name, GUID}' "$telemetry_file" 2>/dev/null || :
+}
 enable_telemetry() {
-    local uid live_uid id_at_start original_pid=$pid
+    local uid live_uid id_at_start original_pid=$pid before after
     uid=$(owner_of "$data"); live_uid=$(ps -p "$pid" -o uid= | tr -d ' ')
     [[ $uid == "$live_uid" || $live_uid == 0 ]] || die 'daemon could lack access to a private per-instance telemetry file'
     id_at_start=$(directory_id "$data")
@@ -53,8 +60,14 @@ enable_telemetry() {
         if [[ $os == Linux ]]; then writer=(runuser -u "$(id -nu "$uid")" --)
         else writer=(sudo -n -u "#$uid" --); fi
     fi
+    before=$(telemetry_settings)
     ${writer[@]+"${writer[@]}"} /bin/bash "$root/lib/write-telemetry.sh" "$data" "$telemetry_name" "$id_at_start" "$inherited"
-    report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
+    after=$(telemetry_settings)
+    if [[ -n $before && $before == "$after" ]]; then
+        report_line '📡' "$(telemetry_status). Nodely telemetry is already on: no restart needed."
+    else
+        report_line '📡' "$(telemetry_status). Settings take effect at the selected daemon's next restart."
+    fi
 }
 
 # git archive expands lib/BUILD. A checkout can resolve the same identity locally.

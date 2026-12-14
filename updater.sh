@@ -224,6 +224,7 @@ cleanup() {
     # tmp_root, not tmp: a function may shadow tmp with a scratch subdirectory (verify_booking_release) and stop.
     [[ -z ${tmp_root:-} ]] || rm -rf -- "$tmp_root"
     [[ -z ${maclock:-} ]] || rm -f -- "$maclock"
+    [[ -z ${splay_pid:-} ]] || kill "$splay_pid" 2>/dev/null || :
     return 0
 }
 report_target=''; report_git_hash=''; report_tag=''
@@ -425,7 +426,10 @@ else
             [[ -n $identity ]] || die "cannot read host UUID for scheduler delay"
         fi
         slot=$(printf '%s\n' "$identity" "$1" | cksum | awk '{print $1}')
-        sleep "$((slot % $3))"
+        # Before the lock: an uninstall may stop the job here. Wait on a background sleep so SIGTERM ends the poll at
+        # once; Bash defers a trap until a foreground command returns.
+        sleep "$((slot % $3))" & splay_pid=$!
+        wait "$splay_pid"; splay_pid=''
         config_arg=$1; shift 3; set -- "$config_arg" "$@"
     fi
     if [[ $action != preview && $action != telemetry && $action != enroll && $action != scheduler-preflight && $# == 3 && $2 == --log-file && $3 == /* ]]; then

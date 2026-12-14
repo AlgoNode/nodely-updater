@@ -1382,7 +1382,8 @@ function Test-TelemetryGuid($Value) {
     return ($Value -is [string] -and $Value -cmatch '\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -and
         $Value -cne '00000000-0000-0000-0000-000000000000')
 }
-function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
+# -Settings receives the settings algod runs with, normalized, when Nodely telemetry is on (see Update-NodelyTelemetry).
+function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid, [ref]$Settings) {
     $file=Join-Path $Directory 'logging.config'
     $scope='instance'
     if (![IO.File]::Exists($file)) {
@@ -1407,6 +1408,7 @@ function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
         if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') { return "enabled with another provider ($scope configuration)" }
         if (!(Test-TelemetryGuid $v.GUID)) { return "Nodely configured with invalid GUID (enable telemetry to repair, $scope configuration)" }
         $name=if ($v.Name -ceq 'anon') { 'anonymous name' } elseif ($v.Name -like '@*') { 'public name' } else { 'custom or default name' }
+        if ($Settings) { $Settings.Value=([ordered]@{Enable=$v.Enable;URI=([string]$v.URI).TrimEnd('/');Name=$v.Name;GUID=$v.GUID} | ConvertTo-Json -Compress) }
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
 }
@@ -1455,6 +1457,16 @@ function Read-OnboardingMenu([string]$Status, [string]$Directory) {
             { $_ -in 'Q','Escape' } { throw 'Onboarding cancelled' }
         }
     }
+}
+# Turn Nodely telemetry on with a name, or off, and return the line to report. When the node already ran Nodely
+# telemetry with the same settings it says so and needs no restart; otherwise algod uses them from its next restart.
+function Update-NodelyTelemetry([string]$Directory,[string]$Name) {
+    $before=''; $null=Get-NodelyTelemetry $Directory -Settings ([ref]$before)
+    Set-NodelyTelemetry $Directory $Name
+    if ($Name -ceq 'off') { return 'Telemetry disabled for the selected node. Effective on its next restart.' }
+    $after=''; $status=Get-NodelyTelemetry $Directory -Settings ([ref]$after)
+    if ($before -and $before -ceq $after) { return "Telemetry   $status. Nodely telemetry is already on: no restart needed." }
+    return "Telemetry   $status. Effective at the selected node's next restart."
 }
 function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     $file=Join-Path $Directory 'logging.config'
