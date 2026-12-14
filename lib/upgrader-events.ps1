@@ -51,11 +51,8 @@ function Get-UpdaterEnvironment {
     $versionPattern='\Av?[0-9]+(\.[0-9]+){2,3}([+-][A-Za-z0-9.-]+)*\z'
     # A stopped daemon can still report a poll failure: no algod_version then, and no error record.
     try {
-        if (Test-DaemonStarted) {
-            Test-Layout
-            $running=(Get-NodeBuild).version
-            if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
-        }
+        $running=Get-RunningAlgodVersion
+        if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
     } catch { }
     $uninstall='Microsoft\Windows\CurrentVersion\Uninstall\{5A7F3586-4D20-473C-8D0D-851B2B6E20DE}_is1'
     # FUNC is a 32-bit installer: its key is in the WOW6432Node view. A missing key is expected and records no error.

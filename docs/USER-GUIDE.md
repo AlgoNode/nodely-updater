@@ -126,7 +126,8 @@ What the installer does, in order:
 6. Requires GnuPG to verify the signed checksum list and compares the download with the approved archive digest.
 7. Copies the scripts and writes the profile.
 8. Debian package only: excludes `algorand` from unattended upgrades.
-9. Turns on Nodely telemetry, unless you chose off.
+9. Turns on Nodely telemetry, unless you chose off. `algod` reads it only when it starts.
+   - When this run turned it on and the node is running, it asks `Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]`. Yes restarts the node through its own service manager (systemd, launchd, NodeKit or `goal`; on Windows the Algorand Node service) and waits until it is synced again. No, or `--yes` (Windows `-Yes`), leaves the node running: telemetry starts at its next restart, and the step and the summary say so. No question when telemetry was already on, or with `--plan`.
 10. Creates the grant. You pay from Pera here. See [Authorize upgrades](#authorize-upgrades-the-grant).
 11. macOS, when the job runs as the node owner and launchd runs the node: lets that user run `launchctl bootout` and `bootstrap` for the node without a password (`/etc/sudoers.d/nodely-updater`).
 12. Registers the five-minute job and prints a summary.
@@ -828,7 +829,8 @@ ALGO left in the old B can only be spent with the old B's key.
 | `this installer targets another network` | The gate does not exist on your node's network. Nothing changed. | nup.run targets testnet today |
 | `missing jq: --plan installs nothing` (or another tool), on macOS also `openssl lacks sha512-256: --plan installs nothing` | The dry run found a tool missing and installed nothing | Run the installer without `--plan`; it installs the tool and goes on |
 | Windows installer stops with `Cannot overwrite variable HOME` | An old installer cannot check the signature | Use a current verified installer with GnuPG. |
-| `the running node is not synced with an active participation key` | Catchup is running, or no local key matches your on-chain registration | Wait for sync, register your key online, run the installer again |
+| `the running node is not synced: wait for catchup to finish and rerun` | Catchup is running, or the node has stalled | Wait for sync, run the installer again |
+| `the running node is synced but has no active participation key registered on chain` | No local participation key matches the account's on-chain registration | Generate a participation key on the node, take the account online with it, run the installer again |
 | `no running algod` | The node is stopped | Start it, wait for sync, try again |
 | `supported distributions are Ubuntu and Debian` | The Linux installer refuses other distributions | See [supported installations](REFERENCE.md#supported-installations) |
 | `stop or reconfigure the other node` | More than one eligible node runs on the host | See [Advanced setups](#advanced-setups) |

@@ -91,6 +91,7 @@ $stateFunction=$installerAst.Find({ param($n) $n -is [Management.Automation.Lang
 if (!$stateFunction) { throw 'FAIL installer lacks Get-TelemetryState' }
 & {
     . ([ScriptBlock]::Create($stateFunction.Extent.Text))
+    . ([ScriptBlock]::Create($installerAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-AlgodLogging' },$true).Extent.Text))
     $node=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
     $null=[IO.Directory]::CreateDirectory($node)
     try {
@@ -114,6 +115,125 @@ foreach ($needed in '"  Telemetry      $(Get-TelemetryState $Telemetry $script:n
     if (!$text.Contains($needed)) { throw "FAIL installer lacks: $needed" }
 }
 Write-Output 'PASS installer reports the real telemetry state: off + algod on says on (already enabled), off + off says off, on says on'
+
+# B122: every installer function, defined in a child scope from the installer's own text; tests stub what they need.
+$installerFunctions=@($installerAst.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] },$true) |
+    ForEach-Object { $_.Extent.Text }) -join "`n"
+function Get-InstallerBlock([string]$From,[string]$To) {
+    $start=$text.IndexOf($From); $end=$text.IndexOf($To,[Math]::Max($start,0))
+    if ($start -lt 0 -or $end -lt 0) { throw "FAIL installer lacks the block from: $From" }
+    return [ScriptBlock]::Create($text.Substring($start,$end-$start))
+}
+
+# B122 refusal wording: a synced node without an active participation key registered on chain is told so, not to wait
+# for catchup; a node that is catching up is told to wait.
+$refusal=Get-InstallerBlock 'if (!(Find-Node))' 'Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID'
+function Invoke-Refusal([int64]$FixtureCatchup,$FixtureKeys,$FixtureRegistration) {
+    # Fixture names differ from the installer's locals: the stubs read them through PowerShell's dynamic scope.
+    & {
+        . ([ScriptBlock]::Create($installerFunctions))
+        function Stop-With([string]$Message) { throw "STOP $Message" }
+        function Find-Node { $true }
+        function Get-Algod([string]$Route) {
+            $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            if ($Route -eq '/v2/status') { return [pscustomobject]@{'last-round'=1000;'catchup-time'=$FixtureCatchup;'time-since-last-round'=2000000000} }
+            if ($Route -like '/v2/blocks/1000*') { return [pscustomobject]@{block=[pscustomobject]@{rnd=1000;ts=$now}} }
+            if ($Route -eq '/v2/participation') { return ,@($FixtureKeys) }
+            if ($Route -like '/v2/accounts/*') { return [pscustomobject]@{participation=$FixtureRegistration} }
+            throw "unexpected route $Route"
+        }
+        try { . $refusal; 'ACCEPTED' } catch { "$($_.Exception.Message)" }
+    }
+}
+$vote=('B'*42)+'E='; $selection=('C'*42)+'I='
+$key=[pscustomobject]@{address=('B'*58);key=[pscustomobject]@{'vote-first-valid'=1;'vote-last-valid'=2000;'vote-participation-key'=$vote;'selection-participation-key'=$selection}}
+$onChain=[pscustomobject]@{'vote-first-valid'=1;'vote-last-valid'=2000;'vote-participation-key'=$vote;'selection-participation-key'=$selection}
+$noKey="STOP the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun"
+$out=Invoke-Refusal 0 @($key) $onChain
+if ($out -cne 'ACCEPTED') { throw "FAIL a synced node with a registered active key was refused: $out" }
+foreach ($case in @(@('no local key',@(),$onChain),@('no on-chain registration',@($key),$null),
+        @('another key registered on chain',@($key),[pscustomobject]@{'vote-first-valid'=1;'vote-last-valid'=2000;'vote-participation-key'=$selection;'selection-participation-key'=$selection}))) {
+    $out=Invoke-Refusal 0 $case[1] $case[2]
+    if ($out -cne $noKey) { throw "FAIL synced node with $($case[0]) refused with: $out" }
+}
+$out=Invoke-Refusal 5000000000 @($key) $onChain
+if ($out -cne 'STOP the running node is not synced: wait for catchup to finish and rerun') { throw "FAIL catching-up node refused with: $out" }
+Write-Output 'PASS installer refuses a synced node without a registered participation key as such, and a catching-up node with wait for catchup'
+
+# B122 telemetry restart with consent (operator: "Restart with consent"): algod reads logging.config only when it
+# starts. When this run has just turned Nodely telemetry on for a running node, the installer asks (default no);
+# -Yes never restarts. Both print that telemetry starts at the node's next restart, in the step line and the summary.
+# Single-line anchors: the Windows job checks the scripts out with CRLF line ends.
+$telemetryStep=Get-InstallerBlock "    if (`$Telemetry -eq 'on') {" "    Step 'Creating the upgrade delegate'"
+$telemetrySummary=Get-InstallerBlock "    Write-Line '' `"  Telemetry      " "    if (`$delegateAddress)"
+$prompt='Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]'
+function Invoke-TelemetryStep([bool]$FixtureYes,[string]$FixtureAnswer,[string]$FixtureBefore) {
+    $fixtureNode=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($fixtureNode)
+    try {
+        if ($FixtureBefore) { [IO.File]::WriteAllText((Join-Path $fixtureNode 'logging.config'),$FixtureBefore) }
+        & {
+            . ([ScriptBlock]::Create($installerFunctions))
+            $asked=[Collections.Generic.List[string]]::new(); $restarts=[Collections.Generic.List[string]]::new()
+            $fixtureLines=[Collections.Generic.List[string]]::new()
+            function Write-Line([string]$Icon,[string]$Message) { $fixtureLines.Add($Message) }
+            function Step([string]$Message) { $fixtureLines.Add($Message) }
+            function Stop-With([string]$Message) { throw "STOP $Message" }
+            function Read-Host([string]$Prompt) { $asked.Add($Prompt); return $FixtureAnswer }
+            function Restart-AlgorandNode { $restarts.Add('restart') }
+            $Telemetry='on'; $Yes=[switch]$FixtureYes; $PublicName=''; $Token=''; $config='node.json'; $updater='updater.ps1'
+            $script:nodeData=$fixtureNode; $script:nodePid=$PID
+            # The updater's telemetry action, as Set-NodelyTelemetry leaves logging.config.
+            $powershell={ [IO.File]::WriteAllText((Join-Path $fixtureNode 'logging.config'),'{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"a5b382aa-f797-42bb-bc8a-000000000123","Name":"anon"}'); $global:LASTEXITCODE=0 }
+            . $telemetryStep
+            $stepLines=@($fixtureLines); $fixtureLines.Clear()
+            . $telemetrySummary
+            @{asked=@($asked);restarts=$restarts.Count;step=$stepLines;summary=@($fixtureLines)}
+        }
+    } finally { Remove-Item -LiteralPath $fixtureNode -Recurse -Force }
+}
+$later="Nodely telemetry starts at the node's next restart"
+$run=Invoke-TelemetryStep $true '' ''
+if ($run.asked.Count -or $run.restarts) { throw 'FAIL -Yes asked or restarted the node' }
+if (!($run.step -like "*$later*") -or !($run.summary -like "*$later*")) { throw "FAIL -Yes does not say telemetry starts at the next restart: $($run.step + $run.summary)" }
+$run=Invoke-TelemetryStep $false 'n' '{"Enable":false}'
+if ($run.asked.Count -ne 1 -or $run.asked[0] -cne $prompt) { throw "FAIL the installer did not ask once with the agreed prompt: $($run.asked)" }
+if ($run.restarts) { throw "FAIL answer n restarted the node" }
+if (!($run.step -like "*$later*") -or !($run.summary -like "*$later*")) { throw 'FAIL answer n does not say telemetry starts at the next restart' }
+$run=Invoke-TelemetryStep $false '' ''
+if ($run.asked.Count -ne 1 -or $run.restarts) { throw 'FAIL the default answer restarted the node' }
+$run=Invoke-TelemetryStep $false 'y' ''
+if ($run.asked.Count -ne 1 -or $run.restarts -ne 1) { throw "FAIL answer y restarted the node $($run.restarts) times" }
+if ($run.step -like "*$later*" -or $run.summary -like "*$later*") { throw 'FAIL a restarted node still says telemetry starts at the next restart' }
+$run=Invoke-TelemetryStep $false 'y' '{"Enable":true,"URI":"https://tel.4160.nodely.io/","GUID":"a5b382aa-f797-42bb-bc8a-000000000123","Name":"anon"}'
+if ($run.asked.Count -or $run.restarts -or $run.step -like "*$later*" -or $run.summary -like "*$later*") { throw 'FAIL telemetry already on asked about a restart' }
+# -Plan exits before the telemetry step, so it never asks or restarts.
+$planExit=$text.IndexOf('if ($Plan) {'); $ask=$text.IndexOf('Confirm-TelemetryRestart $')
+if ($planExit -lt 0 -or $ask -lt $planExit -or $text.IndexOf("Step 'Enabling Nodely telemetry'") -lt $planExit) { throw 'FAIL the telemetry restart question is reachable with -Plan' }
+# A yes restarts the Algorand Node service once under the state lock and waits for a new, synced daemon.
+& {
+    . ([ScriptBlock]::Create($installerFunctions))
+    $calls=[Collections.Generic.List[string]]::new()
+    function Write-Line([string]$Icon,[string]$Message) { $calls.Add("say $Message") }
+    function Stop-With([string]$Message) { throw "STOP $Message" }
+    function Open-InstalledState { $calls.Add('lock'); [pscustomobject]@{} | Add-Member ScriptMethod Dispose { $calls.Add('unlock') } -PassThru }
+    $service=[pscustomobject]@{Status='Running'}
+    $service | Add-Member ScriptMethod Stop { $calls.Add('stop'); $this.Status='Stopped' }
+    $service | Add-Member ScriptMethod Start { $calls.Add('start'); $this.Status='Running' }
+    $service | Add-Member ScriptMethod WaitForStatus { param($Status,$Timeout) $calls.Add("wait $Status") }
+    function Get-Service { [CmdletBinding()] param([string]$Name) if ($Name -ne 'Algorand Node') { throw "unexpected service $Name" }; $service }
+    $script:probes=0
+    function Find-Node { $script:probes++; $script:nodePid=if ($script:probes -lt 3) { 100 } else { 200 }; $true }
+    function Get-NodeProblem { if ($script:probes -lt 4) { 'catchup' } else { $script:nodeRound=1234; '' } }
+    function Start-Sleep { [CmdletBinding()] param([int]$Seconds) }
+    $script:nodePid=100
+    Restart-AlgorandNode
+    $order=($calls | Where-Object { $_ -notlike 'say *' }) -join ','
+    if ($order -cne 'lock,stop,wait Stopped,start,wait Running,unlock') { throw "FAIL restart sequence: $order" }
+    if ($script:probes -ne 4 -or $script:nodePid -ne 200) { throw "FAIL restart did not wait for a new synced daemon ($script:probes probes)" }
+    if (!($calls -like 'say *synced at round 1234*')) { throw "FAIL restart not reported: $calls" }
+}
+Write-Output 'PASS telemetry restart with consent: -Yes and n never restart and say next restart, y restarts once, already on asks nothing'
 
 # Temporary installation with no access to the host task scheduler.
 & {

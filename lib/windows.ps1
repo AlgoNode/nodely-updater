@@ -584,28 +584,46 @@ function Test-DaemonStarted {
     if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$daemonId)) { return $false }
     return [bool](Get-Process -Id $daemonId -ErrorAction Ignore)
 }
-function Test-Layout {
-    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
-    $daemon = Get-Process -Id $daemonId
-    if ($daemon.Path -ne (Join-Path $cfg.binary_dir 'algod.exe')) {
+# The process algod.pid names must run the selected algod.exe.
+function Assert-SelectedDaemon($Daemon) {
+    if ($Daemon.Path -ne (Join-Path $cfg.binary_dir 'algod.exe')) {
         # FUNC 5.5 starts the daemon through ProgramData even when that root
         # is a directory junction to the configured physical installation.
         $root=Get-Item -LiteralPath (Join-Path $env:ProgramData 'func') -Force -ErrorAction SilentlyContinue
         Assert-That ($root.LinkType -eq 'Junction' -and @($root.Target).Count -eq 1 -and
-            $daemon.Path -eq (Join-Path $root.FullName 'bin\algod.exe') -and
+            $Daemon.Path -eq (Join-Path $root.FullName 'bin\algod.exe') -and
             $cfg.binary_dir -eq (Join-Path $root.Target[0] 'bin')) 'Unexpected daemon executable'
     }
-    $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
-    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
-    Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
+}
+# The daemon's API endpoint: the port in algod.net, on the profile's loopback address, whose listener it alone owns.
+function Get-DaemonEndpoint([int]$DaemonId) {
     $listen = [IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.net')).Trim()
     Assert-That ($listen -match ':([0-9]{1,5})$') 'Invalid algod.net'
     $port = [int]$Matches[1]
     $uri = [uri]$cfg.algod_url
     Assert-That ($cfg.algod_url -match '^http://(127\.0\.0\.1|\[::1\]):[0-9]+/?$' -and ($port -eq $uri.Port -or $cfg.follow_algod_port -eq $true)) 'Unexpected API address'
-    Assert-ApiListener $daemonId $uri.DnsSafeHost (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+    Assert-ApiListener $DaemonId $uri.DnsSafeHost (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+    return 'http://'+$uri.Host+':'+$port
+}
+# The running daemon's version for telemetry events, read like event_algod_version in lib/telemetry.sh: algod.pid
+# names the selected algod.exe, which owns the API listener. The rest of Test-Layout guards upgrades, not a version
+# label; any refusal there, such as FUNC.exe's short-lived "algod -v" (B123), would leave events without algod_version.
+function Get-RunningAlgodVersion {
+    if (!(Test-DaemonStarted)) { return '' }
+    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+    Assert-SelectedDaemon (Get-Process -Id $daemonId)
+    $script:endpoint = Get-DaemonEndpoint $daemonId
+    return (Get-NodeBuild).version
+}
+function Test-Layout {
+    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+    Assert-SelectedDaemon (Get-Process -Id $daemonId)
+    $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
+    Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
+    $daemonEndpoint = Get-DaemonEndpoint $daemonId
     Assert-StoppedBinaryDirectory $daemonId
-    $script:endpoint = 'http://'+$uri.Host+':'+$port
+    $script:endpoint = $daemonEndpoint
     $rootDir = Split-Path $cfg.binary_dir
     foreach ($file in 'algorand.json','voi','voi.data') {
         Assert-That (!(Test-Path -LiteralPath (Join-Path $rootDir $file))) 'Adopted or shared FUNC installation'

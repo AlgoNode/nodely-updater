@@ -5,8 +5,9 @@
 # Run from an elevated, native 64-bit Windows PowerShell 5.1 or newer session.
 # It refuses before downloading unless a running, synchronized FUNC node holds
 # an active participation key registered for its account. One prompt offers the
-# automated setup or a custom one; the only other pause is the owner funding the
-# delegation escrow from Pera Wallet.
+# automated setup or a custom one; the other pauses are the owner funding the
+# delegation escrow from Pera Wallet and, when this run turns Nodely telemetry on,
+# a question whether to restart the node now (default no; never with -Yes).
 #requires -Version 5.1
 [CmdletBinding()]
 param(
@@ -43,15 +44,21 @@ function Stop-With([string]$Message) { Write-Line ([char]::ConvertFromUtf32(0x1F
 # logging.config already has Enable true keeps it on.
 function Get-TelemetryState([string]$Choice,[string]$DataDir) {
     if ($Choice -eq 'on') { return 'on' }
-    if (!$DataDir) { return 'off' }
-    $file=Join-Path $DataDir 'logging.config'
-    try {
-        if ([IO.File]::Exists($file)) {
-            $enable=(ConvertFrom-Json ([IO.File]::ReadAllText($file))).Enable
-            if ($enable -is [bool] -and $enable) { return 'on (already enabled on this node)' }
-        }
-    } catch { }
+    $enable=(Read-AlgodLogging $DataDir).Enable
+    if ($enable -is [bool] -and $enable) { return 'on (already enabled on this node)' }
     return 'off'
+}
+# algod's logging.config in the node's data directory, or $null when it is missing or unreadable.
+function Read-AlgodLogging([string]$DataDir) {
+    if (!$DataDir) { return $null }
+    $file=Join-Path $DataDir 'logging.config'
+    try { if ([IO.File]::Exists($file)) { return (ConvertFrom-Json ([IO.File]::ReadAllText($file))) } } catch { }
+    return $null
+}
+# Whether logging.config sends algod's telemetry to Nodely.
+function Test-NodelyTelemetryOn([string]$DataDir) {
+    $settings=Read-AlgodLogging $DataDir
+    return ($settings.Enable -is [bool] -and $settings.Enable -and ([string]$settings.URI).TrimEnd('/') -ceq 'https://tel.4160.nodely.io')
 }
 function Show-Plan {
     Write-Line ([char]::ConvertFromUtf32(0x1F4CB)) 'NodeUp - Windows FUNC setup'
@@ -130,16 +137,22 @@ if ($Uninstall) {
         $script:nodeBin=Join-Path (Split-Path $dataDir -Parent) 'bin'
         return $true
     }
-    function Test-Synced {
+    # '' for a synced node with an active participation key registered on chain, 'catchup' while it is not synced
+    # and 'partkey' for a synced node without such a key.
+    function Get-NodeProblem {
         $status=Get-Algod '/v2/status'
         if (!($status.'last-round' -gt 0) -or $status.'catchup-time' -ne 0 -or
-            $status.'time-since-last-round' -ge 120000000000 -or $status.'stopped-at-unsupported-round') { return $false }
+            $status.'time-since-last-round' -ge 120000000000 -or $status.'stopped-at-unsupported-round') { return 'catchup' }
         $script:nodeRound=[uint64]$status.'last-round'
         $block=Get-Algod "/v2/blocks/$($script:nodeRound)?format=json&header-only=true"
         $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $blockTime=0.0
-        if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return $false }
-        if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return $false }
+        if (![double]::TryParse([string]$block.block.ts,[ref]$blockTime)) { return 'catchup' }
+        if ($blockTime -gt ($now+30) -or $blockTime -lt ($now-120)) { return 'catchup' }
+        if (Test-RegisteredKey) { return '' }
+        return 'partkey'
+    }
+    function Test-RegisteredKey {
         $keys=@()
         foreach ($entry in @(Get-Algod '/v2/participation')) { foreach ($key in @($entry)) { $keys+=$key } }
         $inRange=@($keys | Where-Object {
@@ -160,6 +173,40 @@ if ($Uninstall) {
         return $false
     }
 
+    # algod reads logging.config only when it starts. When this run has just turned Nodely telemetry on for a
+    # running node, ask before restarting it (default no); -Yes never restarts. Returns the summary's note.
+    function Confirm-TelemetryRestart([bool]$WasOn) {
+        if ($WasOn -or !(Test-NodelyTelemetryOn $script:nodeData)) { return '' }
+        if (!$Yes -and (Get-Process -Id $script:nodePid -ErrorAction SilentlyContinue)) {
+            $reply=Read-Host 'Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]'
+            if ($reply -match '^[yY]') { Restart-AlgorandNode; return '' }
+        }
+        $later="Nodely telemetry starts at the node's next restart"
+        Write-Line ([char]::ConvertFromUtf32(0x23F3)) "${later}: algod reads its telemetry settings only when it starts"
+        return $later
+    }
+    # Restart the Algorand Node service while holding the state lock, so no scheduled poll runs meanwhile, and wait
+    # up to ten minutes for a new algod that passes the first check again: synced with its participation key.
+    function Restart-AlgorandNode {
+        Write-Line ([char]::ConvertFromUtf32(0x1F504)) 'Restarting the Algorand Node service'
+        $previous=$script:nodePid
+        $lock=Open-InstalledState
+        try {
+            $service=Get-Service -Name 'Algorand Node'
+            if ($service.Status -ne 'Stopped') { $service.Stop(); $service.WaitForStatus('Stopped',[timespan]::FromSeconds(60)) }
+            $service.Start(); $service.WaitForStatus('Running',[timespan]::FromSeconds(60))
+            $deadline=[DateTime]::UtcNow.AddMinutes(10)
+            while ($true) {
+                try { if ((Find-Node) -and $script:nodePid -ne $previous -and (Get-NodeProblem) -eq '') { break } } catch { }
+                if ([DateTime]::UtcNow -gt $deadline) {
+                    Stop-With 'the node did not come back synced within ten minutes of the restart: check the Algorand Node service, then rerun'
+                }
+                Start-Sleep -Seconds 5
+            }
+        } finally { if ($lock) { $lock.Dispose() } }
+        Write-Line ([char]::ConvertFromUtf32(0x2705)) "Node restarted: algod PID $($script:nodePid) is synced at round $($script:nodeRound); Nodely telemetry is on"
+    }
+
     Step 'Checking PowerShell, tar and hash tools'
     foreach ($tool in 'tar.exe','powershell.exe') {
         if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-With "$tool is missing from PATH" }
@@ -170,7 +217,10 @@ if ($Uninstall) {
 
     Step 'Finding the running validator'
     if (!(Find-Node)) { Stop-With 'no running algod.exe: start the Algorand Node service and wait for it to sync' }
-    if (!(Test-Synced)) { Stop-With 'the running node is not synced with an active participation key: wait for catchup to finish and rerun' }
+    switch (Get-NodeProblem) {
+        'catchup' { Stop-With 'the running node is not synced: wait for catchup to finish and rerun' }
+        'partkey' { Stop-With 'the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun' }
+    }
     Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID $($script:nodePid) at $($script:nodeData)"
     Write-Line ([char]::ConvertFromUtf32(0x1F511)) "Active participation key registered on chain at round $($script:nodeRound)"
     # Before anything is downloaded or replaced: the gate must exist on this node's network with the expected creator,
@@ -309,8 +359,10 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     $null=[IO.Directory]::CreateDirectory($stateDir)
     Write-Line ([char]::ConvertFromUtf32(0x2705)) "Profile written to $config"
 
+    $telemetryRestart=''
     if ($Telemetry -eq 'on') {
         Step 'Enabling Nodely telemetry'
+        $telemetryWasOn=Test-NodelyTelemetryOn $script:nodeData
         if ($PublicName) {
             & $powershell -NoProfile -ExecutionPolicy Bypass -File $updater telemetry $config -PublicName $PublicName
         } else {
@@ -319,6 +371,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
         if ($LASTEXITCODE -ne 0) { Stop-With 'telemetry setup was refused' }
         Write-Line ([char]::ConvertFromUtf32(0x1F4C8)) 'Upgrade events report to Nodely with the built-in updater token (mainnet and testnet)'
         if ($Token) { Write-Line ([char]::ConvertFromUtf32(0x2139)) '-Token is no longer used: the updater ships its own events token' }
+        $telemetryRestart=Confirm-TelemetryRestart $telemetryWasOn
     } else {
         if ((Get-TelemetryState $Telemetry $script:nodeData) -ne 'off') {
             Write-Line ([char]::ConvertFromUtf32(0x1F4E1)) "Nodely telemetry not enabled by NodeUp; algod telemetry is already on in this node's configuration"
@@ -362,6 +415,7 @@ SR5jBQJnhBLMAhsMBQkFo5qAAAoJEJMasbESSR5jHeYBANxUhi6QevxUv2TDxXE7
     Write-Line '' "  Task           Nodely Algorand Updater (SYSTEM, every five minutes)"
     Write-Line '' "  Log            $logFile"
     Write-Line '' "  Telemetry      $(Get-TelemetryState $Telemetry $script:nodeData)"
+    if ($telemetryRestart) { Write-Line '' "                 $telemetryRestart" }
     if ($delegateAddress) { Write-Line '' "  Delegate       $delegateAddress" }
     if (Test-Path -LiteralPath $mnemonicOut) {
         Write-Line '' "  Delegate words $mnemonicOut"
