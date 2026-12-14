@@ -94,8 +94,8 @@ How to pass options through the protected one-liner ([README](../README.md#insta
 |---|---|
 | Linux and macOS, files | `bash ./check.sh --plan` |
 | Windows FUNC, files | `.\check.ps1 -Plan` |
-| Linux and macOS, one-liner | Add a space and the options after its last word `nodeup`, on its last line |
-| Windows FUNC, one-liner | Add a space and the options after its closing `}`, on its last line |
+| Linux and macOS, one-liner | Add a space and the options after its last word `nodeup` |
+| Windows FUNC, one-liner | Add a space and the options after its closing `}` |
 
 The dispatcher pins the gate and release parameters.
 
