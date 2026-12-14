@@ -364,7 +364,7 @@ A booking stops working when:
 | `calendar full` | No free start in the next 24 hours |
 | `hour outside calendar` | The hour is not within the next 24 hours |
 | `below scheduling floor` | Under 30,000 online ALGO, omit the hour for an immediate window |
-| `member already booked` | Cancel the other roster's future reservation before using one of its accounts |
+| `member already booked` | Cancel the other roster's future reservation before using one of its accounts. Once that reservation's window has started it no longer blocks; choose a later hour |
 | `member already charged this hour` | A member already used a scheduled start this UTC hour. Choose a later hour. Cancellation and replacement keep an opened charge |
 | `priority requires a small validator` | Your node is at or above 1% of online stake |
 | `node exceeds hourly capacity` | The node holds more than 10% of online stake |
