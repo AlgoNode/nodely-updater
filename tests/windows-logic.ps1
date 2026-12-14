@@ -14,6 +14,7 @@ foreach ($p in 'updater.ps1','lib/windows.ps1','lib/booking.ps1','lib/discovery.
 & (Join-Path $PSScriptRoot 'delegation-proof-window.ps1')
 if ($env:OS -ne 'Windows_NT') { & (Join-Path $PSScriptRoot 'enrollment-kmd.ps1') }
 & (Join-Path $PSScriptRoot 'algod-json.ps1')
+& (Join-Path $PSScriptRoot 'stopped-binary-directory.ps1')
 if ($env:OS -eq 'Windows_NT') { & (Join-Path $PSScriptRoot 'windows-discovery.ps1') }
 $testParent=[IO.Path]::GetTempPath()
 if ($env:OS -eq 'Windows_NT' -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $testParent=$env:ProgramFiles }
