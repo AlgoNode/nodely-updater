@@ -10,7 +10,7 @@ source "$source/updater.sh"
 # it will stop at the lock. Stopping it then cannot interrupt an apply. Never stop a job without holding the lock.
 stop_unlocked_poll_linux() { # $1 timer, $2 service
     [[ $installed_state_locked == true ]] || return 0
-    case $(systemctl show --property=ActiveState --value "$2") in inactive|failed) return 0;; esac
+    case $(systemctl show --property=ActiveState --value "$2") in active|activating|deactivating|reloading) ;; *) return 0;; esac
     say '⏹️ ' 'Stopping the scheduled poll: it has not taken the updater lock, so no upgrade is being applied'
     systemctl stop "$1"
     systemctl stop "$2"
