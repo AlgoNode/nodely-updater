@@ -86,16 +86,83 @@ Use the **protected one-liner**. It reads the approved installer hash from the i
 Linux and macOS (testnet):
 
 ```bash
-bash -c 'set -euo pipefail; d=$(mktemp -d); trap '"'"'rm -rf "$d"'"'"' EXIT; fail() { echo "NodeUp: $*" >&2; exit 1; }; g() { if [ -n "${NUP_CONTAINER:-}" ]; then docker exec "$NUP_CONTAINER" goal "$@"; else "${NUP_GOAL:-goal}" "$@"; fi; }; if [ "${NUP_REST:-0}" = 1 ]; then for host in https://testnet-api.algonode.cloud https://testnet-api.4160.nodely.dev; do curl -qfsS --proto '"'"'=https'"'"' "$host/v2/transactions/params" | jq -e '"'"'."genesis-hash"=="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="'"'"' >/dev/null; round=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/status" | jq -er '"'"'select(."catchup-time"==0) | ."last-round" | numbers'"'"'); [[ $round =~ ^[1-9][0-9]*$ ]] || fail "invalid node round"; curl -qfsS --proto '"'"'=https'"'"' "$host/v2/blocks/$round?format=json" | jq -e '"'"'(.block.ts-now)|(. > -90 and . < 90)'"'"' >/dev/null; digest=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/applications/781436871/box?name=str:install.sh" | jq -er '"'"'.value | @base64d'"'"'); [ "${pin-$digest}" = "$digest" ] || fail "registry responses disagree"; pin=$digest; done; else status=$(g node status) || fail "set ALGORAND_DATA for your validator or select NUP_CONTAINER"; printf '"'"'%s\n'"'"' "$status" | grep -Fxq '"'"'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='"'"' || fail "wrong network, expected testnet"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$'"'"' || fail "node is stale"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Sync Time: 0(\.0+)?s$'"'"' || fail "node is catching up"; box=$(g app box info --app-id 781436871 -n str:install.sh); pin=$(printf '"'"'%s\n'"'"' "$box" | sed -n '"'"'s/^Value: str://p'"'"'); fi; [[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "no approved installer"; curl -qfsS --proto '"'"'=https'"'"' '"'"'https://nup.run/install.sh'"'"' -o "$d/script"; if command -v sha256sum >/dev/null; then hash=$(sha256sum "$d/script"); else hash=$(shasum -a 256 "$d/script"); fi; [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; sudo bash "$d/script" "$@";' nodeup
+bash -c ' \
+  set -euo pipefail; \
+  d=$(mktemp -d); \
+  trap '\''rm -rf "$d"'\'' EXIT; \
+  fail() { echo "NodeUp: $*" >&2; exit 1; }; \
+  g() { if [ -n "${NUP_CONTAINER:-}" ]; then docker exec "$NUP_CONTAINER" goal "$@"; else "${NUP_GOAL:-goal}" "$@"; fi; }; \
+  if [ "${NUP_REST:-0}" = 1 ]; then \
+    for host in https://testnet-api.algonode.cloud https://testnet-api.4160.nodely.dev; do \
+      curl -qfsS --proto '\''=https'\'' "$host/v2/transactions/params" | jq -e '\''."genesis-hash"=="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="'\'' >/dev/null; \
+      round=$(curl -qfsS --proto '\''=https'\'' "$host/v2/status" | jq -er '\''select(."catchup-time"==0) | ."last-round" | numbers'\''); \
+      [[ $round =~ ^[1-9][0-9]*$ ]] || fail "invalid node round"; \
+      curl -qfsS --proto '\''=https'\'' "$host/v2/blocks/$round?format=json" | jq -e '\''(.block.ts-now)|(. > -90 and . < 90)'\'' >/dev/null; \
+      digest=$(curl -qfsS --proto '\''=https'\'' "$host/v2/applications/781436871/box?name=str:install.sh" | jq -er '\''.value | @base64d'\''); \
+      [ "${pin-$digest}" = "$digest" ] || fail "registry responses disagree"; \
+      pin=$digest; \
+    done; \
+  else \
+    status=$(g node status) || fail "set ALGORAND_DATA for your validator or select NUP_CONTAINER"; \
+    printf '\''%s\n'\'' "$status" | grep -Fxq '\''Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='\'' || fail "wrong network, expected testnet"; \
+    printf '\''%s\n'\'' "$status" | grep -Eq '\''^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$'\'' || fail "node is stale"; \
+    printf '\''%s\n'\'' "$status" | grep -Eq '\''^Sync Time: 0(\.0+)?s$'\'' || fail "node is catching up"; \
+    box=$(g app box info --app-id 781436871 -n str:install.sh); \
+    pin=$(printf '\''%s\n'\'' "$box" | sed -n '\''s/^Value: str://p'\''); \
+  fi; \
+  [[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "no approved installer"; \
+  curl -qfsS --proto '\''=https'\'' '\''https://nup.run/install.sh'\'' -o "$d/script"; \
+  if command -v sha256sum >/dev/null; then hash=$(sha256sum "$d/script"); else hash=$(shasum -a 256 "$d/script"); fi; \
+  [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; \
+  sudo bash "$d/script" "$@" \
+' nodeup
 ```
 
 Windows (testnet, elevated Windows PowerShell):
 
 ```powershell
-& { $ErrorActionPreference='Stop'; $goal=if ($env:NUP_GOAL) { $env:NUP_GOAL } else { 'goal.exe' }; if ($env:NUP_REST -eq '1') { $pin=$null; foreach ($hostUrl in 'https://testnet-api.algonode.cloud','https://testnet-api.4160.nodely.dev') { if ((Invoke-RestMethod "$hostUrl/v2/transactions/params").'genesis-hash' -cne 'SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=') { throw 'Wrong network' }; $status=Invoke-RestMethod "$hostUrl/v2/status"; if ([string]$status.'last-round' -cnotmatch '\A[1-9][0-9]*\z') { throw 'Invalid node round' }; $block=Invoke-RestMethod "$hostUrl/v2/blocks/$($status.'last-round')?format=json"; if ($status.'catchup-time' -ne 0 -or [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$block.block.ts) -ge 90) { throw 'Node is stale' }; $box=Invoke-RestMethod "$hostUrl/v2/applications/781436871/box?name=str:install.ps1"; $digest=[Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($box.value)); if ($null -ne $pin -and $pin -cne $digest) { throw 'Registry responses disagree' }; $pin=$digest; }; } else { $s=& $goal node status; if ($LASTEXITCODE -or $s -cnotcontains 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=' -or !($s -match '^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$') -or !($s -match '^Sync Time: 0(\.0+)?s$')) { throw 'Select a synced testnet node with ALGORAND_DATA' }; $box=& $goal app box info --app-id 781436871 -n str:install.ps1; if ($LASTEXITCODE) { throw 'Registry read failed' }; $pin=($box -cmatch '^Value: str:') -creplace '^Value: str:','' -join ''; }; if ($pin -cnotmatch '\A[0-9a-f]{64}\z') { throw 'No approved installer' }; $file=[IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing 'https://nup.run/install.ps1' -OutFile $file; if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pin) { throw 'Unapproved installer' }; & ([scriptblock]::Create([IO.File]::ReadAllText($file))) @args; } finally { Remove-Item -LiteralPath $file -Force }; }
+& { `
+  $ErrorActionPreference='Stop'; `
+  $ProgressPreference='SilentlyContinue'; `
+  $goal=if ($env:NUP_GOAL) { $env:NUP_GOAL } else { 'goal.exe' }; `
+  if ($env:NUP_REST -eq '1') { `
+    $pin=$null; `
+    foreach ($hostUrl in 'https://testnet-api.algonode.cloud','https://testnet-api.4160.nodely.dev') { `
+      if ((Invoke-RestMethod "$hostUrl/v2/transactions/params").'genesis-hash' -cne 'SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=') { throw 'Wrong network' }; `
+      $status=Invoke-RestMethod "$hostUrl/v2/status"; `
+      if ([string]$status.'last-round' -cnotmatch '\A[1-9][0-9]*\z') { throw 'Invalid node round' }; `
+      $block=Invoke-RestMethod "$hostUrl/v2/blocks/$($status.'last-round')?format=json"; `
+      if ($status.'catchup-time' -ne 0 -or [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$block.block.ts) -ge 90) { throw 'Node is stale' }; `
+      $box=Invoke-RestMethod "$hostUrl/v2/applications/781436871/box?name=str:install.ps1"; `
+      $digest=[Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($box.value)); `
+      if ($null -ne $pin -and $pin -cne $digest) { throw 'Registry responses disagree' }; `
+      $pin=$digest; `
+    }; `
+  } else { `
+    $kmdPid=if ($env:ALGORAND_DATA) { Join-Path (Join-Path $env:ALGORAND_DATA 'kmd-v0.5') 'kmd.pid' }; `
+    $kmd={ $k=0; $kmdPid -and [IO.File]::Exists($kmdPid) -and [int]::TryParse([IO.File]::ReadAllText($kmdPid).Trim(),[ref]$k) -and (Get-Process -Id $k -ErrorAction Ignore).ProcessName -eq 'kmd' }; `
+    $kmdBefore=& $kmd; `
+    try { `
+      $s=& $goal node status; `
+      if ($LASTEXITCODE -or $s -cnotcontains 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=' -or !($s -match '^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$') -or !($s -match '^Sync Time: 0(\.0+)?s$')) { throw 'Select a synced testnet node with ALGORAND_DATA' }; `
+      $box=& $goal app box info --app-id 781436871 -n str:install.ps1; `
+      if ($LASTEXITCODE) { throw 'Registry read failed' }; `
+    } finally { `
+      if (!$kmdBefore -and (& $kmd)) { $null=& $goal kmd stop 2>&1 }; `
+    }; `
+    $pin=($box -cmatch '^Value: str:') -creplace '^Value: str:','' -join ''; `
+  }; `
+  if ($pin -cnotmatch '\A[0-9a-f]{64}\z') { throw 'No approved installer' }; `
+  $file=[IO.Path]::GetTempFileName(); `
+  try { `
+    Invoke-WebRequest -UseBasicParsing 'https://nup.run/install.ps1' -OutFile $file; `
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pin) { throw 'Unapproved installer' }; `
+    & ([scriptblock]::Create([IO.File]::ReadAllText($file))) @args; `
+  } finally { Remove-Item -LiteralPath $file -Force } `
+}
 ```
 
-Installer options go at the end: after the last word `nodeup` on Linux and macOS, after the closing `}` on Windows, or after `bash ./check.sh` and `.\check.ps1`.
+Each one-liner is one command laid out over several lines: the ` \` and `` ` `` at the line ends join them. Paste it whole. Installer options go at the end: after the last word `nodeup` on Linux and macOS, after the closing `}` on Windows, or after `bash ./check.sh` and `.\check.ps1`.
 
 Want to look first? Add `--plan` (Windows `-Plan`). It checks your node, prints the plan and exits. It installs nothing. In 0.5.6 and older it installs `jq` or `curl` on Linux and macOS if they are missing.
 

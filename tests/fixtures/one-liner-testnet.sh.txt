@@ -1,1 +1,30 @@
-bash -c 'set -euo pipefail; d=$(mktemp -d); trap '"'"'rm -rf "$d"'"'"' EXIT; fail() { echo "NodeUp: $*" >&2; exit 1; }; g() { if [ -n "${NUP_CONTAINER:-}" ]; then docker exec "$NUP_CONTAINER" goal "$@"; else "${NUP_GOAL:-goal}" "$@"; fi; }; if [ "${NUP_REST:-0}" = 1 ]; then for host in https://testnet-api.algonode.cloud https://testnet-api.4160.nodely.dev; do curl -qfsS --proto '"'"'=https'"'"' "$host/v2/transactions/params" | jq -e '"'"'."genesis-hash"=="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="'"'"' >/dev/null; round=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/status" | jq -er '"'"'select(."catchup-time"==0) | ."last-round" | numbers'"'"'); [[ $round =~ ^[1-9][0-9]*$ ]] || fail "invalid node round"; curl -qfsS --proto '"'"'=https'"'"' "$host/v2/blocks/$round?format=json" | jq -e '"'"'(.block.ts-now)|(. > -90 and . < 90)'"'"' >/dev/null; digest=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/applications/781436871/box?name=str:install.sh" | jq -er '"'"'.value | @base64d'"'"'); [ "${pin-$digest}" = "$digest" ] || fail "registry responses disagree"; pin=$digest; done; else status=$(g node status) || fail "set ALGORAND_DATA for your validator or select NUP_CONTAINER"; printf '"'"'%s\n'"'"' "$status" | grep -Fxq '"'"'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='"'"' || fail "wrong network, expected testnet"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$'"'"' || fail "node is stale"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Sync Time: 0(\.0+)?s$'"'"' || fail "node is catching up"; box=$(g app box info --app-id 781436871 -n str:install.sh); pin=$(printf '"'"'%s\n'"'"' "$box" | sed -n '"'"'s/^Value: str://p'"'"'); fi; [[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "no approved installer"; curl -qfsS --proto '"'"'=https'"'"' '"'"'https://nup.run/install.sh'"'"' -o "$d/script"; if command -v sha256sum >/dev/null; then hash=$(sha256sum "$d/script"); else hash=$(shasum -a 256 "$d/script"); fi; [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; sudo bash "$d/script" "$@";' nodeup
+bash -c ' \
+  set -euo pipefail; \
+  d=$(mktemp -d); \
+  trap '\''rm -rf "$d"'\'' EXIT; \
+  fail() { echo "NodeUp: $*" >&2; exit 1; }; \
+  g() { if [ -n "${NUP_CONTAINER:-}" ]; then docker exec "$NUP_CONTAINER" goal "$@"; else "${NUP_GOAL:-goal}" "$@"; fi; }; \
+  if [ "${NUP_REST:-0}" = 1 ]; then \
+    for host in https://testnet-api.algonode.cloud https://testnet-api.4160.nodely.dev; do \
+      curl -qfsS --proto '\''=https'\'' "$host/v2/transactions/params" | jq -e '\''."genesis-hash"=="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="'\'' >/dev/null; \
+      round=$(curl -qfsS --proto '\''=https'\'' "$host/v2/status" | jq -er '\''select(."catchup-time"==0) | ."last-round" | numbers'\''); \
+      [[ $round =~ ^[1-9][0-9]*$ ]] || fail "invalid node round"; \
+      curl -qfsS --proto '\''=https'\'' "$host/v2/blocks/$round?format=json" | jq -e '\''(.block.ts-now)|(. > -90 and . < 90)'\'' >/dev/null; \
+      digest=$(curl -qfsS --proto '\''=https'\'' "$host/v2/applications/781436871/box?name=str:install.sh" | jq -er '\''.value | @base64d'\''); \
+      [ "${pin-$digest}" = "$digest" ] || fail "registry responses disagree"; \
+      pin=$digest; \
+    done; \
+  else \
+    status=$(g node status) || fail "set ALGORAND_DATA for your validator or select NUP_CONTAINER"; \
+    printf '\''%s\n'\'' "$status" | grep -Fxq '\''Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='\'' || fail "wrong network, expected testnet"; \
+    printf '\''%s\n'\'' "$status" | grep -Eq '\''^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$'\'' || fail "node is stale"; \
+    printf '\''%s\n'\'' "$status" | grep -Eq '\''^Sync Time: 0(\.0+)?s$'\'' || fail "node is catching up"; \
+    box=$(g app box info --app-id 781436871 -n str:install.sh); \
+    pin=$(printf '\''%s\n'\'' "$box" | sed -n '\''s/^Value: str://p'\''); \
+  fi; \
+  [[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "no approved installer"; \
+  curl -qfsS --proto '\''=https'\'' '\''https://nup.run/install.sh'\'' -o "$d/script"; \
+  if command -v sha256sum >/dev/null; then hash=$(sha256sum "$d/script"); else hash=$(shasum -a 256 "$d/script"); fi; \
+  [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; \
+  sudo bash "$d/script" "$@" \
+' nodeup
