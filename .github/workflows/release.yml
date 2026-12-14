@@ -4,6 +4,8 @@ name: Release build
 # never publishes: the maintainer rebuilds locally, runs release-attest-check.sh, and signs SHA256SUMS only when the
 # local digest equals the attested one (docs/RELEASE-ATTESTATION.md).
 # Start it by pushing the signed tag, or by hand on the tag ref: gh workflow run release.yml --ref vX.Y.Z
+# Runs that attest (tag pushes and manual runs) use the production environment: they wait until urtho or ctibo
+# approves them in the Actions UI (Review deployments), so a stolen CI token alone cannot get an archive attested.
 # Pull requests that change this workflow or the checker rebuild the current release and compare it with the
 # published SHA256SUMS, without attesting.
 on:
@@ -20,6 +22,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # Same condition as the attest step below; an empty name means no environment, so pull requests run ungated.
+    environment: ${{ github.event_name != 'pull_request' && 'production' || '' }}
     permissions:
       contents: read
       id-token: write      # Sigstore certificate for the attestation
