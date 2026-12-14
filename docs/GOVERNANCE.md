@@ -9,7 +9,7 @@ This document is for admins (governors), the guardian, release publishers and an
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node, or opt in to automatic bookings by level.
 - Gate formats 2 and 3 support [release tiers](#release-tiers): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
-- The gate cannot be deleted. Its program never sends ALGO, never rekeys and stores no download locations.
+- The gate cannot be deleted. It never rekeys and stores no download locations. Formats 2 and 3 never send ALGO; format 4 sends ALGO only as the [rent refund](#rent-refund) to the account that paid the deposit.
 - An admin majority approves the exact programs for the gate and registry. Anyone can install them after the gate's `wait`. Mainnet starts with the short deployment wait. A majority can raise it permanently to three days under this program. There is no veto. The majority can also give up upgrades for good. See [Upgrade the contracts](#upgrade-the-contracts).
 - The older testnet gate (781261064) and its registry (781261050) cannot be changed. The upgradable programs run on testnet as gate 781362887 and registry 781362885, with a 15-minute wait.
 - Status: gates exist only on Algorand testnet (application 781362887, and the older 781261064). No mainnet gate exists yet.
@@ -176,7 +176,7 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
 | `u` + 8-byte slot number (0 to 4) | Automated attester address. A missing key is an empty slot |
 | `early` | Vouches needed to open a release early. 0 at creation (early path off) ([Early releases](#early-releases)) |
 | `attesters` | The attester generation. 0 at creation, +1 at every executed `setAutoAttesters`. Vouches of an older generation do not count |
-| `format` | Interface number checked by nodes. 3 at creation. An executed gate upgrade sets the approved number |
+| `format` | Interface number checked by nodes. 4 at creation in this source (3 on a format 3 gate). An executed gate upgrade sets the approved number |
 | `wait` | Seconds between the deciding vote and earliest execution. Initially 900 to 31,536,000. A majority can raise a shorter wait to 259,200 once |
 | `epoch` | Upgradable gate: 0 at creation, +1 at every executed `replaceAdmins`, `rotateGuardian` or `enableUpgradeDelay`. A pending upgrade approved under an older epoch can no longer run |
 | `renounced` | Upgradable gate: 1 once upgrades are given up for good, else 0 |
@@ -530,7 +530,8 @@ In format 4, the receipt `b` + permit name holds start, weight, payer and rent: 
 - The node's next booking pays the full deposit again, markers included.
 - Marker rent is not refunded: the markers keep the node's charged hours and stay.
 - With a level record the cancel refunds nothing and keeps the receipt: that rent is prepaid for `bookAuto` ([Automatic upgrades](#automatic-upgrades)). An automatic booking's cancel never refunds.
-- The gate held the refunded rent since the deposit, so a refund keeps it above its minimum balance.
+- The deposit's rent stays in the gate's balance until the refund, but approvals, early records, the calendar and markers for upgraded format 2 receipts are paid from that same balance. A receipt that outlives its permit (for example after `setLevel` to level 0) is refunded from that shared balance. On an underfunded gate the cancel fails until the gate is topped up ([funding](#costs-and-funding)).
+- Anyone may cancel a stale booking, so anyone may trigger the refund and the receipt's deletion, including a 16-byte receipt from format 2 or 3 (paid 0). The node's next booking then pays the full deposit again; its marker part (22,100 microAlgo per native account, 16,100 per Réti node) is not refunded.
 - After an upgrade from format 2 or 3, old receipts keep 16 bytes: no payer, no rent. Bookings still use them with no deposit. A cancel deletes one with a 0 payment to the caller (the format 2 or 3 rent stays with the gate), and the node's next booking pays the format 4 deposit.
 - NodeUp does not send cancels: the node signs no transactions. Admins, delegates or keepers can clear stale bookings after a removal, a reapproval or a pause.
 
