@@ -510,3 +510,4 @@ This applies to systemd only (Linux, and WSL with the in-distro timer). No helpe
 - The example unit runs `wall`, which only reaches operators who are logged in. On an unattended host, replace its `ExecStart=` with your own monitored notification command.
 - Drop-ins survive `install-scheduler.sh --refresh`.
 - Do not lower the service's `TimeoutStartSec`. It must stay longer than the profile's health check plus download and install time.
+
