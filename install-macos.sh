@@ -129,11 +129,11 @@ NodeUp · macOS setup
  1  Check jq, curl and the release tools; setup installs missing ones with Homebrew, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
  3  Verify the signed checksum list with GnuPG and check the NodeUp archive against the pinned SHA-256
- 4  Replace any previous installation and write the node profile
+ 4  Replace any previous installation, write the node profile and grant the scheduled account passwordless launchctl
  5  TELEMETRY_LINE
  6  Create the upgrade delegate wallet and show its private recovery words and QR
  7  Print the payment QR and wait while your validator owner wallet funds the grant (a few ALGO, shown first)
- 8  Grant the scheduled account passwordless launchctl and install the five-minute job
+ 8  Install the five-minute job
  9  Remove the download and the scratch directory, keeping tools the job needs
 EOF
 }
@@ -762,8 +762,9 @@ lock_installed_state Darwin
 install_files
 unlock_installed_state Darwin
 write_profile
+# Grant launchctl first: a consented telemetry restart runs as the job account and stops the node through it.
+install_sudoers
 enable_telemetry
 enroll_delegate
-install_sudoers
 register_job
 summary

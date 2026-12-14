@@ -155,6 +155,14 @@ for from in install-linux.sh install-macos.sh; do
         ! grep -qF 'restart-node "$config_file"' "$root/$from"; then
         echo "FAIL $from: the restart question is reachable with --plan, or the restart does not go through the updater"; exit 1
     fi
+    # B122 live test: a launchd node run by an account without passwordless sudo stops through `sudo -n launchctl`,
+    # so the installer must grant launchctl before the telemetry step that can restart the node.
+    if [[ $from == install-macos.sh ]]; then
+        sudoers_call=$(grep -n '^install_sudoers$' "$root/$from" | cut -d: -f1)
+        if [[ -z $sudoers_call ]] || ((sudoers_call > telemetry_call)); then
+            echo "FAIL $from grants launchctl after the telemetry step, so a consented restart by a non-root job account fails"; exit 1
+        fi
+    fi
 done
 # The updater's restart-node: one stop through the controller, one start, then a new daemon with advancing rounds.
 restart_out=$(
