@@ -273,6 +273,102 @@ grep -n 'find_brew\|fetch_release' <<< "$uninstall_block" | head -1 | grep -q fi
     { echo 'FAIL --uninstall fetches the release before looking for Homebrew'; exit 1; }
 echo 'PASS --uninstall finds Homebrew gpg and jq before it fetches the release'
 
+# B127: --uninstall right after an install. RunAtLoad starts the job's first poll, which sleeps up to 290 s (--splay)
+# before it takes the updater lock. The uninstall waits for a held lock with a progress line, then boots out a job that
+# has not taken it; it never boots out a job without holding the lock. lib/uninstall.sh runs with the real shlock and
+# PlistBuddy, against a stand-in launchctl and a register.sh --uninstall that refuses a running job as the real one does.
+if [[ $(uname -s) == Darwin ]]; then
+    mac_uninstall_case() { # name, lock (free|brief|held), poll (running|idle), lock_wait_seconds
+        local u=$scratch/b127-$1 holder=''
+        rm -rf "$u"; mkdir -p "$u/bin" "$u/src/examples/launchd" "$u/state" "$u/config" "$u/opt" "$u/prepared/scheduler"
+        : > "$u/calls"; touch "$u/opt/updater.sh" "$u/loaded"
+        if [[ $3 == running ]]; then touch "$u/poll"; fi
+        cat > "$u/bin/launchctl" <<'FAKE'
+#!/bin/bash
+echo "launchctl $*" >> "$B127/calls"
+case $1 in
+    print) [[ -e $B127/loaded ]] || exit 113
+        if [[ -e $B127/poll ]]; then printf '\tstate = running\n'; else printf '\tstate = not running\n'; fi;;
+    bootout) rm -f "$B127/loaded" "$B127/poll";;
+    bootstrap) touch "$B127/loaded";;
+esac
+exit 0
+FAKE
+        cat > "$u/src/examples/launchd/register.sh" <<'FAKE'
+#!/bin/bash
+# The real register.sh --uninstall check: refuse while the job runs.
+set -euo pipefail
+if launchctl print system/org.nodely.updater >/dev/null 2>&1; then
+    if launchctl print system/org.nodely.updater | grep -Eq '^[[:space:]]*state = running'; then echo 'retry after the current apply finishes' >&2; exit 1; fi
+    launchctl bootout system/org.nodely.updater
+fi
+echo 'SCHEDULER removed' >&2
+FAKE
+        chmod +x "$u/bin/launchctl"
+        if [[ $2 != free ]]; then # An apply holds the lock: briefly, or past the uninstall's wait.
+            local hold=2; [[ $2 == brief ]] || hold=8
+            # Not a child of this shell: an unreaped zombie would still look alive to shlock.
+            holder=$(sleep "$hold" >/dev/null 2>&1 & echo $!)
+            shlock -p "$holder" -f "$u/state/native.lock"
+        fi
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>ProgramArguments</key><array><string>/bin/bash</string><string>%s</string><string>apply</string><string>%s</string></array></dict></plist>\n' \
+            "$u/opt/updater.sh" "$u/config/node.json" > "$u/prepared/scheduler/base.plist"
+        (
+            export B127=$u PATH=$u/bin:$PATH
+            source=$root
+            # shellcheck source=lib/uninstall.sh
+            source "$root/lib/uninstall.sh"
+            source=$u/src
+            say() { printf '%s  %s\n' "$1" "$2" >&2; }; die() { printf 'DIE %s\n' "$*" >&2; exit 1; }
+            trusted_path() { :; }
+            # shellcheck disable=SC2034 # read by lib/uninstall.sh
+            install_dir=$u/opt config_dir=$u/config state_dir=$u/state config_file=$u/config/node.json \
+                prepared_dir=$u/prepared sudoers_file=$u/sudoers lock_wait_seconds=$4 lock_retry_seconds=1
+            jq -n --arg s "$state_dir" '{state_dir:$s,app_id:1}' > "$config_file"
+            remove_installation
+        ) 2>&1 || :
+        if [[ -n $holder ]]; then kill "$holder" 2>/dev/null || :; fi
+    }
+    mac_calls() { paste -sd ' ' "$scratch/b127-$1/calls"; }
+    # The first poll after an install: the job runs (splay), the lock is free.
+    out=$(mac_uninstall_case first-poll free running 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q "Saved $scratch/b127-first-poll/state.removed-" <<< "$out" ||
+        [[ $(mac_calls first-poll) != *'launchctl bootout system/org.nodely.updater'* || -e $scratch/b127-first-poll/loaded ]]; then
+        echo 'FAIL --uninstall right after an install does not boot out the unlocked first poll and remove NodeUp'
+        printf '%s\n%s\n' "$out" "$(mac_calls first-poll)" >&2; exit 1
+    fi
+    # An apply holds the lock for two seconds: the uninstall waits with a progress line, then removes NodeUp.
+    out=$(mac_uninstall_case brief-apply brief idle 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q 'A scheduled poll holds the updater lock: waiting up to' <<< "$out" ||
+        ! grep -q "Saved $scratch/b127-brief-apply/state.removed-" <<< "$out"; then
+        echo 'FAIL --uninstall does not wait for a running apply to release the lock'; printf '%s\n' "$out" >&2; exit 1
+    fi
+    # An apply holds the lock past the wait: the uninstall stops, and never boots out the job or removes anything.
+    out=$(mac_uninstall_case long-apply held running 2)
+    if ! grep -q '^DIE a scheduled poll still holds the updater lock after' <<< "$out" ||
+        grep -q 'launchctl bootout' <<< "$(mac_calls long-apply)" || [[ ! -d $scratch/b127-long-apply/state ]]; then
+        echo 'FAIL --uninstall booted out the job or removed NodeUp while an apply held the lock'
+        printf '%s\n%s\n' "$out" "$(mac_calls long-apply)" >&2; exit 1
+    fi
+    echo 'PASS --uninstall right after an install boots out the unlocked first poll, waits for a running apply, never interrupts one'
+fi
+# B127: the job's splay comes before the updater lock, and SIGTERM (systemctl stop, launchctl bootout) ends it at once:
+# Bash would defer its TERM trap until a foreground sleep of up to 290 s returned.
+splay_dir=$scratch/b127-splay; mkdir -p "$splay_dir"; echo '{}' > "$splay_dir/node.json"
+# Not a child of this shell, so kill -0 sees it exit.
+splay_pid=$(bash "$root/updater.sh" apply "$splay_dir/node.json" --splay 3600 >/dev/null 2>&1 & echo $!)
+for _ in $(seq 100); do pgrep -P "$splay_pid" sleep >/dev/null && break; sleep 0.1; done
+pgrep -P "$splay_pid" sleep >/dev/null || { kill -KILL "$splay_pid" 2>/dev/null || :; echo 'FAIL the updater did not reach its splay'; exit 1; }
+splay_sleep=$(pgrep -P "$splay_pid" sleep)
+kill -TERM "$splay_pid"
+for _ in $(seq 30); do kill -0 "$splay_pid" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$splay_pid" 2>/dev/null; then
+    kill -KILL "$splay_pid" "$splay_sleep" 2>/dev/null || :
+    echo 'FAIL a poll in its splay ignores SIGTERM until the sleep returns'; exit 1
+fi
+if kill -0 "$splay_sleep" 2>/dev/null; then kill "$splay_sleep"; echo 'FAIL the stopped poll left its splay sleep running'; exit 1; fi
+echo 'PASS a poll in its splay, before the updater lock, ends at once on SIGTERM'
+
 # Setup installs a missing jq with Homebrew. curl, tar and shasum come with macOS (Homebrew's curl is keg-only and would
 # not reach PATH), so a PATH without them stops with a pointer to /usr/bin instead of a Homebrew install.
 tools_farm=$scratch/tools; mkdir "$tools_farm"

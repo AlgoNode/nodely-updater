@@ -56,7 +56,17 @@ try {
     Set-NodelyTelemetry $tmp 'off'
     $disabled=Read-JsonFile $loggingFile
     Assert-That (!$disabled.Enable -and $disabled.GUID -eq $prior.GUID -and $disabled.URI -eq $prior.URI) 'Disable changed telemetry identity'
-    Write-Output 'PASS Windows onboarding choices and telemetry settings'
+    # B127: telemetry already on with the same settings needs no restart, and the step says so instead of the next
+    # restart line; turning it on or changing its name keeps the next-restart line. The updater prints this line.
+    $line=Update-NodelyTelemetry $tmp 'anon'
+    Assert-That ($line -like '*next restart*' -and $line -notlike '*already on*') "Turning telemetry on did not say the next restart: $line"
+    $line=Update-NodelyTelemetry $tmp 'anon'
+    Assert-That ($line -like '*Nodely telemetry is already on: no restart needed.' -and $line -notlike '*next restart*') "Telemetry already on still says the next restart: $line"
+    $line=Update-NodelyTelemetry $tmp '@MyNode'
+    Assert-That ($line -like '*next restart*' -and $line -notlike '*already on*') "A new telemetry name did not say the next restart: $line"
+    $updaterText=[IO.File]::ReadAllText((Join-Path $root 'updater.ps1'))
+    Assert-That (!$updaterText.Contains('next restart') -and ([regex]::Matches($updaterText,'Update-NodelyTelemetry \$cfg\.data_dir \$name')).Count -eq 2) 'updater.ps1 reports telemetry without Update-NodelyTelemetry'
+    Write-Output 'PASS Windows onboarding choices and telemetry settings, already on needs no restart'
     $clockGate=@{windows=@(@{start=300;end=600},@{start=900;end=1200});time=300}
     Assert-That (Test-BookingWindow $clockGate 300) 'Rejects exact booking start'
     Assert-That (!(Test-BookingWindow $clockGate 299)) 'Accepts early host clock'

@@ -273,12 +273,21 @@ Write-Output 'PASS telemetry restart with consent: -Yes and n never restart and 
             if ($_ -notmatch 'Interrupted transaction') { throw }
         }
         [IO.File]::Delete($journal)
+        # B127: an apply holds the lock past the uninstall's wait. The uninstall stops, and never stops the running
+        # task or removes anything.
+        $installedLockWaitSeconds=1; $installedLockRetrySeconds=0
+        $stops=[Collections.Generic.List[string]]::new()
+        function Stop-ScheduledTask { $stops.Add('stop'); $task.State='Ready' }
+        $task.State='Running'
         $busy=[IO.File]::Open((Join-Path $stateDir 'lock'),'OpenOrCreate','ReadWrite','None')
-        try { Remove-NodeUpInstallation; throw 'FAIL removed despite lock' } catch [IO.IOException] {
-            # Expected exclusive lock refusal.
+        try { Remove-NodeUpInstallation; throw 'FAIL removed despite lock' } catch {
+            if ($_ -notmatch 'still holds the updater lock') { throw }
         } finally { $busy.Dispose() }
-        if (Test-Path -LiteralPath $removed) { throw 'FAIL removed task before checks' }
+        if ((Test-Path -LiteralPath $removed) -or $stops.Count -or !(Test-Path -LiteralPath $cfgDir)) { throw 'FAIL stopped or removed the task while an apply held the lock' }
+        # B127: --uninstall right after an install. The first poll runs and has not taken the lock: with the lock held,
+        # the uninstall stops it, then removes the task.
         $printed=@(Remove-NodeUpInstallation)
+        if ($stops.Count -ne 1) { throw "FAIL the running first poll was stopped $($stops.Count) times" }
         # B118: the printed scheduler definition is where it is after the configuration folder moved.
         $definitions=@($printed | Where-Object { "$_".StartsWith('Saved scheduler definition ') } | ForEach-Object { "$_".Substring(27) })
         if ($definitions.Count -ne 1 -or !$definitions[0].StartsWith("$cfgDir.removed-") -or !(Test-Path -LiteralPath $definitions[0] -PathType Leaf)) {
@@ -288,9 +297,22 @@ Write-Output 'PASS telemetry restart with consent: -Yes and n never restart and 
             !(Test-Path -Path "$cfgDir.removed-*/delegate.mnemonic") -or !(Test-Path -Path "$cfgDir.removed-*/scheduler-backups/*.xml")) {
             throw 'FAIL uninstall did not preserve recovery material and remove the active installation'
         }
+        # B127: an apply holds the lock briefly. The uninstall waits with a progress line, then removes NodeUp.
+        [IO.File]::Delete($removed); $task.State='Ready'
+        $null=[IO.Directory]::CreateDirectory($stateDir); $null=[IO.Directory]::CreateDirectory($scripts)
+        [IO.File]::WriteAllText($config,(@{state_dir=$stateDir;app_id=1}|ConvertTo-Json))
+        $installedLockWaitSeconds=30; $installedLockRetrySeconds=1
+        $lines=[Collections.Generic.List[string]]::new()
+        function Write-Line([string]$Icon,[string]$Message) { $lines.Add($Message) }
+        $busy=[IO.File]::Open((Join-Path $stateDir 'lock'),'OpenOrCreate','ReadWrite','None')
+        function Start-Sleep { [CmdletBinding()] param([int]$Seconds) $busy.Dispose() }
+        try { $null=@(Remove-NodeUpInstallation) } finally { $busy.Dispose() }
+        if (!($lines -like 'A scheduled poll holds the updater lock: waiting up to*') -or !(Test-Path -LiteralPath $removed) -or (Test-Path -LiteralPath $cfgDir)) {
+            throw "FAIL uninstall did not wait for a running apply to release the lock: $lines"
+        }
     } finally { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
 }
-Write-Output 'PASS Windows uninstall blocks recovery and busy state and archives private files and task'
+Write-Output 'PASS Windows uninstall blocks recovery state, waits for a running apply, stops an unlocked first poll and archives private files and task'
 
 if ($env:OS -ne 'Windows_NT') {
     & $installer -Yes -Plan 2>$null | Out-Null

@@ -187,3 +187,32 @@ echo 'PASS the telemetry action leaves the pre-change status out of its layout l
     mv "$t/home/.algorand/logging.config" "$data/logging.config"
 )
 echo 'PASS recovery that finishes an upgrade reports Succeeded (instance and account telemetry); a restored old build reports nothing'
+
+# B127: the telemetry step says when Nodely telemetry was already on with the same settings, so the node needs no
+# restart, and keeps the next-restart line when this run turned it on or changed it (another name, another provider).
+(
+    layout() { :; }
+    report_line() { printf '%s\n' "$2"; }
+    pid=$$
+    node=$t/already; mkdir -p "$node"; data=$node
+    later="Settings take effect at the selected daemon's next restart."
+    already='Nodely telemetry is already on: no restart needed.'
+    step() { # logging.config before ('' for none), name; prints the report line
+        rm -f "$data/logging.config"
+        [[ -z $1 ]] || printf '%s\n' "$1" > "$data/logging.config"
+        telemetry_name=$2 enable_telemetry
+    }
+    on='{"Enable":true,"URI":"https://tel.4160.nodely.io/","GUID":"a5b382aa-f797-42bb-bc8a-000000000123","Name":"anon"}'
+    out=$(step "$on" anon)
+    [[ $out == *"$already"* && $out != *'next restart'* ]] ||
+        { echo "FAIL telemetry already on still says it takes effect at the next restart: $out"; exit 1; }
+    for before in '' '{"Enable":false}' '{"Enable":true,"URI":"https://other.invalid","GUID":"a5b382aa-f797-42bb-bc8a-000000000123"}'; do
+        out=$(step "$before" anon)
+        [[ $out == *"$later"* && $out != *'already on'* ]] ||
+            { echo "FAIL telemetry turned on from '$before' does not say the next restart: $out"; exit 1; }
+    done
+    out=$(step "$on" @MyNode)
+    [[ $out == *"$later"* && $out != *'already on'* ]] ||
+        { echo "FAIL a new telemetry name does not say the next restart: $out"; exit 1; }
+)
+echo 'PASS telemetry step says already on (no restart) when the settings were unchanged, next restart when it turned on or changed them'
