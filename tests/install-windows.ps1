@@ -11,6 +11,7 @@ if (!$failed) { throw 'FAIL installer accepted an invalid telemetry choice' }
 if ($LASTEXITCODE -eq 0) { throw 'FAIL installer accepted an invalid delegate' }
 Write-Output 'PASS installer argument handling'
 & (Join-Path $PSScriptRoot 'installer-native.ps1')
+& (Join-Path $PSScriptRoot 'installer-waits.ps1')
 
 # No script assigns a read-only automatic variable or names a parameter after one: $HOME stopped the installer
 # on hosts with gpg.exe.
@@ -127,7 +128,7 @@ function Get-InstallerBlock([string]$From,[string]$To) {
 
 # B122 refusal wording: a synced node without an active participation key registered on chain is told so, not to wait
 # for catchup; a node that is catching up is told to wait.
-$refusal=Get-InstallerBlock 'if (!(Find-Node))' 'Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID'
+$refusal=Get-InstallerBlock 'try { $found=Find-Node' 'Write-Line ([char]::ConvertFromUtf32(0x2705)) "Running validator PID'
 function Invoke-Refusal([int64]$FixtureCatchup,$FixtureKeys,$FixtureRegistration) {
     # Fixture names differ from the installer's locals: the stubs read them through PowerShell's dynamic scope.
     & {
@@ -180,6 +181,7 @@ function Invoke-TelemetryStep([bool]$FixtureYes,[string]$FixtureAnswer,[string]$
             function Step([string]$Message) { $fixtureLines.Add($Message) }
             function Stop-With([string]$Message) { throw "STOP $Message" }
             function Read-Host([string]$Prompt) { $asked.Add($Prompt); return $FixtureAnswer }
+            function Test-ConsoleInput { $true }
             function Restart-AlgorandNode { $restarts.Add('restart') }
             $Telemetry='on'; $Yes=[switch]$FixtureYes; $PublicName=''; $Token=''; $config='node.json'; $updater='updater.ps1'
             $script:nodeData=$fixtureNode; $script:nodePid=$PID

@@ -44,8 +44,8 @@ Append the enrollment options to the verified command.
 
 | Option | Effect |
 |---|---|
-| `-Plan` | Checks the node and prints the plan. Changes nothing. |
-| `-Yes` | Skips the setup questions. You still need the console for the words, the QR codes and the payment. |
+| `-Plan` | Checks the node and prints the plan. Changes nothing and asks nothing. |
+| `-Yes` | Skips the setup questions. You still need the console for the words, the QR codes and the payment. Without a console (ssh without a terminal, piped input) the installer stops at the first question unless you add `-Yes`. |
 | `-Custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `-Telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
