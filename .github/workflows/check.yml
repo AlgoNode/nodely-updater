@@ -40,6 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash tests/docs-one-liners.sh
       - run: bash tests/docs-output-paths.sh
+      # Also checks that the installers' closing lines link to a USER-GUIDE.md section that exists.
+      - run: bash tests/install-linux.sh
       - name: Every offline step runs in exactly one matrix group
         run: python3 tests/ci-offline-groups.py
   # The offline steps run in parallel groups, each on its own runner. Every step outside the shared setup carries
