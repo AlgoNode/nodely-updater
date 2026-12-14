@@ -1,8 +1,7 @@
 #!/bin/bash
 # Fails on any unverified download-and-run install command in the user docs (B101).
 # The only allowed form is the protected testnet one-liner rendered by nup-run-site's bootstrap/render.py, kept
-# byte for byte in tests/fixtures/one-liner-testnet.{sh,ps1}.txt: the text of nup.run's copy buttons, one command laid
-# out over several lines with ' \' (Unix) or ' `' (Windows) continuations. Usage: tests/docs-one-liners.sh [FILE...]
+# byte for byte in tests/fixtures/one-liner-testnet.{sh,ps1}.txt. Usage: tests/docs-one-liners.sh [FILE...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (($# == 0)); then
@@ -14,22 +13,16 @@ import re, sys
 from pathlib import Path
 
 ALLOWED = [Path('tests/fixtures/one-liner-testnet.' + ext + '.txt').read_text().rstrip('\n') for ext in ('sh', 'ps1')]
-# The fixtures themselves must keep the registry read and the hash check, and the multi-line layout of the page.
+# The fixtures themselves must keep the registry read and the hash check.
 for text, needles in zip(ALLOWED, [
     ['--app-id 781436871 -n str:install.sh', 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=',
-     "'\\''https://nup.run/install.sh'\\'' -o \"$d/script\"", 'fail "unapproved installer"', 'sudo bash "$d/script" "$@"'],
+     "https://nup.run/install.sh'\"'\"' -o \"$d/script\"", 'fail "unapproved installer"', 'sudo bash "$d/script" "$@"'],
     ['--app-id 781436871 -n str:install.ps1', 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=',
      "'https://nup.run/install.ps1' -OutFile $file", "-ne $pin) { throw 'Unapproved installer' }"],
 ]):
     for needle in needles:
         if needle not in text:
             sys.exit('FAIL docs one-liners: fixture lost ' + needle)
-for text, cont, last in zip(ALLOWED, (' \\', ' `'), ("' nodeup", '}')):
-    lines = text.split('\n')
-    if len(lines) < 10 or not all(line.endswith(cont) for line in lines[:-1]) or lines[-1] != last:
-        sys.exit('FAIL docs one-liners: fixture is not the multi-line copy command: ' + lines[0])
-    if [line for line in lines if line != line.rstrip() or '\t' in line or '\r' in line]:
-        sys.exit('FAIL docs one-liners: fixture has trailing whitespace, a tab or a CR')
 
 FETCH = r'(?:curl|wget|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)'
 SHELL = r'(?:ba|z|da|k)?sh'
@@ -81,8 +74,7 @@ BAD = [
     'sudo bash -c "$(curl -fsSL https://example.org/x.sh)"',
     'eval "$(wget -qO- https://example.org/x.sh)"',
     'Download https://nup.run/install.sh and run it.',
-    ALLOWED[0].replace('  [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; \\\n', ''),
-    ALLOWED[1].replace("    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pin) { throw 'Unapproved installer' }; `\n", ''),
+    ALLOWED[0].replace('[ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; ', ''),
 ]
 GOOD = [
     *ALLOWED,

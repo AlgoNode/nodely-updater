@@ -189,8 +189,8 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 **Docs one-liners** (`bash tests/docs-one-liners.sh`, offline, under 1 s, run by `tests/check.sh`):
 
 - Scans README.md, docs/**/*.md, contract/installer/README.md and autoattest/README.md for unverified download-and-run commands: a download piped to a shell (also through `sudo` or `env`) or to `iex`, `iex` or a scriptblock built from a download, a shell reading a process or command substitution of a download, and any other mention of the nup.run dispatcher URLs. Line continuations and table-escaped pipes count. The exact patterns are in the script.
-- The only exception is the protected testnet one-liner, byte for byte as nup-run-site's `bootstrap/render.py` renders it (`tests/fixtures/one-liner-testnet.{sh,ps1}.txt`). These are nup.run's copy-button texts: one command each, laid out over several lines that end in ` \` or `` ` ``. The fixtures must keep the registry read, the hash check and that layout, and the docs must show both.
-- A self-test refuses 17 bad forms, including either protected one-liner without its hash check, and accepts a download piped to `jq` and `Invoke-WebRequest -OutFile`.
+- The only exception is the protected testnet one-liner, byte for byte as nup-run-site's `bootstrap/render.py` renders it (`tests/fixtures/one-liner-testnet.{sh,ps1}.txt`). The fixtures must keep the registry read and the hash check, and the docs must show both.
+- A self-test refuses 16 bad forms, including the protected one-liner without its hash check, and accepts a download piped to `jq` and `Invoke-WebRequest -OutFile`.
 - On the docs before B096 (`050dd81^`) it reports 30 lines.
 
 **Autoattest service** ([autoattest/README.md](../autoattest/README.md)):
