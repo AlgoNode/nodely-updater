@@ -382,6 +382,43 @@ function Get-VerifiedFile($Cache, [string]$Digest, $Urls, [long]$Limit, [string[
     }
     throw 'All mirrors failed'
 }
+# Algod JSON, also when a key cannot become a PowerShell property. Block state deltas carry raw global- and
+# local-state keys, such as "" (testnet app 600011887) or keys that differ only in case, and ConvertFrom-Json
+# refuses those on Windows PowerShell 5.1 and PowerShell 7. Such a document is parsed again into case-sensitive
+# dictionaries (JavaScriptSerializer, the parser behind 5.1's ConvertFrom-Json; -AsHashtable on 7), and every object
+# whose keys fit becomes a PSCustomObject again, so callers read the usual shape. Objects with such keys, which no
+# caller reads, stay dictionaries.
+function ConvertTo-AlgodObject($Value) {
+    if ($Value -is [Collections.IDictionary]) {
+        $pairs=New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+        foreach ($key in $Value.Keys) { $pairs[[string]$key]=ConvertTo-AlgodObject $Value[$key] }
+        $object=New-Object PSObject
+        try {
+            foreach ($pair in $pairs.GetEnumerator()) {
+                $object.PSObject.Properties.Add((New-Object Management.Automation.PSNoteProperty($pair.Key,$pair.Value)))
+            }
+            return $object
+        } catch { return ,$pairs }
+    }
+    if ($Value -is [Collections.IList]) {
+        $items=New-Object object[] $Value.Count
+        for ($i=0;$i -lt $items.Length;$i++) { $items[$i]=ConvertTo-AlgodObject $Value[$i] }
+        return ,$items
+    }
+    return $Value
+}
+function ConvertFrom-AlgodJson([string]$Json) {
+    try { return (ConvertFrom-Json -InputObject $Json -ErrorAction Stop) } catch { Write-Verbose "Algod JSON has keys PowerShell objects cannot hold: $($_.Exception.Message)" }
+    if ($PSVersionTable.PSEdition -eq 'Core') { $tree=ConvertFrom-Json -InputObject $Json -AsHashtable }
+    else {
+        Add-Type -AssemblyName System.Web.Extensions
+        $serializer=New-Object Web.Script.Serialization.JavaScriptSerializer
+        $serializer.MaxJsonLength=[int]::MaxValue
+        $serializer.RecursionLimit=1024
+        $tree=$serializer.DeserializeObject($Json)
+    }
+    return (ConvertTo-AlgodObject $tree)
+}
 function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoint) {
     $base=$script:endpoint; $client=$localClient
     if ($PublicEndpoint) { $base=$PublicEndpoint; $client=$downloadClient }
@@ -397,11 +434,11 @@ function Get-AlgodJson([string]$Route, [switch]$Optional, [string]$PublicEndpoin
                 $raw = [Text.Encoding]::UTF8.GetString($memory.ToArray())
                 if ($Optional -and [int]$res.StatusCode -eq 404) {
                     $missing=if ($Route.Contains('/box?')) { 'box not found' } else { 'account application info not found' }
-                    if ((ConvertFrom-Json $raw).message -ceq $missing) { return $null }
+                    if ((ConvertFrom-AlgodJson $raw).message -ceq $missing) { return $null }
                 }
                 $null = $res.EnsureSuccessStatusCode()
                 # Preserve an empty or single-element participation JSON array on PS 5.1 as well.
-                $wrapped = ConvertFrom-Json -InputObject ('{"result":'+$raw+'}')
+                $wrapped = ConvertFrom-AlgodJson ('{"result":'+$raw+'}')
                 if ($Route -eq '/v2/participation' -and $null -eq $wrapped.result) { return ,@() }
                 return ,$wrapped.result
             } finally { $memory.Dispose() }
@@ -527,6 +564,13 @@ function Assert-ApiListener([int]$DaemonId,[IPAddress]$Selected,$Listeners) {
     }
     $owners=@($(if ($exact.Count) { $exact } else { $wildcard }) | Select-Object -Unique)
     Assert-That ($owners.Count -eq 1 -and $owners[0] -eq $DaemonId) 'Unexpected API listener'
+}
+# Whether algod.pid names a live process: during a restart it may be missing or name the exited daemon.
+function Test-DaemonStarted {
+    $daemonId=0
+    $pidFile=Join-Path $cfg.data_dir 'algod.pid'
+    if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$daemonId)) { return $false }
+    return [bool](Get-Process -Id $daemonId -ErrorAction Ignore)
 }
 function Test-Layout {
     $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
@@ -1256,15 +1300,24 @@ function Resume-Transaction($Tx, [int]$HealthTimeoutSeconds=600) {
     do {
         $checkingSync=$false
         $reason=''
+        # Expected states while the service starts (no new daemon yet, catching up) are not errors: Windows
+        # PowerShell's transcript records every caught error, so they never throw here.
         try {
-            Test-Layout
-            $build=Get-NodeBuild
-            Assert-That ($build.channel -ceq $channel -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
-            $checkingSync=$true
-            $observed=Get-SyncedRound
-            if ($observed -gt $Tx.round) {
-                if ($null -ne $first -and $observed -gt $first) { break }
-                $first=$observed
+            if (!(Test-DaemonStarted)) { $reason='algod is not running yet' }
+            else {
+                Test-Layout
+                $build=Get-NodeBuild
+                Assert-That ($build.channel -ceq $channel -and $build.version -ceq $version) "Unexpected running build $($build.version) ($($build.channel))"
+                $checkingSync=$true
+                $probe=Get-RoundStatus
+                if ($probe.problem) { $reason=$probe.problem }
+                else {
+                    $observed=$probe.round
+                    if ($observed -gt $Tx.round) {
+                        if ($null -ne $first -and $observed -gt $first) { break }
+                        $first=$observed
+                    }
+                }
             }
         } catch { $reason=$_.Exception.Message }
         Start-Sleep -Seconds 2

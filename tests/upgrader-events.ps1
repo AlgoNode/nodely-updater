@@ -16,11 +16,16 @@ try {
     $mainnetGenesis='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
     $policy=@{mainnet_recovery=@{genesis_hash=$mainnetGenesis}}
     $cfg=@{data_dir=$state;genesis_hash=$mainnetGenesis}
+    $daemonPidFile=Join-Path $state 'algod.pid'
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
     $arch='arm64'
     function Test-Layout { }
     function Get-NodeBuild { if ($stopped) { throw 'stopped' }; return @{version='5.1.1'} }
-    function Get-ItemProperty($LiteralPath,$ErrorAction) {
+    # As on a real host, the 32-bit FUNC installer's key exists only in the WOW6432Node view.
+    function Get-ItemProperty {
+        [CmdletBinding()] param([string]$LiteralPath)
         if ($LiteralPath -notlike '*5A7F3586*') { throw 'unexpected FUNC key' }
+        if ($LiteralPath -notlike 'HKLM:\SOFTWARE\WOW6432Node\*') { Write-Error "Cannot find path '$LiteralPath' because it does not exist."; return }
         return @{DisplayName='FUNC';DisplayVersion='5.5.4'}
     }
     $reportTarget='f'*64
@@ -115,7 +120,13 @@ try {
             (($event.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'algod_version,arch,func_version,git_hash,install_type,os,phase,subsystem,tag,uuid') { throw 'Unexpected heartbeat payload' }
     }
     $seen.Clear()
+    # B117: after a failed swap algod.pid names the exited daemon; the failure event reads no version and records no error.
     $stopped=$true
+    [IO.File]::WriteAllText($daemonPidFile,'2147483646')
+    $Error.Clear()
+    $environment=Get-UpdaterEnvironment
+    if ($environment.algod_version -or $environment.func_version -cne '5.5.4' -or $Error.Count) { throw "Stopped daemon environment: $(@($Error) -join '; ')" }
+    [IO.File]::WriteAllText($daemonPidFile,"$PID")
     $pollTime=1800000000; $pollPhase='authorization'; $pollTarget=''
     $journal=Join-Path $state transaction.json
     $record=Write-PollStatus failed
@@ -125,5 +136,20 @@ try {
     Write-AtomicJson $journal @{phase='starting';target=('f'*64)}
     $record=Write-PollStatus failed
     if ($record.reason -cne 'restart' -or $record.target -cne ('f'*64)) { throw 'Failed restart missing target or reason' }
+    # B115: recovery that finishes an upgrade reports Succeeded for the journal's target; a restored old build does not.
+    $seen.Clear(); $stopped=$false
+    $daemon=Join-Path $state 'algod.exe'; [IO.File]::WriteAllText($daemon,'upgraded daemon')
+    $installed=Get-Sha $daemon
+    if (!(Send-RecoveredUpgrade @{phase='starting';target=$installed} $daemon)) { throw 'Finished recovery not reported' }
+    if (Send-RecoveredUpgrade @{phase='stopping';target=('f'*64)} $daemon) { throw 'Restored old build reported as Succeeded' }
+    $event=$seen[0] | ConvertFrom-Json
+    if ($seen.Count -ne 1 -or $event.phase -cne 'Succeeded' -or $event.target -cne $installed) { throw 'Unexpected recovery event' }
+    $source=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot) 'updater.ps1'))
+    if (!$source.Contains('Resume-Transaction $recovered $healthTimeout') -or !$source.Contains('$null=Send-RecoveredUpgrade $recovered $binary')) { throw 'Recovery path does not report Succeeded' }
+    # B117: a running node's environment, read on every SYSTEM poll, records no error (the transcript logs caught ones).
+    $Error.Clear()
+    $environment=Get-UpdaterEnvironment
+    if ($environment.func_version -cne '5.5.4' -or $environment.algod_version -cne '5.1.1') { throw 'FUNC version not read from the 32-bit view' }
+    if ($Error.Count) { throw "Environment lookup recorded errors: $($Error[0])" }
     'PASS Windows updater event sender'
 } finally { Remove-Item -Recurse -Force -LiteralPath $state }

@@ -161,3 +161,29 @@ echo 'PASS heartbeat first-run retry, 24-hour boundary, catch-up, clock rollback
     grep -qF 'if ($terminal) { Show-Layout -NoTelemetry }' "$root/updater.ps1"
 )
 echo 'PASS the telemetry action leaves the pre-change status out of its layout lines'
+
+# B115: a later poll's recovery that finishes the upgrade sends Succeeded for the journal's target, also when the
+# account-wide telemetry file applies; restoring the old build or a rollback sends nothing.
+(
+    : > "$t/args"; response=202; action=apply
+    hash_file() { sha256sum < "$1" | cut -d' ' -f1; }
+    sent() { grep '^{' "$t/args" | jq -sc --arg t "$1" '[.[] | select(.phase=="Succeeded" and .target==$t)] | length'; }
+    echo '{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"c8af7576-f54a-4177-91e3-dc5b89081751"}' > "$data/logging.config"
+    printf '%s\n' "$$" > "$data/algod.pid"
+    printf 'upgraded daemon\n' > "$bin/algod"; installed=$(hash_file "$bin/algod")
+    report_recovered_upgrade "$installed"
+    [[ $(sent "$installed") == 1 && $(grep -c '^{' "$t/args") == 1 ]]
+    # Restored old build or finished rollback: the installed daemon is not the journal's target.
+    report_recovered_upgrade "$target"
+    [[ $(grep -c '^{' "$t/args") == 1 ]]
+    # shellcheck disable=SC2016
+    grep -Fq 'report_recovered_upgrade "$recovered_target"' "$root/updater.sh"
+    awk '/recovered_target=\$\(jq/ {seen=1} /^    recover$/ && seen {ok=1} END {exit !ok}' "$root/updater.sh"
+    # Account-wide telemetry: the running daemon's user's ~/.algorand/logging.config.
+    mkdir -p "$t/home/.algorand"; mv "$data/logging.config" "$t/home/.algorand/logging.config"
+    getent() { [[ $1 == passwd ]] && printf 'algorand:x:%s:%s::%s:/bin/sh\n' "$2" "$2" "$t/home"; }
+    report_recovered_upgrade "$installed"
+    [[ $(sent "$installed") == 2 ]]
+    mv "$t/home/.algorand/logging.config" "$data/logging.config"
+)
+echo 'PASS recovery that finishes an upgrade reports Succeeded (instance and account telemetry); a restored old build reports nothing'

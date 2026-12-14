@@ -187,6 +187,13 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 - A failed build prints the collected `release.sh` diagnostics.
 - Real 5.1.1 run: [release-version-2026-12-10](../tests/results/release-version-2026-12-10.md).
 
+**Docs one-liners** (`bash tests/docs-one-liners.sh`, offline, under 1 s, run by `tests/check.sh`):
+
+- Scans README.md, docs/**/*.md, contract/installer/README.md and autoattest/README.md for unverified download-and-run commands: a download piped to a shell (also through `sudo` or `env`) or to `iex`, `iex` or a scriptblock built from a download, a shell reading a process or command substitution of a download, and any other mention of the nup.run dispatcher URLs. Line continuations and table-escaped pipes count. The exact patterns are in the script.
+- The only exception is the protected testnet one-liner, byte for byte as nup-run-site's `bootstrap/render.py` renders it (`tests/fixtures/one-liner-testnet.{sh,ps1}.txt`). The fixtures must keep the registry read and the hash check, and the docs must show both.
+- A self-test refuses 16 bad forms, including the protected one-liner without its hash check, and accepts a download piped to `jq` and `Invoke-WebRequest -OutFile`.
+- On the docs before B096 (`050dd81^`) it reports 30 lines.
+
 **Autoattest service** ([autoattest/README.md](../autoattest/README.md)):
 
 | Command | Time | What it checks |

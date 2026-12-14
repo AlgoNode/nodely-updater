@@ -1,13 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-shellcheck -x updater.sh release.sh release-version.sh tests/release-version.sh autoattest/autoattest.sh autoattest/publish-s3.sh tests/autoattest.sh tests/publish-s3.sh install-scheduler.sh examples/launchd/register.sh dry-upgrade.sh enable-nodely-telemetry.sh enable-nodely-telemery.sh
+shellcheck -x updater.sh release.sh release-version.sh release-attest-check.sh tests/release-version.sh autoattest/autoattest.sh autoattest/publish-s3.sh tests/autoattest.sh tests/publish-s3.sh install-scheduler.sh examples/launchd/register.sh dry-upgrade.sh enable-nodely-telemetry.sh enable-nodely-telemery.sh tests/docs-one-liners.sh
+bash tests/docs-one-liners.sh
 bash tests/telemetry.sh
 bash tests/scheduler-tools.sh
 bash tests/scheduler-files.sh
 bash tests/scheduler-instances.sh
 bash tests/package-policy.sh
 bash tests/deb-service-scope.sh
+bash tests/deb-package-start.sh
+bash tests/guarded-failures.sh
 bash tests/failures.sh
 bash tests/key-rotation.sh
 bash tests/archive-signatures.sh
@@ -21,6 +24,7 @@ python3 tests/listener-scope.py
 bash tests/process-scope.sh
 bash tests/configure.sh
 bash tests/installer-options.sh
+bash tests/docs-output-paths.sh
 bash tests/install-macos.sh
 bash tests/install-linux.sh
 bash tests/gates.sh

@@ -1,10 +1,32 @@
 # Interactive enrollment only. Node polling never submits a transaction.
 . (Join-Path $PSScriptRoot 'payment-qr.ps1')
 
+# Whether a kmd process runs for the node's data directory (goal app info and app call start one on demand).
+function Test-NodeKmd {
+    $kmdId=0
+    $pidFile=Join-Path (Join-Path $cfg.data_dir 'kmd-v0.5') 'kmd.pid'
+    if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$kmdId)) { return $false }
+    # A pid file left by an exited kmd may name a reused process ID.
+    $process=Get-Process -Id $kmdId -ErrorAction Ignore
+    return [bool]($process -and $process.ProcessName -eq 'kmd')
+}
+# A kmd that a goal call started is stopped when the call ends, so it holds no file in the data directory after
+# NodeUp exits. A kmd that was already running is the operator's and stays.
 function Invoke-EnrollmentGoal([string[]]$Arguments) {
     $goal=Join-Path $cfg.binary_dir 'goal.exe'
-    & $goal -d $cfg.data_dir @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "goal failed during $($Arguments[0]) $($Arguments[1])" }
+    $kmdRunning=Test-NodeKmd
+    try {
+        & $goal -d $cfg.data_dir @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "goal failed during $($Arguments[0]) $($Arguments[1])" }
+    } finally {
+        if (!$kmdRunning -and (Test-NodeKmd)) {
+            $preference=$ErrorActionPreference
+            try {
+                $ErrorActionPreference='Continue'
+                $null=& $goal -d $cfg.data_dir kmd stop 2>&1
+            } catch { } finally { $ErrorActionPreference=$preference }
+        }
+    }
 }
 function Get-EnrollmentAddress([string]$Hex,[string]$Work) {
     Assert-That ($Hex -cmatch '\A[0-9a-f]{64}\z') 'Invalid raw account'

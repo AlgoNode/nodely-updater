@@ -49,15 +49,20 @@ function Write-PollStatus([string]$Outcome) {
 function Get-UpdaterEnvironment {
     $fields=@{os='windows';arch=$arch;subsystem='native';install_type='func'}
     $versionPattern='\Av?[0-9]+(\.[0-9]+){2,3}([+-][A-Za-z0-9.-]+)*\z'
+    # A stopped daemon can still report a poll failure: no algod_version then, and no error record.
     try {
-        Test-Layout
-        $running=(Get-NodeBuild).version
-        if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
-    } catch { } # A stopped daemon can still report a poll failure.
+        if (Test-DaemonStarted) {
+            Test-Layout
+            $running=(Get-NodeBuild).version
+            if ($running.Length -le 64 -and $running -cmatch $versionPattern) { $fields.algod_version=$running }
+        }
+    } catch { }
     $uninstall='Microsoft\Windows\CurrentVersion\Uninstall\{5A7F3586-4D20-473C-8D0D-851B2B6E20DE}_is1'
-    foreach ($branch in 'HKLM:\SOFTWARE','HKLM:\SOFTWARE\WOW6432Node') {
+    # FUNC is a 32-bit installer: its key is in the WOW6432Node view. A missing key is expected and records no error.
+    foreach ($branch in 'HKLM:\SOFTWARE\WOW6432Node','HKLM:\SOFTWARE') {
         try {
-            $entry=Get-ItemProperty -LiteralPath "$branch\$uninstall" -ErrorAction Stop
+            $entry=Get-ItemProperty -LiteralPath "$branch\$uninstall" -ErrorAction Ignore
+            if (!$entry) { continue }
             $installed=$entry.DisplayVersion
             if ($entry.DisplayName -eq 'FUNC' -or $entry.DisplayName -like 'FUNC version *') {
                 if ($installed.Length -le 64 -and $installed -cmatch $versionPattern) {
@@ -112,6 +117,17 @@ function Send-UpgradeEvent([string]$Phase, [string]$Code) {
                 try { return [int]$reply.StatusCode -eq 202 } finally { $reply.Dispose() }
             } finally { $timeout.Dispose() }
         } finally { $request.Dispose() }
+    } catch { return $false }
+}
+
+# A later poll's recovery that finishes an upgrade reports Succeeded for the journal's target.
+# Restoring the old build or a rollback leaves another daemon installed and reports nothing.
+function Send-RecoveredUpgrade($Tx, [string]$Binary) {
+    try {
+        $target=[string]$Tx.target
+        if ($target -cnotmatch '\A[a-f0-9]{64}\z' -or (Get-Sha $Binary) -cne $target) { return $false }
+        $reportTarget=$target
+        return Send-UpgradeEvent Succeeded
     } catch { return $false }
 }
 

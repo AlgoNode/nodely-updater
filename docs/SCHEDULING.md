@@ -377,7 +377,7 @@ Who runs the job:
 For custom settings, prepare your own plist and pass it to the helper.
 
 1. Copy the template to a root-owned path, for example `/Library/Application Support/Nodely Updater/prepared.plist`.
-2. Replace the fourth `ProgramArguments` string (`/etc/nodely-updater/node.json`, the one after `apply`; PlistBuddy index 3) with the absolute profile path. Set `UserName`, `EnvironmentVariables.HOME`, `EnvironmentVariables.PATH` and the path after `--log-file` (index 7) for the job account. The log directory must be writable by that account.
+2. Replace the fourth `ProgramArguments` string (`/etc/nodely-updater/node.json`, the one after `apply`; PlistBuddy index 3) with the absolute profile path. Set `UserName`, `EnvironmentVariables.HOME`, `EnvironmentVariables.PATH` and the path after `--log-file` (index 7) for the job account. The log directory must be writable by that account. Change array entries with `/usr/libexec/PlistBuddy -c 'Set :ProgramArguments:7 PATH'`: on macOS 26 `plutil -replace ProgramArguments.7` inserts a ninth argument, and the job then exits with its usage text on every run. The job keeps exactly eight arguments.
 3. Register it (macOS):
 
    ```sh

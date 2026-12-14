@@ -1,0 +1,97 @@
+name: Release build
+# Builds the release archive from a v* tag exactly as docs/GOVERNANCE.md ("Publish a NodeUp release") does, writes
+# SHA256SUMS and attests the archive's build provenance (Sigstore, public transparency log). It never signs and
+# never publishes: the maintainer rebuilds locally, runs release-attest-check.sh, and signs SHA256SUMS only when the
+# local digest equals the attested one (docs/RELEASE-ATTESTATION.md).
+# Start it by pushing the signed tag, or by hand on the tag ref: gh workflow run release.yml --ref vX.Y.Z
+# Pull requests that change this workflow or the checker rebuild the current release and compare it with the
+# published SHA256SUMS, without attesting.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'release-attest-check.sh']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write      # Sigstore certificate for the attestation
+      attestations: write  # store the attestation in the repository
+    env:
+      FINGERPRINT: B13C12D9898E128C1136B022931AB1B112491E63
+    steps:
+      - name: Select the tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          elif [[ $REF =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag=${REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::run on a release tag ref (refs/tags/vX.Y.Z), not $REF"; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the version (pull requests use the current release)
+        id: ver
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          tag=${TAG:-v$(cat lib/VERSION)}
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag $tag"; exit 1; }
+          git fetch --no-tags origin "+refs/tags/$tag:refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Require the release-key signature on the tag
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          export GNUPGHOME=$RUNNER_TEMP/gnupg; mkdir -m 700 "$GNUPGHOME"
+          sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' install-linux.sh | gpg --batch --import
+          [[ $(git cat-file -t "$TAG") == tag ]] || { echo "::error::$TAG is not an annotated tag"; exit 1; }
+          status=$(git verify-tag --raw "$TAG" 2>&1) || { echo "::error::$TAG has no good signature"; exit 1; }
+          grep -Eq "^\[GNUPG:\] VALIDSIG ($FINGERPRINT .*|.* $FINGERPRINT)$" <<< "$status" ||
+            { echo "::error::$TAG is not signed by the release key $FINGERPRINT"; exit 1; }
+          [[ $(git rev-parse "$TAG^{commit}") == "$(git rev-parse HEAD)" ]] || [[ $GITHUB_EVENT_NAME == pull_request ]] ||
+            { echo "::error::checkout is not the tagged commit"; exit 1; }
+      - name: Build the archive and SHA256SUMS
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir dist
+          git -c core.autocrlf=false -c tar.umask=0002 archive --prefix="nodely-updater-$VERSION/" --format=tar.gz -o "dist/nodely-updater-$VERSION.tar.gz" "$TAG"
+          (cd dist && sha256sum "nodely-updater-$VERSION.tar.gz" > SHA256SUMS && cat SHA256SUMS)
+          echo "### nodely-updater $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare with the published release (pull requests)
+        if: github.event_name == 'pull_request'
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          curl -fsSL "https://github.com/AlgoNode/nodely-updater/releases/download/$TAG/SHA256SUMS" -o published
+          cmp published dist/SHA256SUMS || { echo "::error::CI rebuild of $TAG differs from the published SHA256SUMS"; exit 1; }
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/nodely-updater-${{ steps.ver.outputs.version }}.tar.gz
+      - name: Keep the archive and SHA256SUMS for comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodely-updater-${{ steps.ver.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

@@ -79,7 +79,9 @@ check_data_process() {
             if [[ $fd -ef $data/algod.lock ]]; then return 0; fi
         done
     else
-        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null) || holders=''
+        # A failed lsof proves nothing; drop its output without failing the substitution.
+        holders=$(/usr/sbin/lsof -nP -a -p "$node_pid" -Fp "$data/algod.lock" 2>/dev/null || echo 'lsof failed')
+        [[ $holders != *'lsof failed' ]] || holders=''
         if grep -Fxq "p$node_pid" <<< "$holders"; then return 0; fi
     fi
     die "algod PID does not hold the configured data directory's lock file"
@@ -131,11 +133,14 @@ check_binary_users() {
             if [[ $p != "/proc/$allowed_pid/exe" && $p -ef $bin/algod ]]; then die "another process shares algod"; fi
         done
     else
-        # -d txt limits the query to mapped executables, excluding ordinary reads.
-        holders=$(/usr/sbin/lsof -nP -a -d txt -Fp "$bin/algod" 2>/dev/null) || {
+        # -d txt limits the query to mapped executables, excluding ordinary reads. The substitution
+        # itself must not fail: Bash 3.2's inherited ERR trap would log the guarded lsof exit.
+        holders=$(/usr/sbin/lsof -nP -a -d txt -Fp "$bin/algod" 2>/dev/null || echo 'lsof failed')
+        if [[ $holders == *'lsof failed' ]]; then
+            holders=${holders%lsof failed}
             # lsof returns one when a stopped daemon has no matching process.
             [[ -z $holders && -z $allowed_pid && -f $bin/algod ]] || die "cannot verify users of the configured algod"
-        }
+        fi
         while IFS= read -r p; do
             if [[ $p == p[0-9]* && ${p#p} != "$allowed_pid" ]]; then die "another process shares algod"; fi
         done <<< "$holders"
@@ -465,7 +470,9 @@ prepare() {
         apt-mark showhold > "$tmp/holds"; if grep -qx algorand "$tmp/holds"; then die "algorand is held"; fi
         dpkg-deb -x "$pkg" "$work/deb"
         [[ ! -L $work/deb/usr/bin/algod && $(hash_file "$work/deb/usr/bin/algod") == "$target" ]] || die "DEB daemon digest mismatch"
-        apt-get --simulate --no-download --no-remove --no-install-recommends install "$pkg" > "$tmp/apt"
+        # Simulation never downloads; --no-download would refuse when the node's APT lists
+        # carry the same version from the vendor repo and APT plans that copy instead (B116).
+        apt-get --simulate --no-remove --no-install-recommends install "$pkg" > "$tmp/apt"
         changes=$(awk '/^(Inst|Remv|Conf) /{print $2}' "$tmp/apt" | sort -u)
         [[ $changes == algorand ]] || die "APT would change other packages"
         printf '%s\n' "$old" > "$work/old-package";;

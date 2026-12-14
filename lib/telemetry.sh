@@ -219,6 +219,22 @@ begin_upgrade_reporting() {
     fi
 }
 
+# A later poll's recovery that finishes an upgrade reports Succeeded for the
+# journal's target. Restoring the old build or a rollback reports nothing.
+# The account-wide telemetry file belongs to the running daemon's user.
+report_recovered_upgrade() (
+    local target=$1 live report_settings report_target
+    [[ $action == apply && -n $(updater_events_network) && -n ${report_git_hash:-} ]] || return 0
+    hex64 "$target" || return 0
+    [[ $(hash_file "$bin/algod") == "$target" ]] || return 0
+    live=$(cat "$data/algod.pid" 2>/dev/null || :)
+    [[ $live =~ ^[1-9][0-9]*$ ]] || return 1
+    pid=$live telemetry_source
+    [[ $telemetry_scope == account || $telemetry_scope == instance ]] || return 0
+    report_settings=$telemetry_file report_target=$target
+    post_upgrade_event Succeeded
+)
+
 # Send one updater event per newly seen pending contract upgrade decision. The
 # marker keeps only the decisions still pending, so each is reported once.
 report_upgrade_events() {

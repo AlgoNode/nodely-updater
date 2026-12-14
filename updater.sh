@@ -663,7 +663,15 @@ fi
 # shellcheck source=lib/recovery.sh
 source "$root/lib/recovery.sh"
 if [[ $action == rollback ]]; then terminal_line '⏪' 'Checking the recorded installation for rollback'; begin_rollback; exit 0; fi
-if [[ -f $journal ]]; then [[ $action == apply ]] || die "interrupted transaction; apply to recover"; terminal_line '🔧' 'Recovering the interrupted transaction'; poll_phase=recovery; check_package_writer; recover; exit 0; fi
+if [[ -f $journal ]]; then
+    [[ $action == apply ]] || die "interrupted transaction; apply to recover"
+    terminal_line '🔧' 'Recovering the interrupted transaction'; poll_phase=recovery; check_package_writer
+    # recover removes the journal; keep its target for the Succeeded event of a finished upgrade.
+    recovered_target=$(jq -r '.target // ""' "$journal" 2>/dev/null || :)
+    recover
+    report_recovered_upgrade "$recovered_target" || :
+    exit 0
+fi
 # Keep recently preseeded files available for offline gates and prune older inactive content.
 prune_cache
 layout

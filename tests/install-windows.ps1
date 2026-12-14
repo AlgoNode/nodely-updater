@@ -156,7 +156,12 @@ Write-Output 'PASS installer reports the real telemetry state: off + algod on sa
             # Expected exclusive lock refusal.
         } finally { $busy.Dispose() }
         if (Test-Path -LiteralPath $removed) { throw 'FAIL removed task before checks' }
-        Remove-NodeUpInstallation
+        $printed=@(Remove-NodeUpInstallation)
+        # B118: the printed scheduler definition is where it is after the configuration folder moved.
+        $definitions=@($printed | Where-Object { "$_".StartsWith('Saved scheduler definition ') } | ForEach-Object { "$_".Substring(27) })
+        if ($definitions.Count -ne 1 -or !$definitions[0].StartsWith("$cfgDir.removed-") -or !(Test-Path -LiteralPath $definitions[0] -PathType Leaf)) {
+            throw "FAIL uninstall printed a scheduler definition path that does not exist: $printed"
+        }
         if (!(Test-Path -LiteralPath $removed) -or (Test-Path -LiteralPath $cfgDir) -or (Test-Path -LiteralPath $scripts) -or
             !(Test-Path -Path "$cfgDir.removed-*/delegate.mnemonic") -or !(Test-Path -Path "$cfgDir.removed-*/scheduler-backups/*.xml")) {
             throw 'FAIL uninstall did not preserve recovery material and remove the active installation'

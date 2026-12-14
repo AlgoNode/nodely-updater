@@ -9,8 +9,8 @@ jobs:
       # Direct fixture invocations are manual. Test timer units get their own ID from systemd.
       INVOCATION_ID: ''
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
       - name: Reproduce immutable application programs and ARC-56 specification
@@ -35,6 +35,8 @@ jobs:
       - run: sudo bash tests/privileged-log.sh
       - run: sudo bash tests/scheduler-lifecycle.sh
       - run: bash tests/check.sh
+      - name: DEB pre-check on a stock Debian node with the Algorand repo (container)
+        run: bash tests/deb-apt-precheck.sh
       - name: Check installer pins and mandatory signatures on a signed NodeUp release
         run: |
           release=$(mktemp -d)
@@ -105,7 +107,7 @@ jobs:
     env:
       INVOCATION_ID: ''
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download the 5.0.5 and 5.1.1 archives
         run: |
           cd "$RUNNER_TEMP"
@@ -118,8 +120,10 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tests/listener-scope.py
+      # The system Bash 3.2 logs guarded failures inside command substitutions through the inherited ERR trap.
+      - run: /bin/bash tests/guarded-failures.sh
       # Homebrew's gpgv belongs to the runner user: the installer and the updater must refuse it for a root job.
       - name: Check the macOS installer and the root-owned gpgv rule
         run: bash tests/install-macos.sh
@@ -128,7 +132,7 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - shell: powershell
         run: |
           $dest=Join-Path $env:ProgramFiles ('NodeUp QA '+[guid]::NewGuid())
@@ -146,12 +150,25 @@ jobs:
       - name: Verify Algorand's official signature with the default pinned keyring (gpgv from GnuPG for Windows)
         shell: powershell
         run: |
-          $setup=Join-Path $env:RUNNER_TEMP 'gnupg-w32.exe'
-          curl.exe -fsSL --retry 3 -o $setup https://gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.21_20260702.exe
-          if ($LASTEXITCODE -ne 0) { throw 'GnuPG download failed' }
-          if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne '9ECB8D796FD998BD23DFAB61731EE0DEB23FF476F1895FF1C4D8A20B917B10BA') { throw 'GnuPG download has another digest' }
+          # Verify gnupg.org's detached signature with the pinned GnuPG dist key (Werner Koch, dist signing 2020,
+          # 6DAA6E64A76D2840571B4902528897B826403ADA, tests/fixtures/gnupg-dist-signing.gpg), then pin the verified bytes.
+          # Git for Windows' MSYS gpgv only takes relative paths with a slash, so download into the workspace.
+          $name='gnupg-w32-2.5.25_20261209.exe'
+          New-Item -ItemType Directory -Force gnupg-dl | Out-Null
+          foreach ($f in $name, "$name.sig") {
+            curl.exe -fsSL --retry 3 -o "gnupg-dl/$f" "https://gnupg.org/ftp/gcrypt/binary/$f"
+            if ($LASTEXITCODE -ne 0) { throw "GnuPG download failed: $f" }
+          }
+          # Windows PowerShell 5.1 turns gpgv's success diagnostics on stderr into errors: relax only for this call.
+          $ErrorActionPreference='Continue'
+          $status=@(& 'C:\Program Files\Git\usr\bin\gpgv.exe' --status-fd 1 --keyring ./tests/fixtures/gnupg-dist-signing.gpg "./gnupg-dl/$name.sig" "./gnupg-dl/$name" 2>$null)
+          $code=$LASTEXITCODE
+          $ErrorActionPreference='Stop'
+          if ($code -ne 0 -or -not ($status -match '^\[GNUPG:\] VALIDSIG 6DAA6E64A76D2840571B4902528897B826403ADA ')) { $status; throw 'GnuPG installer signature not verified' }
+          $setup=(Resolve-Path "gnupg-dl/$name").Path
+          if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne '2924FD01AE92803A8BEA9A0EE5EA3B04B92BF099666E8F40DE326515872CDC04') { throw 'GnuPG download has another digest' }
           $gnupg=Join-Path $env:RUNNER_TEMP 'gnupg'
-          # Only bin/: 7-Zip reads a data error in a translation file of this installer; the digest above pins the bytes.
+          # Only bin/: 7-Zip reads a data error in a translation file of this installer; the signature and digest above pin the bytes.
           7z x -y "-o$gnupg" $setup 'bin\*' | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'GnuPG unpacking failed' }
           $env:PATH="$gnupg\bin;$env:PATH"

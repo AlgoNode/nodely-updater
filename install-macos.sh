@@ -622,7 +622,14 @@ register_job() {
         plutil -insert EnvironmentVariables.HOME -string "$job_home" "$tmp/job.plist" || die 'cannot set the job HOME'
     # The updater rotates its own log. Non-root jobs need a writable parent.
     if [[ $scheduled_uid != 0 ]]; then log_file=$job_home/nodely-updater.log; fi
-    plutil -replace ProgramArguments.7 -string "$log_file" "$tmp/job.plist" || die 'cannot set the job log'
+    # As lib/scheduler-files.sh launchd_set_log, inlined because an installer can install an older release
+    # without it. On macOS 26 plutil -replace ProgramArguments.7 inserts a ninth argument; PlistBuddy Set replaces.
+    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:7 $log_file" "$tmp/job.plist" || die 'cannot set the job log'
+    if [[ $(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:6' "$tmp/job.plist") != --log-file ||
+          $(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:7' "$tmp/job.plist") != "$log_file" ]] ||
+        /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:8' "$tmp/job.plist" >/dev/null 2>&1; then
+        die "the job must have eight arguments ending in --log-file $log_file"
+    fi
     install -m 644 -o root -g wheel "$tmp/job.plist" "$plist"
     /bin/bash "$install_dir/examples/launchd/register.sh" "$plist" </dev/null || die 'launchd registration was refused'
     say '✅' "Job $job_label installed; log $log_file"

@@ -57,3 +57,17 @@ scheduler_disable_timer() {
     fi
     systemctl disable "$timer"
 }
+
+# Set a launchd job's log path, ProgramArguments index 7, and confirm the job
+# still has exactly eight arguments ending in --log-file LOG. On macOS 26
+# `plutil -replace ProgramArguments.7` inserts a ninth argument; PlistBuddy Set
+# replaces the element.
+launchd_set_log() {
+    local plist=$1 log=$2
+    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:7 $log" "$plist" || die 'cannot set the job log'
+    if [[ $(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:6' "$plist") != --log-file ||
+          $(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:7' "$plist") != "$log" ]] ||
+        /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:8' "$plist" >/dev/null 2>&1; then
+        die "the job must have eight arguments ending in --log-file $log"
+    fi
+}

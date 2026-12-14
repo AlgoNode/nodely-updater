@@ -37,8 +37,40 @@ stop_rebooted_swap() {
     end=$((SECONDS+60))
     while running_daemon; do ((SECONDS<end)) || die 'rebooted daemon failed to stop'; sleep 1; done
 }
+# The DEB postinst starts algorand.service itself (deb-systemd-invoke). When that
+# unit is the configured controller, adopt its main process once it is this data
+# directory's algod: running algod.pid and holding the data lock. Sets
+# package_pid. Called directly, not in $(...), whose expected failure would
+# trip Bash 3.2's inherited ERR trap.
+package_start_wait=60
+package_started_daemon() {
+    package_pid=''
+    [[ $adapter == deb && -d /run/systemd/system ]] || return 1
+    [[ $controller == nodekit || ( $controller == systemd && $unit == algorand.service ) ]] || return 1
+    local main exe end=$((SECONDS+package_start_wait))
+    while :; do
+        # Substitutions must not fail: a guarded failure inside one still trips the inherited ERR trap.
+        main=$(systemctl show -p MainPID --value algorand.service 2>/dev/null || :)
+        [[ $main =~ ^[1-9][0-9]*$ ]] || return 1
+        exe=$(process_path "$main" 2>/dev/null || :)
+        [[ -n $exe && $exe -ef $bin/algod ]] || return 1
+        if [[ -f $data/algod.pid && $(cat "$data/algod.pid" 2>/dev/null || :) == "$main" ]] &&
+            (running_daemon) >/dev/null 2>&1; then
+            package_pid=$main; return 0
+        fi
+        ((SECONDS < end)) || return 1
+        sleep 1
+    done
+}
 start_if_needed() {
-    if ! running_daemon; then check_binary_users ''; service_action start; fi
+    running_daemon && return 0
+    if package_started_daemon; then
+        # Any other process running the configured algod is still refused.
+        check_binary_users "$package_pid"
+        log "Adopted PID $package_pid, started by the package's maintainer script"
+        return 0
+    fi
+    check_binary_users ''; service_action start
 }
 # The journal records which backup belongs to an explicitly requested rollback.
 rollback_phase() {
@@ -121,6 +153,8 @@ health() {
     local wanted=$1 build=$2 baseline=$3 recovery_phase=$4 end=$((SECONDS+${health_timeout:-600})) observed='' first='' rc
     while ((SECONDS < end)); do
         # Run probes in a separate strict subshell so a failed assertion can be retried.
+        # Its non-zero exit would trip the caller's ERR trap (errexit off or not), so park it.
+        local saved_err; saved_err=$(trap -p ERR); trap - ERR
         set +e
         (
             set -e
@@ -131,6 +165,7 @@ health() {
             echo "$round"
         ) > "$tmp/healthy" 2>"$tmp/probe-error"
         rc=$?; set -e
+        [[ -z $saved_err ]] || eval "$saved_err"
         if ((rc==0)); then
             observed=$(tail -n 1 "$tmp/healthy")
             if ((observed > baseline)); then
