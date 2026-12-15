@@ -7,7 +7,7 @@
   mint.py watch   --app ID --target N --approval P --clear C       mint when the counter is close
 
 ALGOD_URL and ALGOD_TOKEN (X-Algo-API-Token), or ALGOD_TOKEN_FILE, name the node; MINTER_MNEMONIC
-is the owner key (never printed). A group is 16 app calls: the mint call and 15 pad calls that pool the budget for
+or MINTER_MNEMONIC_FILE is the owner key (never printed). A group is 16 app calls: the mint call and 15 pad calls that pool the budget for
 up to 256 inner transactions. A group that cannot land the target exactly fails as a whole and
 is never committed, so watch may submit every round while the target is in reach.
 """
@@ -34,7 +34,11 @@ def client():
 
 
 def owner():
-    sk = mnemonic.to_private_key(os.environ["MINTER_MNEMONIC"])
+    words = os.environ.get("MINTER_MNEMONIC", "")
+    if not words and os.environ.get("MINTER_MNEMONIC_FILE"):
+        with open(os.environ["MINTER_MNEMONIC_FILE"]) as f:
+            words = f.read().strip()
+    sk = mnemonic.to_private_key(words)
     from algosdk.account import address_from_private_key
     return sk, address_from_private_key(sk)
 
