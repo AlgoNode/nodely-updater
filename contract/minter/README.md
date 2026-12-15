@@ -19,5 +19,5 @@ come from the chain's transaction counter, which every transaction (inner ones i
   groups per round while the target is in reach, until the target exists.
 - No update, delete or opt-in of the minter itself. `withdraw(amount)` pays the owner.
 
-Test: `bash tests/minter.sh` (private ledger). Deployments, keys and the watcher stack: the nodeup project tracker
+Test: `bash tests/minter.sh` (private ledger). Python packages: `pip install --require-hashes -r requirements.txt` (compiled from requirements.in with `uv pip compile --generate-hashes`). Deployments, keys and the watcher stack: the nodeup project tracker
 `trackers/B133/`.
