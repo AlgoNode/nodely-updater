@@ -198,7 +198,7 @@ Follow these steps to establish the grant.
 
 | Delegate type | When to choose it | How it signs bookings |
 |---|---|---|
-| New Ed25519 (default) | Most validators. Pera imports it as Algo25. | [Pera on the Validator page](#book-with-pera) or `goal clerk sign` with B in a goal wallet |
+| New Ed25519 (default) | Most validators. Pera imports it as Algo25. | `goal clerk sign` with B in a goal wallet ([command line](#book-from-the-command-line)), or [Pera on the Validator page](#book-with-pera) |
 | New Falcon-1024 | You want a post-quantum key and have your own tool that turns the 25 words into an `algokey` Falcon key file | `algokey pq sign` with that key file. NodeUp keeps only the words and cannot create the key file. |
 | Existing address | You already run a booking account, for example a Réti manager | Wherever that key lives. NodeUp prints no words. |
 
@@ -235,22 +235,10 @@ If you close the terminal during setup:
 
 An approval alone upgrades no node. Your node installs a release only after it is booked for that node: by B, or, at an automatic level (next gate), by anyone, admins too ([automatic upgrades](#automatic-upgrades)).
 
-- For an Ed25519 delegate in Pera, [book from the Validator page](#book-with-pera). For a goal wallet or a Falcon key file, [book from the command line](#book-from-the-command-line).
+- **Default: [book from the command line](#book-from-the-command-line).** The node writes the booking, B signs it with `goal` (Ed25519) or `algokey` (Falcon), and you send it. It is the only way for a Falcon B or an existing address. NodeUp does not load B's 25 words into `goal` or `algokey`; use your own wallet tooling.
+- Optional for an Ed25519 B recovered in Pera: [book with Pera](#book-with-pera) on the web Validator page.
 - Use [List releases](#list-releases) on the validator to identify the correct binary for its platform.
 - To check a release yourself, see [check a release before you vote](GOVERNANCE.md#check-a-release-before-you-vote).
-
-### Book with Pera
-
-1. Recover the installer's Ed25519 delegate B in Pera using **Recover an account → Algo25**. Check its address against the one printed by the installer. Never enter the words into a web page. Use the same network as the node.
-2. On the node, copy the approved `algod` SHA-256 for this installation. On a standard Linux installation run
-
-   ```sh
-   sudo /opt/nodely-updater/updater.sh releases /etc/nodely-updater/node.json
-   ```
-
-3. Open [Validator](https://nup.run/#/validator). Check the network and gate ID against your node. Choose **Connect wallet → Pera**, scan the WalletConnect QR in Pera and connect only B. Never connect a governance wallet. Select **Use** beside the search box for a native node. For Réti, enter the validator ID and select **Find node**, then choose the node. Check the delegate, members and grants.
-4. Choose the approved release and window, then **Review booking**. Compare the full SHA-256 against step 2. Check the expiration, deposit, fee and gate. The page builds and simulates a fresh request. It does not import a CLI file or check the files installed on your host.
-5. After simulation passes, choose **Sign in Pera**. Check the transaction group in Pera. Expect a booking call from B and, for the first booking without a prepaid receipt, one payment to the gate. Reject any other payment, close or rekey. Approve the group once. The page submits it and shows the confirmation round and transaction ID. Verify the booking on the node with [the preview](#watch-an-upgrade).
 
 ### Book from the command line
 
@@ -313,6 +301,19 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
    ```
 
 Limits on signing today: NodeUp has no command that imports B's 25 words into a goal wallet, so use your own goal wallet tooling. For a new Falcon-1024 B the installer keeps only the 25 words, not a key file, and NodeUp has no command that turns the words into one.
+
+### Book with Pera
+
+The web [Validator](https://nup.run/#/validator) page can sign a booking with an Ed25519 B held in Pera. It builds a fresh request itself; it does not use a file from `booking-request` or check the files on your host.
+
+1. Recover B in Pera with **Recover an account → Algo25**, on the node's network. Check its address against the installer's. Never type the words into a web page.
+2. On the page, check the network and gate ID. Choose **Connect wallet → Pera** and connect only B, never a governance wallet. Select the node: **Use** for a native node; for Réti, the validator ID, **Find node**, then the node. Check the delegate, members and grants.
+3. Choose the release and window, then **Review booking**. Compare the full SHA-256 with [List releases](#list-releases) on the node. Check expiry, deposit, fee and gate.
+4. After the simulation passes, choose **Sign in Pera** and check the group in Pera. Expect a booking call from B and, for a first booking without a prepaid receipt, one payment to the gate. Reject any other payment, close or rekey. Check the booking on the node with [the preview](#watch-an-upgrade).
+
+### Start windows, limits and cancelling
+
+These apply to both ways of booking.
 
 **Check your gate before picking a time.** Testnet gate 781362887 uses format 2. On format 3, if the node has **less than 30,000 ALGO online** in total, the window opens immediately for five minutes without using a calendar slot. Offline accounts contribute zero. Use the default or priority option and submit only when ready. An explicit hour fails. At exactly 30,000 ALGO the calendars below apply.
 
@@ -560,9 +561,7 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 - Nodes with more than 5 participation accounts cannot be booked automatically. `set-level` warns: `Automatic bookings cover nodes with up to 5 participation accounts; this node has more.`
 - No service sends automatic bookings yet, and NodeUp has no command for it: any account can send the call ([governance](GOVERNANCE.md#automatic-upgrades)).
 
-**With Pera**, connect B and select the node as in [Book with Pera](#book-with-pera). On a Validator page with **Automatic upgrades**, choose **Set level**, select the level and the validator's OS, CPU and package type, then **Review level**. For an existing level, choose **Decline release** and paste the full `algod` SHA-256, then **Review decline**. Declining preserves the current level and platform. Check the exact digest, deposit and fees and any cancellation before signing in Pera. Wait for confirmation and check the new level on the node. If the controls are unavailable, use a command-line signer.
-
-**From the command line**, set the level as follows.
+**From the command line** (default), set the level as follows.
 
 1. On the node, write the unsigned group. Replace the level name; the output file must not exist yet. Your node needs no booking for this.
 
@@ -630,6 +629,8 @@ Sign and send `decline.txn` as B, like the level file.
 - Windows refuses other options: `-ExpiryRound` or `-Window` with `set-level` or `decline-release` (`Use -ExpiryRound and -Window with booking-request`), `-Window` with any other command (`Use -Window with booking-request`), `-TargetDigest` with `set-level` (`Set-level takes only -Level and -OutputFile`).
 - If the ledger moves while the file is prepared: `ledger moved during preparation, retry` (Windows: `Ledger moved during preparation, retry`). Run the command again.
 - On format 3, editing the platform cancels a pending automatic booking and clears its history, even if the level stays the same. A future reservation is returned. A manual booking stays in place. A decline covers a single digest.
+
+**With Pera** (optional), connect B and select the node as in [Book with Pera](#book-with-pera). On a Validator page with **Automatic upgrades**, choose **Set level**, select the level and the validator's OS, CPU and package type, then **Review level**. For an existing level, choose **Decline release** and paste the full `algod` SHA-256, then **Review decline**. Declining preserves the current level and platform. Check the exact digest, deposit and fees and any cancellation before signing in Pera. Wait for confirmation and check the new level on the node. If the controls are unavailable, use a command-line signer.
 
 ### Reset automatic booking history
 

@@ -146,9 +146,9 @@ Nothing upgrades until your delegate (B) books the release for your node. Approv
 |---|---|
 | The approved `algod` SHA-256 for your platform | From the admins of the gate you use. NodeUp defines no announcement channel. On the next gate, `updater.sh releases` lists them from your node ([list releases](docs/USER-GUIDE.md#list-releases)). |
 | An expiry round | A round after your start window and at most 60,000 rounds ahead. The preview shows the current round. |
-| B's key in a signing tool | A `goal` wallet (Ed25519), a Falcon key file for `algokey`, or Pera for Ed25519 when the Validator panel offers booking signatures. |
+| B's key in a signing tool | A `goal` wallet (Ed25519) or a Falcon key file for `algokey`. NodeUp does not load B's words into them for you. |
 
-For Pera, follow the [Validator panel instructions](docs/USER-GUIDE.md#when-a-new-release-is-approved-booking). For command-line signing, use the steps below.
+Book from the command line. This is the default and works for every delegate.
 
 1. On the node, write an unsigned booking file.
    ```bash
@@ -164,6 +164,8 @@ For Pera, follow the [Validator panel instructions](docs/USER-GUIDE.md#when-a-ne
 3. Send the signed file with `goal clerk rawsend`.
 
 The next five-minute check sees the booking, downloads and verifies the release, and upgrades in your start window. Full steps: [user guide: booking](docs/USER-GUIDE.md#when-a-new-release-is-approved-booking).
+
+**Or with Pera (Ed25519 B only):** recover B in Pera, then book on the web [Validator page](https://nup.run/#/validator). Steps: [book with Pera](docs/USER-GUIDE.md#book-with-pera).
 
 ## How fast do I get a release?
 
