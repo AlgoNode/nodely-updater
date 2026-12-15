@@ -274,7 +274,7 @@ for release in {1..63}; do
     vote admin "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))" --arg 0
 done
 seq=$(sequence)
-vote creator "$approve" "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
+reject 'release table full' "$lab/creator.key" "$creator" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,

@@ -200,8 +200,9 @@ window_ended() {
     # An opened window keeps its charge.
     cleared "$start" "$weight" "$before" 0 "$four"
 }
-# 63 more approvals fill the 64-entry release table (r1 holds one entry). The deciding vote for a new digest
-# is then refused; a reapproval needs no new entry.
+# Approvals of new digests fill the 64-entry release table (r1 and any earlier case's releases already hold
+# entries). The first vote for a new digest is then refused, and so is the deciding one; a reapproval needs
+# no new entry.
 table_full() {
     local k i seq manifest digests=() fill=()
     for ((i = 0; i < 64; i++)); do fill+=("\"$(digest "fill $i")\""); done
@@ -209,14 +210,14 @@ table_full() {
         manifest=\"$(digest "fill batch $k")\"
         propose_release "$admin" "6.0.$k" "$manifest" "${fill[@]:k*8:8}"
     done
-    for ((i = 0; i < 63; i++)); do
+    for ((i = 0; $(state_field cmVsZWFzZXM= uint) < 64; i++)); do
         manifest=\"$(digest "fill batch $((i / 8))")\"; seq=$(sequence)
         for a in "$admin" "$rest"; do call "$a" "$approve_abi" --arg "$seq" --arg "${fill[i]}" --arg "$manifest" --arg 0; done
     done
-    [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
-    seq=$(sequence)
-    call "$admin" "$approve_abi" --arg "$seq" --arg "${fill[63]}" --arg "\"$(digest 'fill batch 7')\"" --arg 0
-    deny 'release table full' call "$rest" "$approve_abi" --arg "$seq" --arg "${fill[63]}" --arg "\"$(digest 'fill batch 7')\"" --arg 0
+    (( i < 64 ))
+    manifest=\"$(digest "fill batch $((i / 8))")\"; seq=$(sequence)
+    deny 'release table full' call "$admin" "$approve_abi" --arg "$seq" --arg "${fill[i]}" --arg "$manifest" --arg 0
+    deny 'release table full' call "$rest" "$approve_abi" --arg "$seq" --arg "${fill[i]}" --arg "$manifest" --arg 0
     [[ $(state_field cmVsZWFzZXM= uint) == 64 && $(sequence) == "$seq" ]]
     for a in "$admin" "$rest"; do call "$a" "$approve_abi" --arg "$seq" --arg "\"$r1\"" --arg "\"$r1\"" --arg 0; done
     [[ $(sequence) == "$((seq + 1))" && $(state_field cmVsZWFzZXM= uint) == 64 ]]
@@ -346,7 +347,7 @@ run_case 'after removeRelease a third party cancels the booking: permit and rece
 run_case 'after a reapproval of the same digest a third party cancels the old booking and its future charge returns' reapproved_release
 run_case 'after its window ended a third party cancels a manual booking; the opened window keeps its charge' window_ended
 run_case 'a cancel returns the permit and receipt rent to the account that paid it, not to a later booker; the gate stays above its minimum balance' refund_to_payer
-run_case 'with the release table full, the deciding vote for a new digest is refused (release table full); a reapproval is still decided' table_full
+run_case 'with the release table full, the first and the deciding vote for a new digest are refused (release table full); a reapproval is still decided' table_full
 run_case 'after a pause a third party cancels native and Réti bookings of the earlier cycle (the native future charge returns, each rent goes to its payer); before it, both are refused' paused
 run_case 'one majority vote sets the whole policy (setPolicy, PolicyChanged)' policy_vote
 run_case 'after an upgrade from format 3 a cancel deletes the 16-byte receipt with a 0 payment to the caller; the next booking pays the format 4 deposit' format3_receipt

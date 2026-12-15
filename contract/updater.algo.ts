@@ -498,12 +498,13 @@ export class Updater extends Contract {
     this.endHold()
     assert(!this.held(target), 'release on hold')
     const body = target.concat(manifest).concat(flags.bytes)
+    // Every vote for a new digest checks the 64-entry table, so a full table refuses the first vote,
+    // not only the deciding one. A reapproval needs no new entry.
+    const [, exists] = op.Box.length(Bytes('t').concat(target))
+    const releases: uint64 = globalUint('releases') + Uint64(!exists)
+    assert(releases <= 64, 'release table full')
     if (this.majority(sequence, body)) {
-      const [, exists] = op.Box.length(Bytes('t').concat(target))
-      if (!exists) {
-        assert(globalUint('releases') < 64, 'release table full')
-        this.releases.value = globalUint('releases') + 1
-      }
+      this.releases.value = releases
       op.Box.put(Bytes('t').concat(target), Txn.txId.concat(manifest).concat(flags.bytes).concat(op.extract(proposal, 0, 24))
         .concat(op.extract(proposal, 24 + proposal.length / 40 * 32 + index * 8, 8)))
       log(arc4.methodSelector('ReleaseApproved(uint64,byte[32],byte[32],uint8)').concat(op.itob(sequence)).concat(body))

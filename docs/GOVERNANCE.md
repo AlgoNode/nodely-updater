@@ -121,7 +121,7 @@ Controlled only by each validator:
 - `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
-- The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. The deciding vote checks the 64-release limit when it would allocate a new slot (`release table full`). Earlier votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
+- The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. Every vote for a digest that is not yet in the release table checks the 64-release limit (`release table full`), so a full table refuses the first vote, not only the deciding one. Votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
 
 ```mermaid
 sequenceDiagram
@@ -1156,7 +1156,14 @@ The gate spreads upgrade starts with two independent calendars in one 3,200-byte
 - As a conservative operating range keep `ordinary` at 1–15, `maximum` between `ordinary` and 20, and `threshold` at 1–10,000 millionths. The contract allows an unbounded policy maximum within uint64 and a threshold as high as 10%. Review the combined exposure before raising either. The 10% hourly cap applies only to the stake-weighted calendar. Immediate windows consume no slots.
 - Example of the growth reserve: a 6% validator normally reserves 6.30%. If its hour has only 6.10% free, it books 6.10%. The node must fit at its bare share first.
 
-Change the policy. One vote restates all five values: copy the current ones from the gate's global state (`ordinary`, `hourLimit`, `threshold`, `growthBps`, `holdRounds`) and change only what the majority agreed. Every supporting admin sends the same values. Linux or macOS, one call per voting admin (values shown are the defaults):
+Change the policy. One vote restates all five values: copy the current ones from the gate's global state and change only what the majority agreed. Every supporting admin sends the same values. Read the current policy and the sequence first:
+
+```sh
+goal app read --global --app-id "$APP_ID" |
+  jq '{sequence: .sequence.ui, ordinary: .ordinary.ui, hourLimit: .hourLimit.ui, threshold: .threshold.ui, growthBps: .growthBps.ui, holdRounds: .holdRounds.ui}'
+```
+
+Then, Linux or macOS, one call per voting admin (values shown are the defaults):
 
 ```sh
 # ordinary, maximum, threshold, growth reserve in basis points, hold length in rounds
