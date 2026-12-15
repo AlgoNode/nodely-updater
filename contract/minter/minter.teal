@@ -1,0 +1,120 @@
+#pragma version 13
+// App-ID minter (B133). The owner's "mint" call creates a placeholder app on an exact app ID:
+// a probe placeholder reveals the next ID, zero-ALGO self-payments use up the IDs before the
+// target, the next create lands on it, then the probe is deleted. Any mismatch fails the whole
+// group, which then is never committed and costs nothing. "pad" calls from anyone only add the
+// group's pooled inner-transaction and opcode budget. No update, delete or opt-in.
+txn ApplicationID
+bz create
+txn OnCompletion
+bnz fail
+txna ApplicationArgs 0
+pushbytes "pad"
+==
+bnz ok
+txn Sender
+pushbytes "owner"
+app_global_get
+==
+assert
+txna ApplicationArgs 0
+pushbytes "mint"
+==
+bnz mint
+txna ApplicationArgs 0
+pushbytes "withdraw"
+==
+bnz withdraw
+fail:
+err
+create:
+pushbytes "owner"
+txn Sender
+app_global_put
+ok:
+pushint 1
+return
+// withdraw(amount): pay the owner from the minter account.
+withdraw:
+itxn_begin
+pushint 1
+itxn_field TypeEnum
+txn Sender
+itxn_field Receiver
+txna ApplicationArgs 1
+btoi
+itxn_field Amount
+global MinTxnFee
+itxn_field Fee
+itxn_submit
+pushint 1
+return
+// mint(target, approval, clear)
+mint:
+txna ApplicationArgs 1
+btoi
+store 0
+callsub place
+dup
+store 1
+load 0
+==
+bnz done
+load 1
+load 0
+<
+assert
+load 0
+load 1
+-
+pushint 1
+-
+store 2
+fill:
+load 2
+bz filled
+itxn_begin
+pushint 1
+itxn_field TypeEnum
+global CurrentApplicationAddress
+itxn_field Receiver
+global MinTxnFee
+itxn_field Fee
+itxn_submit
+load 2
+pushint 1
+-
+store 2
+b fill
+filled:
+callsub place
+load 0
+==
+assert
+itxn_begin
+pushint 6
+itxn_field TypeEnum
+load 1
+itxn_field ApplicationID
+pushint 5
+itxn_field OnCompletion
+global MinTxnFee
+itxn_field Fee
+itxn_submit
+done:
+pushint 1
+return
+// place: create one placeholder from args 2 and 3; returns its app ID.
+place:
+itxn_begin
+pushint 6
+itxn_field TypeEnum
+txna ApplicationArgs 2
+itxn_field ApprovalProgram
+txna ApplicationArgs 3
+itxn_field ClearStateProgram
+global MinTxnFee
+itxn_field Fee
+itxn_submit
+itxn CreatedApplicationID
+retsub

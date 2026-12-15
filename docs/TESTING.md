@@ -44,6 +44,7 @@ Continuous integration runs once on every pull request and on every push to `mai
 - Run `bash tests/autoattest.sh ledger` for a version-specific critical flag, automated vouch, idempotent retry and withdrawal concern.
 - Run `TEST_KEEPER=1 bash tests/tiers.sh` to exercise the separate keeper key, fee cap, simulation, verification and repeat pass.
 - Run `bash tests/installer-app.sh` for multisig creation, rotation and the actual goal box output.
+- Run `bash tests/minter.sh` for the [app-ID minter](../contract/minter/README.md): a placeholder lands on targets 2 to 256 past the counter (including the probe on the target), targets out of reach are refused with nothing committed, only the owner mints, and only the placeholder key updates (and grows) the placeholder; nobody deletes it.
 - Run `bash tests/installer-release.sh /path/to/signed/release` on a directory holding the archive, checksum file and detached signature. PowerShell coverage runs when pwsh is available.
 - Under Windows PowerShell 5.1: the installer plans (no registered participation key on the test PC), the signature cases (no `gpgv.exe` there), the Docker data-directory case, and every PowerShell chain suite. Only `tests/windows-logic.ps1` passed under 5.1 ([final verification](#final-verification-2026-12-11)).
 - A one-line installer run with NodeUp 0.5.6. The recorded installer runs used 0.5.3 (macOS, testnet); the Windows record does not state the version.

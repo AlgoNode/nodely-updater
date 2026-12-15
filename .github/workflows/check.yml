@@ -152,6 +152,9 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           TEST_ROLLBACK_POLLS=1 bash tests/delegation-registry.sh
+      - name: Mint a placeholder on an exact app ID on a private ledger
+        if: matrix.group == 'ledger-refund'
+        run: bash tests/minter.sh
       - name: Refund an unsettled long-lived enrollment and revoke from a second node
         if: matrix.group == 'ledger-refund'
         run: |
