@@ -1137,7 +1137,7 @@ The gate spreads upgrade starts with two independent calendars in one 3,200-byte
 - Ordinary and priority bookings share one count per hour. A full ordinary hour rolls to the next free hour. A full priority hour or a full requested hour fails (`requested hour full`).
 - Stake-weighted calendar: the hour holds at most 10% of online stake. The node is charged its share plus the growth reserve, capped at the hour's free capacity. Within the hour the gate picks the five-minute start with the least booked stake nearby (up to 40 minutes on each side, across hour boundaries). Ties take the earliest start.
 - A future reservation is refundable on replacement or cancellation. Once opened, the hour stays charged even after cancellation, replacement or a switch to priority.
-- Each native member has a gate box `m || address`. A Réti node has `m || permit key`. Each stores the reserved start and last charged UTC hour as two big-endian uint64 values. Each key can have one future reservation and one opened start per UTC hour across both calendars. Overlapping native lists must release the other reservation first. A charge in the current hour can require a later explicit hour.
+- Each native member has a gate box `m || address`. A Réti node has `m || permit key`. Each stores the reserved start and last charged UTC hour as two big-endian uint64 values. Each key can have one future reservation and one opened start per UTC hour across both calendars. Overlapping native lists must release the other reservation first. A charge in the current hour can require a later explicit hour. A reservation counts as "already booked" only until its start: once its window opens, the start becomes that hour's charge, and the same key can join a new booking for a later hour while its permit is still live. Capacity is never counted twice.
 - Include marker boxes on booking, cancellation and level changes. For four or five native members the clients place the marker boxes on a `resources()void` call before the optional deposit and action in one atomic group. The call changes no state.
 - The calendars limit starts, not outages. An upgrade can run past its window and unrelated downtime also takes stake offline. The gate gets no completion signal.
 
@@ -1815,6 +1815,7 @@ The NodeUp maintainer signs NodeUp releases with the NodeUp release key:
 | Fingerprint | `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63` |
 | User ID | `security@nodely.io` |
 | Expires | 2028-01-12 |
+| Storage | OpenPGP card (YubiKey 5); every signature needs the card PIN and a touch. An encrypted offline backup restores it to a new card |
 | Public key | Embedded in `install-linux.sh`, `install-macos.sh` and `install-windows.ps1`, and in `keys/updater-release.asc` of the nup.run site repository |
 
 1. Set `lib/VERSION`, commit, then tag, build and sign from a clean checkout. Linux:

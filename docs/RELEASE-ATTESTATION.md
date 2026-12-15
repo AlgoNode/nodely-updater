@@ -6,7 +6,7 @@ alone.
 
 | Side | Does | Does not |
 |---|---|---|
-| GitHub Actions ([release.yml](../.github/workflows/release.yml)) | Checks the tag signature, builds the archive, writes `SHA256SUMS`, attests build provenance (Sigstore, public log) | Sign, publish or touch the release |
+| GitHub Actions ([release.yml](../.github/workflows/release.yml)) | Waits for one reviewer approval (environment `production`), checks the tag signature, builds the archive, writes `SHA256SUMS`, attests build provenance (Sigstore, public log) | Sign, publish or touch the release |
 | Maintainer | Rebuilds locally, runs [release-attest-check.sh](../release-attest-check.sh), signs `SHA256SUMS` with the release key, publishes | Sign a digest that CI did not attest |
 
 The installers still check only the GPG signature on `SHA256SUMS`. The attestation is for the maintainer, admins and
@@ -23,8 +23,10 @@ monitors.
    git push origin "v$version"
    ```
 
-2. The tag push starts "Release build". Wait for it to pass (`gh run watch`). To run it again: `gh workflow run
-   release.yml --ref "v$version"`.
+2. The tag push starts "Release build". It waits for one approval in the Actions UI: urtho or ctibo opens the run,
+   clicks "Review deployments", ticks `production` and approves (self-approval is allowed). Then wait for it to pass
+   (`gh run watch`). To run it again: `gh workflow run release.yml --ref "v$version"`, which waits for approval too.
+   The `production` environment accepts only `v*` tag refs.
 3. In a clean clone, rebuild and compare with the attestation. Sign only after `OK`:
 
    ```sh
@@ -51,7 +53,7 @@ monitors.
 
 | Message | Meaning | Do |
 |---|---|---|
-| `no valid CI attestation` | CI did not run, failed, or built different bytes | Do not sign. Compare the run's `SHA256SUMS` artifact with yours. Find why. |
+| `no valid CI attestation` | CI did not run, is still waiting for approval, failed, or built different bytes | Do not sign. Compare the run's `SHA256SUMS` artifact with yours. Find why. |
 | `not signed by` | The tag is unsigned or signed by another key | Do not sign. Treat as an incident. |
 | `attested subjects do not include` | The attestation names another file | Do not sign. |
 

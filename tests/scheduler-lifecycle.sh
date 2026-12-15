@@ -18,7 +18,8 @@ case $1 in
     select-node) printf '%s/node.json\n' "${0%/src/updater.sh}";;
     scheduler-preflight) [[ $2 == --onboard && -f $3 ]];;
     scheduler-installed) [[ -f $2 ]] && echo installed >> "${2%/*}/events";;
-    apply) :;;
+    # B127: a poll before the updater lock, like the real splay: SIGTERM ends it at once.
+    apply) if [[ -e ${2%/*}/splay ]]; then trap 'exit 143' TERM; sleep 290 & wait $!; fi;;
     *) exit 2;;
 esac
 STUB
@@ -90,3 +91,39 @@ fi
 for backup in "$live".saved.*; do [[ -f $backup ]]; cp "$backup" "$tmp/saved"; rm "$backup"; done
 [[ -s $tmp/saved && -f $tmp/node.json ]]
 echo 'PASS scheduler installed without arguments, refreshed operator settings and saved customizations on removal'
+
+# B127: --uninstall right after an install, on the real scheduler. The new job's first poll runs and has not taken the
+# updater lock (launchd: RunAtLoad and the splay; systemd: a poll that has just started). lib/uninstall.sh takes the
+# lock, stops that poll and removes the job, instead of refusing until the poll ends.
+touch "$tmp/splay"
+"$reg"
+if [[ $(uname -s) == Linux ]]; then systemctl start --no-block nodely-updater.service; fi
+poll_running() {
+    if [[ $(uname -s) == Linux ]]; then [[ $(systemctl show --property=ActiveState --value nodely-updater.service) == activating ]]
+    else
+        local job
+        job=$(launchctl print system/org.nodely.updater 2>/dev/null) && grep -Eq '^[[:space:]]*state = running' <<< "$job"
+    fi
+}
+for _ in $(seq 60); do poll_running && break; sleep 0.5; done
+poll_running || { echo 'FAIL the first poll is not running'; exit 1; }
+install -d -m 700 "$tmp/state"; : > "$tmp/state/lock"
+started=$SECONDS
+(
+    source=$src
+    # shellcheck source=lib/uninstall.sh
+    source "$src/lib/uninstall.sh"
+    source=$dest
+    say() { printf '%s  %s\n' "$1" "$2"; }; die() { echo "DIE $*" >&2; exit 1; }
+    # shellcheck disable=SC2034 # read by lib/uninstall.sh
+    os=$(uname -s) config_file=$tmp/node.json state_dir=$tmp/state managed_scheduler=$baseline prepared_dir=${baseline%/scheduler}
+    lock_installed_state "$os"
+    if [[ $os == Linux ]]; then remove_linux_job; else remove_macos_job; fi
+    unlock_installed_state "$os"
+)
+((SECONDS - started < 30)) || { echo "FAIL stopping the first poll took $((SECONDS - started)) s"; exit 1; }
+[[ ! -e $live && ! -e $baseline ]] || { echo 'FAIL the job definition was not removed'; exit 1; }
+if poll_running; then echo 'FAIL the first poll still runs'; exit 1; fi
+if [[ $(uname -s) == Darwin ]] && launchctl print system/org.nodely.updater >/dev/null 2>&1; then echo 'FAIL the job is still loaded'; exit 1; fi
+if [[ $(uname -s) == Linux && $(systemctl show --property=LoadState --value nodely-updater.timer) != not-found ]]; then echo 'FAIL the timer is still loaded'; exit 1; fi
+echo 'PASS --uninstall right after an install stops the unlocked first poll and removes the job'

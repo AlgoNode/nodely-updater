@@ -89,10 +89,22 @@ function Stop-RebootedSwap($Tx,[string]$Reason) {
     Set-NodeService stop
     Assert-That ($process.WaitForExit(60000)) 'Previous daemon is still running'
 }
-function Assert-StoppedBinaryDirectory([int]$AllowedPid=0) {
+# B123: the FUNC app runs `algod.exe -v` about once a minute. A process that cannot be verified or runs from the
+# selected directory is re-read by ProcessId and creation time until it exits or the shared bound ends; one that
+# outlives the bound meets the same refusals as before. The command line alone never exempts a process.
+function Assert-StoppedBinaryDirectory([int]$AllowedPid=0,[int]$TransientMilliseconds=10000) {
     $selected=Get-DirectoryIdentity $cfg.binary_dir
+    $deadline=[DateTime]::UtcNow.AddMilliseconds($TransientMilliseconds)
     foreach ($process in Get-CimInstance Win32_Process -Filter "Name='algod.exe'" -ErrorAction Stop) {
         if ($process.ProcessId -eq $AllowedPid) { continue }
+        $id=$process.ProcessId; $created=$process.CreationDate
+        while ($process -and [DateTime]::UtcNow -lt $deadline -and !($process.ExecutablePath -and
+                (Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))) -cne $selected)) {
+            Start-Sleep -Milliseconds 250
+            $process=Get-CimInstance Win32_Process -Filter "ProcessId=$id AND Name='algod.exe'" -ErrorAction Stop |
+                Where-Object { $_.CreationDate -eq $created }
+        }
+        if (!$process) { continue }
         Assert-That $process.ExecutablePath 'Cannot verify a running algod process'
         $other=Get-DirectoryIdentity ([IO.Path]::GetDirectoryName($process.ExecutablePath))
         Assert-That ($other -cne $selected) 'Previous daemon is still running in the selected binary directory'
@@ -572,28 +584,46 @@ function Test-DaemonStarted {
     if (![IO.File]::Exists($pidFile) -or ![int]::TryParse([IO.File]::ReadAllText($pidFile).Trim(),[ref]$daemonId)) { return $false }
     return [bool](Get-Process -Id $daemonId -ErrorAction Ignore)
 }
-function Test-Layout {
-    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
-    $daemon = Get-Process -Id $daemonId
-    if ($daemon.Path -ne (Join-Path $cfg.binary_dir 'algod.exe')) {
+# The process algod.pid names must run the selected algod.exe.
+function Assert-SelectedDaemon($Daemon) {
+    if ($Daemon.Path -ne (Join-Path $cfg.binary_dir 'algod.exe')) {
         # FUNC 5.5 starts the daemon through ProgramData even when that root
         # is a directory junction to the configured physical installation.
         $root=Get-Item -LiteralPath (Join-Path $env:ProgramData 'func') -Force -ErrorAction SilentlyContinue
         Assert-That ($root.LinkType -eq 'Junction' -and @($root.Target).Count -eq 1 -and
-            $daemon.Path -eq (Join-Path $root.FullName 'bin\algod.exe') -and
+            $Daemon.Path -eq (Join-Path $root.FullName 'bin\algod.exe') -and
             $cfg.binary_dir -eq (Join-Path $root.Target[0] 'bin')) 'Unexpected daemon executable'
     }
-    $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
-    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
-    Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
+}
+# The daemon's API endpoint: the port in algod.net, on the profile's loopback address, whose listener it alone owns.
+function Get-DaemonEndpoint([int]$DaemonId) {
     $listen = [IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.net')).Trim()
     Assert-That ($listen -match ':([0-9]{1,5})$') 'Invalid algod.net'
     $port = [int]$Matches[1]
     $uri = [uri]$cfg.algod_url
     Assert-That ($cfg.algod_url -match '^http://(127\.0\.0\.1|\[::1\]):[0-9]+/?$' -and ($port -eq $uri.Port -or $cfg.follow_algod_port -eq $true)) 'Unexpected API address'
-    Assert-ApiListener $daemonId $uri.DnsSafeHost (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+    Assert-ApiListener $DaemonId $uri.DnsSafeHost (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+    return 'http://'+$uri.Host+':'+$port
+}
+# The running daemon's version for telemetry events, read like event_algod_version in lib/telemetry.sh: algod.pid
+# names the selected algod.exe, which owns the API listener. The rest of Test-Layout guards upgrades, not a version
+# label; any refusal there, such as FUNC.exe's short-lived "algod -v" (B123), would leave events without algod_version.
+function Get-RunningAlgodVersion {
+    if (!(Test-DaemonStarted)) { return '' }
+    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+    Assert-SelectedDaemon (Get-Process -Id $daemonId)
+    $script:endpoint = Get-DaemonEndpoint $daemonId
+    return (Get-NodeBuild).version
+}
+function Test-Layout {
+    $daemonId = [int]([IO.File]::ReadAllText((Join-Path $cfg.data_dir 'algod.pid')).Trim())
+    Assert-SelectedDaemon (Get-Process -Id $daemonId)
+    $svc = Get-CimInstance Win32_Service -Filter "Name='Algorand Node'"
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$daemonId"
+    Assert-That ($svc.ProcessId -gt 0 -and $svc.ProcessId -eq $proc.ParentProcessId) 'Unexpected FUNC service wrapper'
+    $daemonEndpoint = Get-DaemonEndpoint $daemonId
     Assert-StoppedBinaryDirectory $daemonId
-    $script:endpoint = 'http://'+$uri.Host+':'+$port
+    $script:endpoint = $daemonEndpoint
     $rootDir = Split-Path $cfg.binary_dir
     foreach ($file in 'algorand.json','voi','voi.data') {
         Assert-That (!(Test-Path -LiteralPath (Join-Path $rootDir $file))) 'Adopted or shared FUNC installation'
@@ -1354,7 +1384,8 @@ function Test-TelemetryGuid($Value) {
     return ($Value -is [string] -and $Value -cmatch '\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -and
         $Value -cne '00000000-0000-0000-0000-000000000000')
 }
-function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
+# -Settings receives the settings algod runs with, normalized, when Nodely telemetry is on (see Update-NodelyTelemetry).
+function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid, [ref]$Settings) {
     $file=Join-Path $Directory 'logging.config'
     $scope='instance'
     if (![IO.File]::Exists($file)) {
@@ -1379,6 +1410,7 @@ function Get-NodelyTelemetry([string]$Directory, [ref]$NodeGuid) {
         if (([string]$v.URI).TrimEnd('/') -cne 'https://tel.4160.nodely.io') { return "enabled with another provider ($scope configuration)" }
         if (!(Test-TelemetryGuid $v.GUID)) { return "Nodely configured with invalid GUID (enable telemetry to repair, $scope configuration)" }
         $name=if ($v.Name -ceq 'anon') { 'anonymous name' } elseif ($v.Name -like '@*') { 'public name' } else { 'custom or default name' }
+        if ($Settings) { $Settings.Value=([ordered]@{Enable=$v.Enable;URI=([string]$v.URI).TrimEnd('/');Name=$v.Name;GUID=$v.GUID} | ConvertTo-Json -Compress) }
         return "Nodely enabled ($name, $scope configuration)"
     } catch { return 'unknown (unreadable configuration)' }
 }
@@ -1427,6 +1459,16 @@ function Read-OnboardingMenu([string]$Status, [string]$Directory) {
             { $_ -in 'Q','Escape' } { throw 'Onboarding cancelled' }
         }
     }
+}
+# Turn Nodely telemetry on with a name, or off, and return the line to report. When the node already ran Nodely
+# telemetry with the same settings it says so and needs no restart; otherwise algod uses them from its next restart.
+function Update-NodelyTelemetry([string]$Directory,[string]$Name) {
+    $before=''; $null=Get-NodelyTelemetry $Directory -Settings ([ref]$before)
+    Set-NodelyTelemetry $Directory $Name
+    if ($Name -ceq 'off') { return 'Telemetry disabled for the selected node. Effective on its next restart.' }
+    $after=''; $status=Get-NodelyTelemetry $Directory -Settings ([ref]$after)
+    if ($before -and $before -ceq $after) { return "Telemetry   $status. Nodely telemetry is already on: no restart needed." }
+    return "Telemetry   $status. Effective at the selected node's next restart."
 }
 function Set-NodelyTelemetry([string]$Directory,[string]$Name) {
     $file=Join-Path $Directory 'logging.config'

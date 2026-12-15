@@ -94,8 +94,9 @@ for platform in Linux Darwin; do
     if [[ $platform == Linux ]]; then
         exec 8<"$state_dir/lock"
         flock -n 8
-        if (remove_installation) 2>"$scratch/error"; then die 'removed installation while busy'; fi
-        grep -q 'another poll is running' "$scratch/error"
+        # B127: a held lock is waited for (here briefly), never taken over.
+        if (lock_wait_seconds=2 lock_retry_seconds=1 remove_installation) 2>"$scratch/error"; then die 'removed installation while busy'; fi
+        grep -q 'still holds the updater lock after 2 s' "$scratch/error"
         exec 8<&-
     fi
     (remove_installation)

@@ -92,6 +92,98 @@ installer_functions() { # names...
     for name in "$@"; do awk -v n="$name" 'index($0, n "() {") == 1 {p=1} p {print} p && /^}$/ {exit}' "$installer"; done
 }
 
+# B122 telemetry restart with consent (operator: "Restart with consent", "Yes, same on all three"): algod reads
+# logging.config only when it starts. When this run turned Nodely telemetry on for a running node, the installer
+# asks (default no); --yes never restarts. Both print that telemetry starts at the next restart, in the step line
+# and the summary. Each installer's own functions run with the updater stubbed.
+nodely_settings='{"Enable":true,"URI":"https://tel.4160.nodely.io","GUID":"a5b382aa-f797-42bb-bc8a-000000000123","Name":"anon"}'
+# shellcheck disable=SC2034,SC2329,SC2030,SC2031
+telemetry_restart_case() { # installer, no_prompt, answer (none: no terminal), logging.config before ('' for none)
+    local from=$1 node=$scratch/restart-node
+    rm -rf "$node"; mkdir -p "$node"
+    [[ -z $4 ]] || printf '%s\n' "$4" > "$node/logging.config"
+    (
+        eval "$(installer=$root/$from installer_functions ask algod_telemetry_on telemetry_state enable_telemetry confirm_telemetry_restart restart_node summary)"
+        say() { printf '%s  %s\n' "$1" "$2" >&2; }; step() { printf '%s\n' "$1" >&2; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+        run_as_scheduled() { # The updater: telemetry writes logging.config as it does; restart-node is recorded.
+            case $3 in
+                telemetry) printf '%s\n' "$nodely_settings" > "$node_data/logging.config";;
+                restart-node) echo 'UPDATER restart-node' >&2;;
+                *) return 1;;
+            esac
+        }
+        node_data=$node node_uid='' node_pid=$$ telemetry=on no_prompt=$2 public_name='' token=''
+        version=9.9.9 install_dir=/opt/x config_file=$scratch/node.json state_dir=/var/x delegate_address='' \
+            config_dir=$scratch job_label=job scheduled_user=nobody log_file=/var/x/log
+        if [[ $3 == none ]]; then prompt_fd=''; else prompt_fd=4; exec 4<<< "$3"; fi
+        enable_telemetry
+        echo '--- summary' >&2
+        summary
+    ) 2>&1
+}
+restart_prompt='Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]: '
+later="Nodely telemetry starts at the node's next restart"
+for from in install-linux.sh install-macos.sh; do
+    check_restart_case() { # label, expected prompts, expected restarts, next-restart lines expected (yes|no), case arguments...
+        local label=$1 prompts=$2 restarts=$3 note=$4 out step_part summary_part; shift 4
+        out=$(telemetry_restart_case "$from" "$@")
+        step_part=${out%%--- summary*}; summary_part=${out#*--- summary}
+        if [[ $(grep -cF -- "$restart_prompt" <<< "$out") != "$prompts" || $(grep -c '^UPDATER restart-node$' <<< "$out") != "$restarts" ]] ||
+            grep -q '^DIE' <<< "$out"; then
+            echo "FAIL $from $label: expected $prompts question(s) and $restarts restart(s)"; printf '%s\n' "$out" >&2; exit 1
+        fi
+        if [[ $note == yes ]]; then
+            if ! grep -qF "$later" <<< "$step_part" || ! grep -qF "$later" <<< "$summary_part"; then
+                echo "FAIL $from $label does not say telemetry starts at the next restart"; printf '%s\n' "$out" >&2; exit 1
+            fi
+        elif grep -qF "$later" <<< "$out"; then
+            echo "FAIL $from $label says telemetry starts at the next restart"; printf '%s\n' "$out" >&2; exit 1
+        fi
+    }
+    check_restart_case '--yes' 0 0 yes true y ''
+    check_restart_case 'answer n' 1 0 yes false n '{"Enable":false}'
+    check_restart_case 'the default answer' 1 0 yes false '' ''
+    check_restart_case 'answer y' 1 1 no false y ''
+    check_restart_case 'without a terminal' 0 0 yes false none ''
+    check_restart_case 'telemetry already on' 0 0 no false y "$nodely_settings"
+    # --plan exits before the telemetry step, so it never asks or restarts.
+    # shellcheck disable=SC2016 # literal installer text
+    plan_exit=$(grep -n '^if \[\[ \$plan_only == true \]\]; then$' "$root/$from" | head -n 1 | cut -d: -f1)
+    telemetry_call=$(grep -n '^enable_telemetry$' "$root/$from" | cut -d: -f1)
+    # shellcheck disable=SC2016 # literal installer text
+    if [[ -z $plan_exit || -z $telemetry_call ]] || ((plan_exit > telemetry_call)) ||
+        ! grep -qF 'restart-node "$config_file"' "$root/$from"; then
+        echo "FAIL $from: the restart question is reachable with --plan, or the restart does not go through the updater"; exit 1
+    fi
+    # B122 live test: a launchd node run by an account without passwordless sudo stops through `sudo -n launchctl`,
+    # so the installer must grant launchctl before the telemetry step that can restart the node.
+    if [[ $from == install-macos.sh ]]; then
+        sudoers_call=$(grep -n '^install_sudoers$' "$root/$from" | cut -d: -f1)
+        if [[ -z $sudoers_call ]] || ((sudoers_call > telemetry_call)); then
+            echo "FAIL $from grants launchctl after the telemetry step, so a consented restart by a non-root job account fails"; exit 1
+        fi
+    fi
+done
+# The updater's restart-node: one stop through the controller, one start, then a new daemon with advancing rounds.
+restart_out=$(
+    (
+        tmp=$scratch/restart-updater; rm -rf "$tmp"; mkdir -p "$tmp"; echo 0 > "$tmp/probes"
+        # shellcheck source=lib/recovery.sh
+        source "$root/lib/recovery.sh"
+        die() { echo "DIE $*"; exit 1; }; terminal_line() { :; }; report_line() { echo "REPORT $2"; }; sleep() { :; }
+        service_action() { echo "SERVICE $1"; }; start_if_needed() { echo 'SERVICE start'; }
+        process_path() { return 1; }
+        layout() { local n; n=$(( $(cat "$tmp/probes") + 1 )); echo "$n" > "$tmp/probes"; if ((n < 2)); then pid=100; else pid=200; fi; }
+        read_synced_round() { round=$((1000 + $(cat "$tmp/probes"))); }
+        pid=100 round=1000 controller=systemd bin=/nowhere health_timeout=30
+        restart_node
+        echo "PROBES $(cat "$tmp/probes")"
+    ) 2>&1
+)
+[[ $restart_out == $'SERVICE stop\nSERVICE start\nREPORT Node restarted: algod PID 200 is synced at round 1003\nPROBES 3' ]] ||
+    { echo 'FAIL the updater restart-node sequence'; printf '%s\n' "$restart_out" >&2; exit 1; }
+echo 'PASS telemetry restart with consent on Linux and macOS: --yes and n never restart and say next restart, y restarts once, already on asks nothing'
+
 # The plan states what this run will do: both mandatory release checks and telemetry as chosen,
 # noting that the custom setup asks again unless --yes rules the question out.
 plan_text() ( # $1 telemetry, $2 no_prompt
@@ -180,6 +272,102 @@ uninstall_block=$(awk '/^if \[\[ \$uninstall == true \]\]; then$/ {p=1} p {print
 grep -n 'find_brew\|fetch_release' <<< "$uninstall_block" | head -1 | grep -q find_brew ||
     { echo 'FAIL --uninstall fetches the release before looking for Homebrew'; exit 1; }
 echo 'PASS --uninstall finds Homebrew gpg and jq before it fetches the release'
+
+# B127: --uninstall right after an install. RunAtLoad starts the job's first poll, which sleeps up to 290 s (--splay)
+# before it takes the updater lock. The uninstall waits for a held lock with a progress line, then boots out a job that
+# has not taken it; it never boots out a job without holding the lock. lib/uninstall.sh runs with the real shlock and
+# PlistBuddy, against a stand-in launchctl and a register.sh --uninstall that refuses a running job as the real one does.
+if [[ $(uname -s) == Darwin ]]; then
+    mac_uninstall_case() { # name, lock (free|brief|held), poll (running|idle), lock_wait_seconds
+        local u=$scratch/b127-$1 holder=''
+        rm -rf "$u"; mkdir -p "$u/bin" "$u/src/examples/launchd" "$u/state" "$u/config" "$u/opt" "$u/prepared/scheduler"
+        : > "$u/calls"; touch "$u/opt/updater.sh" "$u/loaded"
+        if [[ $3 == running ]]; then touch "$u/poll"; fi
+        cat > "$u/bin/launchctl" <<'FAKE'
+#!/bin/bash
+echo "launchctl $*" >> "$B127/calls"
+case $1 in
+    print) [[ -e $B127/loaded ]] || exit 113
+        if [[ -e $B127/poll ]]; then printf '\tstate = running\n'; else printf '\tstate = not running\n'; fi;;
+    bootout) rm -f "$B127/loaded" "$B127/poll";;
+    bootstrap) touch "$B127/loaded";;
+esac
+exit 0
+FAKE
+        cat > "$u/src/examples/launchd/register.sh" <<'FAKE'
+#!/bin/bash
+# The real register.sh --uninstall check: refuse while the job runs.
+set -euo pipefail
+if launchctl print system/org.nodely.updater >/dev/null 2>&1; then
+    if launchctl print system/org.nodely.updater | grep -Eq '^[[:space:]]*state = running'; then echo 'retry after the current apply finishes' >&2; exit 1; fi
+    launchctl bootout system/org.nodely.updater
+fi
+echo 'SCHEDULER removed' >&2
+FAKE
+        chmod +x "$u/bin/launchctl"
+        if [[ $2 != free ]]; then # An apply holds the lock: briefly, or past the uninstall's wait.
+            local hold=2; [[ $2 == brief ]] || hold=8
+            # Not a child of this shell: an unreaped zombie would still look alive to shlock.
+            holder=$(sleep "$hold" >/dev/null 2>&1 & echo $!)
+            shlock -p "$holder" -f "$u/state/native.lock"
+        fi
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>ProgramArguments</key><array><string>/bin/bash</string><string>%s</string><string>apply</string><string>%s</string></array></dict></plist>\n' \
+            "$u/opt/updater.sh" "$u/config/node.json" > "$u/prepared/scheduler/base.plist"
+        (
+            export B127=$u PATH=$u/bin:$PATH
+            source=$root
+            # shellcheck source=lib/uninstall.sh
+            source "$root/lib/uninstall.sh"
+            source=$u/src
+            say() { printf '%s  %s\n' "$1" "$2" >&2; }; die() { printf 'DIE %s\n' "$*" >&2; exit 1; }
+            trusted_path() { :; }
+            # shellcheck disable=SC2034 # read by lib/uninstall.sh
+            install_dir=$u/opt config_dir=$u/config state_dir=$u/state config_file=$u/config/node.json \
+                prepared_dir=$u/prepared sudoers_file=$u/sudoers lock_wait_seconds=$4 lock_retry_seconds=1
+            jq -n --arg s "$state_dir" '{state_dir:$s,app_id:1}' > "$config_file"
+            remove_installation
+        ) 2>&1 || :
+        if [[ -n $holder ]]; then kill "$holder" 2>/dev/null || :; fi
+    }
+    mac_calls() { paste -sd ' ' "$scratch/b127-$1/calls"; }
+    # The first poll after an install: the job runs (splay), the lock is free.
+    out=$(mac_uninstall_case first-poll free running 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q "Saved $scratch/b127-first-poll/state.removed-" <<< "$out" ||
+        [[ $(mac_calls first-poll) != *'launchctl bootout system/org.nodely.updater'* || -e $scratch/b127-first-poll/loaded ]]; then
+        echo 'FAIL --uninstall right after an install does not boot out the unlocked first poll and remove NodeUp'
+        printf '%s\n%s\n' "$out" "$(mac_calls first-poll)" >&2; exit 1
+    fi
+    # An apply holds the lock for two seconds: the uninstall waits with a progress line, then removes NodeUp.
+    out=$(mac_uninstall_case brief-apply brief idle 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q 'A scheduled poll holds the updater lock: waiting up to' <<< "$out" ||
+        ! grep -q "Saved $scratch/b127-brief-apply/state.removed-" <<< "$out"; then
+        echo 'FAIL --uninstall does not wait for a running apply to release the lock'; printf '%s\n' "$out" >&2; exit 1
+    fi
+    # An apply holds the lock past the wait: the uninstall stops, and never boots out the job or removes anything.
+    out=$(mac_uninstall_case long-apply held running 2)
+    if ! grep -q '^DIE a scheduled poll still holds the updater lock after' <<< "$out" ||
+        grep -q 'launchctl bootout' <<< "$(mac_calls long-apply)" || [[ ! -d $scratch/b127-long-apply/state ]]; then
+        echo 'FAIL --uninstall booted out the job or removed NodeUp while an apply held the lock'
+        printf '%s\n%s\n' "$out" "$(mac_calls long-apply)" >&2; exit 1
+    fi
+    echo 'PASS --uninstall right after an install boots out the unlocked first poll, waits for a running apply, never interrupts one'
+fi
+# B127: the job's splay comes before the updater lock, and SIGTERM (systemctl stop, launchctl bootout) ends it at once:
+# Bash would defer its TERM trap until a foreground sleep of up to 290 s returned.
+splay_dir=$scratch/b127-splay; mkdir -p "$splay_dir"; echo '{}' > "$splay_dir/node.json"
+# Not a child of this shell, so kill -0 sees it exit.
+splay_pid=$(bash "$root/updater.sh" apply "$splay_dir/node.json" --splay 3600 >/dev/null 2>&1 & echo $!)
+for _ in $(seq 100); do pgrep -P "$splay_pid" sleep >/dev/null && break; sleep 0.1; done
+pgrep -P "$splay_pid" sleep >/dev/null || { kill -KILL "$splay_pid" 2>/dev/null || :; echo 'FAIL the updater did not reach its splay'; exit 1; }
+splay_sleep=$(pgrep -P "$splay_pid" sleep)
+kill -TERM "$splay_pid"
+for _ in $(seq 30); do kill -0 "$splay_pid" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$splay_pid" 2>/dev/null; then
+    kill -KILL "$splay_pid" "$splay_sleep" 2>/dev/null || :
+    echo 'FAIL a poll in its splay ignores SIGTERM until the sleep returns'; exit 1
+fi
+if kill -0 "$splay_sleep" 2>/dev/null; then kill "$splay_sleep"; echo 'FAIL the stopped poll left its splay sleep running'; exit 1; fi
+echo 'PASS a poll in its splay, before the updater lock, ends at once on SIGTERM'
 
 # Setup installs a missing jq with Homebrew. curl, tar and shasum come with macOS (Homebrew's curl is keg-only and would
 # not reach PATH), so a PATH without them stops with a pointer to /usr/bin instead of a Homebrew install.
@@ -291,6 +479,32 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
         discover_node
     ) || :
     grep -qF 'DIE no running algod' <<< "$out" || { echo 'FAIL installer went on without a running algod'; exit 1; }
+    # B122: the refusal says why, with the same words on Linux, macOS and Windows: a synced node without an active
+    # participation key registered on chain is told to register one, not to wait for catchup.
+    discover_refusal() { # installer, node_case arguments...
+        local from=$1; shift
+        node_case "$@" >/dev/null
+        (
+            eval "$(installer=$root/$from installer_functions api_get probe_node discover_node)"
+            step() { :; }; say() { :; }; die() { printf 'DIE %s\n' "$*"; exit 1; }
+            tmp=$scratch/probe; rm -rf "$tmp"; mkdir "$tmp"
+            find_running_nodes() { printf '%s\t%s\t%s\n' "$$" "$data" /nowhere > "$tmp/candidates"; }
+            discover_node
+        ) 2>&1 || :
+    }
+    no_key='DIE the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun'
+    for from in install-macos.sh install-linux.sh; do
+        for fixture in 'no participation key|[]|null' "another key registered on chain|$(keys 1 2000)|$(onchain 1 2000 "$selection")"; do
+            IFS='|' read -r label local_keys registration <<< "$fixture"
+            out=$(discover_refusal "$from" . 3 "$local_keys" "$registration")
+            [[ $out == "$no_key" ]] || { echo "FAIL $from refused a synced node with $label as: $out"; exit 1; }
+        done
+        out=$(discover_refusal "$from" '."catchup-time"=5000000000' 3 "$(keys 1 2000)" "$(onchain 1 2000)")
+        [[ $out == 'DIE the running node is not synced: wait for catchup to finish and rerun' ]] ||
+            { echo "FAIL $from refused a catching-up node as: $out"; exit 1; }
+    done
+    node_case . 3 "$(keys 1 2000)" "$(onchain 1 2000)" >/dev/null  # the plan scenarios below need the accepted node again
+    echo 'PASS macOS and Linux refusals tell catchup from a missing registered participation key'
     echo 'PASS installer refuses a node that is not running, not synced or without a registered active key'
 
     # Run the setup menu through the plan exit, with real REST calls to

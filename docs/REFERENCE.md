@@ -34,6 +34,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
 | `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
 | `updater.sh scheduler-preflight [--onboard] node.json [--force]` | `updater.ps1 scheduler-preflight Config [-Onboard]` | Checks tools, layout, package update policy and the grant. `--onboard` adds enrollment and the telemetry choice | Only with `--onboard` |
+| `updater.sh restart-node node.json` | - | Internal. The installer's consented restart: stops and starts the node through its controller while holding the update lock, then waits for a new daemon with advancing rounds | No |
 | `updater.sh scheduler-installed node.json` | `updater.ps1 scheduler-installed Config` | Internal. Sends the `Installed` event after scheduler registration | No |
 
 - Unix paths for `node.json`, `--log-file` and `--out` must be absolute.
@@ -61,7 +62,7 @@ The nup.run one-liners already pass the testnet gate (app `781362887`), its crea
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
-| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt |
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt. Windows `-Plan` asks nothing |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
 | `--uninstall` | `-Uninstall` | off | [Remove a standard one-line installation](#uninstall-nodeup). Available after 0.5.8 |
 | `--nodekit PATH` | none | off | Linux DEB with `algorand.service`. Supply the absolute path of a root-owned NodeKit executable |
@@ -107,7 +108,13 @@ For standard one-line installations, use a verified installer newer than 0.5.8. 
 | Linux and macOS | `bash ./check.sh --uninstall --plan` | `bash ./check.sh --uninstall` |
 | Windows FUNC (Administrator) | `.\check.ps1 -Uninstall -Plan` | `.\check.ps1 -Uninstall` |
 
-Preview prints the intended changes. Removal downloads the signed release to run its removal helpers, so keep GnuPG installed. If a poll is running, wait for it to finish. If `transaction.json` exists, use the installed updater's `apply` to complete recovery first.
+Preview prints the intended changes. Removal downloads the signed release to run its removal helpers, so keep GnuPG installed. If `transaction.json` exists, use the installed updater's `apply` to complete recovery first.
+
+Removal works straight after an install:
+
+- It first takes the updater lock that every poll holds while it applies an upgrade.
+- If a poll holds the lock, removal prints `A scheduled poll holds the updater lock: waiting up to 15 min for it to finish`. It goes on when the poll ends, or stops after 15 minutes so you can retry. It never interrupts an upgrade.
+- With the lock held, a poll the scheduler still shows as running has not started any work: it is in its start-up delay, such as the first poll right after an install. Removal stops that poll and removes the job.
 
 The installer removes the managed job and renames the script, profile and state directories in place, appending `.removed-…` and printing the backup paths. Windows stores a task XML backup with the archived profile. Keep backups private, especially `delegate.mnemonic` and saved requests needed for refunds or revocation. Verify your independent backups before deleting anything. Removing NodeUp leaves the node, its data and [telemetry settings](USER-GUIDE.md#telemetry) alone.
 
@@ -195,7 +202,7 @@ Every job runs one poll every five minutes with a fixed per-host delay, so nodes
 | Remove | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` | `register-wsl.ps1 -Uninstall -Distribution DISTRO` |
 
 - Removing the job leaves the scripts, profile, state and logs in place. For complete removal see [Uninstall NodeUp](#uninstall-nodeup).
-- Removal refuses while a poll is running. Retry after it finishes.
+- These helpers refuse while a poll is running. Retry after it finishes. [Uninstall NodeUp](#uninstall-nodeup) waits for the poll instead.
 - Linux and macOS save job files you edited. Windows saves the task definition under `scheduler-backups` (WSL: `%LOCALAPPDATA%\Nodely Updater\Scheduler Backups`).
 - macOS one-liner installs keep their prepared plist at the path in the Refresh row. Refreshing without it rebuilds the job from the template and can change the job account and `PATH`.
 - Windows refresh preserves the task’s `RemoteSigned` policy automatically.

@@ -44,8 +44,8 @@ Append the enrollment options to the verified command.
 
 | Option | Effect |
 |---|---|
-| `-Plan` | Checks the node and prints the plan. Changes nothing. |
-| `-Yes` | Skips the setup questions. You still need the console for the words, the QR codes and the payment. |
+| `-Plan` | Checks the node and prints the plan. Changes nothing and asks nothing. |
+| `-Yes` | Skips the setup questions. You still need the console for the words, the QR codes and the payment. Without a console (ssh without a terminal, piped input) the installer stops at the first question unless you add `-Yes`. |
 | `-Custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `-Telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
@@ -66,7 +66,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 5. Downloads NodeUp and requires the pinned archive SHA-256 and a valid signature over the matching checksum list.
 6. Replaces `C:\Program Files\Nodely Updater` with the new scripts, owned by Administrators.
 7. Creates `%ProgramData%\Nodely Updater`, readable only by SYSTEM and Administrators, and writes the profile `node.json` there. State goes to its `state` folder.
-8. Turns on Nodely telemetry, unless you chose off. It takes effect at the next node restart; the installer does not restart the node.
+8. Turns on Nodely telemetry, unless you chose off. `algod` reads it only when it starts, so when this run turned it on the installer asks `Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]`. Yes restarts the Algorand Node service and waits until the node is synced again. No, or `-Yes`, leaves the node running: telemetry starts at its next restart, and the step and the summary say so. When telemetry was already on with the same settings, the step says `Nodely telemetry is already on: no restart needed` and asks nothing. No question with `-Plan` either.
 9. Creates the delegate (B). It shows B's 25 words and a QR code for Pera, and saves the words to `%ProgramData%\Nodely Updater\delegate.mnemonic`.
 10. Shows the payment from your owner wallet (A) to a one-time escrow (D) as a QR code. You send it in Pera with an empty note. The installer waits, then settles the grant.
 11. Registers the scheduled task **Nodely Algorand Updater**. It runs as SYSTEM every five minutes.

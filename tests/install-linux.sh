@@ -139,6 +139,86 @@ grep -qF 'gpgv found: binary-only releases are verified with the pinned Algorand
     { echo 'FAIL the step does not report gpgv'; printf '%s\n' "$out" >&2; exit 1; }
 echo 'PASS installer step "Binary-only releases" reports gpgv or the package to install'
 
+# B127: --uninstall right after an install. The job's first poll can be running without the updater lock; it takes the
+# lock before it changes anything (updater.sh lock_update_state). The uninstall waits for a held lock with a progress
+# line, then stops a poll that has not taken it; it never stops a job without holding the lock. lib/uninstall.sh runs
+# with the real flock and scheduler_disable_timer, against a stand-in systemctl and install-scheduler.sh.
+if command -v flock >/dev/null; then
+    uninstall_case() { # name, lock (free|brief|held), poll (running|idle), lock_wait_seconds
+        local u=$scratch/b127-$1
+        rm -rf "$u"; mkdir -p "$u/bin" "$u/src" "$u/state" "$u/config" "$u/opt" "$u/sched"
+        : > "$u/state/lock"; : > "$u/calls"; touch "$u/opt/updater.sh" "$u/timer"
+        if [[ $3 == running ]]; then touch "$u/poll"; fi
+        cat > "$u/bin/systemctl" <<'FAKE'
+#!/bin/bash
+echo "systemctl $*" >> "$B127/calls"
+unit=${!#}
+case $1 in
+    show) if [[ $* == *LoadState* ]]; then echo loaded; elif [[ -e $B127/poll ]]; then echo activating; else echo inactive; fi;;
+    is-active) [[ $unit == *.timer && -e $B127/timer ]] || exit 3;;
+    stop) if [[ $unit == *.service ]]; then rm -f "$B127/poll"; else rm -f "$B127/timer"; fi;;
+    start) if [[ $unit == *.timer ]]; then touch "$B127/timer"; fi;;
+esac
+exit 0
+FAKE
+        cat > "$u/src/install-scheduler.sh" <<'FAKE'
+#!/bin/bash
+# The real install-scheduler.sh --uninstall check: refuse while the poll runs.
+set -euo pipefail
+source "$B127_ROOT/lib/scheduler-files.sh"
+die() { echo "$*" >&2; exit 1; }
+scheduler_disable_timer nodely-updater.timer nodely-updater.service
+echo 'SCHEDULER removed' >&2
+FAKE
+        chmod +x "$u/bin/systemctl"
+        if [[ $2 != free ]]; then # An apply holds the lock: briefly, or past the uninstall's wait.
+            local hold=2; [[ $2 == brief ]] || hold=8
+            flock "$u/state/lock" bash -c "touch '$u/held'; sleep $hold" >/dev/null 2>&1 &
+            while [[ ! -e $u/held ]]; do sleep 0.1; done
+        fi
+        (
+            export B127=$u B127_ROOT=$root PATH=$u/bin:$PATH
+            source=$root
+            # shellcheck source=lib/uninstall.sh
+            source "$root/lib/uninstall.sh"
+            source=$u/src
+            say() { printf '%s  %s\n' "$1" "$2" >&2; }; die() { printf 'DIE %s\n' "$*" >&2; exit 1; }
+            trusted_path() { :; }; uname() { echo Linux; }
+            # shellcheck disable=SC2034 # read by lib/uninstall.sh
+            install_dir=$u/opt config_dir=$u/config state_dir=$u/state config_file=$u/config/node.json \
+                managed_scheduler=$u/sched apt_policy=$u/apt lock_wait_seconds=$4 lock_retry_seconds=1
+            printf '%s\n' "$config_file" > "$u/sched/config"
+            jq -n --arg s "$state_dir" '{state_dir:$s,app_id:1}' > "$config_file"
+            remove_installation
+        ) 2>&1 || :
+        wait
+    }
+    calls() { paste -sd ' ' "$scratch/b127-$1/calls"; }
+    # The first poll after an install: the job runs, the lock is free.
+    out=$(uninstall_case first-poll free running 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q "Saved $scratch/b127-first-poll/state.removed-" <<< "$out" ||
+        [[ $(calls first-poll) != *'systemctl stop nodely-updater.timer systemctl stop nodely-updater.service'* ]]; then
+        echo 'FAIL --uninstall right after an install does not stop the unlocked first poll and remove NodeUp'
+        printf '%s\n%s\n' "$out" "$(calls first-poll)" >&2; exit 1
+    fi
+    # An apply holds the lock for two seconds: the uninstall waits with a progress line, then removes NodeUp.
+    out=$(uninstall_case brief-apply brief idle 30)
+    if grep -q '^DIE' <<< "$out" || ! grep -q 'A scheduled poll holds the updater lock: waiting up to' <<< "$out" ||
+        ! grep -q "Saved $scratch/b127-brief-apply/state.removed-" <<< "$out"; then
+        echo 'FAIL --uninstall does not wait for a running apply to release the lock'; printf '%s\n' "$out" >&2; exit 1
+    fi
+    # An apply holds the lock past the wait: the uninstall stops, and never stops the job or removes anything.
+    out=$(uninstall_case long-apply held running 2)
+    if ! grep -q '^DIE a scheduled poll still holds the updater lock after' <<< "$out" ||
+        grep -q 'systemctl stop' <<< "$(calls long-apply)" || [[ ! -d $scratch/b127-long-apply/state ]]; then
+        echo 'FAIL --uninstall stopped the job or removed NodeUp while an apply held the lock'
+        printf '%s\n%s\n' "$out" "$(calls long-apply)" >&2; exit 1
+    fi
+    echo 'PASS --uninstall right after an install stops the unlocked first poll, waits for a running apply, never interrupts one'
+else
+    echo 'SKIP the Linux --uninstall lock checks need flock'
+fi
+
 if [[ $(uname -s) != Linux ]]; then
     if bash "$installer" --yes >/dev/null 2>&1; then
         echo 'FAIL installer ran on a non-Linux host'; exit 1

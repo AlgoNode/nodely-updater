@@ -37,6 +37,25 @@ endpoint=$(cat "$ALGORAND_DATA/algod.net")
 api() { curl -q --noproxy '*' -fsS -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.token")" "http://$endpoint$1"; }
 addr() { jq -er --arg n "$1" '.alloc[]|select(.comment==$n)|.addr' "$ALGORAND_DATA/genesis.json"; }
 tiny=$(addr Tiny); large=$(addr Large); medium=$(addr Medium); two=$(addr Two); one=$(addr One); ten=$(addr Ten); rest=$(addr Rest)
+# Advance only this disposable dev-mode ledger's timestamps.
+timestamp() { local r; r=$(api /v2/status | jq -r '."last-round"'); api "/v2/blocks/$r?header-only=true&format=json" | jq -r .block.ts; }
+set_offset() {
+    curl -q --noproxy '*' -fsS -X POST -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.admin.token")" "http://$endpoint/v2/devmode/blocks/offset/$1" >/dev/null
+}
+advance_to() {
+    set_offset "$(($1-$(timestamp)))"
+    goal clerk send -f "$tiny" -t "$tiny" -a 0 >/dev/null
+    set_offset 1
+}
+# Pin the ledger clock one minute into the next UTC hour. From here every block
+# adds one second, so the checks below see the same hour positions on every run:
+# Tiny's next-hour booking starts about 3,500 ledger seconds later, while the
+# test needs about 100 blocks until its last 'member already booked' check. On
+# the wall clock that booking could open mid-test and no longer hold Tiny, as
+# 'member already booked' guards only a future start. The genesis block has no
+# timestamp, so a first block takes the wall clock.
+goal clerk send -f "$tiny" -t "$tiny" -a 0 >/dev/null
+advance_to "$(( ( $(timestamp)/3600 + 1 )*3600 + 60 ))"
 source "$root/tests/governance.sh"
 source "$root/tests/private-grants.sh"
 delegation=$(private_registry "$tiny")
@@ -219,7 +238,7 @@ hex64() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
 # Like the production reader, an absent box (here the level record l||key, HTTP 404) reads as {}.
 reader() { api "$1" > "$2" || { [[ ${3:-} == box && $1 == */box\?name=* ]] && echo '{}' > "$2"; }; }
 check_view() {
-    ledger_time=$(date +%s)
+    ledger_time=$(timestamp)
     round=$(api /v2/status | jq -r '."last-round"')
     app_state > "$tmp/app"; : > "$tmp/pending"
     printf '%s\t0\n' "$pool" > "$tmp/members"
@@ -294,16 +313,6 @@ read -r start _ charge <<< "$(permit "$large")"
 [[ $(permit "$partial") == "$before_partial" ]]
 echo 'PASS governed 5% growth reserve, partial fit up to exactly 10%, and original charges retained until rebooking'
 
-# Advance only this disposable dev-mode ledger's timestamps.
-timestamp() { local r; r=$(api /v2/status | jq -r '."last-round"'); api "/v2/blocks/$r?header-only=true&format=json" | jq -r .block.ts; }
-set_offset() {
-    curl -q --noproxy '*' -fsS -X POST -H "X-Algo-API-Token: $(cat "$ALGORAND_DATA/algod.admin.token")" "http://$endpoint/v2/devmode/blocks/offset/$1" >/dev/null
-}
-advance_to() {
-    set_offset "$(($1-$(timestamp)))"
-    goal clerk send -f "$tiny" -t "$tiny" -a 0 >/dev/null
-    set_offset 1
-}
 future=$(( ( $(timestamp)/3600 + 3 )*3600 ))
 book "$large" "$future"
 read -r start end weight <<< "$(permit "$large")"

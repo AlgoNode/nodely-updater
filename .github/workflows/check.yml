@@ -1,10 +1,60 @@
 name: Updater checks
-on: [push, pull_request]
+# One run per change (B129): a pull request runs on pull_request only; main and release tags run on push.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
 permissions:
   contents: read
 jobs:
-  offline:
+  # A pull request that changes only documentation (*.md, docs/, tests/results/, the one-liner fixtures) skips the
+  # offline, early-upgrade, macos and windows jobs; the docs job still checks it. Pushes always run everything.
+  changes:
     runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      # The pull request's test merge commit: its first parent is the current base, so HEAD^1..HEAD is the change.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Decide whether the change is docs-only
+        id: diff
+        run: |
+          docs_only=false
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            [[ -z $files ]] || docs_only=true
+            while IFS= read -r file; do
+              case $file in
+                *.md|docs/*|tests/results/*|tests/fixtures/one-liner-*) echo "docs: $file";;
+                *) echo "code: $file"; docs_only=false;;
+              esac
+            done <<<"$files"
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tests/docs-one-liners.sh
+      - run: bash tests/docs-output-paths.sh
+      # Also checks that the installers' closing lines link to a USER-GUIDE.md section that exists.
+      - run: bash tests/install-linux.sh
+      - name: Every offline step runs in exactly one matrix group
+        run: python3 tests/ci-offline-groups.py
+  # The offline steps run in parallel groups, each on its own runner. Every step outside the shared setup carries
+  # one "if: matrix.group == ..." (tests/ci-offline-groups.py checks it). The RPM and VM steps install packages
+  # from the apt index that the QR step refreshes: keep the three in one group.
+  offline:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [checks, ledger-refund, ledger-tiers, ledger-bookings, ledger-upgrades]
     env:
       # Direct fixture invocations are manual. Test timer units get their own ID from systemd.
       INVOCATION_ID: ''
@@ -27,17 +77,23 @@ jobs:
           tar xzf node.tar.gz bin/goal bin/algod bin/algocfg bin/kmd bin/algokey
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Decode Pera QR codes from both updater clients
+        if: matrix.group == 'checks'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libzbar0
           python3 tests/payment-qr.py
           python3 tests/delegate-address.py
       - run: sudo bash tests/privileged-log.sh
+        if: matrix.group == 'checks'
       - run: sudo bash tests/scheduler-lifecycle.sh
+        if: matrix.group == 'checks'
       - run: bash tests/check.sh
+        if: matrix.group == 'checks'
       - name: DEB pre-check on a stock Debian node with the Algorand repo (container)
+        if: matrix.group == 'checks'
         run: bash tests/deb-apt-precheck.sh
       - name: Check installer pins and mandatory signatures on a signed NodeUp release
+        if: matrix.group == 'checks'
         run: |
           release=$(mktemp -d)
           for file in SHA256SUMS SHA256SUMS.asc nodely-updater-0.5.8.tar.gz; do
@@ -47,38 +103,52 @@ jobs:
           echo "ad6c1b03f6bf4529bbe1c1db60274e351f14c221093bf3a2917c09fbb240c80f  $release/nodely-updater-0.5.8.tar.gz" | sha256sum -c
           bash tests/installer-release.sh "$release"
       - name: Check embedded RPM signatures and the pinned RPM key in isolated RPM databases
+        if: matrix.group == 'checks'
         run: |
           sudo apt-get install -y --no-install-recommends rpm
           bash tests/key-rotation.sh --embedded
       - name: Resume delegated enrollment on a private ledger and verify native Falcon bookings
+        if: matrix.group == 'ledger-bookings'
         run: TEST_DELEGATION_WIZARD=1 bash tests/delegation-registry.sh f1
       - name: Verify the payment proof for a standalone PAY in a multi-transaction block
+        if: matrix.group == 'ledger-upgrades'
         run: TEST_DELEGATION_PAYSET=1 bash tests/delegation-registry.sh ed25519
       - name: Verify Ed25519 delegation and escrow timeouts
+        if: matrix.group == 'ledger-upgrades'
         run: |
           TEST_DELEGATION_FIELDS=1 TEST_DELEGATION_MANAGEMENT=1 bash tests/delegation-registry.sh ed25519
           bash tests/delegation-proof-window.sh
       - name: Simulate both unsigned booking generators and sign native and Réti groups
+        if: matrix.group == 'ledger-upgrades'
         run: TEST_UNSIGNED_BOOKING=1 bash tests/delegation-registry.sh
       - name: Confirm native F1 contract transactions on a private ledger
+        if: matrix.group == 'ledger-bookings'
         run: bash tests/native-f1.sh
       - name: Fill a hold table and run the heaviest governor calls on a private ledger
+        if: matrix.group == 'ledger-upgrades'
         run: bash tests/governor-limits.sh
       - name: Approve, wait for and execute gate and registry upgrades on a private ledger
+        if: matrix.group == 'ledger-upgrades'
         run: bash tests/upgrades.sh
       - name: Open releases early, mark binary-only releases and book in each mode on a private ledger
+        if: matrix.group == 'ledger-tiers'
         run: bash tests/tiers.sh
       - name: Propose a release from the autoattest service on a private ledger
+        if: matrix.group == 'ledger-bookings'
         run: bash tests/autoattest.sh ledger
       - name: Exercise stake bookings and registry consent on a private ledger
+        if: matrix.group == 'ledger-bookings'
         run: bash tests/bookings.sh
       - name: Cancel stale bookings as a third party and refuse short-lived bookings on a private ledger
+        if: matrix.group == 'ledger-refund'
         run: bash tests/stale-bookings.sh
       - name: Recheck a reserved window while the latest block catches up
+        if: matrix.group == 'ledger-tiers'
         run: |
           TEST_BOOKING_LAG=1 bash tests/delegation-registry.sh
           TEST_STAKE_DRIFT=1 bash tests/delegation-registry.sh
       - name: Retain an operator rollback through two scheduled polls
+        if: matrix.group == 'ledger-refund'
         run: |
           sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@$(id -u).service"
@@ -86,11 +156,13 @@ jobs:
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           TEST_ROLLBACK_POLLS=1 bash tests/delegation-registry.sh
       - name: Refund an unsettled long-lived enrollment and revoke from a second node
+        if: matrix.group == 'ledger-refund'
         run: |
           TEST_GRANT_RENEWAL=1 bash tests/delegation-registry.sh
           TEST_LONG_REFUND=1 bash tests/delegation-registry.sh
           TEST_OFFHOST_REVOKE=1 bash tests/delegation-registry.sh
       - name: Recover an interrupted swap after a disposable virtual machine reboots
+        if: matrix.group == 'checks'
         run: |
           sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio linux-image-generic
           kernel=$(ls -v /boot/vmlinuz-*-generic | tail -1)
@@ -99,6 +171,8 @@ jobs:
   # The two end-to-end early upgrade runs wait in real time for their booked windows: each gets its own runner,
   # because the updater refuses to act while another run's algod is visible.
   early-upgrade:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -118,6 +192,8 @@ jobs:
       - name: Install 5.1.1 over 5.0.5 after one automated verdict and an early booking (early); a concern blocks it (blocked)
         run: bash tests/early-upgrade.sh "$RUNNER_TEMP/old.tar.gz" "$RUNNER_TEMP/new.tar.gz" "${{ matrix.mode }}"
   macos:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,6 +206,8 @@ jobs:
       - name: Refresh and uninstall a managed launch daemon
         run: sudo bash tests/scheduler-lifecycle.sh
   windows:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

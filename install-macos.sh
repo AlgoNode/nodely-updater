@@ -129,11 +129,11 @@ NodeUp · macOS setup
  1  Check jq, curl and the release tools; setup installs missing ones with Homebrew, --plan only names them
  2  Locate the running validator and prove it is synced with an active participation key
  3  Verify the signed checksum list with GnuPG and check the NodeUp archive against the pinned SHA-256
- 4  Replace any previous installation and write the node profile
+ 4  Replace any previous installation, write the node profile and grant the scheduled account passwordless launchctl
  5  TELEMETRY_LINE
  6  Create the upgrade delegate wallet and show its private recovery words and QR
  7  Print the payment QR and wait while your validator owner wallet funds the grant (a few ALGO, shown first)
- 8  Grant the scheduled account passwordless launchctl and install the five-minute job
+ 8  Install the five-minute job
  9  Remove the download and the scratch directory, keeping tools the job needs
 EOF
 }
@@ -261,6 +261,7 @@ node_pid='' node_data='' node_bin='' node_round='' node_uid='' node_user='' node
 
 # algod's own telemetry switch on the selected node: Enable in the instance logging.config, else in the daemon
 # account's ~/.algorand/logging.config, as algod reads them. --telemetry off never turns it off.
+# With nodely, only telemetry sent to Nodely counts.
 algod_telemetry_on() {
     local file=$node_data/logging.config home
     [[ -n $node_data ]] || return 1
@@ -271,7 +272,9 @@ algod_telemetry_on() {
         file=$home/.algorand/logging.config
     fi
     [[ -f $file && ! -L $file && -r $file ]] || return 1
-    if command -v jq >/dev/null 2>&1; then jq -e '.Enable==true' "$file" >/dev/null 2>&1
+    if [[ ${1:-} == nodely ]]; then
+        jq -e '.Enable==true and ((.URI // "") | tostring | rtrimstr("/")) == "https://tel.4160.nodely.io"' "$file" >/dev/null 2>&1
+    elif command -v jq >/dev/null 2>&1; then jq -e '.Enable==true' "$file" >/dev/null 2>&1
     else grep -Eq '"Enable"[[:space:]]*:[[:space:]]*true' "$file"; fi
 }
 # The telemetry this node ends up with, for the plan line, the telemetry step and the summary.
@@ -281,7 +284,9 @@ telemetry_state() {
     else echo off; fi
 }
 
+# probe_synced=true once the node passed the sync checks, so a refusal can tell catchup from a missing key.
 probe_node() { # pid, data dir, binary dir
+    probe_synced=false
     local pid=$1 data=$2 bin=$3 net port round acct
     [[ -f $data/algod.pid && $(cat "$data/algod.pid") == "$pid" ]] || return 1
     net=$(cat "$data/algod.net" 2>/dev/null) || return 1
@@ -294,6 +299,7 @@ probe_node() { # pid, data dir, binary dir
     api_get "$data" "$port" "/v2/blocks/$round?format=json&header-only=true" "$tmp/block" || return 1
     jq -e --argjson r "$round" --argjson now "$(date +%s)" \
         '.block|select(.rnd==$r and (.ts|type=="number") and .ts<=($now+30) and .ts>=($now-120))' "$tmp/block" >/dev/null || return 1
+    probe_synced=true
     api_get "$data" "$port" /v2/participation "$tmp/keys" || return 1
     # Match the updater's local effective windows as well as each key's
     # nominal vote interval. A superseded key can still be present on disk.
@@ -346,13 +352,17 @@ discover_node() {
     step '🔎  Finding the running validator'
     find_running_nodes
     [[ -s $tmp/candidates ]] || die 'no running algod: start the node and wait for it to sync, then rerun this installer'
-    local pid data bin count=0 found='' p d
+    local pid data bin count=0 found='' p d synced=false
     while IFS=$'\t' read -r pid data bin; do
         if probe_node "$pid" "$data" "$bin"; then
             count=$((count+1)); found="$pid"$'\t'"$data"$'\t'"$bin"
+        elif [[ $probe_synced == true ]]; then synced=true
         fi
     done < "$tmp/candidates"
-    (( count > 0 )) || die 'the running node is not synced with an active participation key: wait for catchup to finish and rerun'
+    if (( count == 0 )) && [[ $synced == true ]]; then
+        die 'the running node is synced but has no active participation key registered on chain: generate a participation key on this node, register it on chain by taking the account online with it, then rerun'
+    fi
+    (( count > 0 )) || die 'the running node is not synced: wait for catchup to finish and rerun'
     if (( count > 1 )); then
         printf 'More than one eligible node is running:\n' >&2
         while IFS=$'\t' read -r p d _; do printf '  PID %s  %q\n' "$p" "$d" >&2; done < "$tmp/candidates"
@@ -559,12 +569,35 @@ enable_telemetry() {
         return 0
     fi
     step '📡  Enabling Nodely telemetry'
+    local was_on=false
+    if algod_telemetry_on nodely; then was_on=true; fi
     local name_args=()
     [[ -z $public_name ]] || name_args=(--public-name "$public_name")
     run_as_scheduled /bin/bash "$install_dir/updater.sh" telemetry "$config_file" ${name_args[@]+"${name_args[@]}"} ||
         die 'telemetry setup was refused'
     say '📈' 'Upgrade events report to Nodely with the built-in updater token (mainnet and testnet)'
     [[ -z $token ]] || say 'ℹ️ ' '--token is no longer used: the updater ships its own events token'
+    confirm_telemetry_restart "$was_on"
+}
+
+# algod reads logging.config only when it starts. When this run turned Nodely telemetry on for a running node,
+# ask before restarting it (default no); --yes never restarts. Sets telemetry_restart for the summary.
+telemetry_restart=''
+confirm_telemetry_restart() { # $1 true when Nodely telemetry was already on
+    local reply=''
+    if [[ $1 == true ]] || ! algod_telemetry_on nodely; then return 0; fi
+    if [[ $no_prompt == false && -n $prompt_fd ]] && ps -p "$node_pid" >/dev/null 2>&1; then
+        ask reply 'Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]: ' n
+        case ${reply:0:1} in [yY]) restart_node; return 0;; esac
+    fi
+    telemetry_restart="Nodely telemetry starts at the node's next restart"
+    say '⏳' "$telemetry_restart: algod reads its telemetry settings only when it starts"
+}
+# The updater restarts the node through its controller under the poll's lock and waits for a new synced daemon.
+restart_node() {
+    step '🔄  Restarting the node so Nodely telemetry starts'
+    run_as_scheduled /bin/bash "$install_dir/updater.sh" restart-node "$config_file" ||
+        die 'the node restart failed: check the node service, then rerun'
 }
 
 delegate_address=''
@@ -647,6 +680,7 @@ NodeUp $version is installed.
   Log            $log_file
   Telemetry      $(telemetry_state)
 EOF
+    [[ -z ${telemetry_restart:-} ]] || printf '                 %s\n' "$telemetry_restart" >&2
     [[ -z $delegate_address ]] || printf '  Delegate       %s\n' "$delegate_address" >&2
     [[ ! -f $config_dir/delegate.mnemonic ]] || printf '  Delegate words %s\n' "$config_dir/delegate.mnemonic" >&2
     printf '\nNext:\n' >&2
@@ -728,8 +762,9 @@ lock_installed_state Darwin
 install_files
 unlock_installed_state Darwin
 write_profile
+# Grant launchctl first: a consented telemetry restart runs as the job account and stops the node through it.
+install_sudoers
 enable_telemetry
 enroll_delegate
-install_sudoers
 register_job
 summary

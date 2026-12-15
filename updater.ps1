@@ -208,8 +208,7 @@ function Invoke-Update {
             $name=Read-OnboardingMenu (Get-NodelyTelemetry $cfg.data_dir) $cfg.data_dir
             if ($name -ne 'keep') {
                 Test-Layout
-                Set-NodelyTelemetry $cfg.data_dir $name
-                Write-Result 0x1F4E1 'Telemetry settings take effect at the selected daemon''s next restart.'
+                Write-Result 0x1F4E1 (Update-NodelyTelemetry $cfg.data_dir $name)
             }
         }
         if ((Get-NodelyTelemetry $cfg.data_dir) -notlike 'Nodely enabled (*' -or !(Get-UpdaterEventsNetwork)) {
@@ -253,9 +252,7 @@ function Invoke-Update {
             Assert-That ($name -and $name -notmatch '^@|[:\x00-\x1f\x7f]' -and [Text.Encoding]::UTF8.GetByteCount($name) -le 254) 'Invalid public telemetry name'
             $name='@'+$name
         }
-        Set-NodelyTelemetry $cfg.data_dir $name
-        if ($Off) { Write-Result 0x1F4E1 'Telemetry disabled for the selected node. Effective on its next restart.'; return }
-        Write-Result 0x1F4E1 "Telemetry   $(Get-NodelyTelemetry $cfg.data_dir). Effective at the selected node's next restart."
+        Write-Result 0x1F4E1 (Update-NodelyTelemetry $cfg.data_dir $name)
         return
     }
     if ($Action -eq 'preview') {

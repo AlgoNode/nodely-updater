@@ -68,7 +68,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 7. Replaces `/opt/nodely-updater` with the new scripts.
 8. Writes the profile `/etc/nodely-updater/node.json`. State goes to `/var/lib/nodely-updater`.
 9. DEB only: adds `Unattended-Upgrade::Package-Blacklist { "^algorand$"; };` to `/etc/apt/apt.conf.d/99-nodely-updater`, so unattended upgrades never touch algod.
-10. Turns on Nodely telemetry, unless you chose off. It takes effect at the next algod restart; the installer does not restart algod.
+10. Turns on Nodely telemetry, unless you chose off. `algod` reads it only when it starts, so when this run turned it on the installer asks `Restart the node now so Nodely telemetry starts? A restart pauses participation for about a minute. [y/N]`. Yes restarts the node through its service manager and waits until it is synced again. No, or `--yes`, leaves the node running: telemetry starts at its next restart, and the step and the summary say so. When telemetry was already on with the same settings, the step says `Nodely telemetry is already on: no restart needed` and asks nothing. No question with `--plan` either.
 11. Creates the delegate (B). It shows B's 25 words and a QR code for Pera, and saves the words to `/etc/nodely-updater/delegate.mnemonic`.
 12. Shows the payment from your owner wallet (A) to a one-time escrow (D) as a QR code. You send it in Pera with an empty note. The installer waits, then settles the grant.
 13. Installs and starts `nodely-updater.timer` (every five minutes).
