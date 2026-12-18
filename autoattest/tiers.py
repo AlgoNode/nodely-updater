@@ -135,7 +135,7 @@ class Gate:
             )
             for x in state
         }
-        if self.state[b"format"] not in (2, 3):
+        if self.state[b"format"] not in (2, 3, 4):
             raise ValueError("unsupported gate format")
 
     def get(self, route, optional=False):
@@ -771,7 +771,7 @@ def booking(g, key, level, target):
     for pk in accounts:
         access += ["--app-account", address(pk)]
     commands = []
-    if g.state[b"format"] == 3:
+    if g.state[b"format"] >= 3:
         if len(markers) > 3:
             commands.append(
                 g.method("resources()void", [], ["--access"] + refs(*markers), g.fee)

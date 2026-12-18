@@ -28,7 +28,7 @@ parse_permit() {
     [[ $value =~ ^[0-9a-f]{112}$ && ${value:64:6} == 000000 && ${value:80:6} == 000000 && ${value:96:8} == 00000000 ]] || die 'malformed booking'
     permit_scope=${value:0:64}; permit_start=$((16#${value:64:16})); permit_end=$((16#${value:80:16})); permit_weight=$((16#${value:96:16}))
     if [[ ${count_calendar:-false} == true ]]; then
-        if [[ ${gate_format:-} == 3 ]] && ((permit_weight==1000000)); then
+        if ((${gate_format:-0} >= 3 && permit_weight==1000000)); then
             ((permit_start>0 && permit_end==permit_start+300)) || die 'invalid immediate booking window'
         elif ((permit_weight>1000000 && permit_weight<=1100000)); then
             ((permit_start>0 && permit_end>permit_start && permit_end<=permit_start+300 &&
@@ -121,12 +121,14 @@ delegated_candidate() {
 }
 # Record unfinished bookings for status and releases, including those that cannot
 # install. Manual bookings hold the slot this cycle. On format 3, automatic
-# bookings hold it across resumes, except for same-version disclosure.
+# bookings hold it across resumes, except for same-version disclosure. The gate from
+# this source lets anyone cancel a stale booking (GOVERNANCE.md, Stale bookings); the
+# node signs nothing, so it only reports the booking until someone does.
 held_permit() {
     local state=$1 kind expiry end
     kind=$((16#${state:224:2})); expiry=$((16#${state:192:16})); end=$((16#${state:306:16}))
     if ((end > ledger_time && expiry >= round)) &&
-        { ((kind == 3 && gate_format == 3)) || [[ $kind != 3 && ${state:208:16} == "$(word_hex "$cycle")" ]]; }; then
+        { ((kind == 3 && gate_format >= 3)) || [[ $kind != 3 && ${state:208:16} == "$(word_hex "$cycle")" ]]; }; then
         printf '%s\t%s\t%s\n' "$kind" "$end" "$expiry" > "$tmp/held"
     fi
 }
@@ -201,7 +203,7 @@ verify_bookings() {
         local maximum=$((supply/1000000*limit+remainder/1000000))
         if ((exclusive && remainder%1000000==0)); then maximum=$((maximum-1)); fi
         # Format 3 reserves no calendar capacity below 30,000 online ALGO.
-        if [[ ${gate_format:-} == 3 ]] && ((permit_weight==1000000)); then
+        if ((${gate_format:-0} >= 3 && permit_weight==1000000)); then
             if ((total>=30000000000)); then
                 echo 'Booking skipped: immediate upgrades require less than 30,000 online ALGO.' >&2
                 continue

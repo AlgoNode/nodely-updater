@@ -156,6 +156,8 @@ signed_booking() {
     while IFS= read -r id; do refs+=(--box "$delegation,addr:$id"); done < "$lab/grants-$sender"
     local args=(--arg "$encoded_members" --arg "$(cat "$lab/ids-$sender")")
     if [[ $operation == cancel ]]; then
+        mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key")
+        unique_refs refs
         goal app method --app-id "$app" --from "$sender" --method 'cancel(byte[],byte[])void' "${args[@]}" "${refs[@]}" --fee 20000 --out "$unsigned"
         submit "$lab/validator.key"
         return
@@ -178,7 +180,8 @@ signed_booking() {
         jq -e '."confirmed-round">0 and .txn.pqsig.sch=="ZjE="' "$lab/confirmed.json" >/dev/null
     fi
 }
-gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 900; }
+# A 0.5% validator books the next UTC hour: the gate refuses an expiry that may come before that window ends.
+gate() { signed_booking "$1" book accepted "$(approval_arg "$target")" "$(consent_arg)" 9000; }
 # A [deposit, proposeRelease] group signed with the proposer's F1 key:
 #   f1_propose <key> <sender> <major.minor.patch> <manifest> <digest>...
 f1_propose() {
@@ -203,12 +206,12 @@ reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(se
 reject 'wrong argument count' "$lab/admin.key" "$admin" call --app-arg "b64:$(selector "$approve")" --app-arg int:1
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 900
+signed_booking "$validator" book 'unknown release' "$target_arg" "$(consent_arg)" 9000
 vote creator 'withdrawVote(uint64)void' 1
 vote admin "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 [[ $(sequence) == 1 ]]
 vote creator "$approve" 1 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 900 --rekey-to "$third"
+signed_booking "$validator" book 'unexpected rekey' "$(approval_arg "$target")" "$(consent_arg)" 9000 --rekey-to "$third"
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 0
 signed_booking "$validator" book 'invalid expiry' "$(approval_arg "$target")" "$(consent_arg)" 80000
 gate "$validator"
@@ -220,11 +223,11 @@ pre_pause=$(consent_arg)
 method "$lab/admin.key" "$admin" 'pause()void'
 poll 'No currently authorized release'
 signed_booking "$validator" cancel accepted
-signed_booking "$validator" book paused "$(approval_arg "$target")" "$(consent_arg)" 900
+signed_booking "$validator" book paused "$(approval_arg "$target")" "$(consent_arg)" 9000
 reject 'not a current admin' "$lab/validator.key" "$validator" method --method 'resume(uint64)void' --arg 3
 vote creator 'resume(uint64)void' 3
 vote third 'resume(uint64)void' 3
-signed_booking "$validator" book 'consent predates resume' "$(approval_arg "$target")" "$pre_pause" 900
+signed_booking "$validator" book 'consent predates resume' "$(approval_arg "$target")" "$pre_pause" 9000
 gate "$validator"
 method "$lab/validator.key" "$validator" 'pause()void'
 vote admin 'resume(uint64)void' 5
@@ -248,7 +251,7 @@ vote admin "$remove" 6 --arg "$target_arg"
 poll 'No currently authorized release'
 vote creator "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
 vote admin "$approve" 7 --arg "$target_arg" --arg "$manifest_arg" --arg 0
-signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 900
+signed_booking "$parent" book 'release approval changed' "$old_approval" "$(consent_arg)" 9000
 poll 'No currently authorized release'
 gate "$parent"
 poll 'Approved daemon already installed'
@@ -271,7 +274,7 @@ for release in {1..63}; do
     vote admin "$approve" "$seq" --arg "$other" --arg "$(batch_manifest $(((release - 1) / 8)))" --arg 0
 done
 seq=$(sequence)
-vote creator "$approve" "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
+reject 'release table full' "$lab/creator.key" "$creator" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 reject 'release table full' "$lab/admin.key" "$admin" method --method "$approve" --arg "$seq" --arg "$overflow" --arg "$(batch_manifest 7)" --arg 0
 [[ $(state_field cmVsZWFzZXM= uint) == 64 ]]
 # Change the roster under the old majority. Exercise each allowed size,
@@ -351,12 +354,18 @@ ballot_hex() {
 rej=$reject_abi
 hold_abi='hold(byte[32])void'
 attest=$attest_abi
-gr='setGrowthReserve(uint64,uint64)void'
-shr='setHoldRounds(uint64,uint64)void'
+pol='setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void'
 auto=$auto_abi
 report=$(tgt 'test report')
 holding() { state_field aG9sZFJvdW5kcw== uint; }
 growth() { state_field Z3Jvd3RoQnBz uint; }
+# The five setPolicy values after the sequence: the current policy with the growth reserve or the hold length replaced.
+#   policy growth|hold <value>
+policy() {
+    local g h; g=$(growth); h=$(holding)
+    case $1 in growth) g=$2;; hold) h=$2;; esac
+    echo "--arg $(state_field b3JkaW5hcnk= uint) --arg $(state_field aG91ckxpbWl0 uint) --arg $(state_field dGhyZXNob2xk uint) --arg $g --arg $h"
+}
 # A [pay, hold] group signed with the holder's F1 key. Extra arguments add box references.
 hold_group() {
     local key=$1 sender=$2 held=$3 amount=$4 expected=$5; shift 5
@@ -423,7 +432,7 @@ seat_tx 10 "$approve" --arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0
 # T6 (B061): with one of the two needed approvals cast, check-in and attestation
 # mark activity without touching the vote; the second approval still decides.
 seq=$(sequence)
-seat_tx 8 "$gr" --arg "$seq" --arg 600
+seat_tx 8 "$pol" --arg "$seq" $(policy growth 600)
 slot=$(seat_slot 1)
 seat_tx 9 'checkIn()void'
 [[ $(event_hex 'CheckedIn(uint64)') == "$(word_hex 1)" ]]
@@ -436,20 +445,20 @@ paid_call "${K[10]}" "${S[10]}" "$early_rent" accepted "$attest" --arg "$t1" --a
    "$(pk "${S[10]}")$(word_hex 0)$(arg_hex "$t1")$(arg_hex "$manifest_arg")02$(arg_hex "$report")" ]]
 assert_event 'EarlyBlocked(byte[32])'
 [[ $(seen_round 2) == "$(confirmed_round)" && $(seat_slot 2) == "$slot" && $(sequence) == "$seq" ]]
-seat_tx 9 "$gr" --arg "$seq" --arg 600
+seat_tx 9 "$pol" --arg "$seq" $(policy growth 600)
 [[ $(sequence) == $((seq + 1)) && $(growth) == 600 ]]
 # Only current seats act; stale sequences are refused.
 seq=$(sequence)
 for call in 'checkIn()void' "$attest --arg $t1 --arg $manifest_arg --arg 0 --arg 0 --arg $report" "abstain(uint64)void --arg $seq" \
-            "$rej --arg $seq --arg $t1 --arg $manifest_arg --arg 0" "$shr --arg $seq --arg 1300" "$auto --arg $seq --arg [] --arg 0"; do
+            "$rej --arg $seq --arg $t1 --arg $manifest_arg --arg 0" "$pol --arg $seq $(policy hold 1300)" "$auto --arg $seq --arg [] --arg 0"; do
     read -ra words <<< "$call"
     reject 'not a current admin' "$lab/validator.key" "$validator" method --method "${words[@]}"
 done
 hold_group "$lab/validator.key" "$validator" "$t1" 31700 'not a current admin'
 seat_refused 'stale governance sequence' 8 'abstain(uint64)void' --arg "$((seq - 1))"
-seat_refused 'stale governance sequence' 8 "$shr" --arg "$((seq - 1))" --arg 1300
+seat_refused 'stale governance sequence' 8 "$pol" --arg "$((seq - 1))" $(policy hold 1300)
 # Each new selector refuses one argument more and one fewer.
-for spec in 'abstain(uint64)void 2' "$rej 5" "$hold_abi 2" "$shr 3" 'checkIn()void 1' "$auto 4" "$attest 6" "$propose_abi 8" \
+for spec in 'abstain(uint64)void 2' "$rej 5" "$hold_abi 2" "$pol 7" 'checkIn()void 1' "$auto 4" "$attest 6" "$propose_abi 8" \
             'setLevel(uint64,uint64,byte[24],byte[],byte[],uint8,uint8,byte[32])void 9' 'bookAuto(byte[32],uint64,uint64,byte[24],byte[])void 6'; do
     n=${spec##* }
     for count in $((n - 1)) $((n + 1)); do
@@ -514,21 +523,21 @@ for sig in "${sigs[@]}"; do
       hold) hold_group "$lab/pipe.key" "$pipe" "$t1" 31700 "$why"; continue;;
       checkIn|pause) ;;
       withdrawVote|abstain) args=(--arg "$seq");;
-      setGrowthReserve|setHoldRounds) args=(--arg "$seq" --arg 1300);;
-      setSmallPolicy) args=(--arg "$seq" --arg 1 --arg 2 --arg 1000);;
+      setPolicy) args=(--arg "$seq" --arg 1 --arg 2 --arg 1000 --arg 500 --arg 1300);;
       setAutoAttesters) args=(--arg "$seq" --arg "$five" --arg 1);;
       replaceAdmins) args=(--arg "$seq" --arg "$five");;
       rotateGuardian) args=(--arg "$seq" --arg "\"$creator\"");;
       removeRelease) args=(--arg "$seq" --arg "$t1");;
       approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0);;
       bookNative) why='invalid delegation'
-          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
+          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"
                 --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 0 --arg 0 --access --foreign-app "$delegation")
           while IFS= read -r id; do args+=(--box "$delegation,addr:$id"); done < "$lab/grants-$validator";;
       bookReti) why='no reti registry'
-          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 500))"
+          args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"
                 --arg 1 --arg 1 --arg "$zero24" --arg "$t1" --arg 0 --arg 0 --box "b64:$(release_box "${target#b64:}")");;
-      cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1");;
+      # The stale check reads the Réti permit r||1||1 first (absent here).
+      cancelReti) why='no reti registry'; args=(--arg 1 --arg 1 --arg "$zero24" --arg "$t1" --box "b64:$(printf 'r\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1' | openssl base64 -A)");;
       setLevel) why='invalid delegation'
           args=(--arg 0 --arg 0 --arg "$zero24" --arg "$encoded_members" --arg "$(cat "$lab/ids-$validator")" --arg 1 --arg 0 --arg "$t1"
                 --access --foreign-app "$delegation")
@@ -574,8 +583,8 @@ propose_each "${K[3]}" "${S[3]}" "$(tgt 5)" "$(tgt 6)" "$(tgt 7)" "$(tgt 8)"
 # O1 "abstain ... just marks activity during the vote": two approvals and two
 # abstentions do not pass; an approval followed by an abstention still counts.
 seq=$(sequence)
-seat_tx 0 "$gr" --arg "$seq" --arg 700
-seat_tx 1 "$gr" --arg "$seq" --arg 700
+seat_tx 0 "$pol" --arg "$seq" $(policy growth 700)
+seat_tx 1 "$pol" --arg "$seq" $(policy growth 700)
 for i in 2 3 1; do
     slot=$(seat_slot "$i")
     seat_tx "$i" 'abstain(uint64)void' --arg "$seq"
@@ -583,7 +592,7 @@ for i in 2 3 1; do
     [[ $(seen_round "$i") == "$(confirmed_round)" && $(seat_slot "$i") == "$slot" && $(sequence) == "$seq" ]]
 done
 [[ $(growth) == 600 ]]
-seat_tx 4 "$gr" --arg "$seq" --arg 700
+seat_tx 4 "$pol" --arg "$seq" $(policy growth 700)
 [[ $(sequence) == $((seq + 1)) && $(growth) == 700 ]]
 
 # O4 "HOLD that prevents the acceptance for 24hrs" at the default length, and
@@ -633,7 +642,7 @@ seat_tx 4 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
 seq=$(sequence)
 seat_tx 0 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
 seat_tx 1 "$approve" --arg "$seq" --arg "$tc" --arg "$(mf "$tc")" --arg 0
-seat_tx 2 "$gr" --arg "$seq" --arg 800
+seat_tx 2 "$pol" --arg "$seq" $(policy growth 800)
 [[ -n $(seat_slot 2) ]]
 seat_hold 2 "$tc" 31700 'missing permit storage deposit'
 seat_hold 2 "$tc" 16000 accepted
@@ -689,14 +698,14 @@ seat_tx 2 "$approve" --arg "$seq" --arg "$tf" --arg "$(mf "$tf")" --arg 0
 
 # Decisions 5 and 13: the hold length is an admin-majority setting from 1,300 to 216,000 rounds.
 seq=$(sequence)
-seat_refused 'invalid hold length' 0 "$shr" --arg "$seq" --arg 1299
-seat_refused 'invalid hold length' 0 "$shr" --arg "$seq" --arg 216001
-seat_tx 1 "$shr" --arg "$seq" --arg 216000
-seat_tx 0 "$shr" --arg "$seq" --arg 1300
+seat_refused 'invalid hold length' 0 "$pol" --arg "$seq" $(policy hold 1299)
+seat_refused 'invalid hold length' 0 "$pol" --arg "$seq" $(policy hold 216001)
+seat_tx 1 "$pol" --arg "$seq" $(policy hold 216000)
+seat_tx 0 "$pol" --arg "$seq" $(policy hold 1300)
 [[ $(sequence) == "$seq" && $(holding) == 30900 ]]
-seat_tx 1 "$shr" --arg "$seq" --arg 1300
-seat_tx 2 "$shr" --arg "$seq" --arg 1300
-[[ $(event_hex 'HoldRoundsChanged(uint64,uint64)') == "$(word_hex "$seq")$(word_hex 1300)" && $(holding) == 1300 ]]
+seat_tx 1 "$pol" --arg "$seq" $(policy hold 1300)
+seat_tx 2 "$pol" --arg "$seq" $(policy hold 1300)
+[[ $(event_hex 'PolicyChanged(uint64,uint64,uint64,uint64,uint64,uint64)') == "$(word_hex "$seq")$(word_hex 15)$(word_hex 20)$(word_hex 10000)$(word_hex "$(growth)")$(word_hex 1300)" && $(holding) == 1300 ]]
 # Member 2 holds an approved release that is removed below; this hold expires
 # one round before member 1's and keeps its pointer until member 2's next release vote.
 removed=$(tgt 63)
@@ -714,7 +723,7 @@ still_held() {
 }
 still_held
 # Decision 3: the hold blocks release approval only; booking the approved release still works.
-signed_booking "$parent" book accepted "$(approval_arg "$target")" "$(consent_arg)" "$(($(last_round) + 500))"
+signed_booking "$parent" book accepted "$(approval_arg "$target")" "$(consent_arg)" "$(($(last_round) + 5000))"
 poll 'Approved daemon already installed'
 signed_booking "$parent" cancel accepted
 # Decisions 10 and 11: abstain, check-in, attestation and policy votes keep the hold.
@@ -722,9 +731,9 @@ seq=$(sequence)
 seat_tx 1 'abstain(uint64)void' --arg "$seq"; still_held
 seat_tx 1 'checkIn()void'; still_held
 seat_tx 1 "$attest" --arg "$target_arg" --arg "$manifest_arg" --arg 0 --arg 1 --arg "$report"; still_held
-seat_tx 1 "$gr" --arg "$seq" --arg 900; still_held
-seat_tx 0 "$gr" --arg "$seq" --arg 900
-seat_tx 2 "$gr" --arg "$seq" --arg 900
+seat_tx 1 "$pol" --arg "$seq" $(policy growth 900); still_held
+seat_tx 0 "$pol" --arg "$seq" $(policy growth 900)
+seat_tx 2 "$pol" --arg "$seq" $(policy growth 900)
 [[ $(sequence) == $((seq + 1)) && $(growth) == 900 ]]; still_held
 # Decision 3: a majority removes a release while it is held. The calls reference
 # its hold box, so only a hold check could refuse them.
@@ -734,7 +743,7 @@ assert_event 'ReleaseRemoved(uint64,byte[32])'
 [[ $(sequence) == $((seq + 1)) && $(state_field cmVsZWFzZXM= uint) == 63 && $(hold_until "$removed" "${S[2]}") == "$until2" ]]
 ((until2 > $(last_round))); still_held
 seq=$(sequence)
-for i in 0 1 2; do seat_tx "$i" "$shr" --arg "$seq" --arg 1400; done
+for i in 0 1 2; do seat_tx "$i" "$pol" --arg "$seq" $(policy hold 1400); done
 [[ $(holding) == 1400 ]]; still_held
 # The guardian holds seat 0 here: its pause marks the seat active.
 method "$lab/creator.key" "$creator" 'pause()void'
@@ -812,7 +821,7 @@ for n in 5 7 9 11; do
     for ((i=0; i<b; i++)); do seat_tx "$i" "$rej" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
     for ((; i<n; i++)); do seat_tx "$i" "$approve" --arg "$seq" --arg "$t" --arg "$(mf "$t")" --arg 0; done
     [[ $(sequence) == "$seq" ]]
-    for ((i=b; i<=b+n/2; i++)); do seat_tx "$i" "$gr" --arg "$seq" --arg "$((n * 10))"; done
+    for ((i=b; i<=b+n/2; i++)); do seat_tx "$i" "$pol" --arg "$seq" $(policy growth "$((n * 10))"); done
     [[ $(sequence) == $((seq + 1)) && $(growth) == $((n * 10)) ]]
     if ((n == 5)); then
         # A reject on manifest M does not count against manifest M2.

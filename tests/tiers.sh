@@ -701,11 +701,11 @@ deny 'missing permit storage deposit' set_level "$(level_rent 1)" 1 0 "$none" "$
 deny 'missing permit storage deposit' set_level "$(($(level_rent 1) + $(native_permit_rent 1) + 1))" 1 0 "$none" "$W"
 app_funds=$(funds "$app_address"); before=$(app_min)
 set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 1 0 "$none" "$W"
-[[ $(level_hex) == "$(level_record 1 0 "$none" "$(printf '%0130d' 0)")" && $(receipt_hex) == "$(printf '%032d' 0)" && -z $(permit_hex) ]]
+[[ $(level_hex) == "$(level_record 1 0 "$none" "$(printf '%0130d' 0)")" && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" && -z $(permit_hex) ]]
 [[ $(event_hex 'LevelSet(byte[],uint8,uint8,byte[32])') == "00240100$(arg_hex "$none")0021$node_key" ]]
 # The level record and the empty receipt are locked at once; the permit's rent waits in the app account.
 [[ $(($(funds "$app_address") - app_funds)) == $(($(level_rent 1) + $(native_permit_rent 1))) ]]
-[[ $(($(app_min) - before)) == $(($(level_rent 1) + 2500 + 400 * (34 + 16))) ]]
+[[ $(($(app_min) - before)) == $(($(level_rent 1) + 2500 + 400 * (34 + 56))) ]]
 # A raise needs no payment.
 set_level 0 2 0 "$none" "$W"
 [[ $(level_hex | cut -c1-2) == 02 ]]
@@ -732,6 +732,16 @@ echo "PASS (7.4, bookAuto part; 7.10, on-chain part) B087 \"never before the maj
 
 # A4 re-roll, downgrade and repeat bookings.
 deny 'already booked or older' auto_book "${R[1]}" "$W"
+# B070: a live automatic booking is not stale; a third party with no grants cannot cancel it.
+third_cancel() {
+    prepare_native "$@" || return 1
+    mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key")
+    unique_refs refs
+    goal app method --from "$keeper" --app-id "$app" --method 'cancel(byte[],byte[])void' \
+        --arg "$(json_bytes "$members_hex")" --arg '""' "${refs[@]}" --fee 100000 > "$lab/out" 2>&1 || { cat "$lab/out"; return 1; }
+}
+deny 'current booking owner required' third_cancel "$W"
+echo "PASS B070 a third party cannot cancel a live automatic booking ('current booking owner required')"
 deny 'already booked or older' auto_book "${R[0]}" "$W"
 echo "PASS A4 (3.8.6) bookAuto of the same approval in the same cycle (a re-roll of the slot) and of an older version are refused ('already booked or older')"
 
@@ -742,6 +752,8 @@ for try in 1 2 3; do
     [[ $(level_hex | cut -c197-198) == "0$try" && $(permit_kind) == 03 ]]
 done
 at "$(permit_end)"
+# B070: a finished automatic booking is not stale either: bookAuto's rebooks need it.
+deny 'current booking owner required' third_cancel "$W"
 deny 'already booked or older' auto_book "${R[1]}" "$W"
 # A second public approval cannot reset the counter. Only the delegate
 # can deliberately delete history and re-enable the level.
@@ -758,7 +770,7 @@ echo "PASS (9.3) \"Up to 3 automatic rebooks\": after its window ends the automa
 
 # A8: the delegate cancels; the keeper cannot book the same approval again.
 cancel "$W"
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
 deny 'already booked or older' auto_book "${R[1]}" "$W"
 echo "PASS A8 (9.3) a cancelled automatic booking is never rebooked for the same approval and cycle; cancel keeps the emptied receipt, so the key's paid rent stays"
 approve "${R[1]}" "$(tgt MR1)" 1
@@ -821,9 +833,12 @@ auto_book "${R[b]}" "$M"
 # it no longer holds off automation.
 M2=$(member)
 set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$M2"
-unpaid_expiry=2 unpaid_book "${R[3]}" "$M2"
+# M2 is offline: an immediate 300 s window, which the gate lets expire no sooner than 150 rounds ahead.
+unpaid_expiry=140 deny 'expires before its window' unpaid_book "${R[3]}" "$M2"
+unpaid_expiry=160 unpaid_book "${R[3]}" "$M2"
 [[ $(permit_kind) == 00 ]]
-for _ in 1 2 3; do tick; done
+# Dev-mode blocks are 1 s apart: the expiry round passes after about 160 more blocks, the window end after 300 s.
+while (( $(permit_until) >= $(last_round) )); do tick; done
 (( $(permit_until) < $(last_round) && $(permit_end) > $(now) ))
 auto_book "${R[3]}" "$M2"
 [[ $(permit_kind) == 03 ]]
@@ -863,7 +878,7 @@ deny 'release is for another platform' auto_book "${R[3]}" "$P"
 set_level 0 1 3 "$none" "$P"
 auto_book "$D4" "$P"
 set_level 0 1 0 "$none" "$P"
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
 deny 'release is for another platform' auto_book "$D4" "$P"
 auto_book "${R[1]}" "$P"
 echo 'PASS changing only the platform cancels an automatic permit and allows a newly eligible build'
@@ -978,7 +993,7 @@ goal clerk rawsend -f "$lab/five.signed" >/dev/null
 future_start=$(receipt_hex | cut -c1-16)
 ((16#$future_start > $(now)))
 set_level 0 3 1 "$none" "${five[@]}"
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
 echo "PASS five members use a grouped resource call, and a platform edit releases a future automatic booking"
 
 # Réti: setLevel by the owner's delegate, bookAuto by the keeper, cancelReti by the owner with the new layout.
@@ -995,11 +1010,13 @@ p=$(permit_hex)
 [[ ${#p} == 578 && ${p:224:2} == 03 && ${p:338:48} == "$(arg_hex "\"$reti_slots\"")" && ${p:386:64} == "$(address_hex <<< "$reti_owner")" ]]
 [[ ${p:450:64} == "$(address_hex <<< "$delegate")" && ${p:514:64} == "$(delegation_key "$reti_grant")" ]]
 reti_refs
+mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key" no-level)
+unique_refs refs
 goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
     --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 > "$lab/out"
 confirm "$lab/out"
 [[ $(event_hex 'GateCancelled(address)') == "$(address_hex <<< "$reti_owner")" ]]
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
 echo "PASS Réti pool validator: the delegate's setLevel pays the level record ($reti_level_rent) and the permit ($reti_permit_rent); the keeper's bookAuto writes the 289-byte permit (kind 3) naming the owner, the grant delegate and the grant, and logs RetiGateOpened(validator, node, target, expiry); the owner's cancelReti reads the new layout and keeps the emptied receipt"
 # (7.1, Réti) An early booking of a Réti node: D5 has one automated vouch and no majority approval. The node keeps
 # its receipt, so the call needs no payment: reti_book <mode> <target> <approval>.
@@ -1015,6 +1032,8 @@ reti_book 1 "$D5" "$zero"
 p=$(permit_hex)
 [[ ${#p} == 578 && ${p:224:2} == 01 && ${p:64:128} == "$(arg_hex "$zero")$(arg_hex "$M5")" && ${p:450:64} == "$(address_hex <<< "$delegate")" ]]
 reti_refs
+mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key" no-level)
+unique_refs refs
 goal app method --from "$reti_owner" --app-id "$app" --method 'cancelReti(uint64,uint64,byte[24],byte[32])void' --arg 1 --arg 1 \
     --arg "\"$reti_slots\"" --arg "$reti_id" "${refs[@]}" --fee 20000 >/dev/null
 [[ -z $(permit_hex) ]]
@@ -1091,16 +1110,32 @@ for old in "${R[@]}" "$RP" "$RP2"; do
     decide "$remove_abi" --arg "$old"
     deny 'unknown release' auto_book "$old" "$fresh"
 done
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" ]]
+[[ -z $(permit_hex) && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
 auto_book "$RU" "$fresh"
 [[ $(permit_hex | cut -c1-64) == "$(arg_hex "$RU")" ]]
 echo "PASS removing superseded approvals prevents stepping through historical releases on a fresh level"
-# Section 9: the gate never pays anything out. Every inner transaction in the program is an application call
-# (type 6, no Amount, Receiver or CloseRemainderTo field); artifacts.py checks each one's exact shape.
+# B070: a manual booking over a level keeps the level's prepaid rent. Its cancel refunds nothing and keeps the
+# receipt, so the keeper's next bookAuto still needs no payment.
+unpaid_book "$RU" "$fresh"
+[[ $(permit_kind) == 00 ]]
+paid_by=$(funds "$delegate")
+cancel "$fresh"
+[[ -z $(permit_hex) && $(($(receipt_hex | wc -c) / 2)) == 56 && $(receipt_hex | cut -c1-32) == "$(printf '%032d' 0)" ]]
+(( $(funds "$delegate") == paid_by - 100000 ))
+RN=$(tgt RN)
+propose_release "${U[0]}" 7.1.0 "$(tgt MRN)" "$RN"
+approve "$RN" "$(tgt MRN)" 0
+auto_book "$RN" "$fresh"
+[[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "$RN")" ]]
+echo "PASS B070 a manual booking over an automatic level: its cancel refunds nothing and keeps the 56-byte receipt (the level's prepaid rent), and the keeper's next bookAuto needs no payment"
+# Section 9: the gate pays out only the rent refund of cancelBooking (B070): a payment of the receipt's stored amount
+# to the receipt's stored payer. Every other inner transaction is an application call (type 6, no Amount, Receiver
+# or CloseRemainderTo field); artifacts.py checks each one's exact shape and where the payment sits.
 python3 "$root/contract/artifacts.py" --check >/dev/null
-[[ $(grep -c 'itxn_begin' "$gate_teal") == 4 && $(grep -B1 'itxn_field TypeEnum' "$gate_teal" | grep -c 'pushint 6$') == 4 ]]
-if grep -qE 'itxn_field (Amount|Receiver|CloseRemainderTo|AssetAmount|AssetReceiver)' "$gate_teal"; then exit 1; fi
-echo "PASS (9) no call makes the gate send ALGO: its 4 inner transactions are application calls (the opcode-budget helper, the registry bind at create, the grant read and the Réti registry read) with no amount, receiver or close-to; setLevel, bookAuto, cancel and level 0 refund nothing"
+[[ $(grep -c 'itxn_begin' "$gate_teal") == 5 && $(grep -B1 'itxn_field TypeEnum' "$gate_teal" | grep -cE 'pushint 6$|intc.* // 6$') == 4 ]]
+[[ $(grep -cE 'itxn_field (Amount|Receiver)$' "$gate_teal") == 2 ]]
+if grep -qE 'itxn_field (CloseRemainderTo|AssetAmount|AssetReceiver|AssetCloseTo|RekeyTo)' "$gate_teal"; then exit 1; fi
+echo "PASS (9) the gate sends ALGO only as the rent refund: of its 5 inner transactions 4 are application calls (the opcode-budget helper, the registry bind at create, the grant read and the Réti registry read) and one is cancelBooking's payment of the receipt's amount to the receipt's payer, with no close-to or rekey"
 # Client runs: a real NodeUp client (updater.sh) reads this gate. Only the small validator's keys stay on the
 # node; the client's clock follows the dev-mode ledger clock through a date shim (as in tests/upgrades.sh).
 admin_api() {
@@ -1245,9 +1280,7 @@ short_vote() {
 }
 short_vote 'abstain(uint64)void' Abstained
 short_vote 'withdrawVote(uint64)void' VoteWithdrawn
-short_vote 'setSmallPolicy(uint64,uint64,uint64,uint64)void' SmallPolicyChanged 15 20 10000
-short_vote 'setGrowthReserve(uint64,uint64)void' GrowthReserveChanged 500
-short_vote 'setHoldRounds(uint64,uint64)void' HoldRoundsChanged 1300
+short_vote 'setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void' PolicyChanged 15 20 10000 500 1300
 target=$(tgt policy-target); manifest=$(tgt policy-manifest)
 propose_release "${A[0]}" 9.1.1 "$manifest" "$target"
 approve "$target" "$manifest"
@@ -1273,7 +1306,7 @@ call "${A[0]}" 'pause()void'
 unchanged_reservation
 cancel "$V1"
 after_cancel=$(calendar_hex)
-[[ -z $(permit_hex) && $(receipt_hex) == "$(printf '%032d' 0)" && -n $after_cancel && $after_cancel != "$charged" ]]
+[[ -z $(permit_hex) && -z $(receipt_hex) && -n $after_cancel && $after_cancel != "$charged" ]]
 echo "PASS reapproval, removal and pause preserve a future reservation until the delegate cancels it"
 up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
 for kind in 0 1; do

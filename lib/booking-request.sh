@@ -31,12 +31,13 @@ request_context() {
     if [[ -n ${gate_format:-} ]]; then
         # A newer round here is the caller's to handle (round_moved): every value must come from one round.
         if ! box_read api "$app" "62$key" "$tmp/receipt"; then round_moved=true; return 0; fi
-        [[ -s $tmp/receipt ]] || permit_rent=$((5000+400*(${#key}+bytes+1+17)))
+        # Format 4 receipts also hold the payer and the box rent it paid (56 bytes, 16 before).
+        [[ -s $tmp/receipt ]] || permit_rent=$((5000+400*(${#key}+bytes+1+(gate_format>=4 ? 57 : 17))))
     elif [[ -z $(cat "$tmp/delegated-permit") ]]; then
         permit_rent=$((2500+400*(${#key}/2+bytes)))
     fi
     marker_refs=()
-    if [[ ${gate_format:-} == 3 ]]; then
+    if ((${gate_format:-0} >= 3)); then
         local marker_rent=16100
         if [[ -n ${reti_validator:-} ]]; then
             refs+=(--box "b64:$(booking_b64 "6d$key")")
@@ -186,6 +187,12 @@ build_booking_request() {
         booking_window=1
         printf 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.\n'
     fi
+    # The gate refuses a manual booking whose expiry round comes before its window ends, counting a round as
+    # 2 seconds. A requested hour ends by the next UTC hour; the earliest window is chosen on-chain.
+    if ((booking_window >= 3600)); then
+        local minimum=$((round + (booking_window + 3600 - ledger_time + 1) / 2))
+        ((booking_expiry >= minimum)) || die "booking expiry ends before the requested window; use at least round $minimum"
+    fi
     printf 'Gate %s, delegate %s, SHA-256 %s, expiry round %s, requested window %s (0 = earliest, 1 = priority), booking mode %s (0 normal, 1 early, 2 binary-only)\n' \
         "$app" "$delegate" "$target" "$booking_expiry" "$booking_window" "$booking_mode"
     if [[ -n ${reti_validator:-} ]]; then
@@ -260,7 +267,7 @@ build_level_request() {
     fi
     permit=$(cat "$tmp/delegated-permit" 2>/dev/null || :)
     local moved=false
-    if [[ ${gate_format:-} == 3 && -n $current ]] && ((platform_bit != 16#${current:2:2})); then
+    if [[ ${gate_format:-0} -ge 3 && -n $current ]] && ((platform_bit != 16#${current:2:2})); then
         moved=true
         echo 'Changing platform resets automatic booking history'
     fi

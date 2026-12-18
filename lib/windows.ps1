@@ -686,7 +686,7 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     return $accounts
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-$KnownGateFormats=@(2,3)
+$KnownGateFormats=@(2,3,4)
 $KnownRegistryFormats=@(1)
 # One unsigned integer global of a raw global-state list, or $null when it is missing, repeated or of another type.
 function Get-GlobalUInt($Entries,[string]$Key) {
@@ -795,8 +795,10 @@ function Get-GateSnapshot($tip, $pins, $keys, [string]$PublicEndpoint) {
     $tip.proposals=$program.proposals
     $tip.program=$program.identity
     $proposals=$program.proposals
-    $tip.accountMarkers=$program.format -eq 3
-    # A followed gate (formats 2 and 3) has release tiers: booking kinds, release flags, early and level records.
+    $tip.accountMarkers=$program.format -ge 3
+    # Format 4 receipts also hold the payer and the box rent it paid (56 bytes, 16 before).
+    $tip.receiptBytes=if ($program.format -ge 4) { 56 } else { 16 }
+    # A followed gate (formats 2 to 4) has release tiers: booking kinds, release flags, early and level records.
     $tip.tiers=$null -ne $program.format
     $tip.earlyThreshold=Get-GlobalUInt $app.params.'global-state' 'ZWFybHk='
     $tip.attesters=Get-GlobalUInt $app.params.'global-state' 'YXR0ZXN0ZXJz'

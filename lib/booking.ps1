@@ -32,7 +32,9 @@ function Get-BookingBox($App,[string]$Key,$Tip,[string]$PublicEndpoint) {
     return ConvertTo-Hex ([Convert]::FromBase64String($box.value))
 }
 # As in held_permit, format 3 keeps unfinished automatic reservations across
-# resumes. Manual reservations block automation in their own cycle.
+# resumes. Manual reservations block automation in their own cycle. The gate from
+# this source lets anyone cancel a stale one (GOVERNANCE.md, Stale bookings); the
+# node signs nothing, so it only reports the reservation until someone does.
 function Set-HeldPermit($Tip,[string]$Raw,$Cycle) {
     $kind=[Convert]::ToByte($Raw.Substring(224,2),16); $expiry=[Convert]::ToUInt64($Raw.Substring(192,16),16)
     $end=[Convert]::ToUInt64($Raw.Substring(306,16),16)
