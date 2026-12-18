@@ -1,0 +1,30 @@
+#pragma version 13
+// Placeholder for app ID @TARGET@ (B133). Only @KEY@ may update it (into the gate).
+// Its creator, the minter, may delete it only when it is not on @TARGET@: that cleans up
+// the minter's probe and can never remove the app on the target ID.
+txn ApplicationID
+bz ok
+txn OnCompletion
+pushint 4
+==
+bnz update
+txn OnCompletion
+pushint 5
+==
+assert
+global CurrentApplicationID
+pushint @TARGET@
+!=
+assert
+txn Sender
+global CreatorAddress
+==
+return
+update:
+txn Sender
+addr @KEY@
+==
+return
+ok:
+pushint 1
+return
