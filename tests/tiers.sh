@@ -1386,4 +1386,21 @@ set_level 0 3 1 "$none" "$W"
 [[ -z $(permit_hex) ]]
 deny 'release is for another platform' auto_book "$X" "$W"
 echo "PASS audit 2026-12-11 M3/L5 (Q1): a platform-only setLevel removes the platform-0 automatic booking, and the same booking is then refused"
+# astra L1 / mythos L6: an approved, overstated version (9.10.0 for 9.3.0) that was booked
+# automatically blocks the corrected lower version until the delegate resets the level record.
+Xhi=$(tgt OverT); MXhi=$(tgt OverM); Xok=$(tgt FixT); MXok=$(tgt FixM)
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.10.0 "$MXhi" "$Xhi"; approve "$Xhi" "$MXhi" 0
+W2=$(member)
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$W2"
+auto_book "$Xhi" "$W2"
+[[ $(permit_hex | cut -c1-64) == "$(arg_hex "$Xhi")" ]]
+decide "$remove_abi" --arg "$Xhi"
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.3.0 "$MXok" "$Xok"; approve "$Xok" "$MXok" 0
+deny 'already booked or older' auto_book "$Xok" "$W2"
+set_level 0 0 0 "$none" "$W2"
+[[ -z $(level_hex) ]]
+set_level "$(level_rent 1)" 3 0 "$none" "$W2"
+auto_book "$Xok" "$W2"
+[[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "$Xok")" ]]
+echo "PASS audit 2026-12-11 L1/L6: after an overstated version was booked automatically, the corrected lower version is refused ('already booked or older') until the delegate resets the level record (level 0, then the level again)"
 echo "Release tier tests passed in $((SECONDS - started)) s"
