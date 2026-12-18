@@ -158,6 +158,15 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           TEST_ROLLBACK_POLLS=1 bash tests/delegation-registry.sh
+      - name: Mint a placeholder on an exact app ID on a private ledger
+        if: matrix.group == 'ledger-refund'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/minter-venv"
+          "$RUNNER_TEMP/minter-venv/bin/pip" install --quiet --require-hashes -r contract/minter/requirements.txt
+          PATH="$RUNNER_TEMP/minter-venv/bin:$PATH" bash tests/minter.sh
+      - name: Install the gate on a minted placeholder app ID (update and setup in one group) on a private ledger
+        if: matrix.group == 'ledger-refund'
+        run: PATH="$RUNNER_TEMP/minter-venv/bin:$PATH" bash tests/golden-gate.sh
       - name: Refund an unsettled long-lived enrollment and revoke from a second node
         if: matrix.group == 'ledger-refund'
         run: |

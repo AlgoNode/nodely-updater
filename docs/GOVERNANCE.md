@@ -121,7 +121,7 @@ Controlled only by each validator:
 - `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
-- Format 5 gates are 8,396 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (208 > 0)` before the program runs. Any name works, the box need not exist. The budget (1,024 bytes per reference in go-algorand's parameters) is shared with the boxes the call reads, so every command here adds `--box str:install.sh`, also when it lists other boxes. NodeUp's booking and level requests list enough gate boxes already (tests/tiers.sh, tests/stale-bookings.sh). A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
+- Format 5 gates are 8,551 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (363 > 0)` before the program runs. Any name works, the box need not exist. The budget (1,024 bytes per reference in go-algorand's parameters) is shared with the boxes the call reads, so every command here adds `--box str:install.sh`, also when it lists other boxes. NodeUp's booking and level requests list enough gate boxes already (tests/tiers.sh, tests/stale-bookings.sh). A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
 - The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. Every vote for a digest that is not yet in the release table checks the 64-release limit (`release table full`), so a full table refuses the first vote, not only the deciding one. Votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
 
 ```mermaid
@@ -1000,7 +1000,8 @@ Effects:
 - Format 3 keeps all 28 v0.5.8 method signatures and adds `resources` and `enableUpgradeDelay`. It changes [booking deposits](#costs-and-funding), adds per-account markers and logs `GateCancelled` on Réti cancellations. Check the [build and audit record](../tests/results/contract-provenance-2026-12-12.md) against the exact release before relying on its behavior.
 - Format 4 (B070, this source) lets anyone cancel [stale bookings](#stale-bookings), refuses manual bookings that expire before their window ends, returns the [rent](#rent-refund) on cancel (56-byte receipts: deposits rise by 16,000 microAlgo), and replaces `setSmallPolicy`, `setGrowthReserve` and `setHoldRounds` with one `setPolicy` vote (`PolicyChanged`). Elsewhere in this guide format 4 behaves as format 3. Not for deployment until the audit fixes (B095) join it.
 - Format 4 approves upgrades of up to 7 extra pages (AVM 13); the format 4 of 162293a and format 3 approve at most 3. Its program is pinned in `tests/fixtures/format4-approval.json`: the 162293a program with one byte changed.
-- Format 5 adds [the bootstrap boxes](#set-the-bootstrap-scripts) and grows the program to 8,396 bytes at 4 extra pages. Every call then needs a box reference ([Voting](#voting)). Elsewhere format 5 behaves as format 4.
+- Format 5 adds [the bootstrap boxes](#set-the-bootstrap-scripts) and grows the program to 8,551 bytes at 4 extra pages. Every call then needs a box reference ([Voting](#voting)). Elsewhere format 5 behaves as format 4.
+- Format 5 of this source also has `setup`, which installs a gate on a [pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id) once and is refused on every initialized gate. No client calls it and no client-visible layout changes, so the interface number stays 5. Its delegation registry accepts a gate ID at creation; the registry's `format` stays 1.
 - A gate of format 3 (or the format 4 of 162293a) reaches format 5 in two upgrades: first format 4 (`tests/fixtures/format4-approval.json`) at `0 0 0` sizes, then format 5 at `4 17 44`. A one-step approval of 4 pages fails with `invalid upgrade sizes`.
 - Testnet gate 781362887 runs that format 3 program at 3 extra pages (approval SHA-256 `ad3ccee0…464a`, read 2026-12-18; `tests/fixtures/format3-approval.json`). tests/stale-bookings.sh upgrades exactly this program along both steps.
 - This gate sets `format` 5 at creation. NodeUp from this source understands formats 2, 3, 4 and 5. Installed clients that know only 2 to 4 stop with `unrecognized contract` on a format 5 gate: ship them first.
@@ -1095,7 +1096,7 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
 
    - With approved sizes other than `0 0 0`, add `--extra-pages P --global-ints I --global-byteslices S` with exactly those numbers.
    - With non-zero sizes the sender takes over the minimum balance of the extra pages and the global state. Measured for 3 pages, 18 integers and 44 byte slices: the sender's minimum balance rose by 3,013,000 microAlgo and the creator's fell by 2,984,500 (the old sizes: 3 pages, 17 integers, 44 byte slices). Format 4 to 5 at `4 17 44`: the sender's minimum rose by 3,084,500 (tests/gate-bootstrap.sh). A sender without that balance is refused (`below min`).
-   - A program above 8,192 bytes also needs write budget for the excess (`write budget exceeded (208 > 0)` without a box reference). One reference covers format 5's 208 bytes (measured). Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters; not measured here).
+   - A program above 8,192 bytes also needs write budget for the excess (`write budget exceeded (363 > 0)` without a box reference). One reference covers format 5's 363 bytes (measured). Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters; not measured here).
    - The tests used `--fee 2000`. 1,000 is enough at a 1,000 microAlgo base fee.
 
 6. A registry upgrade (target `1`) is carried out on the registry, naming the gate. Linux or macOS:
@@ -1612,7 +1613,7 @@ Admins, the guardian and delegates can sign with a native Falcon-1024 account or
 
 ## Deploy a gate
 
-The gate requires the pinned delegation registry, and its creation binds that registry to it. Do every step on the same network, and create the registry and the gate from the same account (`CREATOR`): the registry accepts `bind` only from an application created by its own creator.
+The gate requires the pinned delegation registry, and its creation binds that registry to it. Do every step on the same network, and create the registry and the gate from the same account (`CREATOR`): the registry accepts `bind` only from an application created by its own creator. For a gate on a pre-minted app ID, see [Deploy the gate on a pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id).
 
 ```mermaid
 flowchart LR
@@ -1670,7 +1671,7 @@ flowchart LR
    ```
 
    - Set `APP_ID` to the ID in the line `Created app with app index`.
-   - The box reference gives the write budget for the 208 program bytes above 8,192 (`write budget exceeded` without it).
+   - The box reference gives the write budget for the 363 program bytes above 8,192 (`write budget exceeded` without it).
    - The creator's minimum balance rises by 100,000 microAlgo for the application and per extra page (5 in all), 28,500 per integer and 50,000 per byte slice: 3,184,500 microAlgo for this gate (4 extra pages, 17 integers, 44 byte slices).
    - The fee also pays the inner `bind` call to the registry.
    - Check the binding as in *Check a deployed gate* below: the registry's `gate` must equal `APP_ID`.
@@ -1713,15 +1714,15 @@ flowchart LR
 | `upgrade wait below 15 minutes` | `WAIT` below 900 |
 | `upgrade wait above 1 year` | `WAIT` above 31,536,000. A larger wait could overflow the ready time and end upgrades unseen |
 | `unrecognized delegation registry` | `DELEGATION_REGISTRY` is 0, or the registry's approval SHA-256 is not the `approval-program` pin of [lib/delegation-pins.json](../lib/delegation-pins.json), or its clear program is not `clear-state-program` |
-| `registry already bound` | Another gate of the same creator bound this registry first. Create a new registry |
+| `registry already bound` | Another gate of the same creator bound this registry first, or the registry was created for another app ID. Create a new registry |
 | `bind is called by a gate of the same creator` | The gate's creator is not the registry's creator. Create both from the same account |
 | `wrong mainnet registry` | Another Réti ID on mainnet |
 | `invalid schema` | Other state sizes (format 5 needs 17 integers and 44 byte slices), or other than 4 extra pages. With fewer extra pages the node refuses first with `approval program too long` |
 
-- The registry accepts `bind` once, from an application whose creator is the registry's creator. It cannot pin the gate's program, because the gate pins the registry and not the other way round. NodeUp therefore checks both directions: the gate's `delegation` names the registry, and the registry's `gate` names the gate (`delegation registry is bound to another gate`).
+- A registry created without arguments accepts `bind` once, from an application whose creator is the registry's creator. A registry created with one 8-byte argument (an app ID) accepts it only from that application ([pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id)). It cannot pin the gate's program, because the gate pins the registry and not the other way round. NodeUp therefore checks both directions: the gate's `delegation` names the registry, and the registry's `gate` names the gate (`delegation registry is bound to another gate`).
 - Grants name the gate's application ID. A new gate needs new grants from every validator. An upgrade of an existing gate keeps them.
 - Pins in [lib/contract-pins.json](../lib/contract-pins.json):
-  - `approval-program` is the format 3 program built from this checkout. NodeUp from this source accepts it, and any program an upgrade puts in its place, only by its `format` ([Interface number](#interface-number)).
+  - `approval-program` is the format 5 program built from this checkout. NodeUp from this source accepts it, and any program an upgrade puts in its place, only by its `format` ([Interface number](#interface-number)).
   - `v0.5.2-approval-program` is the immutable program on testnet gate 781261064. `fixed-reserve-calendar-approval-program`, `v0.5.1-approval-program` and `v0.5.0-approval-program` are older immutable programs. A gate with one of these pins keeps its rules for good and must also match `clear-state-program`.
   - The immutable program with proposals that preceded the upgradable one was never deployed and has no pin.
   - NodeUp 0.5.6 and older refuse every upgradable gate. 0.5.7 was never released ([Interface number](#interface-number)). Gate 781362887 launched with 0.5.8. Grants for 781261064 do not carry over.
@@ -1747,6 +1748,129 @@ flowchart LR
   - Approval SHA-256 equal to a legacy pin (`v0.5.2-approval-program` or older): the clear-state SHA-256 must equal `clear-state-program`. No upgrade keys exist.
   - Any other approval SHA-256: the gate must report `format` 2 or 3 and its registry's `gate` must be this gate. At creation compare both programs with the pins in the deployment's source release. For the original 781362887 deployment use the [v0.5.8 build](../tests/results/contract-provenance-2026-12-12.md). After an upgrade compare each program hash with the approved one ([Upgrade the contracts](#upgrade-the-contracts)). Linux or macOS: `jq -er '.params."approval-program"' app.json | openssl base64 -A -d > gate.bin && contract/program-hash.sh gate.bin`.
 
+## Deploy the gate on a pre-minted app ID
+
+The [app-ID minter](../contract/minter/README.md) puts a placeholder on a chosen app ID. For mainnet that is **3814814814**, created by the minter account `BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA` (minter app 3813849450). Only the placeholder key `UYRVEJNBLI2GLANKZGIC43FTAYK2T5PMR5BGI3KNBNAE43W3WIZGLXNNY4` may update the placeholder, and nobody may delete it. The gate's `create` never runs on such an ID, so the gate is installed by one atomic group from the placeholder key:
+
+```mermaid
+flowchart LR
+    R["1. Create and fund the registry<br/>named for APP_ID"] --> F["2. Fund the key"]
+    F --> G["3-4. One group from KEY:<br/>update to the gate, then setup"]
+    G -->|"inner call: bind"| B["Registry gate = APP_ID"]
+    G --> P["5. Fund the gate, 6. check, 7. publish"]
+```
+
+- `setup` takes the same arguments and makes the same checks as `create`: the roster, the guardian, the wait, the Réti registry (2714516089 on mainnet), the pinned delegation registry, and the sizes now in force (4 extra pages, 17 integers, 44 byte slices, no local state).
+- `setup` runs only right after an UpdateApplication of the same app in the same group, from the same sender, and only while the gate has no `format`. On the placeholder only the key can send that update, so nobody else can set the gate up first, and an observer cannot change the signed group. An initialized gate refuses `setup` for good (`gate already set up`), also after an approved `upgrade()` in the same group.
+- A refused group changes nothing: the placeholder stays and the group can be sent again.
+- **Never send the update alone.** An update without `setup` in its group leaves a gate without admins that nobody can set up or update: the ID is lost. Build one group, simulate it, then send it (steps 3 and 4).
+- The registry is named for `APP_ID` at its creation and accepts `bind` only from that application. Any account can create it. A gate created by the minter cannot bind a registry of the [ordinary kind](#deploy-a-gate) (`bind is called by a gate of the same creator`).
+- The key becomes the gate's size sponsor: its minimum balance rises by 3,084,500 microAlgo for the 4 extra pages, 17 integers and 44 byte slices. It stays there until a later update that sets sizes (any nonzero sizes, also the same ones) moves the sponsorship to that update's sender. The minter account pays nothing more.
+
+Run the steps from the source checkout of the release, with `goal` on the target network. `KEY` and `FUNDER` must be addresses in the `goal` wallet that signs (`goal account list`). The private-ledger test [tests/golden-gate.sh](../tests/golden-gate.sh) runs the blocks marked `# docs-test`.
+
+0. Set the parameters and check the placeholder and the programs. The approval SHA-256 of the placeholder on 3814814814 is `f0f51c25520e2c4d6152e51092607d39b7158ffaccd29778fc8ca3d5e4fce78f` (contract/minter/placeholder.teal.in with that ID and key). Linux or macOS:
+
+   ```sh
+   APP_ID=3814814814
+   KEY=UYRVEJNBLI2GLANKZGIC43FTAYK2T5PMR5BGI3KNBNAE43W3WIZGLXNNY4   # the placeholder key, in the goal wallet
+   FUNDER=ADDRESS                               # pays the registry and the gate account
+   ADMINS='["ADDRESS1","ADDRESS2","ADDRESS3"]'   # 3, 5, 7, 9 or 11 distinct, nonzero
+   GUARDIAN=ADDRESS                             # nonzero
+   RETI_REGISTRY=2714516089                     # required on mainnet
+   WAIT=900                                     # initial 15-minute wait, raise to 259200 by majority
+   goal app info --app-id "$APP_ID"
+   goal clerk compile -o registry.bin contract/delegation/approval.teal && openssl dgst -sha256 -r registry.bin
+   jq -r '."approval-program"' lib/delegation-pins.json
+   goal clerk compile -o gate.bin contract/approval.teal && openssl dgst -sha256 -r gate.bin
+   jq -r '."approval-program"' lib/contract-pins.json
+   ```
+
+   `goal app info` must show the minter account as `Creator`; each digest must equal the pin printed after it.
+
+1. Create the delegation registry named for the gate (one 8-byte argument) and fund its account with the base minimum. Linux or macOS:
+
+   ```sh
+   # docs-test
+   DELEGATION_REGISTRY=$(goal app create --creator "$FUNDER" --approval-prog contract/delegation/approval.teal \
+     --clear-prog contract/delegation/clear.teal --global-ints 3 --global-byteslices 0 \
+     --local-ints 0 --local-byteslices 0 --extra-pages 1 --app-arg "int:$APP_ID" |
+     awk '/Created app with app index/{print $NF}')
+   echo "DELEGATION_REGISTRY=$DELEGATION_REGISTRY"
+   REGISTRY_ACCOUNT=$(goal app info --app-id "$DELEGATION_REGISTRY" | awk '/Application account:/{print $NF}')
+   goal clerk send -f "$FUNDER" -t "$REGISTRY_ACCOUNT" -a 100000
+   ```
+
+   The registry's `gate` already reads `APP_ID`; NodeUp also needs the gate's `delegation` to name the registry, which step 4 sets.
+
+2. Fund the key for the sizes and the fees: at least 3,106,500 microAlgo spendable (3,084,500 for the sizes, 22,000 for the fees). An empty key also needs its 100,000 base minimum: 3,206,500 in all. The command sends 3.3 ALGO. Linux or macOS:
+
+   ```sh
+   # docs-test
+   goal clerk send -f "$FUNDER" -t "$KEY" -a 3300000
+   ```
+
+3. Build the group: the update to the gate program with its sizes, then `setup`, both from the key. Both name a box (`--box str:install.sh`): the program is 363 bytes above 8,192 (approval and clear together). Linux or macOS:
+
+   ```sh
+   # docs-test
+   goal app update --app-id "$APP_ID" --from "$KEY" --approval-prog contract/approval.teal \
+     --clear-prog contract/clear.teal --extra-pages 4 --global-ints 17 --global-byteslices 44 \
+     --box str:install.sh --fee 2000 -o update.tx
+   goal app method --app-id "$APP_ID" --from "$KEY" --method 'setup(address[],address,uint64,uint64,uint64)void' \
+     --arg "$ADMINS" --arg "$(jq -Rn --arg a "$GUARDIAN" '$a')" --arg "$RETI_REGISTRY" \
+     --arg "$DELEGATION_REGISTRY" --arg "$WAIT" --foreign-app "$DELEGATION_REGISTRY" \
+     --box str:install.sh --fee 20000 -o setup.tx
+   cat update.tx setup.tx > adopt.tx
+   goal clerk group -i adopt.tx -o adopt.gtx
+   goal clerk sign -i adopt.gtx -o adopt.stx
+   ```
+
+   On an offline signer, copy `adopt.gtx` there, sign it with the key, and bring `adopt.stx` back.
+
+4. Simulate the signed group; it must print `true`. Then send it, once. Linux or macOS:
+
+   ```sh
+   # docs-test
+   goal clerk simulate -t adopt.stx | jq -e '."txn-groups"[0]."failure-message" == null'
+   goal clerk rawsend -f adopt.stx
+   ```
+
+   On a refusal nothing changes: read the error as in [Deploy a gate](#deploy-a-gate) and the table below, fix the cause, rebuild the group from step 3.
+
+5. Fund the gate account with **at least 10 ALGO** ([base reserve](#gate-account-reserve)). Linux or macOS:
+
+   ```sh
+   # docs-test
+   GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
+   goal clerk send -f "$FUNDER" -t "$GATE_ACCOUNT" -a 10000000
+   ```
+
+6. Check the gate as in *Check a deployed gate* ([Deploy a gate](#deploy-a-gate)): the approval SHA-256 equals the `approval-program` pin, `format` 5, `wait` as set, `delegation` = `DELEGATION_REGISTRY`, and the registry's `gate` = `APP_ID`. `.params.creator` stays the minter account.
+
+7. Publish the application ID, **the minter account as the creator** (`BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA` for 3814814814), the manifest mirror URL, the network and the waiting time. The installers take them as `--app-id`, `--creator` and `--mirror`.
+
+| `setup` error | Cause |
+|---|---|
+| (placeholder refusal, `rejected by logic` without an error text) | The update is not from the key, or `setup` was sent to the placeholder before its update |
+| `setup must follow the update` | `setup` is not right after the update of this app in the same group (another transaction in between, the update in another group, or another app's update), or the two senders differ |
+| `gate already set up` | The gate has a `format`: it was created with `create` or already set up |
+| `invalid schema` | The update's sizes are not 4 extra pages, 17 integers and 44 byte slices |
+| `bind is called by a gate of the same creator` | The registry was created without the gate's ID. Create one with `--app-arg "int:$APP_ID"` |
+| `registry already bound` | The registry was created for another app ID, or another gate bound it |
+| Others | As for [`create`](#deploy-a-gate) |
+
+Costs on mainnet at the 1,000 microAlgo minimum fee:
+
+| Item | Amount (microAlgo) | Who pays |
+|---|---|---|
+| Registry creation minimum (3 integers, 1 extra page) and its fee | 285,500 + 1,000 | `FUNDER` (the registry's creator) |
+| Registry account base minimum | 100,000 | `FUNDER` |
+| Gate sizes (4 extra pages, 17 integers, 44 byte slices), held while the key is the size sponsor | 3,084,500 | The key |
+| Update fee (program size surcharge included) and `setup` fee (inner `bind` and budget calls) | 2,000 + 20,000 | The key |
+| Gate account reserve | 10,000,000 or more | `FUNDER` |
+| The placeholder's 100,000 application base | Already paid at the mint | The minter account |
+
 ## Costs and funding
 
 Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
@@ -1771,8 +1895,8 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 | Gate creation minimum | Schema 17 numbers, 44 byte slices, 4 extra pages | 3,184,500 (100,000 per page, 28,500 per number, 50,000 per byte slice) | Creator |
 | Bootstrap boxes `install.sh`, `install.ps1`, `nup-local.html` | 10 + script, 11 + script, 14 + 64 bytes | 2,500 + 400 × (name + value) each: about 0.4 ALGO per 1,000-byte script, 33,700 for the hash | The gate account, at the deciding `setBootstrap` vote. Fund it first. A new decision replaces the boxes and frees the old rent |
 | Registry creation minimum | 3 numbers, 1 extra page | 285,500 | Creator |
-| Upgrade with new sizes | The approved extra pages and global schema | 100,000 per extra page, 28,500 per number, 50,000 per byte slice: 3,013,000 for 3 extra pages, 18 numbers, 44 byte slices | The sender of the update. The creator's minimum falls by the same items at the old sizes (2,984,500 for this gate). The creator keeps the 100,000 application base |
-| Carrying out an upgrade | - | Fee 1,021 for a format 5 program (measured: 1,000 is refused, `less than 1.021mA`; the size surcharge on 208 bytes above 8,192). Format 4 and older programs: 1,000. Tests use 2,000. `upgrade()` uses 468 of 700 opcodes (format 5), the registry upgrade 399 | Anyone |
+| Upgrade with new sizes | The approved extra pages and global schema | 100,000 per extra page, 28,500 per number, 50,000 per byte slice: 3,013,000 for 3 extra pages, 18 numbers, 44 byte slices | The sender of the update, which becomes the size sponsor. The previous sponsor's minimum (the creator's, or the sender's of the last update that changed sizes) falls by the same items at the old sizes (2,984,500 for this gate). The creator keeps the 100,000 application base |
+| Carrying out an upgrade | - | Fee 1,037 for a format 5 program (measured: 1,000 is refused, `less than 1.037mA`; the size surcharge on 363 bytes above 8,192). Format 4 and older programs: 1,000. Tests use 2,000. `upgrade()` uses 468 of 700 opcodes (format 5), the registry upgrade 399 | Anyone |
 
 - With 10 approved releases and the calendar allocated, the gate uses 1,930,700 microAlgo of its base reserve before any app-funded early records.
 - The gate does not check who funds it. Who keeps the gate account topped up is defined by the deployment.
@@ -1843,13 +1967,13 @@ These format 3 measurements vary with the search for a free start. They come fro
 
 | Item | Value |
 |---|---|
-| Approval program | 8,396 bytes |
+| Approval program | 8,551 bytes |
 | Clear program | 4 bytes (`0x0d810143`) |
-| Extra pages | 4: 10,240 bytes, approval and clear together (1,840 free). AVM 13 allows up to 7 (16,384 bytes) |
-| Above 8,192 bytes | 208 bytes: every call needs a box reference ([Voting](#voting)) |
-| `approval-program` pin (SHA-256) | `5c20f3598edd0bef1489d3afcca0f8d490df268929a5248dc48edc9aaf812f17` |
+| Extra pages | 4: 10,240 bytes, approval and clear together (1,685 free). AVM 13 allows up to 7 (16,384 bytes) |
+| Above 8,192 bytes | 363 bytes (approval and clear): every call needs a box reference ([Voting](#voting)) |
+| `approval-program` pin (SHA-256) | `d0f94056b309b26f91d3bb2b3dff1cc3e85784b0e056ab8732a36de4809c3c89` |
 | `clear-state-program` pin (SHA-256) | `ebf590a0e4e35bf753f533eb6e5a8d40f36b895fea7c7d489a3a0045c011de33` |
-| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `29fb2979315cb285ba997359ca8672777d2315ecd4b8e06d020519e3fe153d49`, base64 `KfspeTFcsoW6mXNZyoZyd30jFezUuOBtAgUZ4/4VPUk=` |
+| Upgrade program hash of `contract/approval.teal` (for `approveUpgrade`) | hex `cbc9b47cea4f59d573cc0088374cfeb831bfa0c847f6b5a05824db2b74db06a8`, base64 `y8m0fOpPWdVzzACIN0z+uDG/oMhH9rWgWCTbK3TbBqg=` |
 | Upgrade program hash of `contract/clear.teal` | hex `a4a060e12f023d444bedf4233ac94bbf179d279169a1f081f6100c048c0f17d9`, base64 `pKBg4S8CPURL7fQjOslLvxedJ5FpofCB9hAMBIwPF9k=` |
 | Interface number | `format` 5 |
 
@@ -1862,8 +1986,8 @@ contract/program-hash.sh contract/approval.teal
 
 What the size above 8,192 bytes costs (measured on a private ledger, tests/gate-bootstrap.sh):
 
-- Every group that calls the gate, or names it as a foreign application, needs at least one box reference. Without one the node refuses it: `read budget exceeded (208 > 0)`. Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters), shared with the boxes the call reads.
-- A create or update needs write budget for the excess: one box reference per 1,024 bytes (`write budget exceeded (208 > 0)`). Consensus v43 also charges `PerByteTxnSurcharge` on the program bytes above 8,192 (0.0001 × min fee per byte: measured 1,021 microAlgo for the upgrade, not 1,000). The 2,000 and 20,000 fees in these commands cover it.
+- Every group that calls the gate, or names it as a foreign application, needs at least one box reference. Without one the node refuses it: `read budget exceeded (363 > 0)`. Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters), shared with the boxes the call reads.
+- A create or update needs write budget for the excess: one box reference per 1,024 bytes (`write budget exceeded (363 > 0)`). Consensus v43 also charges `PerByteTxnSurcharge` on the program bytes above 8,192 (0.0001 × min fee per byte: measured 1,037 microAlgo for the upgrade, not 1,000). The 2,000 and 20,000 fees in these commands cover it.
 - NodeUp's booking, level and cancel requests already list gate boxes with room for the excess. Admin commands in this file add `--box str:install.sh`.
 - Up to format 4 the gate stayed at 3 extra pages, below 8,192 bytes, to avoid these references. Format 5's `setBootstrap` did not fit in the 3 bytes left.
 
@@ -1874,6 +1998,7 @@ All methods are plain (NoOp) application calls, except `upgrade()`, which is an 
 | ABI signature | Caller | Effect | Event |
 |---|---|---|---|
 | `create(address[],address,uint64,uint64,uint64)void` | Creator, once | Sets admins, guardian, Réti registry, delegation registry, upgrade wait, default policy, `sequence` 1, `cycle` 0, `format` 5, `epoch` 0, `early` 0, `attesters` 0. Requires exactly 4 extra pages, 17 integers and 44 byte slices. Binds the registry with an inner call | - |
+| `setup(address[],address,uint64,uint64,uint64)void` | The sender of the update right before it in the same group (on a placeholder: its key), once | Does what `create` does on a gate installed by an update ([pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id)). Requires no `format` yet and 4 extra pages, 17 integers, 44 byte slices and no local state in force. Refusals: `gate already set up`, `setup must follow the update`, `invalid schema`, then as `create` | - |
 | `setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void` | Admin vote | Sets ordinary starts, maximum starts, threshold, the growth reserve in basis points and the hold length. Format 3 has `setSmallPolicy`, `setGrowthReserve` and `setHoldRounds` instead | `Vote`, `PolicyChanged` |
 | `withdrawVote(uint64)void` | Admin | Deletes the sender's vote, ends its running hold | `HoldEnded`, `VoteWithdrawn` |
 | `approveRelease(uint64,byte[32],byte[32],uint8)void` | Admin vote | Sequence, target, manifest, flags. Refuses a target not listed in the proposal of that manifest and flags, ends the sender's running hold, refuses while another address holds the release, writes the 97-byte release box | `HoldEnded`, `Vote`, `ReleaseApproved(sequence, target, manifest, flags)` |
@@ -1933,8 +2058,8 @@ Delegation registry calls (upgradable registry):
 
 | Call | Caller | Effect | Errors |
 |---|---|---|---|
-| Create, NoOp, no arguments, 3 global integers, 1 extra page | Creator | `gate` 0, `format` 1, `done` 0 | `invalid schema` |
-| App call with the single argument `bind` | An application created by the registry's creator (the gate's `create`), once | `gate` = the calling application | `bind is called by a gate`, `bind is called by a gate of the same creator`, `registry already bound` |
+| Create, NoOp, no arguments or one 8-byte app ID, 3 global integers, 1 extra page | Creator (anyone) | `gate` 0, or the named app ID; `format` 1, `done` 0 | `invalid schema`; more than one argument is refused |
+| App call with the single argument `bind` | `gate` 0: an application created by the registry's creator (the gate's `create`), once. `gate` set: only that application (the gate's `setup`) | `gate` = the calling application | `bind is called by a gate`, `bind is called by a gate of the same creator`, `registry already bound` |
 | `grant`, `settle` | Unchanged | Unchanged. Grant records, replies and the escrow are the same as before | Unchanged |
 | UpdateApplication with the single argument `upgrade`, gate as foreign app | Anyone, after the wait | Installs the programs in the gate's `upg1`, sets `format`, `done` = ready time | `not an upgrade`, then as `upgrade()` ([checks](#what-admins-check-and-the-contract-checks)), `upgrade already executed` |
 | Any other OnCompletion | - | Refused | assert |

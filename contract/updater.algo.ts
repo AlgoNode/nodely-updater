@@ -96,13 +96,42 @@ export class Updater extends Contract {
 
   @abimethod({ onCreate: 'require' })
   create(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64, wait: uint64): void {
-    assert(guardian.native !== Global.zeroAddress, 'zero guardian')
-    assert(wait >= upgradeWaitFloor, 'upgrade wait below 15 minutes')
-    assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
     assert(Txn.globalNumByteSlice === 44, 'invalid schema')
     assert(Txn.globalNumUint === 17, 'invalid schema')
     assert(Txn.extraProgramPages === 4, 'invalid schema')
     assert(Txn.localNumByteSlice + Txn.localNumUint === 0, 'invalid schema')
+    this.initialize(admins, guardian, registry, delegation, wait)
+  }
+
+  // A gate on a pre-minted app ID (B136): the placeholder there accepts one update, from its key, and the gate's
+  // create never runs. setup does create's work once, right after that update in the same group, from the
+  // same sender. An initialized gate has a nonzero format for good, so an approved upgrade() followed by setup
+  // is refused too. The update sets the sizes; setup reads the ones in force.
+  @abimethod()
+  setup(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64, wait: uint64): void {
+    assert(globalUint('format') === 0, 'gate already set up')
+    assert(Txn.groupIndex !== 0, 'setup must follow the update')
+    const update = gtxn.ApplicationCallTxn(Txn.groupIndex - 1)
+    assert(update.appId === Global.currentApplicationId, 'setup must follow the update')
+    assert(update.onCompletion === OnCompleteAction.UpdateApplication, 'setup must follow the update')
+    assert(update.sender === Txn.sender, 'setup must follow the update')
+    const app = Global.currentApplicationId
+    const [slices] = op.AppParams.appGlobalNumByteSlice(app)
+    const [uints] = op.AppParams.appGlobalNumUint(app)
+    const [pages] = op.AppParams.appExtraProgramPages(app)
+    const [localSlices] = op.AppParams.appLocalNumByteSlice(app)
+    const [localUints] = op.AppParams.appLocalNumUint(app)
+    assert(slices === 44, 'invalid schema')
+    assert(uints === 17, 'invalid schema')
+    assert(pages === 4, 'invalid schema')
+    assert(localSlices + localUints === 0, 'invalid schema')
+    this.initialize(admins, guardian, registry, delegation, wait)
+  }
+
+  private initialize(admins: Roster, guardian: arc4.Address, registry: uint64, delegation: uint64, wait: uint64): void {
+    assert(guardian.native !== Global.zeroAddress, 'zero guardian')
+    assert(wait >= upgradeWaitFloor, 'upgrade wait below 15 minutes')
+    assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
     }
@@ -112,7 +141,7 @@ export class Updater extends Contract {
     const [clear, hasClear] = op.AppParams.appClearStateProgram(delegation)
     assert(exists, 'unrecognized delegation registry')
     assert(hasClear, 'unrecognized delegation registry')
-    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('0858c489d967f0593b5d032796e3fbe89490eeda4fe8f9e0a820455691972b02')), 'unrecognized delegation registry')
+    assert(Bytes(op.sha256(approval)).equals(Bytes.fromHex('7a8c60bbe7ce25b4453b288da25c11fb7e8e307122562cfe47f873fc1ed9fcb3')), 'unrecognized delegation registry')
     // The pinned registry clear program is 4 bytes (sha256 ebf590a0...c011de33): compared whole.
     assert(clear.equals(Bytes.fromHex('0d810143')), 'unrecognized delegation registry')
     this.delegationRegistry.value = delegation
