@@ -368,19 +368,22 @@ deny 'not the approved sizes' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal" --extra-
 deny 'not the approved sizes' upgrade "$N" "$lab/B.teal" "$lab/Cb.teal" --extra-pages 4 --global-ints 18 --global-byteslices 44
 echo "PASS (c) sizes other than the approved ones (here: unchanged) are refused"
 
-# Opcode use and fee of upgrade(), simulated before it runs. The 208 program bytes above 8,192 add the consensus
-# per-byte surcharge (0.0001 x minimum fee per byte): 1,000 is refused, 1,021 is enough.
+# Opcode use and fee of upgrade(), simulated before it runs. The program bytes above 8,192 (363 for format 5 since B136)
+# add the consensus per-byte surcharge (0.0001 x minimum fee per byte, rounded up): 1,000 is refused, 1,037 is enough.
+excess=$(( $(wc -c < "$lab/B.bin") + $(wc -c < "$lab/Cb.bin") - 8192 ))
+need=$(( 1000 + (excess + 9) / 10 ))
+((excess == 363 && need == 1037))
 simulate_upgrade() {
     goal app method --app-id "$app" --box str:install.sh --from "$N" --method 'upgrade()void' --on-completion UpdateApplication \
         --approval-prog "$lab/B.teal" --clear-prog "$lab/Cb.teal" --fee "$1" --out "$lab/simulate.txn" >/dev/null
     goal clerk simulate --allow-empty-signatures -t "$lab/simulate.txn" > "$lab/simulate.json"
 }
 simulate_upgrade 1000
-jq -er '."txn-groups"[0]."failure-message" | test("less than 1.021mA")' "$lab/simulate.json" >/dev/null
-simulate_upgrade 1021
+jq -er --arg m "less than $((need / 1000)).$(printf %03d $((need % 1000)))mA" '."txn-groups"[0]."failure-message" | contains($m)' "$lab/simulate.json" >/dev/null
+simulate_upgrade "$need"
 read -r consumed inner < <(jq -er '."txn-groups"[0] | select(."failure-message" == null) |
     "\(."app-budget-consumed") \(."txn-results"[0]."txn-result"."inner-txns" // [] | length)"' "$lab/simulate.json")
-echo "upgrade(): $consumed opcodes of 700, $inner inner transactions; fee needed 1021 (minimum plus the size surcharge; 1000 refused)"
+echo "upgrade(): $consumed opcodes of 700, $inner inner transactions; fee needed $need (minimum plus the size surcharge; 1000 refused)"
 ((consumed < 700 && inner == 0))
 
 # (d) Anyone executes the upgrade while paused; everything but the program and format stays.

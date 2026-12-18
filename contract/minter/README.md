@@ -17,6 +17,7 @@ come from the chain's transaction counter, which every transaction (inner ones i
   on `@TARGET@`, which cleans up the probe and can never remove the app on the target.
 - [mint.py](mint.py): `deploy`, `fund`, `once`, `watch`. `watch` reads each new block's counter and submits two
   groups per round while the target is in reach, until the target exists.
+- The gate goes onto a minted ID with one group from the key: the update to the gate program, then the gate's `setup`. See [Deploy the gate on a pre-minted app ID](../../docs/GOVERNANCE.md#deploy-the-gate-on-a-pre-minted-app-id) (B136).
 - No update, delete or opt-in of the minter itself. `withdraw(amount)` pays the owner.
 
 Test: `bash tests/minter.sh` (private ledger). Python packages: `pip install --require-hashes -r requirements.txt` (compiled from requirements.in with `uv pip compile --generate-hashes`). Deployments, keys and the watcher stack: the nodeup project tracker

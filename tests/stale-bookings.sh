@@ -283,7 +283,7 @@ format3_receipt() {
     fixture_teal format3
     fixture_teal format4
     # A second gate, with its own registry (a registry binds one gate) and a 15-minute upgrade wait.
-    delegation=$(private_registry "$admin")
+    delegation=$(v0513_registry "$admin")
     app=$(goal app method --create --from "$admin" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$roster" --arg "\"$admin\"" --arg "$registry" --arg "$delegation" --arg 900 --foreign-app "$delegation" \
         --approval-prog "$lab/format3.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 \

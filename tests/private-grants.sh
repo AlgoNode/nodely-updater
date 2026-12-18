@@ -3,15 +3,24 @@
 # In these tests the owner wallet lives in that network's temporary kmd.
 source "$root/lib/booking.sh"
 source "$root/lib/delegation.sh"
+# private_registry CREATOR [APPROVAL_TEAL]: a registry of this checkout's program, or of the given one.
 private_registry() {
     local creator=$1 result id address
-    result=$(goal app create --creator "$creator" --approval-prog "$root/contract/delegation/approval.teal" \
+    result=$(goal app create --creator "$creator" --approval-prog "${2:-$root/contract/delegation/approval.teal}" \
         --clear-prog "$root/contract/delegation/clear.teal" --global-ints 3 --global-byteslices 0 --local-ints 0 --local-byteslices 0 --extra-pages 1) || return 1
     id=$(awk '/Created app with app index/{print $NF}' <<< "$result")
     [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
     address=$(goal app info --app-id "$id" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$creator" -t "$address" -a 100000 >/dev/null || return 1
     printf '%s\n' "$id"
+}
+# The 0.5.13 registry (tests/fixtures/v0513-registry-approval.json), which the format 3 and format 4 gate fixtures pin.
+v0513_registry() {
+    local fixture=$root/tests/fixtures/v0513-registry-approval.json
+    jq -er '."approval-program"' "$fixture" | openssl base64 -A -d > "$lab/v0513-registry.bin" || return 1
+    [[ $(openssl dgst -sha256 -r "$lab/v0513-registry.bin" | cut -c1-64) == "$(jq -er .sha256 "$fixture")" ]] || return 1
+    goal clerk compile -D "$lab/v0513-registry.bin" -o "$lab/v0513-registry.teal" >/dev/null || return 1
+    private_registry "$1" "$lab/v0513-registry.teal"
 }
 private_scope() { { printf NodeUp/v1; unhex "$(word_hex "$app")$1"; } | delegation_digest; }
 private_grant() (

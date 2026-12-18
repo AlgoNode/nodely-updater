@@ -22,18 +22,22 @@ export class DelegationRegistry extends BaseContract {
     if (Txn.applicationId.id === 0) {
       assert(Txn.globalNumUint === 3 && Txn.globalNumByteSlice === 0 && Txn.extraProgramPages === 1 && Txn.localNumUint === 0 &&
         Txn.localNumByteSlice === 0, 'invalid schema')
-      this.gate.value = 0
+      // No argument: the first gate of the same creator binds it. One 8-byte argument names the gate at creation
+      // (B136, a gate on a pre-minted app ID, created by the minter): only that application can bind it.
+      this.gate.value = Txn.numAppArgs === 0 ? 0 : op.btoi(Txn.applicationArgs(0))
       this.format.value = 1
       this.done.value = 0
-      return Txn.numAppArgs === 0
+      return Txn.numAppArgs <= 1
     }
     if (Txn.applicationArgs(0).equals(Bytes('bind'))) {
       assert(Txn.numAppArgs === 1 && Global.callerApplicationId !== 0, 'bind is called by a gate')
-      // Only a gate created by the registry's own creator can bind it.
-      const [binder, created] = op.AppParams.appCreator(Global.callerApplicationId)
-      assert(created && binder === Global.creatorAddress, 'bind is called by a gate of the same creator')
-      assert(this.gate.value === 0, 'registry already bound')
-      this.gate.value = Global.callerApplicationId
+      if (this.gate.value === 0) {
+        // Only a gate created by the registry's own creator can bind it.
+        const [binder, created] = op.AppParams.appCreator(Global.callerApplicationId)
+        assert(created && binder === Global.creatorAddress, 'bind is called by a gate of the same creator')
+        this.gate.value = Global.callerApplicationId
+      }
+      assert(this.gate.value === Global.callerApplicationId, 'registry already bound')
       return true
     }
     if (Txn.applicationArgs(0).equals(Bytes('grant'))) {

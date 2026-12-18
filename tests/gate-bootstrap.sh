@@ -101,7 +101,7 @@ PY
 format4_to_5() {
     local seq sender_min
     fixture_teal format4
-    delegation=$(private_registry "$admin")
+    delegation=$(v0513_registry "$admin")
     app=$(goal app method --create --from "$admin" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$roster" --arg "\"$admin\"" --arg 0 --arg "$delegation" --arg 900 --foreign-app "$delegation" \
         --approval-prog "$lab/format4.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 \
@@ -322,7 +322,7 @@ STUB
 # reference is refused before the program runs; one reference (any name; the box need not exist) covers it.
 reference_rule() {
     if goal app method --from "$admin" --app-id "$app" --method 'checkIn()void' --fee 2000 > "$lab/deny" 2>&1; then return 1; fi
-    grep -q 'read budget exceeded (208 > 0)' "$lab/deny"
+    grep -q 'read budget exceeded (363 > 0)' "$lab/deny"
     goal app method --from "$admin" --app-id "$app" --method 'checkIn()void' --box str:install.sh --fee 2000 > "$lab/result"
     # The gate as a foreign application only (here the registry's upgrade call) is charged too; with a reference
     # the registry's own check refuses it (no approved upgrade).
@@ -331,7 +331,7 @@ reference_rule() {
             --clear-prog "$root/contract/delegation/clear.teal" --app-arg str:upgrade --foreign-app "$app" --fee 2000 "$@"
     }
     if registry_up > "$lab/deny" 2>&1; then return 1; fi
-    grep -q 'read budget exceeded (208 > 0)' "$lab/deny"
+    grep -q 'read budget exceeded (363 > 0)' "$lab/deny"
     if registry_up --box "$app,str:install.sh" > "$lab/deny" 2>&1; then return 1; fi
     if grep -q 'budget exceeded' "$lab/deny"; then cat "$lab/deny" >&2; return 1; fi
     grep -q 'logic eval error' "$lab/deny"
@@ -344,7 +344,7 @@ echo 'PASS a format 4 gate refuses an 8-page upgrade and upgrades to format 5 at
 # A pass-through sudo for the documented Unix command; the stub script writes NUP_TEST_OUT.
 printf '#!/bin/sh\nexec "$@"\n' > "$lab/bin/sudo"; chmod +x "$lab/bin/sudo"
 export NUP_TEST_OUT=$lab/ran
-run_case 'a call of the 8,396-byte gate with no box reference is refused (read budget exceeded); one box reference covers it; a registry call naming the gate is charged the same' reference_rule
+run_case 'a call of the 8,551-byte gate with no box reference is refused (read budget exceeded); one box reference covers it; a registry call naming the gate is charged the same' reference_rule
 run_case 'setBootstrap refuses empty or over-1,000-byte scripts, a hash that is not 64 bytes, a stale sequence and a non-admin' arguments
 run_case 'one vote of three writes nothing; the deciding vote is refused without the rent, then writes the three boxes and logs BootstrapChanged' decide
 run_case 'a later decision with other lengths replaces all three boxes' replace
