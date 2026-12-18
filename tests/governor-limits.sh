@@ -55,7 +55,7 @@ goal clerk rawsend -f "$lab/fund.stxn" >/dev/null
 roster_of() { local i list=(); for i; do list+=("${A[i]}"); done; jq -cn --args '$ARGS.positional' "${list[@]}"; }
 app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64,uint64)void' \
     --arg "$(roster_of {0..10})" --arg "\"$parent\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" \
-    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 \
+    --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh \
     --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$parent" -t "$app_address" -a 2000000 >/dev/null
@@ -257,7 +257,7 @@ zeros() { head -c "$1" /dev/zero | openssl base64 -A; }
 raw() {
     local sig=$1 args=() a; shift
     for a in "$(selector "$sig")" "$@"; do args+=(--app-arg "b64:$a"); done
-    goal app call --app-id "$app" --from "${A[32]}" "${args[@]}" --fee 20000
+    goal app call --app-id "$app" --from "${A[32]}" "${args[@]}" "${budget_ref[@]}" --fee 20000
 }
 bytes32='invalid number of bytes for arc4.static_array<arc4.uint8, 32>'
 word=$(unhex "$(word_hex "$s")" | openssl base64 -A)

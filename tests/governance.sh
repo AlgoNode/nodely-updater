@@ -21,10 +21,14 @@ approval_arg() {
     value=$(api "/v2/applications/$app/box?name=b64:$encoded" | jq -er .value) || return 1
     printf '%s' "$value" | openssl base64 -A -d | head -c 32 | openssl base64 -A | jq -Rs .
 }
+# A gate program above 8,192 bytes (format 5) charges the excess to the box budget of every group that calls it
+# or names it: one box reference (any name) covers it.
+# shellcheck disable=SC2034
+budget_ref=(--box str:install.sh)
 # Populate refs for the method-specific resources without changing its signed arguments.
 method_refs() {
     local sig=$2 arg='' held='' proposal='' flags=0 early=''
-    shift 2; refs=()
+    shift 2; refs=("${budget_ref[@]}")
     local values=()
     while (($#)); do if [[ $1 == --arg ]]; then values+=("$2"); shift 2; else shift; fi; done
     case "$sig" in

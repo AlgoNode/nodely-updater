@@ -97,18 +97,18 @@ def check_inner_transactions(teal):
 
 def check_arity_table(spec, teal):
     """Check the dispatcher's compact length table against every ARC-56 method."""
-    counts = bytearray(41)
+    counts = bytearray(40)
     for method in spec["methods"]:
         signature = "{}({}){}".format(method["name"], ",".join(a["type"] for a in method["args"]),
                                       method["returns"]["type"])
         selector = hashlib.new("sha512_256", signature.encode()).digest()[:4]
-        slot = int.from_bytes(selector, "big") % 6003 % len(counts)
+        slot = int.from_bytes(selector, "big") % 3147 % len(counts)
         arity = len(method["args"]) + 1
         if counts[slot] not in (0, arity):
             raise SystemExit(f"Select a new arity table modulus for {signature}")
         counts[slot] = arity
     operations = [line.partition("//")[0].strip() for line in teal.splitlines()]
-    lookup = ["txna ApplicationArgs 0", "btoi", "pushint 6003", "%", "pushint 41", "%",
+    lookup = ["txna ApplicationArgs 0", "btoi", "pushint 3147", "%", "pushint 40", "%",
               f"pushbytes 0x{counts.hex()}", "swap", "getbyte", "==", "assert"]
     if "\n".join(lookup) not in "\n".join(filter(None, operations)):
         raise SystemExit(f"Expected ABI argument counts: {counts.hex()}")
@@ -127,6 +127,7 @@ HAND_LOGGED = (
     ("UpgradeDelayEnabled", ("uint64",), "GuardianChanged", ("enableUpgradeDelay",), False),
     ("UpgradeApproved", ("uint64", "uint64", "byte[32]", "byte[32]", "byte[32]", "uint8", "uint8", "uint8", "uint8", "uint64", "uint64"), "UpgradeDelayEnabled", ("approveUpgrade",), False),
     ("UpgradeCancelled", ("uint64", "uint64"), "UpgradeApproved", ("cancelUpgrade",), False),
+    ("BootstrapChanged", ("uint64", "byte[32]", "byte[32]", "byte[64]"), "UpgradeCancelled", ("setBootstrap",), False),
     ("Upgraded", ("byte[32]", "byte[32]", "byte[32]", "uint8"), "UpgradeCancelled", ("upgrade",), True),
     ("GateOpened", ("address", "byte[32]", "uint64", "uint64"), "Resumed", ("bookNative", "bookAuto"), True),
     ("RetiGateOpened", ("uint64", "uint64", "byte[32]", "uint64"), "GateOpened", ("bookReti", "bookAuto"), True),
@@ -172,8 +173,9 @@ contract = Path(__file__).resolve().parent
 root = contract.parent
 out = contract / "out"
 outputs = {}
-if sum((out / f"Updater.{name}.bin").stat().st_size for name in ("approval", "clear")) > 8192:
-    raise SystemExit("Gate exceeds the three-extra-page program allocation")
+# Format 5 creates and upgrades to 4 extra pages (create asserts it); AVM 13 allows up to 7.
+if sum((out / f"Updater.{name}.bin").stat().st_size for name in ("approval", "clear")) > 5 * 2048:
+    raise SystemExit("Gate exceeds the four-extra-page program allocation")
 # The immutable program that preceded upgradable contracts was never deployed and has no pin.
 pins = {"fixed-reserve-calendar-approval-program": "fb57e9e8a1f195bf85959e9b6b2d22c8e6024e075cd3fae7f2780e387742a0ff",
         "v0.5.1-approval-program": "45af55aa24b0d25aafed01da6399632726cb337986fe90cb9d593e0ec72896e9",

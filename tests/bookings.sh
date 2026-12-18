@@ -71,7 +71,7 @@ assign() {
 assign "$tiny" "$registry"
 app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64,uint64)void' \
     --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -316,7 +316,7 @@ echo 'PASS governed 5% growth reserve, partial fit up to exactly 10%, and origin
 future=$(( ( $(timestamp)/3600 + 3 )*3600 ))
 book "$large" "$future"
 read -r start end weight <<< "$(permit "$large")"
-deny 'txn OnCompletion ! assert' goal app optin --app-id "$app" --from "$large"
+deny 'txn OnCompletion ! assert' goal app optin --app-id "$app" --box str:install.sh --from "$large"
 deny 'requested hour full' book "$medium" "$future"
 advance_to "$((start+1))"
 cancel "$large"

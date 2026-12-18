@@ -71,7 +71,7 @@ roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 create_app() {
     goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-        --clear-prog "$root/contract/clear.teal" --extra-pages 3 --local-ints 0 --local-byteslices 0 \
+        --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh --local-ints 0 --local-byteslices 0 \
         --fee "$((base_fee+10000))" --out "$unsigned" "$@"
 }
 # The previous release's schema is refused.
@@ -89,7 +89,7 @@ app_balance() { api "/v2/accounts/$app_address?exclude=all" | jq -c '{addr:."aut
 initial_app_balance=$(app_balance)
 app_tx() {
     local key=$1 sender=$2 action=$3; shift 3
-    refs=(); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
+    refs=("${budget_ref[@]}"); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
     goal app "$action" "${refs[@]}" --from "$sender" --app-id "$app" --fee "$((base_fee + 10000))" --out "$unsigned" "$@"
     submit "$key"
 }
@@ -118,7 +118,7 @@ method() { local key=$1 addr=$2 sig=$3; shift 3; app_tx "$key" "$addr" method --
 reject() {
     local reason=$1; shift
     local key=$1 sender=$2 action=$3; shift 3
-    refs=(); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
+    refs=("${budget_ref[@]}"); if [[ $action == method ]]; then method_refs "$sender" "$2" "$@"; fi
     goal app "$action" "${refs[@]}" --from "$sender" --app-id "$app" --fee "$((base_fee + 10000))" --out "$unsigned" "$@"
     algokey pq sign -k "$key" -t "$unsigned" -o "$signed"
     if goal clerk rawsend -f "$signed" > "$lab/rejected" 2>&1; then
@@ -528,6 +528,7 @@ for sig in "${sigs[@]}"; do
       replaceAdmins) args=(--arg "$seq" --arg "$five");;
       rotateGuardian) args=(--arg "$seq" --arg "\"$creator\"");;
       removeRelease) args=(--arg "$seq" --arg "$t1");;
+      setBootstrap) args=(--arg "$seq" --arg '"eA=="' --arg '"eQ=="' --arg "\"$(printf '%064d' 0 | openssl base64 -A)\"");;
       approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0);;
       bookNative) why='invalid delegation'
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"

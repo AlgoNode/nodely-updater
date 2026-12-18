@@ -486,7 +486,7 @@ JSON
     S=(); for i in 0 1 2; do S+=("$(goal account new | awk '{print $NF}')"); goal clerk send -f "$parent" -t "${S[i]}" -a 3000000 > /dev/null; done
     app=$(goal app method --create --from "$parent" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$(jq -cn '$ARGS.positional' --args "${S[@]}")" --arg "\"$parent\"" --arg 0 --arg "$delegation" --arg 900 --foreign-app "$delegation" \
-        --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 3 \
+        --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh \
         --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
     app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
     goal clerk send -f "$parent" -t "$app_address" -a 2000000 > /dev/null

@@ -135,7 +135,7 @@ class Gate:
             )
             for x in state
         }
-        if self.state[b"format"] not in (2, 3, 4):
+        if self.state[b"format"] not in (2, 3, 4, 5):
             raise ValueError("unsupported gate format")
 
     def get(self, route, optional=False):

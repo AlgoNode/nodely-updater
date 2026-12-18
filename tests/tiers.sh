@@ -69,7 +69,7 @@ create_gate() {
     goal app method --create --from "$parent" --method "$create_abi" --arg "$(jq -cn --args '$ARGS.positional' "${A[@]}")" \
         --arg "\"$guardian\"" --arg "$reti" --arg "${3:-$delegation}" --arg "${4:-259200}" --foreign-app "${registry_ref:-$delegation}" \
         --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" --global-byteslices 44 \
-        --extra-pages "$1" --global-ints "$2" --local-ints 0 --local-byteslices 0 --fee 20000
+        --extra-pages "$1" --box str:install.sh --global-ints "$2" --local-ints 0 --local-byteslices 0 --fee 20000
 }
 gate_teal=$root/contract/approval.teal
 app=''
@@ -82,12 +82,12 @@ deny() {
         ${app:+"$app=$gate_teal"} "$delegation=$root/contract/delegation/approval.teal"
 }
 
-# Pages: the program needs all three extra pages; two are too few, and the gate refuses four.
-if create_gate 2 17 > "$lab/deny" 2>&1; then echo 'Created the gate with two extra pages' >&2; exit 1; fi
+# Pages: the program needs four extra pages; three are too few, and the gate refuses five.
+if create_gate 3 17 > "$lab/deny" 2>&1; then echo 'Created the gate with three extra pages' >&2; exit 1; fi
 grep -Eiq 'program too long|too large|exceeds' "$lab/deny" || { cat "$lab/deny" >&2; exit 1; }
-deny 'invalid schema' create_gate 4 17
-deny 'invalid schema' create_gate 3 15
-deny 'unrecognized delegation registry' create_gate 3 17 0
+deny 'invalid schema' create_gate 5 17
+deny 'invalid schema' create_gate 4 15
+deny 'unrecognized delegation registry' create_gate 4 17 0
 # A registry with the pinned approval program and another clear program, and one with another approval program.
 printf '#pragma version 13\npushint 2\nreturn\n' > "$lab/other-clear.teal"
 awk '!done && !/^#pragma/{print "    pushbytes \"x\""; print "    pop"; done=1}{print}' "$root/contract/delegation/approval.teal" > "$lab/other-approval.teal"
@@ -97,23 +97,23 @@ other_registry() {
 }
 other_clear=$(other_registry "$root/contract/delegation/approval.teal" "$lab/other-clear.teal")
 other_approval=$(other_registry "$lab/other-approval.teal" "$root/contract/delegation/clear.teal")
-registry_ref=$other_clear deny 'unrecognized delegation registry' create_gate 3 17 "$other_clear"
-registry_ref=$other_approval deny 'unrecognized delegation registry' create_gate 3 17 "$other_approval"
-app=$(create_gate 3 17 | awk '/Created app with app index/{print $NF}')
+registry_ref=$other_clear deny 'unrecognized delegation registry' create_gate 4 17 "$other_clear"
+registry_ref=$other_approval deny 'unrecognized delegation registry' create_gate 4 17 "$other_approval"
+app=$(create_gate 4 17 | awk '/Created app with app index/{print $NF}')
 [[ $app =~ ^[1-9][0-9]*$ ]]
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 escrow=$app_address
 goal clerk send -f "$parent" -t "$app_address" -a 5000000 >/dev/null
 app_state() { api "/v2/applications/$app"; }
 source "$root/tests/governance.sh"
-app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":17} and .params."extra-program-pages" == 3' >/dev/null
+app_state | jq -e '.params."global-state-schema" == {"num-byte-slice":44,"num-uint":17} and .params."extra-program-pages" == 4' >/dev/null
 size() { api "/v2/applications/$app" | jq -er ".params.\"$1\"" | openssl base64 -A -d | wc -c; }
 gate_size=$(size approval-program); gate_clear=$(size clear-state-program)
-echo "Gate program: $gate_size + $gate_clear bytes of $((4 * 2048)) at 3 extra pages (the smallest count that fits), $((4 * 2048 - gate_size - gate_clear)) free; schema 44 byte slices, 17 uints"
+echo "Gate program: $gate_size + $gate_clear bytes of $((5 * 2048)) at 4 extra pages (the smallest count that fits), $((5 * 2048 - gate_size - gate_clear)) free; schema 44 byte slices, 17 uints"
 early() { state_field ZWFybHk= uint; }
 generation() { state_field YXR0ZXN0ZXJz uint; }
 [[ $(early) == 0 && $(generation) == 0 ]]
-echo "PASS the gate is created with exactly 3 extra pages and 44/17 global state; early starts closed at 0, the attester generation at 0; registry 0, a registry with another clear program (the pinned one is the 4 bytes 0d810143) and one with another approval program are refused as 'unrecognized delegation registry'"
+echo "PASS the gate is created with exactly 4 extra pages and 44/17 global state; early starts closed at 0, the attester generation at 0; registry 0, a registry with another clear program (the pinned one is the 4 bytes 0d810143) and one with another approval program are refused as 'unrecognized delegation registry'"
 
 tgt() { printf '%s' "$1" | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .; }
 zero=$(head -c 32 /dev/zero | openssl base64 -A | jq -Rs .)
@@ -1243,7 +1243,7 @@ echo "Attack rows stopped on-chain here: A1, A2, A3, A4, A5, A8, A9, A10, A16 (a
 # the ABI, then A1 passes minimal big-endian integers directly to the AVM. The
 # deciding vote must count with A0's and its event must match the ARC-56 widths.
 delegation=$(private_registry "$parent")
-app=$(create_gate 3 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
+app=$(create_gate 4 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$parent" -t "$app_address" -a 5000000 >/dev/null
 short_vote() {
@@ -1311,18 +1311,18 @@ echo "PASS reapproval, removal and pause preserve a future reservation until the
 up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
 for kind in 0 1; do
     deny 'invalid upgrade sizes' call "${A[0]}" "$up" --arg "$(sequence)" --arg "$kind" \
-        --arg "$zero" --arg "$zero" --arg "$zero" --arg 4 --arg 17 --arg 44 --arg 3
-    decide "$up" --arg "$kind" --arg "$zero" --arg "$zero" --arg "$zero" --arg 3 --arg 17 --arg 44 --arg 3
+        --arg "$zero" --arg "$zero" --arg "$zero" --arg 8 --arg 17 --arg 44 --arg 3
+    decide "$up" --arg "$kind" --arg "$zero" --arg "$zero" --arg "$zero" --arg 7 --arg 17 --arg 44 --arg 3
 done
 short_vote 'cancelUpgrade(uint64,uint64)void' UpgradeCancelled 1
 short_vote 'enableUpgradeDelay(uint64)void' UpgradeDelayEnabled
-echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept three extra pages and refuse four"
+echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept seven extra pages (AVM 13) and refuse eight"
 
 # The 2026-12-11 audits (audits/dev/20261211, B095): the auditors' private-ledger
 # proofs of concept (mythos52 Appendix B: P1-P4, Q1) on a fresh gate, each now refused
 # or harmless. Validator (0.5%, parent) is a small validator, V1 and V2 hold 6% each.
 delegation=$(private_registry "$parent")
-app=$(create_gate 3 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
+app=$(create_gate 4 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
 app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 escrow=$app_address
 goal clerk send -f "$parent" -t "$app_address" -a 5000000 >/dev/null

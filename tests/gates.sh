@@ -840,7 +840,8 @@ $off_host|2|2|2
 $off_host|3|2|refused
 $off_host|2|1|refused
 $off_host|2|4|2
-$off_host|2|5|refused
+$off_host|2|5|2
+$off_host|2|6|refused
 $(jq -c '(.[]|select(.key=="Zm9ybWF0").value.uint)=2' <<< "$off_host")|2|2|refused
 $(jq -c '(.[]|select(.key=="Z2F0ZQ==").value.uint)=0' <<< "$off_host")|2|2|refused
 OFFHOST

@@ -60,6 +60,13 @@ Helper scripts:
 
 The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. The verified dispatcher pins these values and the archive digest.
 
+From gate format 5 the install scripts can come from the gate itself, boxes `install.sh` and `install.ps1` ([README](../README.md#next-the-install-script-from-the-gate), [Set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)). They pin the same values. On Unix the script passes your options first and its pinned values after them, so the pinned gate and release win.
+
+| Command | Where options go |
+|---|---|
+| `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
+| `iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first, split on spaces. `-AppId`, `-Creator`, `-Mirror`, `-Version`, `-ReleaseBase` and `-ArchiveSha256` are pinned: naming one again fails |
+
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
 | `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt. Windows `-Plan` asks nothing |
@@ -364,7 +371,7 @@ flowchart TD
     L -- yes --> C{"Clear program equals clear-state-program?"}
     C -- no --> U["Stop: unrecognized contract"]
     C -- yes --> O["Legacy rules: no proposals, no upgrades"]
-    L -- "no (current pin or any other)" --> F{"Known gate format (2 or 3 in this checkout)?"}
+    L -- "no (current pin or any other)" --> F{"Known gate format (2 to 5 in this checkout)?"}
     F -- no --> U
     F -- yes --> R{"Registry gate equals this gate?"}
     R -- no --> B["Stop: delegation registry is bound to another gate"]
@@ -377,11 +384,11 @@ flowchart TD
 |---|---|---|
 | `v0.5.0-approval-program`, `v0.5.1-approval-program` | Immutable, no calendar | Legacy. Clear program must match `clear-state-program` |
 | `fixed-reserve-calendar-approval-program`, `v0.5.2-approval-program` | Immutable, with calendar. Testnet gate 781261064 runs v0.5.2 | Legacy, calendar on. Clear program must match |
-| `approval-program` | Upgradable, format 3 in this checkout | Format path |
+| `approval-program` | Upgradable, format 5 in this checkout | Format path |
 | no pin | What an executed upgrade installed | Format path |
 | `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
 
-- NodeUp 0.5.8 accepts gate format 2. This checkout accepts 2 and 3. Testnet gate 781362887 launched with format 2. See [Interface number](GOVERNANCE.md#interface-number).
+- NodeUp 0.5.8 accepts gate format 2. This checkout accepts 2, 3, 4 and 5. Testnet gate 781362887 launched with format 2. See [Interface number](GOVERNANCE.md#interface-number).
 - The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
 - An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
 - NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.
@@ -392,7 +399,7 @@ flowchart TD
 |---|---|
 | `approval-program` (this checkout), `v0.5.8-approval-program` (testnet registry 781362885 at launch), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
 | `v0.5.0-approval-program` | Clear program matches (version 1 requests) |
-| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 or 3 in this checkout |
+| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 to 5 in this checkout |
 
 Otherwise enrollment and revocation stop with `unrecognized delegation registry program`.
 

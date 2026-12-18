@@ -130,6 +130,9 @@ jobs:
       - name: Approve, wait for and execute gate and registry upgrades on a private ledger
         if: matrix.group == 'ledger-upgrades'
         run: bash tests/upgrades.sh
+      - name: Upgrade a format 4 gate to format 5 and set the bootstrap boxes on a private ledger; run the documented Unix command
+        if: matrix.group == 'ledger-upgrades'
+        run: bash tests/gate-bootstrap.sh
       - name: Open releases early, mark binary-only releases and book in each mode on a private ledger
         if: matrix.group == 'ledger-tiers'
         run: bash tests/tiers.sh
@@ -222,6 +225,12 @@ jobs:
           } finally { Remove-Item -LiteralPath $dest -Recurse -Force }
       - shell: powershell
         run: powershell -NoProfile -File tests/install-windows.ps1
+      - name: Run the documented Windows bootstrap command on recorded goal output (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -File tests/bootstrap-command.ps1
+      - name: Run the documented Windows bootstrap command on recorded goal output (PowerShell 7)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/bootstrap-command.ps1
       # Native GnuPG for Windows, the gpgv NodeUp tells Windows users to install. Git for Windows' MSYS gpgv cannot
       # read a keyring at a Windows path, and the client refuses it by name. The installer never finishes on the
       # hosted runner, so its files are unpacked with 7-Zip instead of being installed.
