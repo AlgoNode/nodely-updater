@@ -1754,7 +1754,7 @@ The [app-ID minter](../contract/minter/README.md) puts a placeholder on a chosen
 
 ```mermaid
 flowchart LR
-    R["1. Create the registry<br/>named for APP_ID"] --> F["2. Fund the registry account"]
+    R["1. Create and fund the registry<br/>named for APP_ID"] --> F["2. Fund the key"]
     F --> G["3-4. One group from KEY:<br/>update to the gate, then setup"]
     G -->|"inner call: bind"| B["Registry gate = APP_ID"]
     G --> P["5. Fund the gate, 6. check, 7. publish"]
@@ -1765,7 +1765,7 @@ flowchart LR
 - A refused group changes nothing: the placeholder stays and the group can be sent again.
 - **Never send the update alone.** An update without `setup` in its group leaves a gate without admins that nobody can set up or update: the ID is lost. Build one group, simulate it, then send it (steps 3 and 4).
 - The registry is named for `APP_ID` at its creation and accepts `bind` only from that application. Any account can create it. A gate created by the minter cannot bind a registry of the [ordinary kind](#deploy-a-gate) (`bind is called by a gate of the same creator`).
-- The key becomes the gate's size sponsor: its minimum balance rises by 3,084,500 microAlgo for the 4 extra pages, 17 integers and 44 byte slices, and stays there until an upgrade with other sizes moves the sponsorship to that upgrade's sender. The minter account pays nothing more.
+- The key becomes the gate's size sponsor: its minimum balance rises by 3,084,500 microAlgo for the 4 extra pages, 17 integers and 44 byte slices. It stays there until a later update that sets sizes (any nonzero sizes, also the same ones) moves the sponsorship to that update's sender. The minter account pays nothing more.
 
 Run the steps from the source checkout of the release, with `goal` on the target network. `KEY` and `FUNDER` must be addresses in the `goal` wallet that signs (`goal account list`). The private-ledger test [tests/golden-gate.sh](../tests/golden-gate.sh) runs the blocks marked `# docs-test`.
 
@@ -1803,11 +1803,11 @@ Run the steps from the source checkout of the release, with `goal` on the target
 
    The registry's `gate` already reads `APP_ID`; NodeUp also needs the gate's `delegation` to name the registry, which step 4 sets.
 
-2. Fund the key for the sizes and the fees: at least 3,106,500 microAlgo spendable (3,084,500 for the sizes, 22,000 for the fees). The command sends 3.2 ALGO. Linux or macOS:
+2. Fund the key for the sizes and the fees: at least 3,106,500 microAlgo spendable (3,084,500 for the sizes, 22,000 for the fees). An empty key also needs its 100,000 base minimum: 3,206,500 in all. The command sends 3.3 ALGO. Linux or macOS:
 
    ```sh
    # docs-test
-   goal clerk send -f "$FUNDER" -t "$KEY" -a 3200000
+   goal clerk send -f "$FUNDER" -t "$KEY" -a 3300000
    ```
 
 3. Build the group: the update to the gate program with its sizes, then `setup`, both from the key. Both name a box (`--box str:install.sh`): the program is 363 bytes above 8,192 (approval and clear together). Linux or macOS:
@@ -1998,6 +1998,7 @@ All methods are plain (NoOp) application calls, except `upgrade()`, which is an 
 | ABI signature | Caller | Effect | Event |
 |---|---|---|---|
 | `create(address[],address,uint64,uint64,uint64)void` | Creator, once | Sets admins, guardian, Réti registry, delegation registry, upgrade wait, default policy, `sequence` 1, `cycle` 0, `format` 5, `epoch` 0, `early` 0, `attesters` 0. Requires exactly 4 extra pages, 17 integers and 44 byte slices. Binds the registry with an inner call | - |
+| `setup(address[],address,uint64,uint64,uint64)void` | The sender of the update right before it in the same group (on a placeholder: its key), once | Does what `create` does on a gate installed by an update ([pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id)). Requires no `format` yet and 4 extra pages, 17 integers, 44 byte slices and no local state in force. Refusals: `gate already set up`, `setup must follow the update`, `invalid schema`, then as `create` | - |
 | `setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void` | Admin vote | Sets ordinary starts, maximum starts, threshold, the growth reserve in basis points and the hold length. Format 3 has `setSmallPolicy`, `setGrowthReserve` and `setHoldRounds` instead | `Vote`, `PolicyChanged` |
 | `withdrawVote(uint64)void` | Admin | Deletes the sender's vote, ends its running hold | `HoldEnded`, `VoteWithdrawn` |
 | `approveRelease(uint64,byte[32],byte[32],uint8)void` | Admin vote | Sequence, target, manifest, flags. Refuses a target not listed in the proposal of that manifest and flags, ends the sender's running hold, refuses while another address holds the release, writes the 97-byte release box | `HoldEnded`, `Vote`, `ReleaseApproved(sequence, target, manifest, flags)` |

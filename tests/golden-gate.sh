@@ -7,6 +7,8 @@
 #   - an update sent alone leaves an uninitialized gate that nobody can set up (the documented procedure prevents it);
 #   - the adoption group sets the gate up as create would (format 5, registry bound, the update's sender pays
 #     the sizes); setup twice, also after an approved upgrade() in the same group, is refused;
+#   - the key's signed update taken out of the group is refused; a NodeUp client reads the adopted gate (creator: the
+#     minter account) and its registry;
 #   - the documented goal commands (docs/GOVERNANCE.md, Deploy the gate on a pre-minted app ID) build the group.
 # Needs Algorand 5.1.1 goal, algod and kmd on PATH and the minter's Python packages (contract/minter/requirements.txt).
 set -Eeuo pipefail
@@ -63,7 +65,7 @@ deny() {
 # refused COMMAND...: the command fails (a placeholder or the ledger refuses it; no assertion text to map).
 refused() {
     if "$@" > "$lab/deny" 2>&1; then echo "Unexpected acceptance: $*" >&2; return 1; fi
-    grep -qE 'rejected by logic|logic eval error|overspend|transaction rejected' "$lab/deny" || { cat "$lab/deny" >&2; return 1; }
+    grep -qE 'rejected by logic|logic eval error|overspend|transaction rejected|incomplete group' "$lab/deny" || { cat "$lab/deny" >&2; return 1; }
 }
 
 # The minter (B133) and its placeholders. The key is the only account that may update a placeholder.
@@ -217,8 +219,17 @@ refused goal app method --app-id "$lone" --from "$anyone" --method 'upgrade()voi
 [[ $(api "/v2/applications/$lone" | jq -r '.params."global-state" // [] | length') == 0 && $(registry_gate "$lone_registry") == "$lone" ]]
 echo "PASS an update sent alone leaves a gate nobody can set up: the update and setup must be one group"
 
-# The adoption. The update's sender pays the new sizes; the creator (the minter account) pays nothing more.
+# Whoever sees the signed group cannot send the key's update alone: a grouped transaction needs its whole group.
 app=$golden
+cat "$lab/u.tx" "$lab/s.tx" > "$lab/watched.tx"
+goal clerk group -i "$lab/watched.tx" -o "$lab/watched.gtx" >/dev/null
+goal clerk sign -i "$lab/watched.gtx" -o "$lab/watched.stx" >/dev/null
+goal clerk split -i "$lab/watched.stx" -o "$lab/part.stx" >/dev/null
+refused goal clerk rawsend -f "$lab/part-0.stx"
+intact
+echo "PASS the key's signed update taken out of its group is refused; the placeholder stays"
+
+# The adoption. The update's sender pays the new sizes; the creator (the minter account) pays nothing more.
 key_min=$(min_balance "$key"); minter_min=$(min_balance "$minter")
 send_group "$lab/u.tx" "$lab/s.tx" >/dev/null
 [[ $(api "/v2/applications/$golden" | jq -er .params.creator) == "$minter" ]]
@@ -235,6 +246,20 @@ echo "PASS the adoption group sets up the gate on $golden (format 5, registry bo
 deny 'gate already set up' goal app method --app-id "$golden" --from "$key" --method "$setup_sig" --arg "$roster" \
     --arg "\"$admin\"" --arg 0 --arg "$delegation" --arg 900 --foreign-app "$delegation" --box str:install.sh --fee 20000
 goal clerk send -f "$ownr" -t "$(app_address "$golden")" -a 10000000 >/dev/null
+# A NodeUp client reads the adopted gate with the minter account as the published creator, and refuses another creator.
+genesis=$(api /versions | jq -er .genesis_hash_b64)
+client() {
+    client_rc=0
+    "$root/updater.sh" configure --controller goal --data-dir "$ALGORAND_DATA" --state-dir "$lab/state" --app-id "$golden" \
+        --creator "$1" --genesis-hash "$genesis" --mirror https://fixture.invalid > "$lab/node.json" 2> "$lab/client" || { client_rc=$?; return 0; }
+    "$root/updater.sh" check "$lab/node.json" > "$lab/client" 2>&1 || client_rc=$?
+}
+client "$minter"
+if grep -Eq 'unrecognized|unexpected|bound to another gate' "$lab/client" || { ((client_rc != 0)) &&
+    ! grep -Fq 'Stopped: all mirrors failed verification or download' "$lab/client"; }; then cat "$lab/client" >&2; false; fi
+client "$ownr"
+if ((client_rc == 0)) || ! grep -Fq 'unexpected application' "$lab/client"; then cat "$lab/client" >&2; false; fi
+echo "PASS a NodeUp client reads the adopted gate and its registry with the minter account as creator; another creator is refused"
 up() {
     goal app method --app-id "$golden" --from "$1" --method 'approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void' \
         --arg "$seq" --arg 0 --arg "$("$root/contract/program-hash.sh" "$gate_teal" | sed -n 2p | jq -R .)" \
