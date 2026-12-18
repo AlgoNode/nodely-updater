@@ -1136,7 +1136,7 @@ From format 5 the gate holds the install scripts that validators run with `goal`
 | Box | Value | Who reads it |
 |---|---|---|
 | `install.sh` | One line of printable ASCII, 1 to 1,000 bytes: the Unix bootstrap script | `goal app box info … \| sed … \| sudo bash` |
-| `install.ps1` | One line of printable ASCII, 1 to 1,000 bytes: the Windows bootstrap script | `iex ((& $env:NUP_GOAL app box info …) -match … -replace …)` |
+| `install.ps1` | One line of printable ASCII, 1 to 1,000 bytes: the Windows bootstrap script | `iex (-join ((& $env:NUP_GOAL app box info …) -match … -replace …))` |
 | `nup-local.html` | 64 lowercase hex digits: the SHA-256 of `nup-local.html`, the single-file nup.run app | Anyone comparing a downloaded copy |
 
 - Each script pins one NodeUp release: the version-pinned GitHub release URL and the archive SHA-256 from its signed `SHA256SUMS`. It downloads the archive, checks the SHA-256, unpacks it and runs `install-linux.sh`, `install-macos.sh` or `install-windows.ps1` with this network's gate ID, creator and manifest mirror. The installer then checks the release signature, as today.

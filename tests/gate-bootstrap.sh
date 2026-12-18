@@ -188,7 +188,7 @@ replace() {
 
 # The documented commands (README.md, docs/install), with this gate's ID.
 unix_command() { printf "goal app box info --app-id %s -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash" "$1"; }
-windows_command() { printf "iex ((& \$env:NUP_GOAL app box info --app-id %s -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')" "$1"; }
+windows_command() { printf "iex (-join ((& \$env:NUP_GOAL app box info --app-id %s -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))" "$1"; }
 documented() {
     grep -qF "$(unix_command 781362887)" "$root/README.md"
     grep -qF "$(windows_command 781362887)" "$root/README.md"

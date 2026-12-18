@@ -65,7 +65,7 @@ From gate format 5 the install scripts can come from the gate itself, boxes `ins
 | Command | Where options go |
 |---|---|
 | `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
-| `iex ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')` | `$env:NUP_OPTIONS='-Plan'` first, split on spaces. `-AppId`, `-Creator`, `-Mirror`, `-Version`, `-ReleaseBase` and `-ArchiveSha256` are pinned: naming one again fails |
+| `iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first, split on spaces. `-AppId`, `-Creator`, `-Mirror`, `-Version`, `-ReleaseBase` and `-ArchiveSha256` are pinned: naming one again fails |
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|

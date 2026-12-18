@@ -129,7 +129,7 @@ Options go after `bash -s --`, for example `... | sudo bash -s -- --plan`.
 Windows (elevated Windows PowerShell; `NUP_GOAL` names FUNC's `goal.exe`):
 
 ```powershell
-iex ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')
+iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
 ```
 
 Options go in `NUP_OPTIONS` first, for example `$env:NUP_OPTIONS='-Plan'`.

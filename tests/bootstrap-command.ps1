@@ -12,7 +12,7 @@ try {
     $env:NUP_TEST_OUT=Join-Path $work 'ran.txt'
     # The command exactly as README.md shows it for the testnet gate.
     $readme=Get-Content -LiteralPath (Join-Path $root 'README.md') -Raw
-    $documented="iex ((& `$env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')"
+    $documented="iex (-join ((& `$env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))"
     if (-not $readme.Contains($documented)) { throw 'README.md lacks the Windows bootstrap command' }
     Invoke-Expression $documented
     if (-not (Test-Path -LiteralPath $env:NUP_TEST_OUT)) { throw 'the box script did not run' }
@@ -22,7 +22,8 @@ try {
     Set-Content -LiteralPath (Join-Path $work 'b64.txt') -Value @('Name:  str:install.ps1','Value: b64:SGVsbG8K')
     Set-Content -LiteralPath $env:NUP_GOAL -Encoding ASCII -Value "@type `"$work\b64.txt`""
     Remove-Item -LiteralPath $env:NUP_TEST_OUT
-    # Nothing matches: iex gets no command (it may stop with an empty-string error) and runs nothing.
+    # Nothing matches: -join gives iex an empty command, which it refuses; nothing runs.
+    # (Without -join, iex gets goal's matching lines as an array, which Windows PowerShell 5.1 refuses to bind.)
     try { Invoke-Expression $documented } catch { Write-Output "b64: value refused: $($_.Exception.Message)" }
     if (Test-Path -LiteralPath $env:NUP_TEST_OUT) { throw 'a b64: value ran' }
     Write-Output "PASS the documented Windows bootstrap command runs the install.ps1 box value from goal and nothing for a b64: value (PowerShell $($PSVersionTable.PSVersion))"

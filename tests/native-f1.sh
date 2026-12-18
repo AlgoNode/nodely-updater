@@ -528,6 +528,7 @@ for sig in "${sigs[@]}"; do
       replaceAdmins) args=(--arg "$seq" --arg "$five");;
       rotateGuardian) args=(--arg "$seq" --arg "\"$creator\"");;
       removeRelease) args=(--arg "$seq" --arg "$t1");;
+      setBootstrap) args=(--arg "$seq" --arg '"eA=="' --arg '"eQ=="' --arg "\"$(printf '%064d' 0 | openssl base64 -A)\"");;
       approveRelease|reject) args=(--arg "$seq" --arg "$t1" --arg "$(mf "$t1")" --arg 0);;
       bookNative) why='invalid delegation'
           args=(--arg "$target_arg" --arg "$(approval_arg "$target")" --arg "$(consent_arg)" --arg "$(($(last_round) + 5000))"

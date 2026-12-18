@@ -119,7 +119,7 @@ Next, from gate format 5: the install script comes from the gate itself ([README
 | System | Install from the gate | Options |
 |---|---|---|
 | Ubuntu or Debian, macOS | `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
-| Windows with FUNC, elevated Windows PowerShell | `iex ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')` | `$env:NUP_OPTIONS='-Plan'` first |
+| Windows with FUNC, elevated Windows PowerShell | `iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first |
 
 What the installer does, in order:
 
