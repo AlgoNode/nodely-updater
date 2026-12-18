@@ -219,7 +219,7 @@ book() {
     refs+=(--access --box str:calendar --box "b64:$(unhex "6d$members" | openssl base64 -A)")
     goal app method --app-id "$gate" --from "$grant_delegate" \
         --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
-        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-800}" \
+        --arg "\"$target\"" --arg "\"$approval\"" --arg "$(consent_arg)" --arg "${booking_expiry:-8000}" \
         --arg "\"$(unhex "$members" | openssl base64 -A)\"" --arg "\"$(unhex "$granthex" | openssl base64 -A)\"" \
         --arg "${booking_hour:-0}" --arg 0 "${refs[@]}" --fee "${booking_fee:-12000}" --out book
     if [[ ${1:-} == reuse ]]; then
@@ -227,7 +227,7 @@ book() {
         return
     fi
     # A new permit pays for itself and its receipt b||key.
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+16) + 22100))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(33+233) + 2500+400*(34+56) + 22100))" --out rent
     sign_booking
 }
 sign_booking() {
@@ -319,8 +319,10 @@ mkdir product
 # Compare the product's persisted request against the independent test encoder.
 first_round=$(api /v2/status | jq -er '."last-round"')
 genesis=$(jq -er '."genesis-hash"' network.json)
-grant_expiry=900
-if [[ ${TEST_LONG_REFUND:-0} == 1 ]]; then grant_expiry=50000; fi
+# The product grant outlives a small validator's next-hour window: the gate refuses a booking that may expire first.
+grant_expiry=9000
+# The reserved-window case books windows up to an hour ahead, which the gate lets expire no sooner than 2,000 rounds ahead.
+if [[ ${TEST_LONG_REFUND:-0} == 1 || ${TEST_BOOKING_LAG:-0} == 1 ]]; then grant_expiry=50000; fi
 d=$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)
 [[ $d == "$(prepare_delegation product product/grant.json "$owner" "$delegate" "$app" "$grant_expiry" "$scope" 0 "$genesis" "$first_round" 1000)" ]]
 python3 - <<'PYTHON'
@@ -670,7 +672,7 @@ reti_booking() {
         --access --foreign-app "$reti" --foreign-app "$app" --app-account "$pool" --box "$app,addr:$d" \
         --box "$reti,b64:dgAAAAAAAAAB" --box str:calendar --box "b64:$(unhex "6d$reti_key" | openssl base64 -A)" --box "b64:$(release_box "$target")" \
         --box "b64:$(unhex "$reti_key" | openssl base64 -A)" --box "b64:$(unhex "62$reti_key" | openssl base64 -A)" --fee 20000 --out book
-    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+16) + 16100))" --out rent
+    goal clerk send -f "$grant_delegate" -t "$gate_address" -a "$((2500+400*(17+289) + 2500+400*(18+56) + 16100))" --out rent
     sign_booking
 }
 assign_pool "$owner" "$grant_delegate" "$reti"

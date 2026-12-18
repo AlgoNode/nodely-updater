@@ -23,7 +23,8 @@ for client in bash powershell; do
     cp "$path" "$lab/before"
     first=$grant
     while (( $(api /v2/status | jq -er '."last-round"') <= expires )); do goal clerk send -f "$owner" -t "$owner" -a 1 >/dev/null; done
-    enroll 900
+    # Grants outlive the default booking expiry (8,000), which the next-hour window needs.
+    enroll 9000
     cmp "$path.$first.saved" "$lab/before"
     [[ $first != "$grant" ]]
     book; goal clerk rawsend -f signed >/dev/null
@@ -32,7 +33,7 @@ for client in bash powershell; do
     fund; group "$((round+1))" "$((round+20))" 10000 --box "addr:$grant"
     goal clerk rawsend -f signed >/dev/null
     grant_delegate=$(goal account new | awk '{print $NF}')
-    enroll 901
+    enroll 9001
     cmp "$path.$old.saved" "$lab/before"
     book; goal clerk rawsend -f signed >/dev/null
     grant=$old; granthex=$old_hex; grant_delegate=$old_delegate

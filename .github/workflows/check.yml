@@ -139,6 +139,9 @@ jobs:
       - name: Exercise stake bookings and registry consent on a private ledger
         if: matrix.group == 'ledger-bookings'
         run: bash tests/bookings.sh
+      - name: Cancel stale bookings as a third party and refuse short-lived bookings on a private ledger
+        if: matrix.group == 'ledger-refund'
+        run: bash tests/stale-bookings.sh
       - name: Recheck a reserved window while the latest block catches up
         if: matrix.group == 'ledger-tiers'
         run: |

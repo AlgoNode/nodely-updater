@@ -16,7 +16,7 @@ generate_booking() {
     [[ -s $config ]] || make_config "$config" "$grant_id" "$@"
     local requested=0 encoded priority=() ps_priority=()
     if [[ $kind == renewal ]]; then requested=1; priority=(--priority); ps_priority=(-Priority); fi
-    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 800 ${priority[@]+"${priority[@]}"} --out "$unsigned" > "$lab/$kind-display"
+    "$root/updater.sh" booking-request "$config" --target "$target_hex" --expiry 8000 ${priority[@]+"${priority[@]}"} --out "$unsigned" > "$lab/$kind-display"
     grep -F "Permit deposit $expected microAlgos" "$lab/$kind-display"
     grep -F "delegate $grant_delegate" "$lab/$kind-display"
     local files=("$unsigned")
@@ -78,8 +78,8 @@ level_request() {
 # The first opt-in comes before any booking: it pays the level record, the permit and the receipt (section 9.1),
 # from the configured grants.
 make_config "$lab/native.json" "$granthex"
-level_request set-level "$((2500+400*(34+99+32) + 2500+400*(33+233) + 2500+400*(34+16) + 22100))" set-level "$lab/native.json" --level critical
-grep -F "(level record $((2500+400*(34+99+32))), permit and receipt $((2500+400*(33+233) + 2500+400*(34+16) + 22100)))" "$lab/set-level-display"
+level_request set-level "$((2500+400*(34+99+32) + 2500+400*(33+233) + 2500+400*(34+56) + 22100))" set-level "$lab/native.json" --level critical
+grep -F "(level record $((2500+400*(34+99+32))), permit and receipt $((2500+400*(33+233) + 2500+400*(34+56) + 22100)))" "$lab/set-level-display"
 [[ $(level_box | cut -c1-4) == 0104 && $(level_box | cut -c5-68) == "$(printf '%064d' 0)" ]]
 # The receipt the opt-in paid stays, so the first manual booking pays nothing more.
 generate_booking native "$granthex" 0
@@ -133,5 +133,5 @@ rawkey="72$(word_hex 1)$(word_hex 1)"
 poolhash=$(unhex "$(delegation_key "$pool")" | delegation_digest)
 scope=$({ printf NodeUp/v1; unhex "$(word_hex "$gate")$rawkey$(word_hex "$reti")$(word_hex 0)$(word_hex 0)$poolhash"; } | delegation_digest)
 reti_grant=$(source "$root/tests/private-grants.sh"; delegation=$app; private_grant "$owner" "$grant_delegate" "$scope")
-generate_booking reti "$(delegation_key "$reti_grant")" "$((2500+400*(17+289) + 2500+400*(18+16) + 16100))" --reti-validator 1 --reti-node 1
+generate_booking reti "$(delegation_key "$reti_grant")" "$((2500+400*(17+289) + 2500+400*(18+56) + 16100))" --reti-validator 1 --reti-node 1
 echo 'PASS unsigned native, replacement and Réti bookings signed independently and accepted on ledger'

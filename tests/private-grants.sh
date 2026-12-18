@@ -67,11 +67,15 @@ prepare_native() {
     refs+=(--box "b64:$(unhex "$node_key" | openssl base64 -A)" --box "b64:$(unhex "62$node_key" | openssl base64 -A)")
 }
 json_bytes() { unhex "$1" | openssl base64 -A | jq -Rs .; }
+# no_deposit=1 sends the call alone, for a key whose receipt already paid the rent.
 send_booking() {
     local signer=$1 size=$2
-    goal clerk send -f "$signer" -t "$escrow" -a "$size" --out "$lab/rent" || return 1
-    cat "$lab/rent" "$lab/book" > "$lab/ungrouped"
-    goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
+    if [[ ${no_deposit:-0} == 1 ]]; then cp "$lab/book" "$lab/group"
+    else
+        goal clerk send -f "$signer" -t "$escrow" -a "$size" --out "$lab/rent" || return 1
+        cat "$lab/rent" "$lab/book" > "$lab/ungrouped"
+        goal clerk group -i "$lab/ungrouped" -o "$lab/group" || return 1
+    fi
     goal clerk sign -i "$lab/group" -o "$lab/signed" || return 1
     goal clerk rawsend -f "$lab/signed" > "$lab/result" || return 1
     local id inners
@@ -86,17 +90,57 @@ book_members() {
     # An early booking (mode 1) reads the early record e||digest.
     if [[ ${book_mode:-0} == 1 ]]; then early=(--box "b64:$(early_box "$digest")"); fi
     goal app method --from "$delegate" --app-id "$app" --method 'bookNative(byte[32],byte[32],byte[32],uint64,byte[],byte[],uint64,uint8)void' \
-        --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-10000}" --arg "$(json_bytes "$members_hex")" \
+        --arg "$targ" --arg "$approval" --arg "$consent" --arg "${expiry:-50000}" --arg "$(json_bytes "$members_hex")" \
         --arg "$(json_bytes "$grants_hex")" --arg "$requested" --arg "${book_mode:-0}" "${refs[@]}" --box "b64:$(release_box "$digest")" \
         "${early[@]}" --fee 100000 --out "$lab/book" || return 1
     send_booking "$delegate" "$(native_permit_rent $#)"
 }
 # A new native permit of n members pays for itself, its receipt b||key and n account markers.
-native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+16) + 22100*$1)); }
-reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+16) + 16100))
+# A format 4 receipt holds start, weight, payer and box rent (56 bytes); format 3 held start and weight.
+receipt_bytes=${TEST_RECEIPT_BYTES:-56}
+native_permit_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+receipt_bytes) + 22100*$1)); }
+reti_permit_rent=$((2500+400*(17+289) + 2500+400*(18+receipt_bytes) + 16100))
+# The permit and receipt rent a cancel returns to the payer (marker rent stays with the gate).
+native_box_rent() { echo $((2500+400*(33+201+32*$1) + 2500+400*(34+receipt_bytes))); }
+reti_box_rent=$((2500+400*(17+289) + 2500+400*(18+receipt_bytes)))
 book() { book_members "$2" "$1"; }
+# A cancel checks whether the booking is stale, which reads the release box t||target of
+# the booked permit. Prints that reference for the permit with this hex key, if it exists.
+# Drop repeated --box and --app-account references from the named array (an access list takes each once).
+unique_refs() {
+    local -n list=$1
+    local out=() seen=' ' i=0 pair
+    while ((i < ${#list[@]})); do
+        if [[ ${list[i]} == --box || ${list[i]} == --app-account ]]; then
+            pair="${list[i]}=${list[i+1]}"
+            [[ $seen == *" $pair "* ]] || { out+=("${list[i]}" "${list[i+1]}"); seen+="$pair "; }
+            ((i+=2))
+        else out+=("${list[i]}"); ((i+=1)); fi
+    done
+    list=("${out[@]}")
+}
+# Resources of a cancel beyond the caller's own: the release box t||target the stale check reads,
+# the level record l||key and, in a format 4 gate, the payer the receipt b||key refunds.
+#   cancel_refs <permit key hex> [no-release] [no-level]  (to leave out references the call already has)
+cancel_refs() {
+    local value receipt
+    value=$({ api "/v2/applications/$app/box?name=b64:$(unhex "$1" | openssl base64 -A | jq -sRr @uri)" 2>/dev/null || :; } | jq -r '.value // empty')
+    if [[ -n $value && " $* " != *" no-release "* ]]; then
+        printf '%s\n' --box "b64:$(release_box "$(printf '%s' "$value" | openssl base64 -A -d | head -c 32 | openssl base64 -A)")"
+    fi
+    [[ " $* " == *" no-level "* ]] || printf '%s\n' --box "b64:$(unhex "6c$1" | openssl base64 -A)"
+    receipt=$({ api "/v2/applications/$app/box?name=b64:$(unhex "62$1" | openssl base64 -A | jq -sRr @uri)" 2>/dev/null || :; } | jq -r '.value // empty')
+    if [[ -n $receipt ]] && (( $(printf '%s' "$receipt" | openssl base64 -A -d | wc -c) == 56 )); then
+        printf '%s\n' --app-account "$(printf '%s' "$receipt" | openssl base64 -A -d | tail -c +17 | head -c 32 | python3 -c '
+import base64, hashlib, sys
+raw = sys.stdin.buffer.read()
+print(base64.b32encode(raw + hashlib.new("sha512_256", raw).digest()[-4:]).decode().rstrip("="))')"
+    fi
+}
 cancel() {
     prepare_native "$@" || return 1
+    mapfile -t -O "${#refs[@]}" refs < <(cancel_refs "$node_key")
+    unique_refs refs
     goal app method --from "$delegate" --app-id "$app" --method 'cancel(byte[],byte[])void' \
         --arg "$(json_bytes "$members_hex")" --arg "$(json_bytes "$grants_hex")" "${refs[@]}" --fee 100000 > "$lab/result"
 }

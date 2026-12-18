@@ -13,14 +13,32 @@ set_offset() {
         curl -q --noproxy '*' -fsS -X POST -H @- "http://$endpoint/v2/devmode/blocks/offset/$1" >/dev/null
 }
 next_block() { goal clerk send -f "$owner" -t "$owner" -a 1 >/dev/null; }
+last_round() { private_api /v2/status | jq -er '."last-round"'; }
 for outcome in opened expired revoked; do
-    booking_expiry=800
-    if [[ $outcome == expired ]]; then booking_expiry=$(( $(private_api /v2/status | jq -er '."last-round"') + 2 )); fi
+    # The gate refuses a manual booking whose expiry may come before its window ends (2 s per round):
+    # 2,000 rounds cover a window ending within 4,000 s, the next UTC hour included.
+    booking_expiry=$(( $(last_round) + 2000 ))
+    if [[ $outcome == expired ]]; then
+        # The clock moves past the earlier booking's neighborhood to 10 s before a five-minute start, which
+        # the empty calendar assigns: the window ends 310 s ahead, so 200 rounds outlive it (155 needed).
+        # The rounds stay below the genesis participation keys' last round (1000).
+        aligned=$(( ($(block_time) + 3600) / 300 * 300 + 290 ))
+        set_offset "$((aligned - $(block_time)))"; next_block; set_offset 1
+        [[ $(block_time) == "$aligned" ]]
+        booking_expiry=$(( $(last_round) + 200 ))
+    fi
     book
     goal clerk rawsend -f signed >/dev/null
     snapshot "staged-$outcome"
     read -r start end < <(cut -f5,6 "$lab/read-staged-$outcome/gates")
     ((end==start+300))
+    if [[ $outcome == expired ]]; then
+        # Blocks at the same timestamp bring the ledger to one round before the expiry: the jump below
+        # reaches it, and the next block passes it, as on a network faster than the gate assumes.
+        set_offset 0
+        while (( $(last_round) < booking_expiry - 1 )); do next_block; done
+        set_offset 1
+    fi
     offset=$((start-1-$(block_time)))
     ((offset>0))
     set_offset "$offset"; next_block; set_offset 1

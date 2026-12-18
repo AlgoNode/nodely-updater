@@ -51,8 +51,9 @@ deny 'priority requires a small validator' book "$one" 1
 deny 'hour outside calendar' book "${small_nodes[19]}" "$((first+25*3600))"
 echo 'PASS 15 distinct evenly spaced starts, overflow, future cancellation and a shared 20-start cap including current-hour priority'
 
-policy_abi='setSmallPolicy(uint64,uint64,uint64,uint64)void'
-policy_vote() { call "$1" "$policy_abi" --arg "$2" --arg "$3" --arg "$4" --arg "$5"; }
+# One vote sets the whole policy; the growth reserve (500) and hold length (30,900) keep their defaults.
+policy_abi='setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void'
+policy_vote() { call "$1" "$policy_abi" --arg "$2" --arg "$3" --arg "$4" --arg "$5" --arg 500 --arg 30900; }
 seq=$(sequence)
 deny 'not a current admin' policy_vote "$delegate" "$seq" 2 3 20000
 deny 'invalid hourly limits' policy_vote "$tiny" "$seq" 3 2 20000

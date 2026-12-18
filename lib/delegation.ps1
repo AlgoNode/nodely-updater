@@ -637,7 +637,7 @@ function Add-RequestContext($Ctx,$Gate,[string]$Work,[uint64]$Until) {
     $Ctx.refs+=@('--box','str:calendar')
     $Ctx.permitRent=0
     if ($Gate.tiers) {
-        if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+17) }
+        if (!$receipt) { $Ctx.permitRent=5000+400*($terms.key.Length+$bytes+1+1+$Gate.receiptBytes) }
     } elseif (!$terms.exists) { $Ctx.permitRent=2500+400*($terms.key.Length/2+$bytes) }
     $Ctx.markerRefs=@()
     if ($Gate.accountMarkers) {
@@ -753,6 +753,12 @@ function New-UnsignedBooking($Gate,[string]$Target,[uint64]$Until,[uint64]$Hour,
         Assert-That ($Gate.gateFormat -ge 3 -and !$Hour) 'Priority requires a gate with a small-validator calendar and no requested hour'
         $Hour=1
         Write-Output 'Priority upgrade requested in the current UTC hour. A full hour rejects the request.'
+    }
+    # The gate refuses a manual booking whose expiry round comes before its window ends, counting a round as
+    # 2 seconds. A requested hour ends by the next UTC hour; the earliest window is chosen on-chain.
+    if ($Hour -ge 3600) {
+        $minimum=[uint64]$Gate.round+[uint64][Math]::Floor(([double]$Hour+3600-[double]$Gate.time+1)/2)
+        Assert-That ($Until -ge $minimum) "Booking expiry ends before the requested window; use at least round $minimum"
     }
     $work=New-RequestWork $Output
     try {

@@ -246,7 +246,7 @@ An approval alone upgrades no node. Your node installs a release only after it i
 |---|---|
 | The `algod` SHA-256 for your platform | From the admins of the gate you use. On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 781362887` on testnet. |
 | The current round | The preview line `App … round N`, see [Watch an upgrade](#watch-an-upgrade) |
-| An expiry round | After your window, at most 60,000 rounds ahead, not after the grant expiry |
+| An expiry round | After your window ends, at most 60,000 rounds ahead, not after the grant expiry. The gate from this checkout refuses one that may come first (`expires before its window`): allow half the seconds to the window end in rounds, up to 43,350 for the earliest window |
 | B's signing key | A goal wallet (Ed25519) or a Falcon key file, on the signing machine |
 
 The commands use `sudo`. If [the job's account](#install) is not root, use `sudo -u USER` instead.
@@ -370,6 +370,7 @@ A booking stops working when:
 | `priority requires a small validator` | Your node is at or above 1% of online stake |
 | `node exceeds hourly capacity` | The node holds more than 10% of online stake |
 | `paused` | The gate is paused |
+| `expires before its window` | The expiry round may come before the window ends. Book again with a later expiry ([what you need](#when-a-new-release-is-approved-booking)) |
 
 Cancel or change a booking:
 
@@ -377,9 +378,11 @@ Cancel or change a booking:
 - NodeUp has no cancel command today. The gate's cancel methods can be signed by B, by any participation account in the booked set (native node), or by the current Réti validator owner (Réti node), as a hand-built application call. Simulate it first; the tests use a 100,000 microAlgo fee.
   - Native: `cancel(byte[],byte[])void`. `members` is the raw 32-byte public keys of every booked account, sorted in unsigned byte order and joined. `grants` is the 32-byte grant keys in the same order when B signs, or empty when an owner in the set signs.
   - Réti: `cancelReti(uint64,uint64,byte[24],byte[32])void` with the validator ID, the node slot, the three pool app IDs as big-endian uint64 in registry slot order (0 for an empty slot), and the grant ID.
-  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name) and `calendar`. Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
+  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name), `calendar` and, on the gate from this checkout, the release of the booked digest (`t` + SHA-256) and the level record (`l` + permit name), plus the payer's account from bytes 16 to 48 of the receipt (format 4 pays it the rent back, so the call needs a 2,000 microAlgo fee at least). Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
   - Before the start the reservation returns to the calendar. From the start onward the hour keeps its charge.
 - Revoking the grant makes your node ignore the booking, but does not free its calendar seat.
+- On the gate from this checkout, anyone can cancel a booking the node can no longer install: after a pause, a removal or reapproval of its release, or once a manual booking's window has ended ([stale bookings](GOVERNANCE.md#stale-bookings)).
+- On format 4 every cancel returns the permit and receipt rent to the account that paid the deposit, whoever cancels: 0.1474 ALGO for one native account (+0.0128 per extra account), 0.157 for Réti. Marker rent stays with the gate. With an automatic level the rent stays prepaid instead ([rent refund](GOVERNANCE.md#rent-refund)).
 
 ## Release tiers
 
@@ -579,14 +582,14 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 
    ```text
    Gate 1017, delegate ADDRESS, automatic level 1 (critical), platform linux-amd64-archive (bit 4), declined 0000…0000
-   Deposit 222000 microAlgos to GATE_ADDRESS (level record 68500, permit and receipt 153500), application call fee 20000 microAlgos
+   Deposit 238000 microAlgos to GATE_ADDRESS (level record 68500, permit and receipt 169500), application call fee 20000 microAlgos
    Unsigned transaction file /etc/nodely-updater/level.txn
    ```
 
    | Deposit line | When |
    |---|---|
-   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node that was never booked: 0.222 ALGO on format 3 or 0.1999 on format 2 for one participation account |
-   | `Deposit N microAlgos to GATE (level record L), ...` | The first level of a node that was booked before: 0.0685 ALGO for one account |
+   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node with no receipt: 0.238 ALGO on format 4, 0.222 on format 3 or 0.1999 on format 2 for one participation account |
+   | `Deposit N microAlgos to GATE (level record L), ...` | The first level of a node that has a receipt: 0.0685 ALGO for one account |
    | `Deposit 0 microAlgos to GATE, ...` | Any later change. You pay only the 0.02 ALGO fee |
 
    - Nothing is refunded: not when you lower the level, decline a release or go back to manual.
@@ -720,7 +723,7 @@ At the 0.001 ALGO minimum fee:
 | Grant, per participating account (native) or per node (Réti) | 3.2813 ALGO | Owner (A) | No. 3.208 goes to B as its booking budget, 0.0573 stays locked in the registry, and 0.016 pays the settlement fees. |
 | Revocation | 0.1317 ALGO | Owner (A) | 0.1 returns to A. Net cost 0.0317. |
 | Booking fee | 0.257 ALGO each | Delegate (B) | No |
-| First booking deposit | For native nodes, 0.1535 ALGO plus 0.0349 per extra account on format 3, or 0.1314 plus 0.0128 per extra account on format 2. Réti costs 0.1571 on format 3 or 0.141 on format 2. Add 0.001 for the payment. | Delegate (B) | Paid once per node on formats 2 and 3. A replacement or cancellation keeps the receipt. |
+| First booking deposit | For native nodes, 0.1695 ALGO plus 0.0349 per extra account on format 4, 0.1535 plus 0.0349 on format 3, or 0.1314 plus 0.0128 per extra account on format 2. Réti costs 0.1731 on format 4, 0.1571 on format 3 or 0.141 on format 2. Add 0.001 for the payment. | Delegate (B) | Format 4: a cancel returns all but the marker rent (0.0221 per account, 0.0161 Réti) to the payer, and the next booking pays again; with an automatic level it stays prepaid. Formats 2 and 3: paid once per node; a replacement or cancellation keeps the receipt. |
 | Automatic level, first `set-level` (next gate) | Native: 0.0685 for one account, plus 0.0128 per extra account; Réti 0.0621. Plus the booking deposit above if the node was never booked. Plus a 0.02 fee | Delegate (B) | No, also not after level manual |
 | Later `set-level` or `decline-release` (next gate) | 0.02 fee | Delegate (B) | No |
 | Extra `resources` call for four or five native accounts on format 3 | 0.001 per group | Caller | No |
