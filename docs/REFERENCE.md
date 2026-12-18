@@ -399,7 +399,7 @@ flowchart TD
 |---|---|
 | `approval-program` (this checkout), `v0.5.8-approval-program` (testnet registry 781362885 at launch), `immutable-approval-program` (testnet registry 781261050) | Clear program matches `clear-state-program` |
 | `v0.5.0-approval-program` | Clear program matches (version 1 requests) |
-| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 or 3 in this checkout |
+| no pin | The registry's `format` is 1 and its `gate` equals the profile's gate. Off-host (`revoke-delegation --data-dir`, no profile): its `gate` is an application whose `delegation` names this registry and whose `format` is 2 to 5 in this checkout |
 
 Otherwise enrollment and revocation stop with `unrecognized delegation registry program`.
 

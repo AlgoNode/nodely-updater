@@ -886,8 +886,17 @@
         "lines": []
       },
       {
-        "name": "unknown_program_format_5",
+        "name": "current_program_format_5",
+        "programs": "programs.json",
         "state": {"Zm9ybWF0": {"type": 2, "uint": 5}},
+        "expect": "pass",
+        "calendar": true,
+        "proposals": true,
+        "lines": []
+      },
+      {
+        "name": "unknown_program_format_6",
+        "state": {"Zm9ybWF0": {"type": 2, "uint": 6}},
         "expect": "error",
         "error": "unrecognized contract"
       },
