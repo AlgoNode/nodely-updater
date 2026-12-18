@@ -84,7 +84,7 @@ registration_matches() {
         '($reg|length)==4 and $reg[2]<=$r and $r<=$reg[3] and any(.[$a][]?; .==$reg[0:2])' "$1" >/dev/null
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-known_gate_formats=' 2 3 4 '
+known_gate_formats=' 2 3 4 5 '
 known_registry_formats=' 1 '
 # UTC date of a Unix time through jq, the same on every date implementation. A time
 # after year 9999 cannot be shown as a date; both clients print it as a number.

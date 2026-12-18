@@ -71,7 +71,7 @@ assign() {
 assign "$tiny" "$registry"
 app=$(goal app method --create --from "$tiny" --method 'create(address[],address,uint64,uint64,uint64)void' \
     --arg "$roster" --arg "\"$tiny\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')

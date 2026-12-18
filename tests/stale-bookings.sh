@@ -46,7 +46,7 @@ goal app call --from "$admin" --app-id "$registry" --app-arg str:set --app-arg "
 # The guardian is the Admin seat.
 app=$(goal app method --create --from "$admin" --method 'create(address[],address,uint64,uint64,uint64)void' \
     --arg "$roster" --arg "\"$admin\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$gate_teal" \
-    --clear-prog "$root/contract/clear.teal" --extra-pages 3 --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
+    --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh --global-byteslices 44 --global-ints 17 --local-ints 0 --local-byteslices 0 \
     --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
@@ -250,13 +250,38 @@ policy_vote() {
     [[ $(state_field b3JkaW5hcnk= uint) == 14 && $(state_field aG91ckxpbWl0 uint) == 19 && $(state_field dGhyZXNob2xk uint) == 9000 ]]
     [[ $(state_field Z3Jvd3RoQnBz uint) == 400 && $(state_field aG9sZFJvdW5kcw== uint) == 2000 && $(sequence) == "$((seq + 1))" ]]
 }
-# A gate upgraded from format 3 keeps 16-byte receipts (no payer, no rent). The upgraded program's cancel
-# deletes such a receipt with a 0 payment to the caller, and the next booking pays the format 4 deposit.
+# Decode a pinned fixture program (tests/fixtures/formatN-approval.json) to $lab/formatN.teal.
+fixture_teal() {
+    local fixture=$root/tests/fixtures/$1-approval.json
+    jq -er '."approval-program"' "$fixture" | openssl base64 -A -d > "$lab/$1.bin"
+    [[ $(openssl dgst -sha256 -r < "$lab/$1.bin" | cut -c1-64) == "$(jq -er .sha256 "$fixture")" ]]
+    goal clerk compile -D "$lab/$1.bin" -o "$lab/$1.teal" >/dev/null
+}
+# gate_upgrade <approval.teal> <pages> <uints> <slices> <format>: a majority approves, the wait passes and
+# a third party runs upgrade() (with non-zero sizes it carries the new minimum balance).
+gate_upgrade() {
+    local seq sizes=()
+    seq=$(sequence)
+    for a in "$admin" "$rest"; do
+        call "$a" 'approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void' --arg "$seq" --arg 0 \
+            --arg "$("$root/contract/program-hash.sh" "$1" | sed -n 2p | jq -R .)" \
+            --arg "$("$root/contract/program-hash.sh" "$root/contract/clear.teal" | sed -n 2p | jq -R .)" \
+            --arg "$(printf 'source commit' | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)" --arg "$2" --arg "$3" --arg "$4" --arg "$5"
+    done
+    advance_to $(($(timestamp) + 901))
+    if (($2 != 0)); then sizes=(--extra-pages "$2" --global-ints "$3" --global-byteslices "$4"); fi
+    goal app method --app-id "$app" --from "$anyone" --method 'upgrade()void' --on-completion UpdateApplication \
+        --approval-prog "$1" --clear-prog "$root/contract/clear.teal" "${sizes[@]}" --box str:install.sh --fee 2000 >/dev/null
+    [[ $(state_field Zm9ybWF0 uint) == "$5" ]]
+}
+# A gate upgraded from format 3 keeps 16-byte receipts (no payer, no rent). Format 3 approves at most 3 extra
+# pages, so the gate takes two upgrades: format 4 (tests/fixtures/format4-approval.json, which approves up to 7)
+# at 3 pages, then this program at 4. Its cancel deletes such a receipt with a 0 payment to the caller, and the
+# next booking pays the format 4 deposit.
 format3_receipt() {
-    local fixture=$root/tests/fixtures/format3-approval.json seq before
-    jq -er '."approval-program"' "$fixture" | openssl base64 -A -d > "$lab/format3.bin"
-    [[ $(openssl dgst -sha256 -r < "$lab/format3.bin" | cut -c1-64) == "$(jq -er .sha256 "$fixture")" ]]
-    goal clerk compile -D "$lab/format3.bin" -o "$lab/format3.teal" >/dev/null
+    local seq
+    fixture_teal format3
+    fixture_teal format4
     # A second gate, with its own registry (a registry binds one gate) and a 15-minute upgrade wait.
     delegation=$(private_registry "$admin")
     app=$(goal app method --create --from "$admin" --method 'create(address[],address,uint64,uint64,uint64)void' \
@@ -273,16 +298,13 @@ format3_receipt() {
     receipt_bytes=16 book_target 0 "$four"
     (( $(receipt "$four" | openssl base64 -A -d | wc -c) == 16 ))
     seq=$(sequence)
-    for a in "$admin" "$rest"; do
-        call "$a" 'approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void' --arg "$seq" --arg 0 \
-            --arg "$("$root/contract/program-hash.sh" "$gate_teal" | sed -n 2p | jq -R .)" \
-            --arg "$("$root/contract/program-hash.sh" "$root/contract/clear.teal" | sed -n 2p | jq -R .)" \
-            --arg "$(printf 'source commit' | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)" --arg 0 --arg 0 --arg 0 --arg 4
-    done
-    advance_to $(($(timestamp) + 901))
-    goal app method --app-id "$app" --from "$anyone" --method 'upgrade()void' --on-completion UpdateApplication \
-        --approval-prog "$gate_teal" --clear-prog "$root/contract/clear.teal" --fee 2000 >/dev/null
-    [[ $(state_field Zm9ybWF0 uint) == 4 ]]
+    gate_teal=$lab/format3.teal deny 'ops:pushint 3;<=' call "$admin" 'approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void' \
+        --arg "$seq" --arg 0 --arg "$(printf x | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)" \
+        --arg "$(printf x | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)" \
+        --arg "$(printf x | openssl dgst -sha256 -binary | openssl base64 -A | jq -Rs .)" --arg 4 --arg 17 --arg 44 --arg 5
+    gate_upgrade "$lab/format4.teal" 0 0 0 4
+    gate_upgrade "$gate_teal" 4 17 44 5
+    api "/v2/applications/$app" | jq -e '.params."extra-program-pages" == 4' >/dev/null
     before=$(balance "$delegate")
     cancel "$four"
     [[ -z $(receipt "$four") ]]
@@ -350,6 +372,6 @@ run_case 'a cancel returns the permit and receipt rent to the account that paid 
 run_case 'with the release table full, the first and the deciding vote for a new digest are refused (release table full); a reapproval is still decided' table_full
 run_case 'after a pause a third party cancels native and Réti bookings of the earlier cycle (the native future charge returns, each rent goes to its payer); before it, both are refused' paused
 run_case 'one majority vote sets the whole policy (setPolicy, PolicyChanged)' policy_vote
-run_case 'after an upgrade from format 3 a cancel deletes the 16-byte receipt with a 0 payment to the caller; the next booking pays the format 4 deposit' format3_receipt
+run_case 'format 3 refuses a 4-page upgrade; after upgrades 3 -> 4 (3 pages) -> 5 (4 pages) a cancel deletes the 16-byte receipt with a 0 payment to the caller; the next booking pays the format 4 deposit' format3_receipt
 ((failed == 0)) || { echo "$failed stale booking case(s) failed against $gate_teal" >&2; exit 1; }
 echo "PASS $HOSTNAME: stale bookings and minimum booking lifetime ($gate_teal)"

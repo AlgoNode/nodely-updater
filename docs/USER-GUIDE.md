@@ -114,6 +114,13 @@ Use the protected one-liner from [the README](../README.md#install-copy-and-past
 
 Other options go at the end: after `bash ./check.sh` or `.\check.ps1`, after the last word `nodeup` of the Linux and macOS one-liner, or after the closing `}` of the Windows one-liner. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
 
+Next, from gate format 5: the install script comes from the gate itself ([README](../README.md#next-the-install-script-from-the-gate)). Not live until the testnet gate runs format 5 and the admins vote the scripts in.
+
+| System | Install from the gate | Options |
+|---|---|---|
+| Ubuntu or Debian, macOS | `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
+| Windows with FUNC, elevated Windows PowerShell | `iex ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')` | `$env:NUP_OPTIONS='-Plan'` first |
+
 What the installer does, in order:
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.

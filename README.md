@@ -109,6 +109,33 @@ bash ./check.sh --plan
 .\check.ps1 -Plan
 ```
 
+### Next: the install script from the gate
+
+From gate format 5 the gate keeps the install script itself, in boxes set by an admin majority vote. Your own synced node reads it; no web server is involved.
+
+- Not live yet. It works once the testnet gate runs format 5 and the admins have voted the scripts in. Until then the command finds no script and runs nothing.
+- Run it as the node owner. Only the script read from the box runs with `sudo`. Set `ALGORAND_DATA` to your node's data directory first.
+- The script pins the NodeUp release (version and archive SHA-256) and this network's gate. The installer then checks the release signature, as today.
+- Look first: `goal app box info --app-id 781362887 -n str:install.sh` prints the script.
+
+Linux and macOS (testnet gate 781362887):
+
+```bash
+goal app box info --app-id 781362887 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
+```
+
+Options go after `bash -s --`, for example `... | sudo bash -s -- --plan`.
+
+Windows (elevated Windows PowerShell; `NUP_GOAL` names FUNC's `goal.exe`):
+
+```powershell
+iex ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:')
+```
+
+Options go in `NUP_OPTIONS` first, for example `$env:NUP_OPTIONS='-Plan'`.
+
+The gate also pins the local copy of the nup.run app: compare `sha256sum nup-local.html` with `goal app box info --app-id 781362887 -n str:nup-local.html`.
+
 ### Have these ready
 
 - A running, synced **testnet** validator node with an active participation key registered on chain.

@@ -686,7 +686,7 @@ function Get-InRangeParticipation($keys,[uint64]$Round) {
     return $accounts
 }
 # Interface numbers of the upgradable gate and registry that this client knows how to read.
-$KnownGateFormats=@(2,3,4)
+$KnownGateFormats=@(2,3,4,5)
 $KnownRegistryFormats=@(1)
 # One unsigned integer global of a raw global-state list, or $null when it is missing, repeated or of another type.
 function Get-GlobalUInt($Entries,[string]$Key) {

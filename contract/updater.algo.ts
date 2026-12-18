@@ -40,8 +40,8 @@ const earlyRent: uint64 = 2500 + 400 * 76
 // The attester() value of an admin seat.
 const seatSlot: uint64 = 255
 
-// Methods with validateEncoding 'unsafe-disabled' skip the ABI length checks to keep
-// the program within 3 extra pages: each of their arguments is read with btoi (a
+// Methods with validateEncoding 'unsafe-disabled' skip the ABI length checks (they kept
+// formats 3 and 4 within 3 extra pages): each of their arguments is read with btoi (a
 // shorter integer encoding gives the same number), compared for equality with a
 // stored, registry or zero value, hashed into a key that must already exist, or
 // length-checked where it is stored. The arity check below still applies to them.
@@ -85,8 +85,8 @@ export class Updater extends Contract {
       // Only methods of equal arity share a slot. Counts include the
       // selector. artifacts.py checks every entry against ARC-56. The
       // router still matches the complete selector and completion type below.
-      const counts = Bytes.fromHex('00000b0004000702020900010905050308010006000303000203000a06000000060100000002010501')
-      assert(n === op.getByte(counts, op.btoi(Txn.applicationArgs(0)) % 6003 % counts.length), 'wrong argument count')
+      const counts = Bytes.fromHex('0609000505010b00090000010202000300000301020400000003030500060a020007080502060001')
+      assert(n === op.getByte(counts, op.btoi(Txn.applicationArgs(0)) % 3147 % counts.length), 'wrong argument count')
     } else {
       // A bare call of any kind but NoOp (delete, opt-in, close-out, update) stops here.
       assert(Txn.onCompletion === OnCompleteAction.NoOp)
@@ -101,7 +101,7 @@ export class Updater extends Contract {
     assert(wait <= upgradeWaitCeiling, 'upgrade wait above 1 year')
     assert(Txn.globalNumByteSlice === 44, 'invalid schema')
     assert(Txn.globalNumUint === 17, 'invalid schema')
-    assert(Txn.extraProgramPages === 3, 'invalid schema')
+    assert(Txn.extraProgramPages === 4, 'invalid schema')
     assert(Txn.localNumByteSlice + Txn.localNumUint === 0, 'invalid schema')
     if (Bytes.fromBase64('wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=').equals(Global.genesisHash)) {
       assert(registry === 2714516089, 'wrong mainnet registry')
@@ -127,7 +127,7 @@ export class Updater extends Contract {
     this.cycle.value = 0
     this.releases.value = 0
     this.holdRounds.value = 30900
-    this.format.value = 4
+    this.format.value = 5
     this.wait.value = wait
     this.epoch.value = 0
     this.renounced.value = 0
@@ -553,6 +553,27 @@ export class Updater extends Contract {
       this.wait.value = 259200
       this.epoch.value = globalUint('epoch') + 1
       log(arc4.methodSelector('UpgradeDelayEnabled(uint64)').concat(op.itob(sequence)))
+    }
+  }
+
+  // The bootstrap boxes (format 5): install.sh and install.ps1 hold the one-line scripts that
+  // `goal app box info` prints after "Value: str:" (printable ASCII; contract/render-bootstrap.sh
+  // checks the bytes), nup-local.html the hex SHA-256 of the single-file nup.run app. The ballot
+  // binds the three values through sha256(sh) | sha256(ps1) | hash; the gate pays the box rent.
+  @abimethod()
+  setBootstrap(sequence: uint64, sh: bytes, ps1: bytes, local: bytes): void {
+    assert(sh.length !== 0, 'invalid bootstrap script')
+    assert(sh.length <= 1000, 'invalid bootstrap script')
+    assert(ps1.length !== 0, 'invalid bootstrap script')
+    assert(ps1.length <= 1000, 'invalid bootstrap script')
+    assert(local.length === 64, 'invalid local app hash')
+    const digests = op.sha256(sh).concat(op.sha256(ps1)).concat(local)
+    if (this.majority(sequence, digests)) {
+      for (const [name, value] of [[Bytes('install.sh'), sh], [Bytes('install.ps1'), ps1], [Bytes('nup-local.html'), local]] as const) {
+        op.Box.delete(name)
+        op.Box.put(name, value)
+      }
+      log(arc4.methodSelector('BootstrapChanged(uint64,byte[32],byte[32],byte[64])').concat(op.itob(sequence)).concat(digests))
     }
   }
 

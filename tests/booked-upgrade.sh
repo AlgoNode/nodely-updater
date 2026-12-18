@@ -73,7 +73,7 @@ if [[ ${3:-} == reti ]]; then
 fi
 app=$(goal app method --create --from "$owner" --method 'create(address[],address,uint64,uint64,uint64)void' \
    --arg "$roster" --arg "\"$owner\"" --arg "$registry" --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" --clear-prog "$root/contract/clear.teal" \
-   --extra-pages 3 --global-ints 17 --global-byteslices 44 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
+   --extra-pages 4 --box str:install.sh --global-ints 17 --global-byteslices 44 --local-ints 0 --local-byteslices 0 --fee 20000 | awk '/Created app with app index/{print $NF}')
 app_state() { api "/v2/applications/$app"; }
 escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
 goal clerk send -f "$owner" -t "$escrow" -a 3000000 >/dev/null

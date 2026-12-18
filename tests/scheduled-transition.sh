@@ -48,7 +48,7 @@ verify_transition() {
         grep -F 'another poll is running' "$lab/overlap"
         case $transition in
           cancel) cancel "$owner";;
-          pause) goal app method --app-id "$app" --from "$owner" --method 'pause()void' >/dev/null;;
+          pause) goal app method --app-id "$app" --from "$owner" --method 'pause()void' --box str:install.sh >/dev/null;;
           withdraw)
             local a seq; seq=$(sequence)
             for a in "$owner" "$admin"; do goal app method --app-id "$app" --from "$a" --method "$remove_abi" --arg "$seq" --arg "\"${t#b64:}\"" --box "b64:$(release_box "${t#b64:}")" --fee 20000 >/dev/null; done;;

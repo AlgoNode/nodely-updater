@@ -1,0 +1,2 @@
+Name:  str:install.ps1
+Value: str:& { Set-Content -LiteralPath $env:NUP_TEST_OUT -Value 'bootstrap ran' }

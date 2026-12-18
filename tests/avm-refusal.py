@@ -59,6 +59,14 @@ def verify(log, expected, programs):
             break
         start -= 1
     assertion = " ".join(s.strip() for s in lines[start:line + 1] if s.strip())
+    # A disassembled program (goal clerk compile -D) has no comments: "ops:A;B" expects the
+    # refusing assert to follow exactly these instructions.
+    if expected.startswith("ops:"):
+        ops = expected[4:].split(";")
+        found = [s.strip() for s in lines[line - len(ops):line]] + [lines[line].strip()]
+        if found != ops + ["assert"]:
+            raise SystemExit(f"Expected {ops} before the assert, got {program.name}:{line + 1} {found}")
+        return
     if expected not in assertion:
         raise SystemExit(f"Expected {expected!r}, got {program.name}:{line + 1} {assertion}")
 

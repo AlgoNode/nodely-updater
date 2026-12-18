@@ -71,7 +71,7 @@ roster=$(jq -cn --args '$ARGS.positional' "$creator" "$admin" "$third")
 create_app() {
     goal app method --create --from "$creator" --method 'create(address[],address,uint64,uint64,uint64)void' \
         --arg "$roster" --arg "\"$validator\"" --arg 0 --arg "$delegation" --arg 259200 --foreign-app "$delegation" --approval-prog "$root/contract/approval.teal" \
-        --clear-prog "$root/contract/clear.teal" --extra-pages 3 --local-ints 0 --local-byteslices 0 \
+        --clear-prog "$root/contract/clear.teal" --extra-pages 4 --box str:install.sh --local-ints 0 --local-byteslices 0 \
         --fee "$((base_fee+10000))" --out "$unsigned" "$@"
 }
 # The previous release's schema is refused.
