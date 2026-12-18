@@ -5,7 +5,7 @@ This document is for admins (governors), the guardian, release publishers and an
 - Upgrades come only from official upstream releases. A majority of admin seats must approve the exact build (two SHA-256 digests) on-chain.
 - With five or more seats each current reject raises the required majority for its exact bundle by one. Any single admin can hold a release once, for about 24 hours by default ([Voting](#voting)).
 - In the current program, a binary can be approved only if a release proposal lists it. A proposal puts the version and the `algod` digests of one manifest on-chain, and nodes refuse a manifest whose version differs (`release proposal mismatch`). See [Propose a release](#propose-a-release).
-- The testnet gate 781362887 uses format 2 with proposals, rejects, holds, upgrades and release tiers. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages, tested on private ledgers.
+- The testnet gate 781362887 uses format 3 with proposals, rejects, holds, upgrades and release tiers. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages, tested on private ledgers.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node, or opt in to automatic bookings by level.
 - Gate formats 2 and 3 support [release tiers](#release-tiers): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
@@ -121,7 +121,7 @@ Controlled only by each validator:
 - `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
-- Format 5 gates are 8,396 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (208 > 0)` before the program runs. Any name works, the box need not exist: the commands here add `--box str:install.sh`. Calls that already list gate boxes (bookings, release votes) have room to spare. A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
+- Format 5 gates are 8,396 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (208 > 0)` before the program runs. Any name works, the box need not exist. The budget (1,024 bytes per reference) is shared with the boxes the call reads, so every command here adds `--box str:install.sh`, also when it lists other boxes. NodeUp's booking and level requests list enough gate boxes already (tests/tiers.sh, tests/stale-bookings.sh). A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
 - The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. Every vote for a digest that is not yet in the release table checks the 64-release limit (`release table full`), so a full table refuses the first vote, not only the deciding one. Votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
 
 ```mermaid
@@ -155,7 +155,7 @@ Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its 
 3. Withdraw your vote if needed. Linux or macOS, on the admin's signing machine:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
      --method 'withdrawVote(uint64)void' --arg "$SEQ"
    ```
 
@@ -209,7 +209,7 @@ Rejects expire at the next sequence. A majority can decide another motion and ap
 Reject. Set `TARGET`, `MANIFEST` and `FLAGS` as in [Approve a release](#approve-a-release), step 2. Linux or macOS:
 
 ```sh
-goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
   --method 'reject(uint64,byte[32],byte[32],uint8)void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST" --arg "$FLAGS"
 ```
 
@@ -225,8 +225,8 @@ If your own hold is still running, add `--box "b64:$PREVIOUS_HOLD_BOX"` ([Hold a
 Commands. Linux or macOS:
 
 ```sh
-goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'abstain(uint64)void' --arg "$SEQ"
-goal app method --app-id "$APP_ID" --from "$ADMIN" --method 'checkIn()void'
+goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --method 'abstain(uint64)void' --arg "$SEQ"
+goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --method 'checkIn()void'
 ```
 
 ### Hold a release
@@ -296,7 +296,7 @@ Deposit and boxes:
    ```sh
    GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
    goal clerk send -f "$ADMIN" -t "$GATE_ACCOUNT" -a "$DEPOSIT" --out hold-pay.txn
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$HOLD_BOX" --box "b64:$EARLY_BOX" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --box "b64:$HOLD_BOX" --box "b64:$EARLY_BOX" --fee 20000 \
      --method 'hold(byte[32])void' --arg "$TARGET" --out hold-call.txn
    cat hold-pay.txn hold-call.txn > hold.txn
    goal clerk group -i hold.txn -o hold.grouped
@@ -340,7 +340,7 @@ Automated attesters, for example a pipeline that reproduces and tests builds:
    ```sh
    ATTESTERS='["ADDRESS1","ADDRESS2"]'
    EARLY=1   # vouches that open a release early; 0 switches the early path off
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
      --method 'setAutoAttesters(uint64,address[],uint64)void' --arg "$SEQ" --arg "$ATTESTERS" --arg "$EARLY"
    ```
 
@@ -348,7 +348,7 @@ Automated attesters, for example a pipeline that reproduces and tests builds:
 
    ```sh
    REPORT=$(jq -Rn --arg x "$(openssl dgst -sha256 -binary report.txt | openssl base64 -A)" '$x')
-   goal app method --app-id "$APP_ID" --from "$ATTESTER" --fee 2000 --box "b64:$PROPOSAL_BOX" --box "b64:$EARLY_BOX" \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ATTESTER" --fee 2000 --box "b64:$PROPOSAL_BOX" --box "b64:$EARLY_BOX" \
      --method 'attestRelease(byte[32],byte[32],uint8,uint8,byte[32])void' \
      --arg "$TARGET" --arg "$MANIFEST" --arg "$FLAGS" --arg "$VERDICT" --arg "$REPORT" --out attest-call.txn
    ```
@@ -463,7 +463,7 @@ An approval stores one box per daemon digest:
 3. Check for [superseded approvals](#retire-superseded-releases) on every platform in the bundle. Read the sequence ([Voting](#voting), step 1), then vote. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$HOLD_BOX" \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$HOLD_BOX" \
      --box "b64:$PROPOSAL_BOX" --fee 20000 \
      --method 'approveRelease(uint64,byte[32],byte[32],uint8)void' --arg "$SEQ" --arg "$TARGET" --arg "$MANIFEST" --arg "$FLAGS"
    ```
@@ -477,7 +477,7 @@ An approval stores one box per daemon digest:
 4. To withdraw an approval, a majority votes for removal. On formats 2 and 3, the deciding vote also closes the binary's early path for good, and the gate account pays the new early record (32,900 microAlgo) when there is none. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$EARLY_BOX" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --box "b64:$RELEASE_BOX" --box "b64:$EARLY_BOX" --fee 20000 \
      --method 'removeRelease(uint64,byte[32])void' --arg "$SEQ" --arg "$TARGET"
    ```
 
@@ -854,14 +854,14 @@ What a new admin list does to activity stamps and holds:
 
    ```sh
    NEW_ADMINS='["ADDRESS1","ADDRESS2","ADDRESS3"]'
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
      --method 'replaceAdmins(uint64,address[])void' --arg "$SEQ" --arg "$NEW_ADMINS"
    ```
 
 2. Or each voting admin rotates the guardian. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
      --method 'rotateGuardian(uint64,address)void' --arg "$SEQ" --arg "\"$NEW_GUARDIAN\""
    ```
 
@@ -885,7 +885,7 @@ This section is about the programs of the gate and its delegation registry, not 
 **Enable the three-day delay.** In format 3, when `wait` is shorter than 259,200 seconds, each supporting admin reads the same `SEQ` as in [Voting](#voting) and sends the following call.
 
 ```sh
-goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
   --method 'enableUpgradeDelay(uint64)void' --arg "$SEQ"
 ```
 
@@ -1001,7 +1001,8 @@ Effects:
 - Format 4 (B070, this source) lets anyone cancel [stale bookings](#stale-bookings), refuses manual bookings that expire before their window ends, returns the [rent](#rent-refund) on cancel (56-byte receipts: deposits rise by 16,000 microAlgo), and replaces `setSmallPolicy`, `setGrowthReserve` and `setHoldRounds` with one `setPolicy` vote (`PolicyChanged`). Elsewhere in this guide format 4 behaves as format 3. Not for deployment until the audit fixes (B095) join it.
 - Format 4 approves upgrades of up to 7 extra pages (AVM 13); the format 4 of 162293a and format 3 approve at most 3. Its program is pinned in `tests/fixtures/format4-approval.json`: the 162293a program with one byte changed.
 - Format 5 adds [the bootstrap boxes](#set-the-bootstrap-scripts) and grows the program to 8,396 bytes at 4 extra pages. Every call then needs a box reference ([Voting](#voting)). Elsewhere format 5 behaves as format 4.
-- A gate of format 3 (or the format 4 of 162293a) reaches format 5 in two upgrades: first format 4 at `0 0 0` sizes, then format 5 at `4 17 44`. A one-step approval of 4 pages fails with `invalid upgrade sizes`.
+- A gate of format 3 (or the format 4 of 162293a) reaches format 5 in two upgrades: first format 4 (`tests/fixtures/format4-approval.json`) at `0 0 0` sizes, then format 5 at `4 17 44`. A one-step approval of 4 pages fails with `invalid upgrade sizes`.
+- Testnet gate 781362887 runs that format 3 program at 3 extra pages (approval SHA-256 `ad3ccee0…464a`, read 2026-12-18; `tests/fixtures/format3-approval.json`). tests/stale-bookings.sh upgrades exactly this program along both steps.
 - This gate sets `format` 5 at creation. NodeUp from this source understands formats 2, 3, 4 and 5. Installed clients that know only 2 to 4 stop with `unrecognized contract` on a format 5 gate: ship them first.
 - A gate that reports 1 stops every poll with `unrecognized contract` (Windows: `Unrecognized application code`). Its layouts differ: it has no booking modes, flags or level records.
 - When installing this program on an existing gate use `5` as the final `approveUpgrade` argument, with sizes `4 17 44` ([step 3](#upgrade-step-by-step)).
@@ -1108,7 +1109,7 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
 7. Read the sequence ([Voting](#voting), step 1). Cancel a pending decision: each voting admin, with the target. Linux or macOS:
 
    ```sh
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
      --method 'cancelUpgrade(uint64,uint64)void' --arg "$SEQ" --arg 0
    ```
 
@@ -1117,10 +1118,10 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
    ```sh
    UP='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
    ZERO=$(head -c 32 /dev/zero | openssl base64 -A | jq -R .)
-   goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 --method "$UP" \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 --method "$UP" \
      --arg "$SEQ" --arg 2 --arg "$ZERO" --arg "$ZERO" --arg "$ZERO" --arg 0 --arg 0 --arg 0 --arg 0
    # after the ready time, anyone:
-   goal app method --app-id "$APP_ID" --from "$SENDER" --fee 20000 --method 'renounce()void'
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$SENDER" --fee 20000 --method 'renounce()void'
    ```
 
    - Until someone sends `renounce()`, an approved gate or registry upgrade can still run, and the majority can still cancel target `2` (step 7).
@@ -1226,7 +1227,7 @@ Then, Linux or macOS, one call per voting admin (values shown are the defaults):
 
 ```sh
 # ordinary, maximum, threshold, growth reserve in basis points, hold length in rounds
-goal app method --app-id "$APP_ID" --from "$ADMIN" --fee 20000 \
+goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --fee 20000 \
   --method 'setPolicy(uint64,uint64,uint64,uint64,uint64,uint64)void' --arg "$SEQ" --arg 15 --arg 20 --arg 10000 --arg 500 --arg 30900
 ```
 
@@ -1509,7 +1510,7 @@ A wrong proposal:
    ```sh
    GATE_ACCOUNT=$(goal app info --app-id "$APP_ID" | awk '/Application account:/{print $NF}')
    goal clerk send -f "$PROPOSER" -t "$GATE_ACCOUNT" -a "$DEPOSIT" --out propose-pay.txn
-   goal app method --app-id "$APP_ID" --from "$PROPOSER" --box "b64:$PROPOSAL_BOX" "${EXTRA[@]}" --fee 4000 \
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$PROPOSER" --box "b64:$PROPOSAL_BOX" "${EXTRA[@]}" --fee 4000 \
      --method 'proposeRelease(uint64,uint64,uint64,byte[32],byte[],uint8,byte[])void' \
      --arg "$MAJOR" --arg "$MINOR" --arg "$PATCH" --arg "$MANIFEST" --arg "$DIGESTS" --arg "$FLAGS" --arg "$MASKS" \
      --out propose-call.txn
@@ -1771,7 +1772,7 @@ Box minimum balance is 2,500 + 400 × (name bytes + value bytes) microAlgo.
 | Bootstrap boxes `install.sh`, `install.ps1`, `nup-local.html` | 10 + script, 11 + script, 14 + 64 bytes | 2,500 + 400 × (name + value) each: about 0.4 ALGO per 1,000-byte script, 33,700 for the hash | The gate account, at the deciding `setBootstrap` vote. Fund it first. A new decision replaces the boxes and frees the old rent |
 | Registry creation minimum | 3 numbers, 1 extra page | 285,500 | Creator |
 | Upgrade with new sizes | The approved extra pages and global schema | 100,000 per extra page, 28,500 per number, 50,000 per byte slice: 3,013,000 for 3 extra pages, 18 numbers, 44 byte slices | The sender of the update. The creator's minimum falls by the same items at the old sizes (2,984,500 for this gate). The creator keeps the 100,000 application base |
-| Carrying out an upgrade | - | Fee 1,000 (measured), tests use 2,000. `upgrade()` uses 419 of 700 opcodes, the registry upgrade 399 | Anyone |
+| Carrying out an upgrade | - | Fee 1,021 for a format 5 program (measured: 1,000 is refused, `less than 1.021mA`; the size surcharge on 208 bytes above 8,192). Format 4 and older programs: 1,000. Tests use 2,000. `upgrade()` uses 468 of 700 opcodes (format 5), the registry upgrade 399 | Anyone |
 
 - With 10 approved releases and the calendar allocated, the gate uses 1,930,700 microAlgo of its base reserve before any app-funded early records.
 - The gate does not check who funds it. Who keeps the gate account topped up is defined by the deployment.
@@ -1862,7 +1863,7 @@ contract/program-hash.sh contract/approval.teal
 What the size above 8,192 bytes costs (measured on a private ledger, tests/gate-bootstrap.sh):
 
 - Every group that calls the gate, or names it as a foreign application, needs at least one box reference. Without one the node refuses it: `read budget exceeded (208 > 0)`. Each reference gives 1,024 bytes, shared with the boxes the call reads.
-- A create or update needs write budget for the excess: one box reference per 1,024 bytes (`write budget exceeded (208 > 0)`). It also pays a fee surcharge of 0.0001 × min fee per byte above 8,192.
+- A create or update needs write budget for the excess: one box reference per 1,024 bytes (`write budget exceeded (208 > 0)`). Consensus v43 also charges `PerByteTxnSurcharge` on the program bytes above 8,192 (0.0001 × min fee per byte: measured 1,021 microAlgo for the upgrade, not 1,000). The 2,000 and 20,000 fees in these commands cover it.
 - NodeUp's booking, level and cancel requests already list gate boxes with room for the excess. Admin commands in this file add `--box str:install.sh`.
 - Up to format 4 the gate stayed at 3 extra pages, below 8,192 bytes, to avoid these references. Format 5's `setBootstrap` did not fit in the 3 bytes left.
 

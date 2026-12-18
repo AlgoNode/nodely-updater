@@ -270,6 +270,54 @@ renders() {
     grep -q 'lacks a good signature' "$lab/render.err"
 }
 
+# The rendered install.sh itself, voted in and run through the documented command against a stand-in release:
+# it downloads the pinned archive over https only, checks its SHA-256, and runs install-linux.sh with the user's
+# options first and the pinned gate, creator, mirror, version, release base and digest last (the later value wins).
+# A downloaded archive with another digest runs nothing.
+rendered_installs() {
+    local gpg=$lab/gnupg2 release=$lab/release2 src=$lab/src2 fake=$lab/fake fpr sha escrow tarball releases
+    mkdir -m 700 "$gpg" "$release"
+    mkdir -p "$src/nodely-updater-9.8.8" "$fake"
+    # shellcheck disable=SC2016 # Written for the stand-in installer.
+    printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "$NUP_TEST_OUT"\n' > "$src/nodely-updater-9.8.8/install-linux.sh"
+    tarball=$lab/nodely-updater-9.8.8.tar.gz
+    tar -czf "$tarball" -C "$src" nodely-updater-9.8.8
+    printf 'not the archive\n' > "$lab/tampered.tar.gz"
+    sha=$(sha_hex < "$tarball")
+    gpg --batch --homedir "$gpg" --quiet --passphrase '' --quick-gen-key 'NodeUp test release <test@invalid>' ed25519 sign never
+    fpr=$(gpg --batch --homedir "$gpg" --with-colons --list-keys | awk -F: '/^fpr/{print $10; exit}')
+    gpg --batch --homedir "$gpg" --armor --export "$fpr" > "$lab/test-key2.asc"
+    printf '%s  nodely-updater-9.8.8.tar.gz\n' "$sha" > "$release/SHA256SUMS"
+    gpg --batch --homedir "$gpg" --armor --detach-sign -o "$release/SHA256SUMS.asc" "$release/SHA256SUMS"
+    RENDER_RELEASE_DIR=$release RENDER_RELEASE_KEY=$lab/test-key2.asc RENDER_RELEASE_FINGERPRINT=$fpr \
+        "$root/contract/render-bootstrap.sh" testnet 9.8.8 "$hash1" "$lab/rendered2" > /dev/null
+    escrow=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+    goal clerk send -f "$admin" -t "$escrow" -a 2000000 >/dev/null
+    vote "$admin" "$(cat "$lab/rendered2/install.sh")" "$(cat "$lab/rendered2/install.ps1")" "$hash1"
+    vote "$rest" "$(cat "$lab/rendered2/install.sh")" "$(cat "$lab/rendered2/install.ps1")" "$hash1"
+    # Stand-ins: curl serves the archive (or FAKE_ARCHIVE) and logs its arguments; id reports root.
+    cat > "$fake/curl" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" >> "$lab/curl.log"
+while (( \$# > 1 )); do [[ \$1 == -o ]] && out=\$2; shift; done
+cp "\${FAKE_ARCHIVE:-$tarball}" "\$out"
+STUB
+    printf '#!/bin/sh\nif [ "$1" = -u ]; then echo 0; else exec /usr/bin/id "$@"; fi\n' > "$fake/id"
+    chmod +x "$fake/curl" "$fake/id"
+    rm -f "$NUP_TEST_OUT" "$lab/curl.log"
+    PATH=$fake:$PATH bash -c "$(unix_command "$app") -s -- --plan --app-id 1"
+    releases=https://github.com/AlgoNode/nodely-updater/releases/download/v9.8.8
+    [[ $(cat "$lab/curl.log") == "-qfsSL --proto =https --tlsv1.2 -o "*"/nodely-updater-9.8.8.tar.gz $releases/nodely-updater-9.8.8.tar.gz" ]]
+    # shellcheck source=/dev/null
+    source "$root/contract/bootstrap/testnet.env"
+    [[ $(cat "$NUP_TEST_OUT") == "$(printf '%s\n' --plan --app-id 1 --app-id "$GATE" --creator "$CREATOR" --mirror "$MIRROR" \
+        --version 9.8.8 --release-base "$releases" --archive-sha256 "$sha")" ]]
+    rm -f "$NUP_TEST_OUT"
+    if FAKE_ARCHIVE=$lab/tampered.tar.gz PATH=$fake:$PATH bash -c "$(unix_command "$app")" 2> "$lab/tamper.err"; then return 1; fi
+    grep -q 'digest mismatch' "$lab/tamper.err"
+    [[ ! -e $NUP_TEST_OUT ]]
+}
+
 # A program above 8,192 bytes charges its excess to the box budget of every group that runs it: a call with no box
 # reference is refused before the program runs; one reference (any name; the box need not exist) covers it.
 reference_rule() {
@@ -305,5 +353,6 @@ run_case 'the documented Unix command runs the box script as root with the optio
 run_case 'a box value with a newline prints as b64: and the Unix command runs nothing' nonprintable_runs_nothing
 run_case 'goal box info output for install.ps1 matches the fixture the Windows command test reads' windows_fixture
 run_case 'render-bootstrap.sh renders printable one-line scripts under 1,000 bytes from a signed SHA256SUMS and refuses a bad signature' renders
+run_case 'the rendered install.sh, run by the documented command, downloads the pinned archive over https, checks its digest and passes the pinned gate arguments after the user options; another archive runs nothing' rendered_installs
 ((failed == 0)) || { echo "$failed gate bootstrap case(s) failed" >&2; exit 1; }
 echo "PASS $HOSTNAME: gate format 5 and the on-chain bootstrap"
