@@ -54,7 +54,8 @@ try {
         Add-Content -LiteralPath $env:FAKE_LOG -Value $Uri
         Copy-Item -LiteralPath $env:FAKE_ARCHIVE -Destination $OutFile
     }
-    Set-Alias -Name iwr -Value Get-StandInRelease -Scope Global -Force
+    # iwr is an AllScope alias in Windows PowerShell 5.1: keep that option while pointing it at the stand-in.
+    Set-Alias -Name iwr -Value Get-StandInRelease -Scope Global -Option AllScope -Force
     try {
         $env:NUP_OPTIONS='-Plan'
         Remove-Item -LiteralPath $env:NUP_TEST_OUT -ErrorAction SilentlyContinue
