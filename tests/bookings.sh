@@ -316,7 +316,7 @@ echo 'PASS governed 5% growth reserve, partial fit up to exactly 10%, and origin
 future=$(( ( $(timestamp)/3600 + 3 )*3600 ))
 book "$large" "$future"
 read -r start end weight <<< "$(permit "$large")"
-deny 'txn OnCompletion ! assert' goal app optin --app-id "$app" --from "$large"
+deny 'txn OnCompletion ! assert' goal app optin --app-id "$app" --box str:install.sh --from "$large"
 deny 'requested hour full' book "$medium" "$future"
 advance_to "$((start+1))"
 cancel "$large"
