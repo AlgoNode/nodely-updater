@@ -1579,9 +1579,9 @@ main_else_body@125:
     btoi
     assert // invalid upgrade sizes
     // updater.algo.ts:576
-    // assert(pages.asUint64() <= 3, 'invalid upgrade sizes')
+    // assert(pages.asUint64() <= 7, 'invalid upgrade sizes')
     btoi
-    pushint 3
+    pushint 7
     <=
     assert // invalid upgrade sizes
     // updater.algo.ts:577

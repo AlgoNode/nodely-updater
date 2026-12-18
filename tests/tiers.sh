@@ -1311,12 +1311,12 @@ echo "PASS reapproval, removal and pause preserve a future reservation until the
 up='approveUpgrade(uint64,uint64,byte[32],byte[32],byte[32],uint8,uint8,uint8,uint8)void'
 for kind in 0 1; do
     deny 'invalid upgrade sizes' call "${A[0]}" "$up" --arg "$(sequence)" --arg "$kind" \
-        --arg "$zero" --arg "$zero" --arg "$zero" --arg 4 --arg 17 --arg 44 --arg 3
-    decide "$up" --arg "$kind" --arg "$zero" --arg "$zero" --arg "$zero" --arg 3 --arg 17 --arg 44 --arg 3
+        --arg "$zero" --arg "$zero" --arg "$zero" --arg 8 --arg 17 --arg 44 --arg 3
+    decide "$up" --arg "$kind" --arg "$zero" --arg "$zero" --arg "$zero" --arg 7 --arg 17 --arg 44 --arg 3
 done
 short_vote 'cancelUpgrade(uint64,uint64)void' UpgradeCancelled 1
 short_vote 'enableUpgradeDelay(uint64)void' UpgradeDelayEnabled
-echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept three extra pages and refuse four"
+echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept seven extra pages (AVM 13) and refuse eight"
 
 # The 2026-12-11 audits (audits/dev/20261211, B095): the auditors' private-ledger
 # proofs of concept (mythos52 Appendix B: P1-P4, Q1) on a fresh gate, each now refused

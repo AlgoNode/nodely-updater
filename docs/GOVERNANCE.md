@@ -964,7 +964,7 @@ A decision is 116 bytes in the gate's global state: `upg0` for the gate, `upg1` 
 | `approveUpgrade`, each vote | Upgrades not given up | `upgrades were given up` |
 | | Target 0 (gate), 1 (registry) or 2 (give up) | `invalid upgrade target` |
 | | Target 2: hashes, reference, sizes and format all zero | `renounce takes no program` |
-| | Target 0 or 1: format not 0, extra pages at most 3, integers + byte slices at most 64 | `invalid upgrade sizes` |
+| | Target 0 or 1: format not 0, extra pages at most 7 (AVM 13; gates of format 3 and earlier allow 3), integers + byte slices at most 64 | `invalid upgrade sizes` |
 | | Current sequence, sender holds a seat | `stale governance sequence`, `not a current admin` |
 | `cancelUpgrade`, each vote | Target 0, 1 or 2, and a decision is stored for it | `invalid upgrade target`, `no pending upgrade` |
 | `upgrade()` (gate), registry `upgrade` | Registry only: exactly the argument `upgrade`, registry bound to a gate | `not an upgrade` |

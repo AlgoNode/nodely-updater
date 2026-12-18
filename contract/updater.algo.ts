@@ -570,10 +570,10 @@ export class Updater extends Contract {
     assert(target <= 2, 'invalid upgrade target')
     const decision = approval.concat(clear).concat(commit).concat(pages.bytes).concat(uints.bytes).concat(slices.bytes).concat(format.bytes)
     if (target === 2) assert(decision.equals(op.bzero(100)), 'renounce takes no program')
-    // Extra pages are at most 3; global state has at most 64 entries.
+    // Extra pages are at most 7 (AVM 13); global state has at most 64 entries.
     else {
       assert(format.asUint64() !== 0, 'invalid upgrade sizes')
-      assert(pages.asUint64() <= 3, 'invalid upgrade sizes')
+      assert(pages.asUint64() <= 7, 'invalid upgrade sizes')
       assert(uints.asUint64() + slices.asUint64() <= 64, 'invalid upgrade sizes')
     }
     if (this.majority(sequence, op.itob(target).concat(decision))) {
