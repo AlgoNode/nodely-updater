@@ -508,7 +508,7 @@ done
 # method in the ABI, so a new method fails here until it gets a case. Governor
 # methods refuse it as a non-admin. Bookings are not role-gated: the key cannot
 # use another account's delegation grants, this gate has no Reti registry, and it
-# owns no booking to cancel. create runs only at creation.
+# owns no booking to cancel. create runs only at creation; setup only on a gate without a format (B136).
 seq=$(sequence)
 zero24=$(head -c 24 /dev/zero | openssl base64 -A | jq -Rs .)
 mapfile -t sigs < <(jq -r '.methods[] | "\(.name)(\(.args | map(.type) | join(",")))\(.returns.type)"' "$root/contract/Updater.arc56.json")
@@ -518,6 +518,7 @@ for sig in "${sigs[@]}"; do
     case ${sig%%(*} in
       create|attestRelease|resources) continue;;
       enableUpgradeDelay) why='three-day delay already enabled'; args=(--arg "$seq");;
+      setup) why='gate already set up'; args=(--arg "$five" --arg "\"$creator\"" --arg 0 --arg "$delegation" --arg 900);;
       proposeRelease) continue;; # Allowed: the pipeline key proposed above.
       resume) continue;; # Refused below while paused; unpaused it refuses 'not paused' first.
       hold) hold_group "$lab/pipe.key" "$pipe" "$t1" 31700 "$why"; continue;;
