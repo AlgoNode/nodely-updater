@@ -121,7 +121,7 @@ Controlled only by each validator:
 - `withdrawVote(sequence)` deletes your own vote. It does not change the sequence. If your hold is still running, it also ends the hold.
 - A vote below the majority is stored and emits a `Vote` event. The vote that reaches the majority executes the decision in the same transaction.
 - The sequence goes up by one when a decision executes and on every pause. Both retire all pending ballots: read the sequence again and vote again.
-- Format 5 gates are 8,396 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (208 > 0)` before the program runs. Any name works, the box need not exist. The budget (1,024 bytes per reference) is shared with the boxes the call reads, so every command here adds `--box str:install.sh`, also when it lists other boxes. NodeUp's booking and level requests list enough gate boxes already (tests/tiers.sh, tests/stale-bookings.sh). A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
+- Format 5 gates are 8,396 bytes, above 8,192. Every group that calls the gate, or names it as a foreign application, then needs at least one box reference of the gate, or the node refuses it with `read budget exceeded (208 > 0)` before the program runs. Any name works, the box need not exist. The budget (1,024 bytes per reference in go-algorand's parameters) is shared with the boxes the call reads, so every command here adds `--box str:install.sh`, also when it lists other boxes. NodeUp's booking and level requests list enough gate boxes already (tests/tiers.sh, tests/stale-bookings.sh). A registry call that names the gate adds `--box "$APP_ID,str:install.sh"`.
 - The gate checks policy ranges, the guardian address, the release to remove and the pause required for `resume` before storing a vote. Every vote for a digest that is not yet in the release table checks the 64-release limit (`release table full`), so a full table refuses the first vote, not only the deciding one. Votes reserve no space. At capacity, reapproval still works. For a new digest, remove a superseded release first and vote again at the new sequence.
 
 ```mermaid
@@ -1095,7 +1095,7 @@ Set `ALGOD_URL`, `ALGOD_TOKEN` and `APP_ID` as in [Voting](#voting). Set `DELEGA
 
    - With approved sizes other than `0 0 0`, add `--extra-pages P --global-ints I --global-byteslices S` with exactly those numbers.
    - With non-zero sizes the sender takes over the minimum balance of the extra pages and the global state. Measured for 3 pages, 18 integers and 44 byte slices: the sender's minimum balance rose by 3,013,000 microAlgo and the creator's fell by 2,984,500 (the old sizes: 3 pages, 17 integers, 44 byte slices). Format 4 to 5 at `4 17 44`: the sender's minimum rose by 3,084,500 (tests/gate-bootstrap.sh). A sender without that balance is refused (`below min`).
-   - A program above 8,192 bytes also needs write budget: each box reference gives 1,024 bytes for the excess (`write budget exceeded (208 > 0)` without one). Up to 8 references cover a full 16,384-byte program.
+   - A program above 8,192 bytes also needs write budget for the excess (`write budget exceeded (208 > 0)` without a box reference). One reference covers format 5's 208 bytes (measured). Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters; not measured here).
    - The tests used `--fee 2000`. 1,000 is enough at a 1,000 microAlgo base fee.
 
 6. A registry upgrade (target `1`) is carried out on the registry, naming the gate. Linux or macOS:
@@ -1862,7 +1862,7 @@ contract/program-hash.sh contract/approval.teal
 
 What the size above 8,192 bytes costs (measured on a private ledger, tests/gate-bootstrap.sh):
 
-- Every group that calls the gate, or names it as a foreign application, needs at least one box reference. Without one the node refuses it: `read budget exceeded (208 > 0)`. Each reference gives 1,024 bytes, shared with the boxes the call reads.
+- Every group that calls the gate, or names it as a foreign application, needs at least one box reference. Without one the node refuses it: `read budget exceeded (208 > 0)`. Each reference adds the consensus box I/O budget (1,024 bytes in go-algorand's parameters), shared with the boxes the call reads.
 - A create or update needs write budget for the excess: one box reference per 1,024 bytes (`write budget exceeded (208 > 0)`). Consensus v43 also charges `PerByteTxnSurcharge` on the program bytes above 8,192 (0.0001 × min fee per byte: measured 1,021 microAlgo for the upgrade, not 1,000). The 2,000 and 20,000 fees in these commands cover it.
 - NodeUp's booking, level and cancel requests already list gate boxes with room for the excess. Admin commands in this file add `--box str:install.sh`.
 - Up to format 4 the gate stayed at 3 extra pages, below 8,192 bytes, to avoid these references. Format 5's `setBootstrap` did not fit in the 3 bytes left.
