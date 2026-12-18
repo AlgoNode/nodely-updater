@@ -1317,4 +1317,90 @@ done
 short_vote 'cancelUpgrade(uint64,uint64)void' UpgradeCancelled 1
 short_vote 'enableUpgradeDelay(uint64)void' UpgradeDelayEnabled
 echo "PASS all eight governance events use canonical ARC-56 fields for short integers, and upgrade votes accept three extra pages and refuse four"
+
+# The 2026-12-11 audits (audits/dev/20261211, B095): the auditors' private-ledger
+# proofs of concept (mythos52 Appendix B: P1-P4, Q1) on a fresh gate, each now refused
+# or harmless. Validator (0.5%, parent) is a small validator, V1 and V2 hold 6% each.
+delegation=$(private_registry "$parent")
+app=$(create_gate 3 17 "$delegation" 900 | awk '/Created app with app index/{print $NF}')
+app_address=$(goal app info --app-id "$app" | awk '/Application account:/{print $NF}')
+escrow=$app_address
+goal clerk send -f "$parent" -t "$app_address" -a 5000000 >/dev/null
+consent=$(consent_arg)
+row_word() { local c o; c=$(calendar_hex); o=$(( ($1 % 25) * 256 )); if [[ -n $c && $((16#${c:o:16})) == "$1" ]]; then echo $((16#${c:o+$2:16})); else echo 0; fi; }
+row_small() { row_word "$1" 224; }
+row_total() { row_word "$1" 16; }
+T=$(tgt PocT); MT=$(tgt PocM)
+propose_release "${A[0]}" 9.0.0 "$MT" "$T"; approve "$T" "$MT" 0
+poc_approval=$(approval_arg "$(plain_b64 "$T")")
+bookit() { local req=$1; shift; book_mode=0 targ=$T approval=$poc_approval expiry=$(($(last_round) + 20000)) book_members "$req" "$@"; }
+h=$(( $(now) / 3600 + 1 )); at $((h * 3600 + 5))
+# mythos H1 / astra M2 and mythos M1 / astra M1 (P1): a key with no online stake gets an
+# immediate window and takes no priority start, however often it books. A small validator's
+# priority booking takes one start; its repeat in the same hour is refused.
+S1=$(member)
+for n in 1 2 3 4 5; do bookit 1 "$S1" >/dev/null; done
+[[ $(row_small "$h") == 0 ]]
+bookit 1 "$parent" >/dev/null
+[[ $(row_small "$h") == 1 ]]
+deny 'member already charged this hour' bookit 1 "$parent"
+[[ $(row_small "$h") == 1 ]]
+echo "PASS audit 2026-12-11 H1/M2 + M1 (P1): five priority bookings of a zero-stake key take no start; a small validator's priority takes one start and its repeat in the hour is refused"
+# mythos H1 / astra M2 (P2): keys with no online stake cannot reserve a start of the small
+# calendar, at a requested hour or at the first free one, and the hour stays open.
+H2=$(( $(now) / 3600 + 3 ))
+for n in 1 2; do s=$(member); deny 'below scheduling floor' bookit $((H2 * 3600)) "$s"; done
+for n in 1 2 3; do s=$(member); bookit 0 "$s" >/dev/null; done
+for hour in $(seq "$((h + 1))" "$((h + 24))"); do [[ $(row_small "$hour") == 0 ]]; done
+bookit $((H2 * 3600)) "$parent" >/dev/null
+[[ $(row_small "$H2") == 1 ]]
+echo "PASS audit 2026-12-11 H1/M2 (P2): zero-stake keys are refused an hour ('below scheduling floor'), first-free bookings of zero-stake keys take no start in any hour, and the small validator books the hour"
+# mythos M2 / astra M5 (P3): another member list that contains V1 cannot reserve V1's stake
+# again while V1's reservation is in the future, so V2 still finds room in the next hours.
+H3=$(( $(now) / 3600 + 5 ))
+bookit $((H3 * 3600)) "$V1" >/dev/null
+(( $(row_total "$H3") > 60000 ))
+for k in 1 2 3; do x=$(member); deny 'member already booked' bookit $(((H3 + k) * 3600)) "$V1" "$x"; done
+deny 'requested hour full' bookit $((H3 * 3600)) "$V2"
+bookit $(((H3 + 1) * 3600)) "$V2" >/dev/null
+(( $(row_total "$((H3 + 1))") > 60000 && $(row_total "$((H3 + 2))") == 0 && $(row_total "$((H3 + 3))") == 0 ))
+echo "PASS audit 2026-12-11 M2/M5 (P3): {V1, x} lists are refused while V1 holds a future start ('member already booked'); V2 (6%) books the next hour"
+# mythos L3 / astra L2 (P4): a digest listed twice is refused at proposal time.
+Dd=$(tgt PocDup); Md=$(tgt PocMdup)
+propose_masks="$(word_hex 1)$(word_hex 2)" propose_denied 'duplicate digest' "${A[0]}" 9.1.0 "$Md" "$(digests_b64 "$Dd" "$Dd")"
+[[ -z $(proposal_hex "$Md") ]]
+echo "PASS audit 2026-12-11 L2/L3 (P4): a proposal with one digest twice (masks 1 and 2) is refused ('duplicate digest')"
+# astra M4: two public builds of one version cannot replace each other's automatic booking.
+# mythos L5 / astra M3 (Q1): a platform edit releases the automatic booking of the old platform.
+X=$(tgt PlatT); MX=$(tgt PlatM); X2=$(tgt PlatT2); MX2=$(tgt PlatM2)
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.2.0 "$MX" "$X"; approve "$X" "$MX" 0
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.2.0 "$MX2" "$X2"; approve "$X2" "$MX2" 0
+W=$(member)
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$W"
+auto_book "$X" "$W"
+[[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "$X")" ]]
+deny 'already booked or older' auto_book "$X2" "$W"
+[[ $(permit_hex | cut -c1-64) == "$(arg_hex "$X")" ]]
+echo "PASS audit 2026-12-11 M4: a second public build of the same version cannot replace the automatic booking ('already booked or older')"
+set_level 0 3 1 "$none" "$W"
+[[ -z $(permit_hex) ]]
+deny 'release is for another platform' auto_book "$X" "$W"
+echo "PASS audit 2026-12-11 M3/L5 (Q1): a platform-only setLevel removes the platform-0 automatic booking, and the same booking is then refused"
+# astra L1 / mythos L6: an approved, overstated version (9.10.0 for 9.3.0) that was booked
+# automatically blocks the corrected lower version until the delegate resets the level record.
+Xhi=$(tgt OverT); MXhi=$(tgt OverM); Xok=$(tgt FixT); MXok=$(tgt FixM)
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.10.0 "$MXhi" "$Xhi"; approve "$Xhi" "$MXhi" 0
+W2=$(member)
+set_level "$(($(level_rent 1) + $(native_permit_rent 1)))" 3 0 "$none" "$W2"
+auto_book "$Xhi" "$W2"
+[[ $(permit_hex | cut -c1-64) == "$(arg_hex "$Xhi")" ]]
+decide "$remove_abi" --arg "$Xhi"
+propose_masks=$(word_hex 1) propose_release "${A[0]}" 9.3.0 "$MXok" "$Xok"; approve "$Xok" "$MXok" 0
+deny 'already booked or older' auto_book "$Xok" "$W2"
+set_level 0 0 0 "$none" "$W2"
+[[ -z $(level_hex) ]]
+set_level "$(level_rent 1)" 3 0 "$none" "$W2"
+auto_book "$Xok" "$W2"
+[[ $(permit_kind) == 03 && $(permit_hex | cut -c1-64) == "$(arg_hex "$Xok")" ]]
+echo "PASS audit 2026-12-11 L1/L6: after an overstated version was booked automatically, the corrected lower version is refused ('already booked or older') until the delegate resets the level record (level 0, then the level again)"
 echo "Release tier tests passed in $((SECONDS - started)) s"
