@@ -399,6 +399,29 @@ def protocol_ids(manifest, directory):
     return result
 
 
+def states_no_upgrade(sd, version, record):
+    """The go-algorand notes of this version rule out a protocol upgrade.
+
+    A rebuild (func-windows) has notes of its own, so its set reads the go-algorand
+    release list the algorand set keeps beside it. No such release: not stated.
+    """
+    if sd.name != "algorand":
+        path = sd.parent / "algorand" / "releases.json"
+        record = next(
+            (
+                r
+                for r in (read(path) if path.exists() else [])
+                if r["tag_name"] == f"v{version}-stable"
+                and not r["draft"]
+                and not r["prerelease"]
+            ),
+            {},
+        )
+    return "This release does not contain a protocol upgrade" in (
+        record.get("body") or ""
+    )
+
+
 def classify(g, sd, proposal, flags):
     build = read(proposal)
     version = build["version"]
@@ -423,9 +446,7 @@ def classify(g, sd, proposal, flags):
     if current not in common:
         raise ValueError("daemon does not support the network's current protocol")
     different = any(set(values) != common for values in ids.values())
-    if different or "This release does not contain a protocol upgrade" not in (
-        record.get("body") or ""
-    ):
+    if different or not states_no_upgrade(sd, version, record):
         flags |= 2
     older = []
     for item in read(sd / "releases.json"):

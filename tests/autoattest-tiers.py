@@ -140,6 +140,47 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "current protocol"):
             self.flags()
 
+    def test_windows_rebuild_reads_the_go_algorand_statement(self):
+        official = self.sd / "releases.json"
+        self.sd = self.root / "func-windows"
+        self.assertNotEqual(self.sd, official.parent)
+        old = {"tag_name": "v1.0.0-stable", "draft": False, "prerelease": False}
+        tiers.save(self.sd / "releases.json", [old])
+        tiers.save(
+            self.sd / "protocols/1.0.0.json",
+            {"manifest": self.previous, "ids": {"d": [protocol]}},
+        )
+        tiers.save(self.sd / "done/1.0.0.json", {"manifest": self.previous})
+        # The rebuild's own notes never count, whatever they say.
+        self.assertEqual(self.classified_after_approval(), 2)
+        stated = {
+            "tag_name": "v2.0.0-stable",
+            "draft": False,
+            "prerelease": False,
+            "body": "This release does not contain a protocol upgrade.",
+        }
+        for release, expected in (
+            (stated, 0),
+            (stated | {"body": "This release contains a protocol upgrade."}, 2),
+            (stated | {"body": None}, 2),
+            (stated | {"draft": True}, 2),
+            (stated | {"tag_name": "v2.0.0-beta"}, 2),
+        ):
+            tiers.save(official, [release, old])
+            self.assertEqual(self.flags(), expected, release)
+        official.unlink()
+        self.assertEqual(self.flags(), 2)
+        # New protocol IDs in the binary keep the flag even with the statement.
+        tiers.save(official, [stated, old])
+        self.set_daemon(protocol + " " + protocol[:-1] + "b")
+        self.assertEqual(self.flags(), 2)
+
+    def classified_after_approval(self):
+        record = bytes(32) + bytes.fromhex(self.previous) + bytes(1)
+        record += tiers.version_bytes("1.0.0") + tiers.u64(1)
+        self.gate.approved = [(self.target, record)]
+        return self.flags()
+
     def test_binary_only_disclosure_and_inherited_critical(self):
         ver = tiers.version_bytes("2.0.0")
         value = ver + self.target + tiers.u64(1)
