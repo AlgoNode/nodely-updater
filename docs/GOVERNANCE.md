@@ -5,16 +5,63 @@ This document is for admins (governors), the guardian, release publishers and an
 - Upgrades come only from official upstream releases. A majority of admin seats must approve the exact build (two SHA-256 digests) on-chain.
 - With five or more seats each current reject raises the required majority for its exact bundle by one. Any single admin can hold a release once, for about 24 hours by default ([Voting](#voting)).
 - In the current program, a binary can be approved only if a release proposal lists it. A proposal puts the version and the `algod` digests of one manifest on-chain, and nodes refuse a manifest whose version differs (`release proposal mismatch`). See [Propose a release](#propose-a-release).
-- The testnet gate 781362887 uses format 3 with proposals, rejects, holds, upgrades and release tiers. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages, tested on private ledgers.
+- **Mainnet gate: application 3814814814**, format 5, with delegation registry 3817328145. The current seats, policy and votes are on [nup.run](https://nup.run/#/gov). New seat holders start with the [quick start](#new-governor-quick-start).
+- Where this guide says "formats 2 and 3", the rule also holds on formats 4 and 5, unless the text gives a newer format its own rule.
+- The testnet gate 781362887 uses format 3 with proposals, rejects, holds, upgrades and release tiers. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node, or opt in to automatic bookings by level.
 - Gate formats 2 and 3 support [release tiers](#release-tiers): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
 - The gate cannot be deleted. It never rekeys and stores no download locations. Formats 2 and 3 never send ALGO; format 4 sends ALGO only as the [rent refund](#rent-refund) to the account that paid the deposit.
 - An admin majority approves the exact programs for the gate and registry. Anyone can install them after the gate's `wait`. Mainnet starts with the short deployment wait. A majority can raise it permanently to three days under this program. There is no veto. The majority can also give up upgrades for good. See [Upgrade the contracts](#upgrade-the-contracts).
 - The older testnet gate (781261064) and its registry (781261050) cannot be changed. The upgradable programs run on testnet as gate 781362887 and registry 781362885, with a 15-minute wait.
-- Status: gates exist only on Algorand testnet (application 781362887, and the older 781261064). No mainnet gate exists yet.
+- Creator of the mainnet gate: `BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA`. Its upgrade wait was 900 seconds when read on 2026-12-24; read `wait` before relying on it.
 
 Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md). The contract source is [contract/updater.algo.ts](../contract/updater.algo.ts) and [contract/calendar.algo.ts](../contract/calendar.algo.ts); the interface is [contract/Updater.arc56.json](../contract/Updater.arc56.json).
+
+## New governor quick start
+
+You hold an admin seat on the mainnet gate. Prove that you can sign for it with a check-in: it casts no vote and costs one transaction fee (0.001 ALGO for an Ed25519 key).
+
+You need `goal`, `jq` and `curl`, a mainnet node, and the seat's signing key in that node's `goal` wallet (`goal account list`). For a Falcon key, use `algokey` in step 3 ([Sign with Falcon-1024](#sign-with-falcon-1024)). Never connect a seat's key to nup.run: that page is read-only.
+
+1. Set the gate and your seat address. Linux or macOS:
+
+   ```sh
+   APP_ID=3814814814
+   ALGOD_URL=https://mainnet-api.4160.nodely.dev   # or your own node
+   ALGOD_TOKEN=                                    # empty on this public endpoint
+   ADMIN=YOUR_SEAT_ADDRESS
+   ```
+
+2. Find the address whose key signs for the seat. It differs from `ADMIN` when the account is rekeyed. Linux or macOS:
+
+   ```sh
+   SIGNER=$(printf 'X-Algo-API-Token: %s\n' "$ALGOD_TOKEN" | curl -fsS --header @- \
+     "$ALGOD_URL/v2/accounts/$ADMIN?exclude=all" | jq -er '."auth-addr" // .address')
+   echo "$SIGNER"
+   ```
+
+3. Write the check-in to a file, read it, sign it and send it. Linux or macOS:
+
+   ```sh
+   goal app method --app-id "$APP_ID" --box str:install.sh --from "$ADMIN" --method 'checkIn()void' --out checkin.txn
+   goal clerk inspect checkin.txn
+   goal clerk sign -S "$SIGNER" -i checkin.txn -o checkin.signed
+   goal clerk rawsend -f checkin.signed
+   ```
+
+4. Open [Governance on nup.run](https://nup.run/#/gov). **Last active** of your seat is no longer `never`.
+
+What to do next:
+
+| When | Read |
+|---|---|
+| A new Algorand release is proposed | [Check a release before you vote](#check-a-release-before-you-vote), then [approve](#approve-a-release) or [reject](#reject) it |
+| You need more time to check a release | [Hold a release](#hold-a-release): once per release, about 24 hours |
+| Something is wrong with a release or the gate | [Pause](#pause-and-resume): any one seat can pause, only a majority can resume |
+| Your key is lost or exposed | Tell the other governors at once: a majority [replaces the seat](#change-the-admins-or-the-guardian) |
+
+Read the current sequence again before every vote ([Voting](#voting), step 1). If your seat is rekeyed, sign every command in this guide as in [Sign for a rekeyed seat](#sign-for-a-rekeyed-seat).
 
 ## Roles
 
@@ -135,7 +182,7 @@ sequenceDiagram
     G-->>S1: 2 of 2, ReleaseApproved, sequence becomes 8
 ```
 
-Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its origin, `ALGOD_TOKEN` to its token (empty on a public endpoint) and `APP_ID` to the gate (781362887 on testnet).
+Read the gate from an algod you trust before every vote. Set `ALGOD_URL` to its origin, `ALGOD_TOKEN` to its token (empty on a public endpoint) and `APP_ID` to the gate (3814814814 on mainnet, 781362887 on testnet).
 
 1. Download the gate state and read the current sequence. Linux or macOS:
 
@@ -1541,7 +1588,7 @@ The [autoattest service](../autoattest/README.md) does steps 1, 2 and 4 for each
 
 - Automated attestations and keeper bookings are optional. [Admins approve each digest](#approve-a-release) independently.
 - It refuses a version lower than one it already proposed, and reports, without recording, a different proposal already on the gate for the same manifest.
-- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and `publish-s3.sh` uploads to it.
+- Status: built and tested on a private ledger, including one real pass for 5.1.1 in its container ([results](../tests/results/autoattest-2026-12-10.md)). It runs for the mainnet gate, with one attester slot in use and `AUTOATTEST_FLAGS=auto`: it leaves out the consensus-upgrade flag only when it can prove that the release changes no protocol. Admins still check the flags themselves. The mirror `https://nup.run/m/<sha256>.json` serves its manifests, and `publish-s3.sh` uploads to it.
 
 ## Check a release before you vote
 
@@ -1610,6 +1657,21 @@ Admins, the guardian and delegates can sign with a native Falcon-1024 account or
 - Set the fee before signing. A standalone Falcon transaction needs at least three minimum fees (3,000 microAlgo at a 1,000 microAlgo base fee). Gate calls that buy opcode budget need more: the tests use 20,000.
 - A group (such as a first booking or a hold with its deposit payment): group it with `goal clerk group`, split it with `goal clerk split`, sign each part, then concatenate the signed parts in the original order. Tested in [tests/native-f1.sh](../tests/native-f1.sh).
 - An Ed25519 key in a `goal` wallet signs with `goal clerk sign`.
+
+### Sign for a rekeyed seat
+
+A rekeyed account keeps its address, but another key signs for it. The gate checks only the address, so the seat keeps working. `goal app method` cannot sign for it: it accepts `-S` (`--signer`) and ignores it, and algod refuses the call with `should have been authorized by` (seen with goal 5.1.x). Sign in a separate step instead.
+
+1. Set `SIGNER` as in the [quick start](#new-governor-quick-start), step 2. Add `--out request.txn` to the `goal app method` command.
+2. Sign with that key and send. Linux or macOS:
+
+   ```sh
+   goal clerk inspect request.txn
+   goal clerk sign -S "$SIGNER" -i request.txn -o request.signed
+   goal clerk rawsend -f request.signed
+   ```
+
+These steps also work for a seat that is not rekeyed: `SIGNER` is then the seat's own address. If the signing key is a Falcon key, sign with `algokey pq sign` as above.
 
 ## Deploy a gate
 
