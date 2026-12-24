@@ -22,7 +22,13 @@ Validators who want to install NodeUp start with the [user guide](USER-GUIDE.md)
 
 You hold an admin seat on the mainnet gate. Prove that you can sign for it with a check-in: it casts no vote and costs one transaction fee (0.001 ALGO for an Ed25519 key).
 
-You need `goal`, `jq` and `curl`, a mainnet node, and the seat's signing key in that node's `goal` wallet (`goal account list`). For a Falcon key, use `algokey` in step 3 ([Sign with Falcon-1024](#sign-with-falcon-1024)). Never connect a seat's key to nup.run: that page is read-only.
+| Your key is in | Do this |
+|---|---|
+| Pera or Lute | Open [Governance on nup.run](https://nup.run/#/gov), choose **Start the governor guide** and then **Show that my seat is staffed**. Read [Sign with Pera or Lute](#sign-with-pera-or-lute) first |
+| The `goal` wallet of your own node | Follow the steps below. This is the safer way: no web page is involved |
+| A Falcon key file | Follow the steps below, with `algokey` in step 3 ([Sign with Falcon-1024](#sign-with-falcon-1024)) |
+
+For the steps below you need `goal`, `jq` and `curl`, a mainnet node, and the seat's signing key in that node's `goal` wallet (`goal account list`).
 
 1. Set the gate and your seat address. Linux or macOS:
 
@@ -62,6 +68,35 @@ What to do next:
 | Your key is lost or exposed | Tell the other governors at once: a majority [replaces the seat](#change-the-admins-or-the-guardian) |
 
 Read the current sequence again before every vote ([Voting](#voting), step 1). If your seat is rekeyed, sign every command in this guide as in [Sign for a rekeyed seat](#sign-for-a-rekeyed-seat).
+
+## Sign with Pera or Lute
+
+The governor guide on [nup.run](https://nup.run/#/gov) can check in, approve or reject a proposed release, hold it, and pause. It signs in your wallet, or writes `goal` and `algokey` commands for the same call. Every other decision needs `goal`. Never connect an automated attester's key to a web page.
+
+**The risk:** a changed page could show one hash and ask your wallet to sign another. Pera and Lute do not show the contents of a call at first. Compare them yourself every time:
+
+1. Before an approve or a reject, [check the release](#check-a-release-before-you-vote) on your own computer. `release-version.sh` prints the manifest hash and each `algod` hash, also in base64 after `b64:`.
+2. Answer the questions of the guide and choose **In Pera or Lute**.
+3. In the wallet, open the full transaction before you approve. In Pera, tap the request, then **Raw Transaction**. In Lute, press **View raw**.
+4. Check that `apid` is `3814814814`, and that the list `apaa` is one of these, in this order:
+
+   | Task | `apaa`, first value | Next values |
+   |---|---|---|
+   | Check in | `71K8Ew==` | none |
+   | Approve | `NXAnIA==` | sequence, `algod` hash, manifest hash, flags |
+   | Reject | `vSZxXg==` | sequence, `algod` hash, manifest hash, flags |
+   | Hold | `00wdig==` | `algod` hash |
+   | Pause | `AXj5Sw==` | none |
+
+5. Compare the two hashes with the `b64:` values that your own computer printed, not only with the page.
+6. Check the flags value: `AA==` none, `AQ==` critical, `Ag==` consensus upgrade, `Aw==` both, `BQ==` critical and binary-only, `Bw==` all three.
+7. Reject the request if it closes or rekeys your account, or pays anyone. Only a hold has a payment: at most 0.0646 ALGO to the gate account `YP5ZTXQQ53UW3UO6HYJUFZQII7GERYMAXZBBWZ2SBCY2J4K45JIKHOXWY4`.
+
+If a value differs, reject the request and tell the other governors.
+
+- A rekeyed seat signs with its current key, so the wallet must hold that key too. The guide names it.
+- Pera and Lute cannot sign with a Falcon key file. Choose **In a Falcon key file** in the guide and run the commands it shows.
+- Import your 25 words only in the wallet app. Never type them on a web page.
 
 ## Roles
 
