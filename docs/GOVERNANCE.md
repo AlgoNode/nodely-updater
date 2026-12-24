@@ -7,7 +7,7 @@ This document is for admins (governors), the guardian, release publishers and an
 - In the current program, a binary can be approved only if a release proposal lists it. A proposal puts the version and the `algod` digests of one manifest on-chain, and nodes refuse a manifest whose version differs (`release proposal mismatch`). See [Propose a release](#propose-a-release).
 - **Mainnet gate: application 3814814814**, format 5, with delegation registry 3817328145. The current seats, policy and votes are on [nup.run](https://nup.run/#/gov). New seat holders start with the [quick start](#new-governor-quick-start).
 - Where this guide says "formats 2 and 3", the rule also holds on formats 4 and 5, unless the text gives a newer format its own rule.
-- The testnet gate 781362887 uses format 3 with proposals, rejects, holds, upgrades and release tiers. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages.
+- The testnet gate 781362887 runs format 5, like the mainnet gate. The older 781261064 runs 0.5.2. This source builds format 5: format 4 (format 3 plus the [B070 changes](#interface-number)) with the [bootstrap boxes](#set-the-bootstrap-scripts) at 4 extra pages.
 - An approval upgrades no node by itself. Each validator's own delegate (B) must book the release for that node, or opt in to automatic bookings by level.
 - Gate formats 2 and 3 support [release tiers](#release-tiers): flags (critical, consensus upgrade, binary-only) and a platform mask per binary in each proposal, early bookings after an automated attester's vouch, binary-only releases, and automatic bookings by level.
 - The guardian or any single admin can pause the gate. Only a majority can resume it.
@@ -623,7 +623,7 @@ In format 4, the receipt `b` + permit name holds start, weight, payer and rent: 
 
 ## Release tiers
 
-Testnet gate 781362887 launched with release tiers in format 2. This guide describes the format 3 implementation from this checkout. See [Interface number](#interface-number) for differences. Gate 781261064 has no release tiers.
+Testnet gate 781362887 launched with release tiers in format 2 and runs format 5 now. This guide describes the implementation from this checkout. See [Interface number](#interface-number) for differences. Gate 781261064 has no release tiers.
 
 | Tier | Who books | Needs the majority's approval? | Book with |
 |---|---|---|---|
@@ -1085,7 +1085,7 @@ Effects:
 - Format 5 adds [the bootstrap boxes](#set-the-bootstrap-scripts) and grows the program to 8,551 bytes at 4 extra pages. Every call then needs a box reference ([Voting](#voting)). Elsewhere format 5 behaves as format 4.
 - Format 5 of this source also has `setup`, which installs a gate on a [pre-minted app ID](#deploy-the-gate-on-a-pre-minted-app-id) once and is refused on every initialized gate. No client calls it and no client-visible layout changes, so the interface number stays 5. Its delegation registry accepts a gate ID at creation; the registry's `format` stays 1.
 - A gate of format 3 (or the format 4 of 162293a) reaches format 5 in two upgrades: first format 4 (`tests/fixtures/format4-approval.json`) at `0 0 0` sizes, then format 5 at `4 17 44`. A one-step approval of 4 pages fails with `invalid upgrade sizes`.
-- Testnet gate 781362887 runs that format 3 program at 3 extra pages (approval SHA-256 `ad3ccee0…464a`, read 2026-12-18; `tests/fixtures/format3-approval.json`). tests/stale-bookings.sh upgrades exactly this program along both steps.
+- Testnet gate 781362887 took both steps on 2026-12-24, from the format 3 program in `tests/fixtures/format3-approval.json` (approval SHA-256 `ad3ccee0…464a`). tests/stale-bookings.sh upgrades exactly this program along both steps.
 - This gate sets `format` 5 at creation. NodeUp from this source understands formats 2, 3, 4 and 5. Installed clients that know only 2 to 4 stop with `unrecognized contract` on a format 5 gate: ship them first.
 - A gate that reports 1 stops every poll with `unrecognized contract` (Windows: `Unrecognized application code`). Its layouts differ: it has no booking modes, flags or level records.
 - When installing this program on an existing gate use `5` as the final `approveUpgrade` argument, with sizes `4 17 44` ([step 3](#upgrade-step-by-step)).

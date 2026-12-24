@@ -111,7 +111,11 @@ The gate also pins the local copy of the nup.run app: compare `sha256sum nup-loc
 
 ### Testnet
 
-There is no install command for testnet now: nup.run serves mainnet only, and the testnet gate `781362887` holds no install script. Older testnet commands stop with `unapproved installer`. Install by hand with the testnet values in the [Ubuntu/Debian](docs/install/ubuntu-debian.md#manual-installation), [macOS](docs/install/macos.md#manual-installation) or [Windows](docs/install/windows-func.md#manual-installation) guide.
+On a testnet node use the same commands with the testnet gate ID `781362887` in place of `3814814814`. That gate holds its own install scripts for NodeUp v0.5.14.
+
+- Not yet run on a real testnet node (2026-12-24).
+- [nup.run](https://nup.run) serves mainnet only. Older testnet commands that download from it stop with `unapproved installer`.
+- Or install by hand with the testnet values: [Ubuntu/Debian](docs/install/ubuntu-debian.md#manual-installation), [macOS](docs/install/macos.md#manual-installation), [Windows](docs/install/windows-func.md#manual-installation).
 
 ### Have these ready
 

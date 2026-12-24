@@ -375,7 +375,7 @@ flowchart TD
 | no pin | What an executed upgrade installed | Format path |
 | `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
 
-- NodeUp 0.5.14 accepts gate formats 2, 3, 4 and 5. The mainnet gate runs format 5, testnet gate 781362887 format 3. See [Interface number](GOVERNANCE.md#interface-number).
+- NodeUp 0.5.14 accepts gate formats 2, 3, 4 and 5. The mainnet gate and testnet gate 781362887 run format 5. See [Interface number](GOVERNANCE.md#interface-number).
 - The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
 - An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
 - NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.
