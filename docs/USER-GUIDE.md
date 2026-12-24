@@ -314,9 +314,10 @@ Limits on signing today: NodeUp has no command that imports B's 25 words into a 
 The web [Validator](https://nup.run/#/validator) page can sign a booking with an Ed25519 B held in Pera. It builds a fresh request itself; it does not use a file from `booking-request` or check the files on your host.
 
 1. Recover B in Pera with **Recover an account → Algo25**, on the node's network. Check its address against the installer's. Never type the words into a web page.
-2. On the page, check the network and gate ID. Choose **Connect wallet → Pera** and connect only B, never a governance wallet. Select the node: **Use** for a native node; for Réti, the validator ID, **Find node**, then the node. Check the delegate, members and grants.
-3. Choose the release and window, then **Review booking**. Compare the full SHA-256 with [List releases](#list-releases) on the node. Check expiry, deposit, fee and gate.
-4. After the simulation passes, choose **Sign in Pera** and check the group in Pera. Expect a booking call from B and, for a first booking without a prepaid receipt, one payment to the gate. Reject any other payment, close or rekey. Check the booking on the node with [the preview](#watch-an-upgrade).
+2. On the page, check the network and gate ID. Under **Already set up?**, enter your validator account, B or the Réti validator ID, then choose **Find my node**. Check the accounts, B and the permission shown.
+3. Choose **Book an upgrade** (**Change the booking** if you have one). Pick the version and the build made for your system, then the start time, then **Review the booking**.
+4. Choose **Connect wallet → Pera** and connect only B, never a governance wallet. Open **Exact transaction details** and compare the full SHA-256 with [List releases](#list-releases) on the node. Check expiry, deposit, fee and gate.
+5. After the simulation passes, choose **Sign in Pera** and check the group in Pera. Expect a booking call from B and, for a first booking without a prepaid receipt, one payment to the gate. Reject any other payment, close or rekey. Check the booking on the node with [the preview](#watch-an-upgrade).
 
 ### Start windows, limits and cancelling
 
@@ -640,7 +641,12 @@ Sign and send `decline.txn` as B, like the level file.
 - If the ledger moves while the file is prepared: `ledger moved during preparation, retry` (Windows: `Ledger moved during preparation, retry`). Run the command again.
 - On format 3, editing the platform cancels a pending automatic booking and clears its history, even if the level stays the same. A future reservation is returned. A manual booking stays in place. A decline covers a single digest.
 
-**With Pera** (optional), connect B and select the node as in [Book with Pera](#book-with-pera). On a Validator page with **Automatic upgrades**, choose **Set level**, select the level and the validator's OS, CPU and package type, then **Review level**. For an existing level, choose **Decline release** and paste the full `algod` SHA-256, then **Review decline**. Declining preserves the current level and platform. Check the exact digest, deposit and fees and any cancellation before signing in Pera. Wait for confirmation and check the new level on the node. If the controls are unavailable, use a command-line signer.
+**With Pera** (optional), find your node as in [Book with Pera](#book-with-pera) and connect B:
+
+- **Set or change the level:** choose **Automatic upgrades**, pick which versions to accept and your system and install type, then **Review the setting**.
+- **Skip one release:** choose **Skip one version**, pick it, then **Review**. The button needs a level first. Your level and platform stay as they are.
+
+Open **Exact transaction details** and check the digest, deposit, fees and any cancellation before signing in Pera. Wait for confirmation and check the new level on the node. If the page does not show the buttons, use a command-line signer.
 
 ### Reset automatic booking history
 
@@ -803,6 +809,8 @@ $nup = 'C:\Program Files\Nodely Updater\updater.ps1'; $cfg = "$env:ProgramData\N
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $nup revoke-delegation $cfg `
   -Request "$env:ProgramData\Nodely Updater\node.json.delegation-ID.json"
 ```
+
+To revoke in a browser, find your node on the web [Validator](https://nup.run/#/validator) page and choose **End the permission**. Save the request file when the page asks, pay from A, and keep the page open until it says the permission has ended. If you close it too early, choose **Continue a saved request** and open that file.
 
 To revoke from another Linux or macOS machine, it needs `goal` on its PATH and its own synced node on the same network: `./updater.sh revoke-delegation --data-dir /absolute/path/to/peer/data /absolute/path/to/saved-grant.json`. After a registry upgrade it follows the registry's own gate, when that gate names the registry back and both report an interface number this NodeUp knows. On Windows, revoking needs a NodeUp profile on that machine.
 
