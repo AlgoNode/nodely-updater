@@ -102,7 +102,7 @@ Current status:
 
 - The verified commands install NodeUp v0.5.14 for **Algorand mainnet**, gate application 3814814814.
 - On a node of another network the installer stops with `this installer targets another network` and changes nothing.
-- Testnet has no install command now. Use a manual install with the testnet values ([README](../README.md#testnet)).
+- Testnet: the same commands with gate ID 781362887 ([README](../README.md#testnet)).
 - Nobody has booked an upgrade on mainnet yet (checked 2026-12-24). Booked upgrades were tested on testnet ([testing](TESTING.md)).
 
 ## Install
