@@ -4,8 +4,9 @@ This file is mainly for contributors and reviewers. If you run a validator and w
 
 ## Status at a glance
 
-- Current NodeUp version: 0.5.8.
-- Every node upgrade below ran on a **private test ledger**. The only public-network run (Algorand testnet) installed NodeUp and a grant, but did not upgrade the node.
+- Current NodeUp version: 0.5.14. The mainnet gate 3814814814 is live.
+- Booked upgrades 5.0.5 → 5.1.1 on **public testnet**: [macOS](../tests/results/macos-testnet-upgrade-2026-12-12.md) and [Windows FUNC](../tests/results/windows-testnet-upgrade-2026-12-12.md) passed; [Linux DEB](../tests/results/linux-installer-2026-12-12.md) upgraded with defects that later releases fixed.
+- No node has been upgraded on mainnet yet. The other upgrades below ran on a **private test ledger**.
 - The upgrade exercised everywhere is algod 5.0.5 → 5.1.1. Compatible rollback 5.0.5 → 5.0.4 works. Rollback 5.1.1 → 5.0.5 fails because 5.1.1 migrates the participation database. The updater then keeps its journal and the node stays stopped.
 
 ### Support and test matrix
@@ -36,10 +37,9 @@ Continuous integration runs once on every pull request and on every push to `mai
 
 ### Not tested yet
 
-- Any upgrade on mainnet. No mainnet gate is deployed.
-- An algod upgrade on the public testnet. The testnet run installed NodeUp and a grant only.
-- Release proposals on a public network. No deployed gate runs the current program yet.
-- Contract upgrades on a public network. The upgradable gate and registry are not deployed. See [Contract upgrades](#contract-upgrades).
+- Any install or upgrade on mainnet. The gate is deployed, 5.1.2 is approved, and nobody has booked it yet (checked 2026-12-24).
+- The install command that reads the script from the mainnet gate, on a real validator.
+- A contract upgrade of the mainnet gate. See [Contract upgrades](#contract-upgrades).
 - Release tiers (early, binary-only, automatic) on a public network. On private ledgers only the early path installed a real `algod` ([tests/early-upgrade.sh](#release-tiers)); no binary-only or automatic booking installed one. See [Release tiers](#release-tiers).
 - Run `bash tests/autoattest.sh ledger` for a version-specific critical flag, automated vouch, idempotent retry and withdrawal concern.
 - Run `TEST_KEEPER=1 bash tests/tiers.sh` to exercise the separate keeper key, fee cap, simulation, verification and repeat pass.
@@ -193,8 +193,8 @@ systemd-analyze verify examples/systemd/nodely-updater.service examples/systemd/
 **Docs one-liners** (`bash tests/docs-one-liners.sh`, offline, under 1 s, run by `tests/check.sh`):
 
 - Scans README.md, docs/**/*.md, contract/installer/README.md and autoattest/README.md for unverified download-and-run commands: a download piped to a shell (also through `sudo` or `env`) or to `iex`, `iex` or a scriptblock built from a download, a shell reading a process or command substitution of a download, and any other mention of the nup.run dispatcher URLs. Line continuations and table-escaped pipes count. The exact patterns are in the script.
-- The only exception is the protected testnet one-liner, byte for byte as nup-run-site's `bootstrap/render.py` renders it (`tests/fixtures/one-liner-testnet.{sh,ps1}.txt`). The fixtures must keep the registry read and the hash check, and the docs must show both.
-- A self-test refuses 16 bad forms, including the protected one-liner without its hash check, and accepts a download piped to `jq` and `Invoke-WebRequest -OutFile`.
+- The install commands are the ones in `tests/fixtures/install-command.{sh,ps1}.txt`, which read the script from mainnet gate 3814814814. README.md must show both, and any docs command that runs a script from another app ID is refused.
+- A self-test refuses the bad forms, including an install command with another gate ID, and accepts a download piped to `jq` and `Invoke-WebRequest -OutFile`.
 - On the docs before B096 (`050dd81^`) it reports 30 lines.
 
 **Autoattest service** ([autoattest/README.md](../autoattest/README.md)):

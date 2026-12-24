@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The [protected one-liner](../../README.md#install-copy-and-paste) targets testnet gate 781362887 and installs NodeUp v0.5.8. It checks the installer hash against testnet installer registry 781436871. No mainnet gate or registry is deployed yet; mainnet is pending independent admins.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - Homebrew is installed if your Mac lacks `jq`. Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
 - Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
@@ -17,45 +17,44 @@
 
 ### Run it
 
-Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
-The testnet installer registry is 781436871; mainnet is pending independent admins. The [protected one-liner](../../README.md#install-copy-and-paste) runs the same check and takes the same options at its end. Install GnuPG first. A missing registry or an unapproved download stops installation.
+Your own synced node reads the script the admins voted into the gate. Install GnuPG first. Set `ALGORAND_DATA` to your node's data directory. For FUNC, write the full path of its `goal` in place of `goal`. If the command finds no script it runs nothing.
 
 1. Check the node without installing NodeUp (macOS):
 
    ```bash
-   bash ./check.sh --plan
+   goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash -s -- --plan
    ```
 
 2. Install (macOS):
 
    ```bash
-   bash ./check.sh
+   goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
 
 The same command serves Linux and macOS. On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
 ### Common options
 
-Append the enrollment options to the verified command.
+Put the options after `bash -s --`.
 
 ```bash
-bash ./check.sh --telemetry off --expiry 63072000r
+goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash -s -- --telemetry off --expiry 63072000r
 ```
 
 | Option | Effect |
 |---|---|
-| `--plan` | Checks the node and prints the plan. Installs nothing: if a tool is missing it stops and names it. In 0.5.6 and older it installs missing tools with Homebrew. |
+| `--plan` | Checks the node and prints the plan. Installs nothing: if a tool is missing it stops and names it. |
 | `--yes` | Skips the setup questions. You still need a terminal for the words, the QR codes and the payment. |
 | `--custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
 | `--expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
-| Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
+| Release and gate options | The script in the gate fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. A bare number is an absolute round.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
@@ -131,8 +130,8 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.8
-   git verify-tag v0.5.8
+   git checkout v0.5.14
+   git verify-tag v0.5.14
    ```
 
 3. Copy the scripts and create the private directories (macOS):
@@ -144,14 +143,16 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo install -d -m 700 /etc/nodely-updater /var/lib/nodely-updater
    ```
 
-4. Set the gate values. These are the testnet values the one-liner uses (macOS):
+4. Set the gate values. These are the mainnet values the install command uses (macOS):
 
    ```bash
-   APP_ID=781362887
-   CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E
-   GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+   APP_ID=3814814814
+   CREATOR=BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA
+   GENESIS_HASH='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
    MANIFEST_BASE_URL=https://nup.run/m
    ```
+
+   On testnet use `APP_ID=781362887`, `CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E`, `GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='` instead. The mirror stays the same.
 
 5. Write the profile. Use your actual data directory if FUNC was relocated (macOS):
 
@@ -178,7 +179,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/examples/launchd/register.sh
    ```
 
-   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), add `jq`'s folder to its `EnvironmentVariables.PATH` (and the folder of a root-owned `gpgv`, for binary-only releases), then pass its absolute path to `register.sh`. Or use the one-liner, which does this for you.
+   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), add `jq`'s folder to its `EnvironmentVariables.PATH` (and the folder of a root-owned `gpgv`, for binary-only releases), then pass its absolute path to `register.sh`. Or use the install command, which does this for you.
 
 ### Homebrew or NodeKit node
 
@@ -208,7 +209,7 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/examples/launchd/register.sh /absolute/path/to/prepared.plist
    ```
 
-6. With the launchd or NodeKit controller, check that the node owner can stop and start the node service without a password prompt. For the launchd controller, the one-liner writes `/etc/sudoers.d/nodely-updater`, which lets the node owner run `launchctl bootout` and `bootstrap` for that LaunchDaemon only. For NodeKit it writes no rule: check that `nodekit stop` and `nodekit start` work for the node owner without a prompt.
+6. With the launchd or NodeKit controller, check that the node owner can stop and start the node service without a password prompt. For the launchd controller, the installer writes `/etc/sudoers.d/nodely-updater`, which lets the node owner run `launchctl bootout` and `bootstrap` for that LaunchDaemon only. For NodeKit it writes no rule: check that `nodekit stop` and `nodekit start` work for the node owner without a prompt.
 7. Keep the `algorandfoundation/node` tap clean and on `main`. NodeUp fast-forwards it to the approved commit. If the tap has local changes (`tap has changed`) or has moved past that commit with a different formula, the upgrade refuses. Restore the tap, or wait for a newly approved release that matches it.
 
 LaunchDaemon settings and service permissions: [SCHEDULING.md](../SCHEDULING.md).
@@ -247,14 +248,14 @@ The job runs at load and every five minutes while the Mac is awake. New template
 
 | Task | Command (macOS) |
 |---|---|
-| Reinstall or update NodeUp | Run the protected one-liner or `bash ./check.sh` again. It replaces `/opt/nodely-updater`. |
+| Reinstall or update NodeUp | Run the [install command](#run-it) again. It replaces `/opt/nodely-updater`. |
 | Refresh the job after a script or plist change | `sudo /opt/nodely-updater/examples/launchd/register.sh --refresh "/Library/Application Support/Nodely Updater/prepared.plist"` |
 | Register the job while Homebrew autoupdate still upgrades packages | Add `--force` to the registration command. Every poll still refuses to upgrade until you remove the `brew upgrade` part of the autoupdate job. |
 | Remove the job | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` |
 
 After a one-line install, always pass `prepared.plist` to `--refresh`. Without it the job is rebuilt from the stock template and loses the installer's PATH and account settings.
 
-With a verified installer newer than 0.5.8, `bash ./check.sh --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+The install command ending in `sudo bash -s -- --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
 
 On the scheduler helper, `--uninstall` removes only the LaunchDaemon and refuses while a poll is running. Scripts, profile, state, log, the sudoers file and `prepared.plist` stay.
 

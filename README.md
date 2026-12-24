@@ -2,22 +2,22 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.8 · Algorand **testnet only** today (gate application `781362887`, the next gate: upgradable, with [release tiers](#how-fast-do-i-get-a-release) and a 15-minute upgrade wait) · no mainnet gate is deployed yet · upgrades so far ran on private test networks, and scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)). The older testnet gate `781261064` still exists; NodeUp 0.5.8 installs against the new one.
+> **Status:** v0.5.14 · live on **Algorand mainnet**: gate application `3814814814`, 7 admin seats, 4 votes approve a release · booked upgrades of real nodes are tested on testnet (Linux, macOS, Windows); on mainnet nobody has booked one yet (checked 2026-12-24) · scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)).
 
 ## Key features
 
 - **Official releases, approved by the community.** Binaries come only from the official upstream releases (`algorand/go-algorand`, and `GalaxyPay/go-algo-win` for Windows FUNC). NodeUp ships no binaries. Each build must be approved on-chain by a majority of the admin seats; in the current contract, with five or more seats each reject raises that majority by one, and any single admin can hold a release once, for about a day by default ([voting](docs/GOVERNANCE.md#voting)).
-- **Version on-chain.** On the next gate, each release is first proposed on-chain with its version and `algod` hashes. Admins can approve only a proposed `algod`, and your node refuses a manifest whose version differs. The testnet gate runs the older program, without proposals ([propose a release](docs/GOVERNANCE.md#propose-a-release)).
+- **Version on-chain.** Each release is first proposed on-chain with its version and `algod` hashes. Admins can approve only a proposed `algod`, and your node refuses a manifest whose version differs ([propose a release](docs/GOVERNANCE.md#propose-a-release)).
 - **Nothing installs until it is booked.** An approval alone upgrades no node. Your own delegate books each approved release for your node, or picks an automatic level. At level manual, or with no level, nobody else can book for you. With one, anyone, admins too, can book the approved releases it covers.
-- **Early upgrades for the impatient (next gate).** Your delegate can book a release by hand as soon as an automated attester has vouched for it, before the admins vote. Any single admin can close that early path ([how fast](#how-fast-do-i-get-a-release)).
-- **Automatic upgrades by level (next gate).** Your delegate picks a level once: manual, critical, no-consensus or all. Anyone can then book each approved release your level covers, and your node installs it. The admin majority must still approve every release.
-- **Binary-only releases (next gate).** A critical fix that Algorand publishes as signed files before its source code. Your node installs it only with Algorand's signature checked against keys built into NodeUp. Windows never installs one.
+- **Early upgrades for the impatient.** Where the admins switch this path on, your delegate can book a release by hand as soon as an automated attester has vouched for it, before the admins vote. It is switched off on mainnet today ([how fast](#how-fast-do-i-get-a-release)).
+- **Automatic upgrades by level.** Your delegate picks a level once: manual, critical, no-consensus or all. Anyone can then book each approved release your level covers, and your node installs it. The admin majority must still approve every release.
+- **Binary-only releases.** A critical fix that Algorand publishes as signed files before its source code. Your node installs it only with Algorand's signature checked against keys built into NodeUp. Windows never installs one.
 - **Separate approval account.** A separate low-value account, the delegate, approves each upgrade for your node by booking it. Your validator's owner wallet stays off the node.
 - **Plain PAY transactions.** You authorize the delegate with one ordinary payment from your phone wallet, and revoke it with another. The owner wallet never signs an application call for this. Only use accounts whose outgoing payments you control. A customer-directed withdrawal could grant or revoke access.
-- **Upgrade windows.** Hourly caps stagger scheduled starts. The format 3 gate built here gives nodes below 30,000 online ALGO an immediate five-minute window without reserving a slot. Testnet gate 781362887 still uses format 2.
+- **Upgrade windows.** Hourly caps stagger scheduled starts. Nodes below 30,000 online ALGO get an immediate five-minute window without reserving a slot.
 - **Checks before and after.** Approved hashes and a local list of allowed download sources before the swap (DEB and RPM also check Algorand's release signature), a health check after it. If a standalone or FUNC swap fails before the new `algod` runs, the old files are put back automatically.
 - **Emergency pause.** The guardian or any single admin can stop all new upgrades. Resuming takes a majority vote, and every node books again.
-- **Public contract upgrades.** An admin majority approves the change. Your node shows it during the gate's wait, which is at least 15 minutes. Format 3 lets a majority permanently [enable a three-day delay](docs/GOVERNANCE.md#upgrade-the-contracts) under this program.
+- **Public contract upgrades.** An admin majority approves the change. Your node shows it during the gate's wait, 15 minutes on mainnet today. A majority can raise it once to [three days](docs/GOVERNANCE.md#upgrade-the-contracts).
 - **Works with what you run.** DEB, RPM, Homebrew, FUNC, NodeKit and standalone installs on Linux, macOS, Windows and WSL. [One-line installers](#install-copy-and-paste) for Ubuntu/Debian, macOS and Windows FUNC.
 - **Shell scripts only.** Bash on Linux and macOS, Windows PowerShell on Windows. No Python, nothing to compile.
 - **Post-quantum option.** The delegate can be a Falcon-1024 account. Admins can sign with Falcon-1024 too.
@@ -57,7 +57,7 @@ flowchart LR
 | Automated attester | A key the admins name that can only publish verdicts and propose releases. |
 | Proposal | An on-chain record of one release manifest: its version and its `algod` hashes. Written once; the current gate program never changes it (an executed [contract upgrade](#can-the-rules-change) could). |
 | Guardian | One key that can only pause new upgrades. |
-| Gate | The application that stores approvals and bookings. It cannot be deleted. Gate 781362887 supports upgrades after a public wait. |
+| Gate | The application that stores approvals and bookings. It cannot be deleted. Its program can change only after a majority vote and a public wait. |
 | Owner wallet (A) | Your validator account, in Pera Wallet on your phone. |
 | Delegate (B) | A separate small account that may book upgrades for this one node. |
 | Escrow (D) | A one-time address the installer shows for your payment. Nobody holds a key for it. |
@@ -66,90 +66,67 @@ flowchart LR
 
 ## Install (copy and paste)
 
-Use the **protected one-liner**. It reads the approved installer hash from the installer registry, through your own node, downloads the installer from nup.run and runs it only if the hash matches.
+Use the **verified command**. Your own synced node reads the install script from the gate, where an admin majority voted it in. No web server is involved in that step.
 
-- Testnet only for now: installer registry application `781436871`. Mainnet has no registry yet; it is pending independent admins.
-- Run it as the node owner, not with `sudo`. It asks for `sudo` only after the hash check. Windows: elevated Windows PowerShell.
-- Set `ALGORAND_DATA` to your node's data directory first. FUNC: `NUP_GOAL` names its `goal`. NodeKit: `NUP_CONTAINER` names its container.
-- No local `goal`? Set `NUP_REST=1` to require two public endpoints to agree instead.
-- The copy buttons on [nup.run](https://nup.run) and `check.sh` / `check.ps1` from the signed site tag `site-testnet-2026-12-13` hold the same check, word for word ([validator bootstrap](contract/installer/README.md#validator-bootstrap)). Never trust one web page alone: compare two sources.
+- It installs the signed NodeUp release v0.5.14 for mainnet gate `3814814814`.
+- Run it as the node owner. Only the script read from the gate runs with `sudo`. Windows: elevated Windows PowerShell.
+- Set `ALGORAND_DATA` to your node's data directory first.
+- `goal` not found (FUNC)? Write the full path of its `goal` in place of `goal`.
 - GnuPG must be on the host. The installer checks the release signature with it.
+- The same commands are on [nup.run](https://nup.run). Never trust one web page alone: compare the gate ID in two places.
 
 | Your node runs on | Paste this | Where |
 |---|---|---|
-| Ubuntu or Debian (DEB package, FUNC or standalone) | Linux and macOS one-liner below, or `bash ./check.sh` | Terminal |
-| macOS (Homebrew, FUNC, NodeKit or standalone) | Linux and macOS one-liner below, or `bash ./check.sh` | Terminal |
-| Windows with FUNC | Windows one-liner below, or `.\check.ps1` | Windows PowerShell, opened with **Run as administrator** |
-| WSL with Ubuntu or Debian and systemd | Linux and macOS one-liner, or `bash ./check.sh`, inside the running distro | [WSL guide](docs/install/wsl.md) |
+| Ubuntu or Debian (DEB package, FUNC or standalone) | Linux and macOS command below | Terminal |
+| macOS (Homebrew, FUNC, NodeKit or standalone) | Linux and macOS command below | Terminal |
+| Windows with FUNC | Windows command below | Windows PowerShell, opened with **Run as administrator** |
+| WSL with Ubuntu or Debian and systemd | Linux and macOS command, inside the running distro | [WSL guide](docs/install/wsl.md) |
 | WSL without systemd, Fedora or RHEL (RPM), other layouts | Manual install | [WSL guide](docs/install/wsl.md) · [supported installations](docs/REFERENCE.md#supported-installations) |
 
-Linux and macOS (testnet):
+Linux and macOS:
 
 ```bash
-bash -c 'set -euo pipefail; d=$(mktemp -d); trap '"'"'rm -rf "$d"'"'"' EXIT; fail() { echo "NodeUp: $*" >&2; exit 1; }; g() { if [ -n "${NUP_CONTAINER:-}" ]; then docker exec "$NUP_CONTAINER" goal "$@"; else "${NUP_GOAL:-goal}" "$@"; fi; }; if [ "${NUP_REST:-0}" = 1 ]; then for host in https://testnet-api.algonode.cloud https://testnet-api.4160.nodely.dev; do curl -qfsS --proto '"'"'=https'"'"' "$host/v2/transactions/params" | jq -e '"'"'."genesis-hash"=="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="'"'"' >/dev/null; round=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/status" | jq -er '"'"'select(."catchup-time"==0) | ."last-round" | numbers'"'"'); [[ $round =~ ^[1-9][0-9]*$ ]] || fail "invalid node round"; curl -qfsS --proto '"'"'=https'"'"' "$host/v2/blocks/$round?format=json" | jq -e '"'"'(.block.ts-now)|(. > -90 and . < 90)'"'"' >/dev/null; digest=$(curl -qfsS --proto '"'"'=https'"'"' "$host/v2/applications/781436871/box?name=str:install.sh" | jq -er '"'"'.value | @base64d'"'"'); [ "${pin-$digest}" = "$digest" ] || fail "registry responses disagree"; pin=$digest; done; else status=$(g node status) || fail "set ALGORAND_DATA for your validator or select NUP_CONTAINER"; printf '"'"'%s\n'"'"' "$status" | grep -Fxq '"'"'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='"'"' || fail "wrong network, expected testnet"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$'"'"' || fail "node is stale"; printf '"'"'%s\n'"'"' "$status" | grep -Eq '"'"'^Sync Time: 0(\.0+)?s$'"'"' || fail "node is catching up"; box=$(g app box info --app-id 781436871 -n str:install.sh); pin=$(printf '"'"'%s\n'"'"' "$box" | sed -n '"'"'s/^Value: str://p'"'"'); fi; [[ $pin =~ ^[0-9a-f]{64}$ ]] || fail "no approved installer"; curl -qfsS --proto '"'"'=https'"'"' '"'"'https://nup.run/install.sh'"'"' -o "$d/script"; if command -v sha256sum >/dev/null; then hash=$(sha256sum "$d/script"); else hash=$(shasum -a 256 "$d/script"); fi; [ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; sudo bash "$d/script" "$@";' nodeup
+goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
 ```
 
-Windows (testnet, elevated Windows PowerShell):
+Windows (elevated Windows PowerShell). The first two lines are the usual FUNC paths:
 
 ```powershell
-& { $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $goal=if ($env:NUP_GOAL) { $env:NUP_GOAL } else { 'goal.exe' }; if ($env:NUP_REST -eq '1') { $pin=$null; foreach ($hostUrl in 'https://testnet-api.algonode.cloud','https://testnet-api.4160.nodely.dev') { if ((Invoke-RestMethod "$hostUrl/v2/transactions/params").'genesis-hash' -cne 'SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=') { throw 'Wrong network' }; $status=Invoke-RestMethod "$hostUrl/v2/status"; if ([string]$status.'last-round' -cnotmatch '\A[1-9][0-9]*\z') { throw 'Invalid node round' }; $block=Invoke-RestMethod "$hostUrl/v2/blocks/$($status.'last-round')?format=json"; if ($status.'catchup-time' -ne 0 -or [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$block.block.ts) -ge 90) { throw 'Node is stale' }; $box=Invoke-RestMethod "$hostUrl/v2/applications/781436871/box?name=str:install.ps1"; $digest=[Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($box.value)); if ($null -ne $pin -and $pin -cne $digest) { throw 'Registry responses disagree' }; $pin=$digest; }; } else { $kmdPid=if ($env:ALGORAND_DATA) { Join-Path (Join-Path $env:ALGORAND_DATA 'kmd-v0.5') 'kmd.pid' }; $kmd={ $k=0; $kmdPid -and [IO.File]::Exists($kmdPid) -and [int]::TryParse([IO.File]::ReadAllText($kmdPid).Trim(),[ref]$k) -and (Get-Process -Id $k -ErrorAction Ignore).ProcessName -eq 'kmd' }; $kmdBefore=& $kmd; try { $s=& $goal node status; if ($LASTEXITCODE -or $s -cnotcontains 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=' -or !($s -match '^Time since last block: ([0-9]|[1-5][0-9])(\.[0-9]+)?s$') -or !($s -match '^Sync Time: 0(\.0+)?s$')) { throw 'Select a synced testnet node with ALGORAND_DATA' }; $box=& $goal app box info --app-id 781436871 -n str:install.ps1; if ($LASTEXITCODE) { throw 'Registry read failed' }; } finally { if (!$kmdBefore -and (& $kmd)) { $null=& $goal kmd stop 2>&1 }; }; $pin=($box -cmatch '^Value: str:') -creplace '^Value: str:','' -join ''; }; if ($pin -cnotmatch '\A[0-9a-f]{64}\z') { throw 'No approved installer' }; $file=[IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing 'https://nup.run/install.ps1' -OutFile $file; if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pin) { throw 'Unapproved installer' }; & ([scriptblock]::Create([IO.File]::ReadAllText($file))) @args; } finally { Remove-Item -LiteralPath $file -Force }; }
+$env:NUP_GOAL = "$env:ProgramData\func\bin\goal.exe"
+$env:ALGORAND_DATA = "$env:ProgramData\func\algorand"
+iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
 ```
 
-Installer options go at the end: after the last word `nodeup` on Linux and macOS, after the closing `}` on Windows, or after `bash ./check.sh` and `.\check.ps1`.
+Want to look first?
 
-Want to look first? Add `--plan` (Windows `-Plan`). It checks your node, prints the plan and exits. It installs nothing. In 0.5.6 and older it installs `jq` or `curl` on Linux and macOS if they are missing.
+| What you want | Linux and macOS | Windows |
+|---|---|---|
+| Read the script, run nothing | `goal app box info --app-id 3814814814 -n str:install.sh` | `& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1` |
+| Check your node and print the plan, install nothing | End the command with `sudo bash -s -- --plan` instead of `sudo bash` | Run `$env:NUP_OPTIONS='-Plan'` first |
+| Any other [installer option](docs/REFERENCE.md#installer-options) | After `sudo bash -s --` | In `$env:NUP_OPTIONS` |
 
-```bash
-# Linux and macOS, with the files from the signed tag
-bash ./check.sh --plan
-```
+`NUP_OPTIONS` stays set in that window. Clear it before the real install: `$env:NUP_OPTIONS=''`.
 
-```powershell
-# Windows (elevated Windows PowerShell), with the files from the signed tag
-.\check.ps1 -Plan
-```
+The gate also pins the local copy of the nup.run app: compare `sha256sum nup-local.html` with `goal app box info --app-id 3814814814 -n str:nup-local.html`.
 
-### Next: the install script from the gate
+### Testnet
 
-From gate format 5 the gate keeps the install script itself, in boxes set by an admin majority vote. Your own synced node reads it; no web server is involved.
-
-- Not live yet. It works once the testnet gate runs format 5 and the admins have voted the scripts in. Until then the command finds no script and runs nothing.
-- Run it as the node owner. Only the script read from the box runs with `sudo`. Set `ALGORAND_DATA` to your node's data directory first.
-- The script pins the NodeUp release (version and archive SHA-256) and this network's gate. The installer then checks the release signature, as today.
-- Look first: `goal app box info --app-id 781362887 -n str:install.sh` prints the script.
-
-Linux and macOS (testnet gate 781362887):
-
-```bash
-goal app box info --app-id 781362887 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
-```
-
-Options go after `bash -s --`, for example `... | sudo bash -s -- --plan`.
-
-Windows (elevated Windows PowerShell; `NUP_GOAL` names FUNC's `goal.exe`):
-
-```powershell
-iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
-```
-
-Options go in `NUP_OPTIONS` first, for example `$env:NUP_OPTIONS='-Plan'`.
-
-The gate also pins the local copy of the nup.run app: compare `sha256sum nup-local.html` with `goal app box info --app-id 781362887 -n str:nup-local.html`.
+There is no install command for testnet now: nup.run serves mainnet only, and the testnet gate `781362887` holds no install script. Older testnet commands stop with `unapproved installer`. Install by hand with the testnet values in the [Ubuntu/Debian](docs/install/ubuntu-debian.md#manual-installation), [macOS](docs/install/macos.md#manual-installation) or [Windows](docs/install/windows-func.md#manual-installation) guide.
 
 ### Have these ready
 
-- A running, synced **testnet** validator node with an active participation key registered on chain.
+- A running, synced **mainnet** validator node with an active participation key registered on chain.
 - Administrator rights: `sudo` on Linux and macOS, **Run as administrator** on Windows.
 - Linux: Ubuntu or Debian with systemd 247 or newer. Windows: FUNC with its **Algorand Node** service.
 - FUNC on any system: FUNC's own node updates set to manual or notify.
-- **Pera Wallet** on your phone, **switched to TestNet**, with your validator account in it. This is the owner wallet (A).
-- About **3.3 testnet ALGO for each participating account** on this node, in the owner wallet. See [what it costs](#what-it-costs).
+- **Pera Wallet** on your phone, **on MainNet**, with your validator account in it. This is the owner wallet (A).
+- About **3.3 ALGO for each participating account** on this node, in the owner wallet. See [what it costs](#what-it-costs).
 - Paper or a password manager for 25 recovery words.
 - Time to stay at the terminal until the installer finishes.
 
 On a node of another network the installer stops with `this installer targets another network` before it downloads or installs NodeUp.
 
-> **Check the network in Pera before you pay.** The payment QR does not name a network. A payment sent on MainNet does not create a grant.
+> **Check the network in Pera before you pay.** The payment QR does not name a network. A payment sent on another network does not create a grant.
 
 ### What the installer shows and asks
 
@@ -161,7 +138,7 @@ On a node of another network the installer stops with `this installer targets an
 | 4 | **QR code 1:** the 25 recovery words of the new delegate (B) | Write the words down. The installer does not wait here; it prints them again at the end. If signing with Pera, choose *Recover an account → Algo25*, then *Scan QR Code* and verify the address. |
 | 5 | **QR code 2:** a payment request of about 3.28 ALGO, with the sender (A), destination (D) and amount printed below it | In Pera select the owner wallet (A) named on screen, scan or type the destination and amount, leave the note empty, send. A node with several participating accounts shows one request per account. |
 | 6 | `Last settlement round`, then waiting for the payment, then `Delegated authority is live for this node` | Keep the window open and pay before that round. If the window closes, paste the install command again: it resumes the saved request. Paid too late? See [refund](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant). |
-| 7 | The five-minute job is registered and a summary is printed | Done. NodeUp now checks every five minutes. The summary ends with what to do next. In 0.5.6 and older, ignore its lines about funding the delegate and approving in Pera: the grant already funded B, and booking is the [command-line step below](#when-a-new-release-is-approved). |
+| 7 | The five-minute job is registered and a summary is printed | Done. NodeUp now checks every five minutes. The summary ends with what to do next. Booking is the [step below](#when-a-new-release-is-approved). |
 
 More detail: [user guide: install](docs/USER-GUIDE.md#install) · [all installer options](docs/REFERENCE.md#installer-options) · manual installation for [Ubuntu/Debian](docs/install/ubuntu-debian.md), [macOS](docs/install/macos.md), [Windows FUNC](docs/install/windows-func.md), [WSL](docs/install/wsl.md).
 
@@ -171,7 +148,7 @@ Nothing upgrades until your delegate (B) books the release for your node. Approv
 
 | You need | Where it comes from |
 |---|---|
-| The approved `algod` SHA-256 for your platform | From the admins of the gate you use. NodeUp defines no announcement channel. On the next gate, `updater.sh releases` lists them from your node ([list releases](docs/USER-GUIDE.md#list-releases)). |
+| The approved `algod` SHA-256 for your platform | `updater.sh releases` lists them from your node, and [nup.run](https://nup.run/#/gov) shows them. NodeUp defines no announcement channel ([list releases](docs/USER-GUIDE.md#list-releases)). |
 | An expiry round | A round after your start window and at most 60,000 rounds ahead. The preview shows the current round. |
 | B's key in a signing tool | A `goal` wallet (Ed25519) or a Falcon key file for `algokey`. NodeUp does not load B's words into them for you. |
 
@@ -196,7 +173,7 @@ The next five-minute check sees the booking, downloads and verifies the release,
 
 ## How fast do I get a release?
 
-Next gate only. The testnet gate has only the normal path. Built and tested on private networks; not deployed.
+The mainnet gate supports all four paths, but the **early path is switched off** there today. An admin majority can switch it on. Early, automatic and binary-only upgrades are tested on private networks only.
 
 | Path | When your node can upgrade | Who books | Needs the admin majority? |
 |---|---|---|---|
@@ -239,7 +216,7 @@ Commands: [user guide: release tiers](docs/USER-GUIDE.md#release-tiers). NodeUp 
 | `No currently authorized release` | Normal. Nothing is booked for this node. |
 | `Approved daemon already installed` | Up to date. |
 | `Release cached; outside booking window` | Downloaded and verified. Waiting for your start window. |
-| `Booking skipped: the early release is closed ...` | Next gate: an admin closed the early path of the release you booked early. Wait for the admins' approval and book again. Until its window ends, that booking also stops automatic bookings for your node: cancel it if you use a level. |
+| `Booking skipped: the early release is closed ...` | An admin closed the early path of the release you booked early. Wait for the admins' approval and book again. Until its window ends, that booking also stops automatic bookings for your node: cancel it if you use a level. |
 | `Starting scheduled upgrade at decision round ...` | The upgrade has started. |
 | `Stopped: ...` | The check refused or failed. Read the reason, then see [troubleshooting](docs/USER-GUIDE.md#troubleshooting). |
 
@@ -249,26 +226,26 @@ More: [watch an upgrade](docs/USER-GUIDE.md#watch-an-upgrade).
 
 | Worry | Answer |
 |---|---|
-| Can admins push an upgrade onto my node? | Testnet gate: no. Only your delegate's booking starts an upgrade. Next gate: not with a vote alone. At an automatic level, anyone can book the releases your level covers once the majority approved them. A contract upgrade could write bookings, but only after a public wait that your node shows ([can the rules change?](#can-the-rules-change)). |
+| Can admins push an upgrade onto my node? | Not with a vote alone. Your delegate books each upgrade. At an automatic level, anyone can book the releases your level covers once the majority approved them. A contract upgrade could write bookings, but only after a public wait that your node shows ([can the rules change?](#can-the-rules-change)). |
 | Can the gate send my node to a fake download? | No. The gate stores only hashes, never addresses. Download sources come from a whitelist file on your node. |
 | Does my owner wallet key go on the node? | No. The owner wallet only sends plain payments from your phone. |
-| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. On the next gate, an upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
-| Can the gate be changed later? | Yes, for gate 781362887 and newer gates, after a majority vote and the public wait. See [Can the rules change?](#can-the-rules-change) |
+| Can NodeUp or the gate take my ALGO? | No. The gate never sends ALGO and cannot touch your accounts. An upgraded contract could move only the ALGO held by the gate's and the registry's own accounts, such as booking deposits, and your payment in a grant escrow that is not settled yet (normally seconds after you pay). |
+| Can the gate be changed later? | Yes, after a majority vote and the public wait. See [Can the rules change?](#can-the-rules-change) |
 | Can it downgrade my node? | No. Only a strictly newer stable version installs. |
-| Can a wrong version slip into the manifest? | On the next gate, no. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
+| Can a wrong version slip into the manifest? | No. The version is on-chain in the release proposal, and your node stops with `release proposal mismatch` if the manifest says otherwise. |
 | Does NodeUp change my keys or ledger? | No. It replaces the node's program files (DEB and RPM through the package manager) and, with telemetry on, the node's `logging.config`. A new `algod` may upgrade its own databases on first start, so an older build may not start on them again. |
 | What if the upgrade fails? | Standalone and FUNC installs: if the swap fails before the new `algod` runs, NodeUp puts the old files back. DEB, RPM and Homebrew: NodeUp restarts the old version when the package manager left it intact, otherwise it stops and asks you to repair the package. If the new `algod` starts but fails the health check, NodeUp keeps it, logs why and waits for you. See [roll back](docs/USER-GUIDE.md#roll-back). |
 | What if a release turns out bad? | The guardian or any single admin can pause the gate. Resuming needs a majority, and you book again. |
-| Will every validator restart at the same time? | Hourly caps spread scheduled starts. Format 3 exempts nodes below 30,000 online ALGO. |
+| Will every validator restart at the same time? | Hourly caps spread scheduled starts. Nodes below 30,000 online ALGO are exempt. |
 
 What a stolen key can do:
 
 | Key | Can | Cannot |
 |---|---|---|
-| Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Next gate: also book early releases, set your automatic level or decline a release. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
+| Delegate (B) | Book or cancel admin-approved, newer releases for your node until the grant expires or you revoke it. Also: book early releases where that path is on, set your automatic level or decline a release. Spend B's own small balance. | Move A's funds. Install an unapproved build. Downgrade. Touch other nodes. |
 | One admin seat | Cast one vote. Propose a release. Pause the gate, which cancels every pending vote and every node's booking. Pause again after each resume. | Approve a release alone. Resume after a pause. Book for your node, except at your automatic level, where anyone can. |
-| Automated attester | Publish verdicts. Propose releases, paying a deposit each time. Next gate: open a release early, for nodes whose delegate books it with `--early`. | Vote, approve or pause. Book, except at your automatic level, where anyone can. Propose a binary-only release. Open a release an admin closed. |
-| Admin majority | Approve a build hash, one per vote (on the next gate, only one listed in a proposal). Replace the admins or the guardian. On the next gate, after the gate's wait: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
+| Automated attester | Publish verdicts. Propose releases, paying a deposit each time. Where the early path is on: open a release early, for nodes whose delegate books it with `--early`. | Vote, approve or pause. Book, except at your automatic level, where anyone can. Propose a binary-only release. Open a release an admin closed. |
+| Admin majority | Approve a build hash, one per vote and only one listed in a proposal. Replace the admins or the guardian. After the gate's wait: replace the contracts, and with them upgrade your node to an official newer release without your booking. | Point your node at another download site. Install an unofficial, older or unsigned build. Move A's or B's funds, except A's payment in a grant escrow not settled yet. Skip the wait. |
 | Guardian | Pause the gate, with the same effect. | Vote, approve or resume. |
 
 The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Windows: `%ProgramData%\Nodely Updater\delegate.mnemonic`). NodeUp never reads that file again. Anyone who can read it can book for your node, so delete it once your own copy is safe. If you lose the words, the ALGO in B is lost and you need a new grant.
@@ -277,14 +254,14 @@ The installer leaves B's 25 words in `/etc/nodely-updater/delegate.mnemonic` (Wi
 
 | Gate | Can its contract change? |
 |---|---|
+| Mainnet gate `3814814814` | Yes, by an admin majority after a public wait of 15 minutes. The rules are below. |
+| Testnet gate `781362887` | Yes, the same way. |
 | Older testnet gate `781261064` | No. Nobody can change or delete it. |
-| Testnet gate `781362887` (today, next-gate program) | Yes, by an admin majority after a 15-minute public wait. |
-| Next gate (not deployed yet) | Yes, through an upgrade. The rules are below. |
 
-How an upgrade works on the next gate:
+How an upgrade works:
 
 - A majority of the admins approves the exact new program on-chain.
-- Check the gate’s `wait`. Mainnet is planned to start at 15 minutes. The format 3 majority can raise that to three days once, invalidating pending upgrades. The installed program cannot lower it.
+- Check the gate’s `wait`: 900 seconds on mainnet today. The majority can raise it to three days once, which invalidates pending upgrades. The installed program cannot lower it.
 - After the wait, anyone can install exactly the approved program. Nobody can install another one.
 - There is no veto. Only the admin majority can cancel.
 - The admins can also give up upgrades for good.
@@ -313,8 +290,8 @@ At the 0.001 ALGO minimum network fee:
 | Action | Who pays | Amount |
 |---|---|---|
 | Grant, once per participating account | Owner wallet (A) | 3.2813 ALGO. 3.208 ALGO of it goes to B as its fee budget, enough for about 11 bookings. |
-| Each booking | Delegate (B) | 0.257 ALGO. A first booking for one native account also deposits 0.1314 on format 2, 0.1535 on format 3 or 0.1695 on format 4 (format 4 returns 0.1474 on cancel). See [fees and deposits](docs/USER-GUIDE.md#what-it-costs). |
-| Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.1999 ALGO on format 2, 0.222 on format 3 or 0.238 on format 4, plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
+| Each booking | Delegate (B) | 0.257 ALGO. A first booking for one native account also deposits 0.1695, and a cancel returns 0.1474 of it. See [fees and deposits](docs/USER-GUIDE.md#what-it-costs). |
+| Automatic upgrades | Delegate (B) | First enrollment for one native account costs 0.238 ALGO plus a 0.02 fee. With a paid receipt the deposit is 0.0685. Whoever books pays the booking fee. |
 | Revoke a grant | Owner wallet (A) | 0.1317 ALGO, of which 0.1 ALGO comes back. |
 
 The installer adds 7,776,000, 31,536,000 (default) or 63,072,000 rounds to the current round. Use `--expiry ROUND` or `-Expiry ROUND` for an exact end round. The calendar duration varies with block time.
@@ -329,7 +306,7 @@ Removing the five-minute job stops all upgrades. Your node keeps running.
 | macOS | `sudo /opt/nodely-updater/examples/launchd/register.sh --uninstall` |
 | Windows (elevated) | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` |
 
-- The commands above leave files and local policy in place. To [uninstall a standard installation](docs/REFERENCE.md#uninstall-nodeup) with a verified installer newer than 0.5.8, run `bash ./check.sh --uninstall` or `.\check.ps1 -Uninstall` on Windows. The installer archives your profile, grant requests, delegate words, scripts and state. Keep those backups private.
+- The commands above leave files and local policy in place. To [uninstall a standard installation](docs/REFERENCE.md#uninstall-nodeup) run the install command again with `--uninstall` (Windows `$env:NUP_OPTIONS='-Uninstall'` first). The installer archives your profile, grant requests, delegate words, scripts and state. Keep those backups private.
 - There is no command that turns telemetry off. See [telemetry](docs/USER-GUIDE.md#telemetry).
 - To end B's authority as well, revoke the grant with one payment from your owner wallet: [renew, revoke or refund a grant](docs/USER-GUIDE.md#renew-revoke-or-refund-a-grant).
 

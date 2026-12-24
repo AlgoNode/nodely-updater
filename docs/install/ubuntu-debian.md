@@ -8,52 +8,51 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The [protected one-liner](../../README.md#install-copy-and-paste) targets testnet gate 781362887 and installs NodeUp v0.5.8. It checks the installer hash against testnet installer registry 781436871. No mainnet gate or registry is deployed yet; mainnet is pending independent admins.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - You run the command in a terminal you can type into. The install shows secret words and QR codes and waits for your payment.
 
 ### Run it
 
-Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
-The testnet installer registry is 781436871; mainnet is pending independent admins. The [protected one-liner](../../README.md#install-copy-and-paste) runs the same check and takes the same options at its end. Install GnuPG first. A missing registry or an unapproved download stops installation.
+Your own synced node reads the script the admins voted into the gate. Install GnuPG first. Set `ALGORAND_DATA` to your node's data directory. For FUNC, write the full path of its `goal` in place of `goal`. If the command finds no script it runs nothing.
 
 1. Check the node without installing NodeUp (Linux):
 
    ```bash
-   bash ./check.sh --plan
+   goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash -s -- --plan
    ```
 
 2. Install (Linux):
 
    ```bash
-   bash ./check.sh
+   goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
 ### Common options
 
-Append the enrollment options to the verified command.
+Put the options after `bash -s --`.
 
 ```bash
-bash ./check.sh --telemetry off --expiry 63072000r
+goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash -s -- --telemetry off --expiry 63072000r
 ```
 
 | Option | Effect |
 |---|---|
-| `--plan` | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops and names it. In 0.5.6 and older it installs them with APT. |
+| `--plan` | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops and names it. |
 | `--yes` | Skips the setup questions. You still need a terminal for the words, the QR codes and the payment. |
-| `--nodekit /usr/local/bin/nodekit` | After 0.5.8, control a DEB node running under `algorand.service` through an administrator-owned NodeKit executable. |
+| `--nodekit /usr/local/bin/nodekit` | Controls a DEB node running under `algorand.service` through an administrator-owned NodeKit executable. |
 | `--custom` | Asks three questions: telemetry, delegate key type, authority length. |
 | `--telemetry off` | Does not turn on Nodely telemetry. It does not turn off telemetry that is already on. |
 | `--public-name NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `--delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `--delegate ADDRESS` uses an account you already have. |
 | `--expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
-| Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
+| Release and gate options | The script in the gate fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. A bare number is an absolute round.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
@@ -120,8 +119,8 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.8
-   git verify-tag v0.5.8
+   git checkout v0.5.14
+   git verify-tag v0.5.14
    ```
 
 3. Copy the scripts and create the private directories (Linux):
@@ -141,14 +140,16 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
    If you hold the package with `apt-mark hold algorand`, add this exclusion first and then remove the hold (`sudo apt-mark unhold algorand`). NodeUp refuses a held package.
 
 
-5. Set the gate values. These are the testnet values the one-liner uses (Linux):
+5. Set the gate values. These are the mainnet values the install command uses (Linux):
 
    ```bash
-   APP_ID=781362887
-   CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E
-   GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+   APP_ID=3814814814
+   CREATOR=BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA
+   GENESIS_HASH='wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
    MANIFEST_BASE_URL=https://nup.run/m
    ```
+
+   On testnet use `APP_ID=781362887`, `CREATOR=COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E`, `GENESIS_HASH='SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='` instead. The mirror stays the same.
 
 6. Write the profile. `/var/lib/algorand` is the DEB default; use your node's data directory if it differs (Linux):
 
@@ -228,14 +229,14 @@ Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid
 
 | Task | Command (Linux) |
 |---|---|
-| Reinstall or update NodeUp | Run the protected one-liner or `bash ./check.sh` again. It replaces `/opt/nodely-updater`. |
+| Reinstall or update NodeUp | Run the [install command](#run-it) again. It replaces `/opt/nodely-updater`. |
 | Refresh the timer after a script or profile change | `sudo /opt/nodely-updater/install-scheduler.sh --refresh` |
 | Register the timer while an APT auto-install policy still covers algorand | Add `--force` to the registration command. Every poll still refuses to upgrade until you add the `Package-Blacklist` entry from step 4. |
 | Remove the timer and service | `sudo /opt/nodely-updater/install-scheduler.sh --uninstall` |
 
 If an upgrade is running, `--uninstall` leaves the timer enabled. Run it again after the upgrade ends.
 
-With a verified installer newer than 0.5.8, `bash ./check.sh --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+The install command ending in `sudo bash -s -- --uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
 
 On the scheduler helper, `--uninstall` removes only the timer and service. `/opt/nodely-updater`, `/etc/nodely-updater`, `/var/lib/nodely-updater` and the APT policy file stay.
 

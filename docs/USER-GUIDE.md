@@ -1,17 +1,17 @@
 # NodeUp user guide
 
-This guide is for validators who run NodeUp 0.5.8 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
+This guide is for validators who run NodeUp 0.5.14 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
 
 ## Words used in this guide
 
 | Word | Plain meaning |
 |---|---|
 | NodeUp | These scripts. They run on your node every five minutes and install a new `algod` only when every check passes. |
-| gate | The on-chain application that records approved releases and bookings. It cannot be deleted. The older testnet gate 781261064 cannot change. Gate 781362887 and newer gates can be upgraded after a public wait ([can the rules change?](#can-the-rules-change)). |
+| gate | The on-chain application that records approved releases and bookings. It cannot be deleted. The mainnet gate is application 3814814814. It can be upgraded after a public wait ([can the rules change?](#can-the-rules-change)). |
 | admins | The holders of the gate's seats. A majority of them approves a release; in the current contract, rejects can raise that majority and one admin can hold a release for a while ([voting](GOVERNANCE.md#voting)). Also called governors. |
 | guardian | A key that can only pause new installations. |
 | pending upgrade | A contract change the admin majority approved that waits for its ready time. NodeUp prints it. |
-| proposal | An on-chain record of one release manifest: its version and the SHA-256 of each `algod` it lists. On the next gate, only a proposed `algod` can be approved. |
+| proposal | An on-chain record of one release manifest: its version and the SHA-256 of each `algod` it lists. Only a proposed `algod` can be approved. |
 | approval | The admins' vote for one exact release: the SHA-256 of `algod` and of the release manifest. One approval covers one `algod`. |
 | owner wallet (A) | The wallet of your validator account. For setup it only sends ordinary payments. |
 | delegate (B) | A separate, low-value account that books upgrades for your node. |
@@ -58,7 +58,7 @@ flowchart LR
 | Approve or withdraw a release | Majority vote | No | No | No | No |
 | Pause new installations | Any one admin | Yes | No | No | No |
 | Resume after a pause | Majority vote | No | No | No | No |
-| Upgrade the gate's or registry's program (next gate only) | Majority vote, then the gate's wait (at least 15 minutes, three days once enabled on format 3) | No | No | No | Shows it during the wait, follows it after |
+| Upgrade the gate's or registry's program | Majority vote, then the gate's wait (15 minutes on mainnet today, three days once enabled) | No | No | No | Shows it during the wait, follows it after |
 | Grant or revoke B's authority | No | No | Yes, one PAY each | No | Builds the request |
 | Book or replace a booking | No | No | No | Yes, approved releases only | Builds the unsigned file |
 | Install a release | No | No | No | No | Yes, after every check |
@@ -68,21 +68,22 @@ What the gate can and cannot do:
 - It stores only hashes. It cannot tell your node where to download anything.
 - Allowed download locations are in a file on your node, `release-sources.json` beside the scripts. See [release sources](REFERENCE.md#release-sources).
 - Binaries always come from the official upstream releases: `algorand/go-algorand`, or `GalaxyPay/go-algo-win` for Windows FUNC. NodeUp ships no binaries.
-- The current gate program never sends ALGO and never rekeys an account. On the next gate an executed upgrade could ([can the rules change?](#can-the-rules-change)).
+- The current gate program never sends ALGO and never rekeys an account. An executed upgrade could ([can the rules change?](#can-the-rules-change)).
 - A release must be stable and newer than the one you run. NodeUp never downgrades on its own.
-- On a gate running the current program, the version is also on-chain in the release proposal. Your node refuses a manifest whose version differs (`release proposal mismatch`). The testnet gate runs the older program, without proposals.
+- The version is also on-chain in the release proposal. Your node refuses a manifest whose version differs (`release proposal mismatch`).
 
 ### Can the rules change?
 
 | Gate | Answer |
 |---|---|
-| Older testnet gate 781362887 and its registry | No. Their programs can never change. |
-| Next gate and its registry (testnet gate 781362887, wait 15 minutes) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait (at least 15 minutes, three days once enabled on format 3). After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+| Mainnet gate 3814814814 and its registry 3817328145 (wait 15 minutes) | Yes, by an upgrade: an admin majority approves the exact new program, then everyone waits the gate's wait. After the wait anyone can install exactly that program. There is no veto. The admins can also give up upgrades for good. |
+| Testnet gate 781362887 and its registry | Yes, the same way. |
+| Older testnet gate 781261064 and its registry | No. Their programs can never change. |
 
 - An upgrade keeps the gate's ID and address, your grant and your bookings. You do nothing if you agree.
 - A new program could change every rule, including writing bookings for your node. It still cannot make your node install anything but an official, newer release from your local whitelist.
 - During the wait your node prints the pending change ([watch an upgrade](#watch-an-upgrade)). That wait is your time to decide.
-- Read `wait` on your gate. Mainnet deployment is planned to start with a 15-minute wait. Under format 3 a majority can raise this once to three days, which invalidates pending decisions for both applications. See [Upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
+- Read `wait` on your gate. It is 900 seconds on mainnet today. A majority can raise it once to three days, which invalidates pending decisions for both applications. See [Upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
 - Full rules and risks: [governance: upgrade the contracts](GOVERNANCE.md#upgrade-the-contracts).
 
 You still trust the upstream maintainers, GitHub's release records, and whoever installs NodeUp on your node. All checks are listed in [verification steps](REFERENCE.md#verification-steps).
@@ -93,33 +94,32 @@ You still trust the upstream maintainers, GitHub's release records, and whoever 
 - [ ] An active participation key on that node, registered on chain for your account.
 - [ ] A supported system and installation type. See [supported installations](REFERENCE.md#supported-installations).
 - [ ] FUNC users: FUNC node updates set to manual or notify. NodeUp refuses automatic FUNC updates.
-- [ ] Pera Wallet on your phone with the owner account (A) in it, switched to the same network as the node (TestNet today). The payment QR does not name a network.
+- [ ] Pera Wallet on your phone with the owner account (A) in it, on the same network as the node (MainNet). The payment QR does not name a network.
 - [ ] About 3.3 ALGO per grant in the paying wallet: one grant per matched participation account on a native node, or one grant paid by the Réti validator owner.
 - [ ] An interactive terminal. Setup shows QR codes and waits for your payment, so do not run it from a script.
 
 Current status:
 
-- The protected one-liners target **Algorand testnet** only (gate application 781362887, installer registry 781436871) and install NodeUp v0.5.8.
-- Mainnet has no installer registry yet. It is pending independent admins.
-- No mainnet gate is deployed yet. On a node of another network the installer stops with `this installer targets another network` and changes nothing.
+- The verified commands install NodeUp v0.5.14 for **Algorand mainnet**, gate application 3814814814.
+- On a node of another network the installer stops with `this installer targets another network` and changes nothing.
+- Testnet has no install command now. Use a manual install with the testnet values ([README](../README.md#testnet)).
+- Nobody has booked an upgrade on mainnet yet (checked 2026-12-24). Booked upgrades were tested on testnet ([testing](TESTING.md)).
 
 ## Install
 
-Use the protected one-liner from [the README](../README.md#install-copy-and-paste): it reads the approved installer hash from testnet installer registry 781436871 and runs the nup.run installer only if it matches. Mainnet is pending independent admins. The same check, as local files `check.sh` and `check.ps1`, comes from the signed site tag `site-testnet-2026-12-13` ([validator bootstrap](../contract/installer/README.md#validator-bootstrap)). This guide shows the file form; the one-liner takes the same options.
+Use the verified command. Your own synced node reads the install script from gate 3814814814, where an admin majority voted it in. Set `ALGORAND_DATA` first, and on Windows `NUP_GOAL` too ([README](../README.md#install-copy-and-paste)).
 
-| System | Install | Dry run, does not install NodeUp |
+| System | Install |
+|---|---|
+| Ubuntu or Debian, macOS | `goal app box info --app-id 3814814814 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` |
+| Windows with FUNC, elevated Windows PowerShell | `iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` |
+
+| System | Dry run, installs nothing | Other options |
 |---|---|---|
-| Ubuntu or Debian, macOS | `bash ./check.sh` | `bash ./check.sh --plan` |
-| Windows with FUNC, elevated Windows PowerShell | `.\check.ps1` | `.\check.ps1 -Plan` |
+| Ubuntu or Debian, macOS | End the command with `sudo bash -s -- --plan` | After `sudo bash -s --` |
+| Windows with FUNC | `$env:NUP_OPTIONS='-Plan'` first | In `$env:NUP_OPTIONS`. Clear it afterwards: `$env:NUP_OPTIONS=''` |
 
-Other options go at the end: after `bash ./check.sh` or `.\check.ps1`, after the last word `nodeup` of the Linux and macOS one-liner, or after the closing `}` of the Windows one-liner. All of them are in [installer options](REFERENCE.md#installer-options). The dry run installs nothing. In 0.5.6 and older it installs missing `jq` and `curl` on Linux and macOS.
-
-Next, from gate format 5: the install script comes from the gate itself ([README](../README.md#next-the-install-script-from-the-gate)). Not live until the testnet gate runs format 5 and the admins vote the scripts in.
-
-| System | Install from the gate | Options |
-|---|---|---|
-| Ubuntu or Debian, macOS | `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
-| Windows with FUNC, elevated Windows PowerShell | `iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first |
+All options: [installer options](REFERENCE.md#installer-options). If the command finds no script it runs nothing.
 
 What the installer does, in order:
 
@@ -240,7 +240,7 @@ If you close the terminal during setup:
 
 ## When a new release is approved (booking)
 
-An approval alone upgrades no node. Your node installs a release only after it is booked for that node: by B, or, at an automatic level (next gate), by anyone, admins too ([automatic upgrades](#automatic-upgrades)).
+An approval alone upgrades no node. Your node installs a release only after it is booked for that node: by B, or, at an automatic level, by anyone, admins too ([automatic upgrades](#automatic-upgrades)).
 
 - **Default: [book from the command line](#book-from-the-command-line).** The node writes the booking, B signs it with `goal` (Ed25519) or `algokey` (Falcon), and you send it. It is the only way for a Falcon B or an existing address. NodeUp does not load B's 25 words into `goal` or `algokey`; use your own wallet tooling.
 - Optional for an Ed25519 B recovered in Pera: [book with Pera](#book-with-pera) on the web Validator page.
@@ -251,7 +251,7 @@ An approval alone upgrades no node. Your node installs a release only after it i
 
 | You need | Where it comes from |
 |---|---|
-| The `algod` SHA-256 for your platform | From the admins of the gate you use. On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 781362887` on testnet. |
+| The `algod` SHA-256 for your platform | From your node with `releases` ([list releases](#list-releases)), or from [nup.run](https://nup.run/#/gov). On chain each approval is a gate box named `t` followed by the 32-byte SHA-256: `goal app box list --app-id 3814814814`. |
 | The current round | The preview line `App … round N`, see [Watch an upgrade](#watch-an-upgrade) |
 | An expiry round | After your window ends, at most 60,000 rounds ahead, not after the grant expiry. The gate from this checkout refuses one that may come first (`expires before its window`): allow half the seconds to the window end in rounds, up to 43,350 for the earliest window |
 | B's signing key | A goal wallet (Ed25519) or a Falcon key file, on the signing machine |
@@ -276,7 +276,7 @@ The commands use `sudo`. If [the job's account](#install) is not root, use `sudo
    On Windows the output folder must be writable only by Administrators and SYSTEM. A folder under your user profile is refused.
    On Linux and macOS a root job needs an output folder that only root can write, such as `/etc/nodely-updater`. A shared folder such as `/var/tmp` or `/tmp` is refused with `writable privileged path`. Read the file from there with `sudo`.
 
-2. Check what it printed: gate, delegate, SHA-256, expiry, accounts, owners, deposit and fee. Copy the file to B's signing machine and inspect it with `goal clerk inspect booking.txn`. On format 3, four or five native accounts add a `resources()void` call first to provide account box references. Expect the optional deposit immediately before the final booking call. Sign every transaction in order.
+2. Check what it printed: gate, delegate, SHA-256, expiry, accounts, owners, deposit and fee. Copy the file to B's signing machine and inspect it with `goal clerk inspect booking.txn`. Four or five native accounts add a `resources()void` call first to provide account box references. Expect the optional deposit immediately before the final booking call. Sign every transaction in order.
 3. Sign it as B.
 
    ```sh
@@ -323,7 +323,7 @@ The web [Validator](https://nup.run/#/validator) page can sign a booking with an
 
 These apply to both ways of booking.
 
-**Check your gate before picking a time.** Testnet gate 781362887 uses format 2. On format 3, if the node has **less than 30,000 ALGO online** in total, the window opens immediately for five minutes without using a calendar slot. Offline accounts contribute zero. Use the default or priority option and submit only when ready. An explicit hour fails. At exactly 30,000 ALGO the calendars below apply.
+**Small nodes start at once.** If the node has **less than 30,000 ALGO online** in total, the window opens immediately for five minutes without using a calendar slot. Offline accounts contribute zero. Use the default or priority option and submit only when ready. An explicit hour fails. At exactly 30,000 ALGO the calendars below apply.
 
 For scheduled upgrades, choose a start window.
 
@@ -386,15 +386,15 @@ Cancel or change a booking:
 - NodeUp has no cancel command today. The gate's cancel methods can be signed by B, by any participation account in the booked set (native node), or by the current Réti validator owner (Réti node), as a hand-built application call. Simulate it first; the tests use a 100,000 microAlgo fee.
   - Native: `cancel(byte[],byte[])void`. `members` is the raw 32-byte public keys of every booked account, sorted in unsigned byte order and joined. `grants` is the 32-byte grant keys in the same order when B signs, or empty when an owner in the set signs.
   - Réti: `cancelReti(uint64,uint64,byte[24],byte[32])void` with the validator ID, the node slot, the three pool app IDs as big-endian uint64 in registry slot order (0 for an empty slot), and the grant ID.
-  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name), `calendar` and, on the gate from this checkout, the release of the booked digest (`t` + SHA-256) and the level record (`l` + permit name), plus the payer's account from bytes 16 to 48 of the receipt (format 4 pays it the rent back, so the call needs a 2,000 microAlgo fee at least). Réti also needs the Réti registry app and its resources for the owner lookup. On format 3 also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
+  - Box references: the permit (`n` + SHA-256 of `members` for native, `r` + validator + node as uint64 for Réti), the receipt (`b` + permit name), `calendar`, the release of the booked digest (`t` + SHA-256) and the level record (`l` + permit name), plus the payer's account from bytes 16 to 48 of the receipt (the gate pays it the rent back, so the call needs a 2,000 microAlgo fee at least). Réti also needs the Réti registry app and its resources for the owner lookup. Also supply `m` plus each native public key, or `m` plus the Réti permit name. See [calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
   - Before the start the reservation returns to the calendar. From the start onward the hour keeps its charge.
 - Revoking the grant makes your node ignore the booking, but does not free its calendar seat.
 - On the gate from this checkout, anyone can cancel a booking the node can no longer install: after a pause, a removal or reapproval of its release, or once a manual booking's window has ended ([stale bookings](GOVERNANCE.md#stale-bookings)).
-- On format 4 every cancel returns the permit and receipt rent to the account that paid the deposit, whoever cancels: 0.1474 ALGO for one native account (+0.0128 per extra account), 0.157 for Réti. Marker rent stays with the gate. With an automatic level the rent stays prepaid instead ([rent refund](GOVERNANCE.md#rent-refund)).
+- Every cancel returns the permit and receipt rent to the account that paid the deposit, whoever cancels: 0.1474 ALGO for one native account (+0.0128 per extra account), 0.157 for Réti. Marker rent stays with the gate. With an automatic level the rent stays prepaid instead ([rent refund](GOVERNANCE.md#rent-refund)).
 
 ## Release tiers
 
-Testnet gate `781362887` supports release tiers. Older gates may refuse these commands with `this gate has no automatic upgrades`.
+The mainnet gate supports release tiers. **Its early path is switched off today**, so `--early` bookings do not install there until an admin majority switches it on.
 
 | Path | What your delegate (B) does | When the node upgrades |
 |---|---|---|
@@ -475,7 +475,7 @@ Releases for linux-amd64-archive at round 277 (installed 5.1.1)
 | `no (level void)` | Your level record names other grants than your profile. Run `set-level` again |
 | `no (level set for platform bit N; run set-level here)` | Your level was set on a node of another platform, and this release has no build for that platform. Run `set-level` on this node |
 | `no (older than your last automatic booking)` | Your last automatic booking was a newer version |
-| `no (same version already booked this cycle)` | Format 3 allows only a binary-only to public change at the same version in a cycle. See the [same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto) |
+| `no (same version already booked this cycle)` | The gate allows only a binary-only to public change at the same version in a cycle. See the [same-version rule](GOVERNANCE.md#same-version-rule-of-bookauto) |
 | `no (your pending booking)` | A booking of yours that is not automatic holds the slot. Also a booking that cannot install ([below](#what-the-preview-and-the-log-show)) |
 | `no (automatic booking pending)` | Your previous automatic window still holds the slot. Wait until it ends or the permit expires, or have your delegate cancel it. |
 | `no (grants expire too soon)` | A grant named in your level record expires within 34,000 rounds, or is no longer live. [Renew the grant](#renew-revoke-or-refund-a-grant), then run `set-level` |
@@ -563,12 +563,12 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 | 3 | `all` | Every approved release |
 
 - The admin majority must approve every release first. Early releases are never booked automatically.
-- Whoever books chooses an eligible release and when to submit. The gate checks your level and platform. It assigns the first available window or an immediate start below the format 3 scheduling floor. Expiry is the earliest grant expiry capped at 60,000 rounds ahead.
+- Whoever books chooses an eligible release and when to submit. The gate checks your level and platform. It assigns the first available window or an immediate start below the scheduling floor of 30,000 ALGO. Expiry is the earliest grant expiry capped at 60,000 rounds ahead.
 - Your grants must stay valid for at least 34,000 more rounds (about 24 hours). Otherwise nobody can book for you (`grant expires too soon`): [renew the grant](#renew-revoke-or-refund-a-grant).
 - Your own booking always replaces an automatic one.
 - While a booking of yours that is not automatic is pending in this cycle, nobody can book for you automatically (`manual booking pending`). That includes a booking your node skips, such as an early booking that an admin closed: cancel it, or book the approved release by hand.
 - An automatic booking that ended without an upgrade can be booked again, up to 3 times per approval. After that, book by hand.
-- On format 3, a newer version must wait for the previous automatic window to end or the permit to expire, even across a pause and resume. The public build of the same version can replace a binary-only booking immediately. A different public approval cannot reset the retry count in the same cycle. A later cycle allows the same version again.
+- A newer version must wait for the previous automatic window to end or the permit to expire, even across a pause and resume. The public build of the same version can replace a binary-only booking immediately. A different public approval cannot reset the retry count in the same cycle. A later cycle allows the same version again.
 - Nodes with more than 5 participation accounts cannot be booked automatically. `set-level` warns: `Automatic bookings cover nodes with up to 5 participation accounts; this node has more.`
 - No service sends automatic bookings yet, and NodeUp has no command for it: any account can send the call ([governance](GOVERNANCE.md#automatic-upgrades)).
 
@@ -596,14 +596,14 @@ Your delegate (B) stores one level for your node. Anyone can then book each appr
 
    | Deposit line | When |
    |---|---|
-   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node with no receipt: 0.238 ALGO on format 4, 0.222 on format 3 or 0.1999 on format 2 for one participation account |
+   | `Deposit N microAlgos to GATE (level record L, permit and receipt P), ...` | The first level of a node with no receipt: 0.238 ALGO for one participation account |
    | `Deposit N microAlgos to GATE (level record L), ...` | The first level of a node that has a receipt: 0.0685 ALGO for one account |
    | `Deposit 0 microAlgos to GATE, ...` | Any later change. You pay only the 0.02 ALGO fee |
 
    - Nothing is refunded: not when you lower the level, decline a release or go back to manual.
    - The request uses the grants in your profile (`delegation_grants`), like `booking-request`. It works with no booking, after a cancel, and after a decline.
 
-3. Sign and submit the whole file as B, as for a [booking](#when-a-new-release-is-approved-booking). On format 3 a group for four or five native accounts includes an extra `resources()void` call costing 0.001 ALGO.
+3. Sign and submit the whole file as B, as for a [booking](#when-a-new-release-is-approved-booking). A group for four or five native accounts includes an extra `resources()void` call costing 0.001 ALGO.
 4. The preview and the log now show `Automatic upgrades: critical`.
 
 Other lines `set-level` and `decline-release` can print:
@@ -639,7 +639,7 @@ Sign and send `decline.txn` as B, like the level file.
 - `decline-release` needs a level record first (`no automatic level: run set-level first`).
 - Windows refuses other options: `-ExpiryRound` or `-Window` with `set-level` or `decline-release` (`Use -ExpiryRound and -Window with booking-request`), `-Window` with any other command (`Use -Window with booking-request`), `-TargetDigest` with `set-level` (`Set-level takes only -Level and -OutputFile`).
 - If the ledger moves while the file is prepared: `ledger moved during preparation, retry` (Windows: `Ledger moved during preparation, retry`). Run the command again.
-- On format 3, editing the platform cancels a pending automatic booking and clears its history, even if the level stays the same. A future reservation is returned. A manual booking stays in place. A decline covers a single digest.
+- Editing the platform cancels a pending automatic booking and clears its history, even if the level stays the same. A future reservation is returned. A manual booking stays in place. A decline covers a single digest.
 
 **With Pera** (optional), find your node as in [Book with Pera](#book-with-pera) and connect B:
 
@@ -716,7 +716,7 @@ Preview what the node would do. It changes nothing and downloads nothing. On Lin
 
 Exit codes are listed in [exit codes](REFERENCE.md#exit-codes).
 
-Pending contract upgrades (next gate only; the testnet gate never shows them). The preview, `check` and `apply` in a terminal print them with ⏳; the scheduled job writes them to the log:
+Pending contract upgrades. The preview, `check` and `apply` in a terminal print them with ⏳; the scheduled job writes them to the log:
 
 | Line | Meaning | What to do |
 |---|---|---|
@@ -736,11 +736,11 @@ At the 0.001 ALGO minimum fee:
 | Grant, per participating account (native) or per node (Réti) | 3.2813 ALGO | Owner (A) | No. 3.208 goes to B as its booking budget, 0.0573 stays locked in the registry, and 0.016 pays the settlement fees. |
 | Revocation | 0.1317 ALGO | Owner (A) | 0.1 returns to A. Net cost 0.0317. |
 | Booking fee | 0.257 ALGO each | Delegate (B) | No |
-| First booking deposit | For native nodes, 0.1695 ALGO plus 0.0349 per extra account on format 4, 0.1535 plus 0.0349 on format 3, or 0.1314 plus 0.0128 per extra account on format 2. Réti costs 0.1731 on format 4, 0.1571 on format 3 or 0.141 on format 2. Add 0.001 for the payment. | Delegate (B) | Format 4: a cancel returns all but the marker rent (0.0221 per account, 0.0161 Réti) to the payer, and the next booking pays again; with an automatic level it stays prepaid. Formats 2 and 3: paid once per node; a replacement or cancellation keeps the receipt. |
-| Automatic level, first `set-level` (next gate) | Native: 0.0685 for one account, plus 0.0128 per extra account; Réti 0.0621. Plus the booking deposit above if the node was never booked. Plus a 0.02 fee | Delegate (B) | No, also not after level manual |
-| Later `set-level` or `decline-release` (next gate) | 0.02 fee | Delegate (B) | No |
-| Extra `resources` call for four or five native accounts on format 3 | 0.001 per group | Caller | No |
-| Automatic booking (next gate) | Nothing for you | Whoever books | - |
+| First booking deposit | For native nodes, 0.1695 ALGO plus 0.0349 per extra account. Réti costs 0.1731. Add 0.001 for the payment. | Delegate (B) | A cancel returns all but the marker rent (0.0221 per account, 0.0161 Réti) to the payer, and the next booking pays again. With an automatic level it stays prepaid. |
+| Automatic level, first `set-level` | Native: 0.0685 for one account, plus 0.0128 per extra account; Réti 0.0621. Plus the booking deposit above if the node was never booked. Plus a 0.02 fee | Delegate (B) | No, also not after level manual |
+| Later `set-level` or `decline-release` | 0.02 fee | Delegate (B) | No |
+| Extra `resources` call for four or five native accounts | 0.001 per group | Caller | No |
+| Automatic booking | Nothing for you | Whoever books | - |
 | Refund of an unsettled request | 0.001 ALGO fee | Taken from the refund | The rest returns to A |
 
 Pera adds the normal network fee to each payment from A. When B's budget runs out, send B more ALGO with any ordinary payment.
@@ -767,16 +767,16 @@ What NodeUp sends: the event phase, the GUID, the NodeUp version and commit, the
 
 What NodeUp never sends: account addresses, keys, tokens, the 25 words, file paths, host names, error text, or your telemetry name.
 
-On **0.5.8**, turn off telemetry in the [scheduler registration menu](SCHEDULING.md). Run registration again with `--refresh` (Windows `-Refresh -RemoteSigned` if you chose RemoteSigned). Tab to **Nodely telemetry**, press Space to clear it and choose **Apply choices**.
+Turn off telemetry in the [scheduler registration menu](SCHEDULING.md). Run registration again with `--refresh` (Windows `-Refresh -RemoteSigned` if you chose RemoteSigned). Tab to **Nodely telemetry**, press Space to clear it and choose **Apply choices**.
 
-With **scripts newer than 0.5.8**, you can also turn off telemetry for the selected node directly. This keeps the GUID and other settings in `logging.config`. NodeUp stops sending at the next poll and `algod` stops after its next restart.
+You can also turn off telemetry for the selected node directly. This keeps the GUID and other settings in `logging.config`. NodeUp stops sending at the next poll and `algod` stops after its next restart.
 
 | System | Command |
 |---|---|
 | Linux or macOS | `sudo /opt/nodely-updater/updater.sh telemetry /etc/nodely-updater/node.json --off` |
 | Windows | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' telemetry "$env:ProgramData\Nodely Updater\node.json" -Off` |
 
-The installer option `--telemetry off` (Windows `-Telemetry off`) only skips turning it on. Running the installer again without it turns telemetry back on, so add it every time you rerun the protected one-liner or `check.sh` to update or renew.
+The installer option `--telemetry off` (Windows `-Telemetry off`) only skips turning it on. Running the installer again without it turns telemetry back on, so add it every time you rerun the install command to update or renew.
 
 ## Renew, revoke or refund a grant
 
@@ -787,13 +787,12 @@ Every action here needs your saved grant request. It is public data with no keys
 | Linux or macOS | `sudo ls /etc/nodely-updater/` |
 | Windows | `Get-ChildItem -LiteralPath "$env:ProgramData\Nodely Updater" -Filter 'node.json.delegation-*.json'` |
 
-**Renew after expiry.** Run the protected one-liner or `check.sh` / `check.ps1` again ([Install](#install)). To keep the same B, pass its address at the end. If you turned telemetry off, also pass `--telemetry off` (Windows `-Telemetry off`). While a grant is still live, the installer keeps it unchanged, so to renew early or change B, revoke first.
+**Renew after expiry.** Run the install command again ([Install](#install)). To keep the same B, pass its address as an option. If you turned telemetry off, also pass `--telemetry off` (Windows `-Telemetry off`). While a grant is still live, the installer keeps it unchanged, so to renew early or change B, revoke first.
 
 | System | Command |
 |---|---|
-| Linux or macOS | `bash ./check.sh --delegate B_ADDRESS` |
-| Windows | `.\check.ps1 -Delegate B_ADDRESS` |
-| Protected one-liner from [the README](../README.md#install-copy-and-paste) | Paste it, then add a space and `--delegate B_ADDRESS` after the last word `nodeup` (Windows: `-Delegate B_ADDRESS` after the closing `}`) |
+| Linux or macOS | End the command with `sudo bash -s -- --delegate B_ADDRESS` |
+| Windows | `$env:NUP_OPTIONS='-Delegate B_ADDRESS'` first |
 
 **Revoke.** Only A pays, B is not needed. The terminal asks you to type `yes`, then shows a Pera payment QR for 0.1317 ALGO. Keep it open until it prints `Revoked grant`.
 
@@ -845,7 +844,7 @@ ALGO left in the old B can only be spent with the old B's key.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `this installer targets another network` | The gate does not exist on your node's network. Nothing changed. | nup.run targets testnet today |
+| `this installer targets another network` | The gate does not exist on your node's network. Nothing changed. | The install command is for mainnet. For testnet see the [README](../README.md#testnet) |
 | `missing jq: --plan installs nothing` (or another tool), on macOS also `openssl lacks sha512-256: --plan installs nothing` | The dry run found a tool missing and installed nothing | Run the installer without `--plan`; it installs the tool and goes on |
 | Windows installer stops with `Cannot overwrite variable HOME` | An old installer cannot check the signature | Use a current verified installer with GnuPG. |
 | `the running node is not synced: wait for catchup to finish and rerun` | Catchup is running, or the node has stalled | Wait for sync, run the installer again |
@@ -857,10 +856,10 @@ ALGO left in the old B can only be spent with the old B's key.
 | `No currently authorized release` | No live booking for this node | Normal. Book when a release is approved. |
 | `Release cached; outside booking window` | Release verified, waiting for the window | Normal |
 | `Outside authorized start window` or `Booking skipped: …` | The window closed, or your stake crossed a calendar limit | Book again |
-| `Booking skipped: the early release is closed (REASON).` | Next gate: an admin closed the early path of your early booking, or the attesters changed. REASON: `blocked`, `new attester set`, `too few vouches`, `the attesters vouched for another manifest`, `the early path is off`, `no early record` | Wait for the admins' approval, then book without `--early`. Cancel the early booking if you want automatic bookings meanwhile |
-| `Your early booking cannot install and holds the automatic slot until ...` (also `normal`, `binary-only`) | Next gate: a skipped booking of yours still stops automatic bookings until its window ends. Also a booking skipped for stake above its share, another set of accounts or a revoked grant | Cancel it, or book the approved release by hand |
-| `Automatic upgrades: level set for platform bit N, not this host's bit M; run set-level here` | Next gate: your level was set on a node of another platform | Run `set-level` on this node |
-| `Automatic upgrades: refused, the level's grants expire before round R; renew them and run set-level` | Next gate: a grant in your level record expires within 34,000 rounds or is no longer live | [Renew the grant](#renew-revoke-or-refund-a-grant), then run `set-level` |
+| `Booking skipped: the early release is closed (REASON).` | An admin closed the early path of your early booking, or the attesters changed. REASON: `blocked`, `new attester set`, `too few vouches`, `the attesters vouched for another manifest`, `the early path is off`, `no early record` | Wait for the admins' approval, then book without `--early`. Cancel the early booking if you want automatic bookings meanwhile |
+| `Your early booking cannot install and holds the automatic slot until ...` (also `normal`, `binary-only`) | A skipped booking of yours still stops automatic bookings until its window ends. Also a booking skipped for stake above its share, another set of accounts or a revoked grant | Cancel it, or book the approved release by hand |
+| `Automatic upgrades: level set for platform bit N, not this host's bit M; run set-level here` | Your level was set on a node of another platform | Run `set-level` on this node |
+| `Automatic upgrades: refused, the level's grants expire before round R; renew them and run set-level` | A grant in your level record expires within 34,000 rounds or is no longer live | [Renew the grant](#renew-revoke-or-refund-a-grant), then run `set-level` |
 | `Booking skipped: the majority approved another manifest of this early release.` | The admins approved the binary with another manifest | Book the approved release without `--early` |
 | `Booking skipped: binary-only release booked without acknowledgement.` | A normal booking of a binary-only release | Book again with `--binary-only` |
 | `Binary-only releases: not verifiable here (Windows builds carry no Algorand signature); waiting for the public build` | Windows never installs binary-only releases | Nothing. Book the public build when it is approved |
@@ -868,8 +867,8 @@ ALGO left in the old B can only be spent with the old B's key.
 | `missing root-owned gpgv or gpgv2` | A root job found only a `gpgv` that is not root-owned | As above |
 | `gpgv.exe is the MSYS build from Git for Windows, which cannot read a keyring at a Windows path; install GnuPG for Windows (PATH)` | Windows: the first `gpgv.exe` on `PATH` comes from Git for Windows | Install GnuPG for Windows and put its `bin` folder before Git's on the machine `PATH` |
 | `early release needs an Algorand signature` | An early release on a platform Algorand signs, but the manifest entry has no signature | Nothing on your side. Book after the admins approve, or tell the admins |
-| `grant expires too soon` | Next gate: nobody can book for you automatically while your grants expire within 34,000 rounds | Renew the grant |
-| `manual booking pending` | Next gate: a booking of yours that is not automatic stops automatic bookings until its window ends | Cancel it, or wait |
+| `grant expires too soon` | Nobody can book for you automatically while your grants expire within 34,000 rounds | Renew the grant |
+| `manual booking pending` | A booking of yours that is not automatic stops automatic bookings until its window ends | Cancel it, or wait |
 | `binary-only release needs an Algorand signature` | The approved manifest has no Algorand signature for your file | Nothing on your side. Tell the admins |
 | `binary-only release: signature not verified by the pinned Algorand keys` (also `early release: ...`) | The signature is bad, expired, revoked or from another key | Nothing on your side. The node stays as it is. Tell the admins |
 | `early release needs the GitHub release record` | Early installs need GitHub's record of the release, and it was not found or not reachable | Wait and retry, or book after the admins approve |
@@ -892,7 +891,7 @@ ALGO left in the old B can only be spent with the old B's key.
 | `node stalled or catching up` or `stale ledger` | The local node is not in sync | Fix sync. Mainnet: see recovery mode below. |
 | `Could not confirm post-upgrade sync … Journal retained` | The new `algod` runs but has not shown advancing rounds | Check the node. The next `apply` checks again. https://g.nodely.io offers guided help. |
 | `interrupted transaction; apply to recover` | An earlier run stopped midway | Let the next poll run, or run `apply` |
-| `Updater telemetry pending: install a git archive …` | The scripts were copied without release metadata | Install with the one-liner or from the release archive |
+| `Updater telemetry pending: install a git archive …` | The scripts were copied without release metadata | Install with the install command or from the release archive |
 | `repair dpkg first` or `repair incomplete package` | dpkg has unfinished work, possibly from an interrupted upgrade | Run `sudo dpkg --audit`, finish or repair the listed packages, then let the next poll run |
 | `incomplete DEB transaction`, `incomplete RPM transaction` or `incomplete installation; inspect package and journal` | The package install stopped partway. The node may be stopped. | Do not delete `transaction.json`. The verified package is `work/algorand.deb` or `work/algorand.rpm` in the state directory. Check with `sudo dpkg --audit`, `rpm -V algorand` or `brew info algorand`, repair the package, then run `apply` |
 | `tap has changed`, `recipe commit is outside the official branch`, `local tap is outside the official branch` or `incorrect Homebrew formula` | Homebrew: the local `algorandfoundation/node` tap has local edits, is on another branch, or does not match the recipe pinned in the approved release | Nothing was stopped. Put the tap back on the official branch without local changes (`brew update`). If the tap is already ahead of the pinned recipe, wait for a newly approved release. |
@@ -901,13 +900,13 @@ ALGO left in the old B can only be spent with the old B's key.
 | `hash does not match the official repository release record` | The approved file differs from the GitHub release record saved on this node, or upstream changed the asset | Check the release on GitHub. If upstream re-published the tag and the admins approved the new files, delete the record for that tag from `official-records-v1/` in the state directory. The next poll fetches it again. |
 | `another algod is running; supply a complete installation inventory` | A second `algod` runs on the host and the profile has no inventory | See [Advanced setups](#advanced-setups) |
 
-Refusals of `booking-request`, `set-level`, `decline-release` and `releases` (next gate). Each prints `Stopped: ...` and writes no file.
+Refusals of `booking-request`, `set-level`, `decline-release` and `releases`. Each prints `Stopped: ...` and writes no file.
 
 | Message | What to do |
 |---|---|
 | `choose --early or --binary-only` (Windows: `Choose -Early or -BinaryOnly`) | Use one of them |
 | `--manifest takes the SHA-256 of an early release manifest and needs --early` | Add `--early`, or drop `--manifest` |
-| `this gate has no early releases`, `this gate has no automatic upgrades`, `this gate has no release proposals` | The gate runs an older program (the testnet gate). Book normally |
+| `this gate has no early releases`, `this gate has no automatic upgrades`, `this gate has no release proposals` | The gate runs an older program (testnet gate 781261064). Book normally |
 | `release approved, book it without --early` | The admins approved it. Drop `--early` |
 | `release not open early` | No vouch yet, too few vouches, or an admin closed it. Wait for the approval |
 | `the attesters vouched for another manifest` | Check the manifest digest, or drop `--manifest` |
@@ -937,11 +936,11 @@ The health check waits up to 600 seconds by default. Change it with `health_time
 
 ## Update or remove NodeUp
 
-**Update** by running the protected one-liner (or `check.sh` / `check.ps1`) again. It replaces the scripts with the version nup.run serves, after checking its hash against the installer registry, and keeps a live grant.
+**Update** by running the install command again. It replaces the scripts with the version the admins voted into the gate, and keeps a live grant.
 
 1. Check that no upgrade is in progress: `transaction.json` must not exist in the state directory (`/var/lib/nodely-updater` or `%ProgramData%\Nodely Updater\state`).
 2. The verified installer requires GnuPG to check the release signature. Install it with `sudo apt-get install gpg` (Ubuntu, Debian), `brew install gnupg` (macOS), or `winget install --id GnuPG.GnuPG --exact --source winget --scope machine` (Windows).
-3. Run the protected one-liner or `bash ./check.sh` (Windows `.\check.ps1`) from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
+3. Run the command from [Install](#install). If you turned telemetry off, add `--telemetry off` (Windows `-Telemetry off`).
 4. Check the version: `sudo /opt/nodely-updater/updater.sh version`, or on Windows `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\updater.ps1' version`.
 
 To check a release archive by hand, verify it against the NodeUp release key, fingerprint `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63`. See [signing keys](REFERENCE.md#signing-keys).
@@ -951,7 +950,7 @@ gpgv --keyring /absolute/path/to/updater-release.gpg SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 ```
 
-**Uninstall a one-line installation.** With a verified installer newer than 0.5.8, [remove the managed job and archive your installation](REFERENCE.md#uninstall-nodeup). The grant stays live until expiry or revocation. To end it, [revoke first](#renew-revoke-or-refund-a-grant).
+**Uninstall a one-line installation.** [Remove the managed job and archive your installation](REFERENCE.md#uninstall-nodeup). The grant stays live until expiry or revocation. To end it, [revoke first](#renew-revoke-or-refund-a-grant).
 
 **Remove just the scheduled job.** These commands retain the installation. If a poll is running they stop and ask you to retry. Run the command again after the poll finishes.
 
@@ -990,7 +989,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 - The inventory must list the configured installation exactly once. Without an inventory, a second running `algod` stops every poll with `another algod is running; supply a complete installation inventory`.
 - Windows has no inventory.
 
-**Mainnet recovery mode.** Off by default, mainnet profiles only, and no mainnet gate exists yet.
+**Mainnet recovery mode.** Off by default, mainnet profiles only.
 
 - Turn it on with `configure --mainnet-recovery` (Windows `-MainnetRecovery`), or set `"mainnet_recovery": true` in the profile.
 - When the local node is catching up or stale, only `preview` and `configure` consult Nodely and dRPC for diagnostics. They compare the round, block hash and bookings.
@@ -1002,7 +1001,7 @@ sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
 **NodeKit.** NodeUp uses NodeKit only to stop and start the service, never `nodekit upgrade`, so upgrading `algod` does not upgrade NodeKit.
 
 - macOS: the installer selects NodeKit when it sits beside `brew` and no LaunchDaemon owns the node.
-- On Linux, version 0.5.8 uses systemd for Debian packages. To have NodeKit control the service, [configure it manually](install/ubuntu-debian.md) or pass `--nodekit /absolute/path/to/nodekit` to a newer installer.
+- On Linux, NodeUp uses systemd for Debian packages. To have NodeKit control the service, pass `--nodekit /absolute/path/to/nodekit` to the installer or [configure it manually](install/ubuntu-debian.md).
 
 **Offline or slow downloads.** Preseed the cache before the window:
 

@@ -1,6 +1,6 @@
 # NodeUp reference
 
-These tables cover NodeUp 0.5.8 and the changes in this checkout. The PowerShell `help` command, direct telemetry disable options, `configure` health timeout options and named schedulers require scripts newer than 0.5.8. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+These tables cover NodeUp 0.5.14. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
 
 Paths in the examples are the ones the one-line installers create:
 
@@ -17,7 +17,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | Unix | Windows | What it does | Changes the node? |
 |---|---|---|---|
 | `updater.sh help` | `updater.ps1 help` | Prints usage | No |
-| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.8`) | No |
+| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.14`) | No |
 | `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
 | `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
 | `updater.sh preview [node.json]` (also `apply --dry`, `upgrade --dry`, `--dry`) | `updater.ps1 preview [Config]` (also `apply -Dry`, `upgrade -Dry`) | Dry upgrade report. Same as `dry-upgrade.sh` | No |
@@ -26,10 +26,10 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | `updater.sh rollback node.json [--log-file LOG]` | `updater.ps1 rollback Config [-LogFile LOG]` | Restores the previous executables (archive and FUNC only) and declines that booking | Yes |
 | `updater.sh telemetry [node.json] [--public-name NAME \| --off]` | `updater.ps1 telemetry [Config] [-PublicName NAME \| -Off]` | Enables Nodely telemetry as `anon` or `@NAME`, or disables telemetry for this node. Takes effect at the next algod restart | Yes, `logging.config` |
 | `updater.sh enroll node.json --delegate ed25519\|falcon\|ADDRESS --expiry ROUND [--assume-yes] [--mnemonic-out FILE]` | `updater.ps1 enroll Config -Delegate ... -ExpiryRound N [-AssumeYes] [-MnemonicOut FILE]` | Creates the grant: delegate key, escrow (D) and the owner's payment request. Needs an interactive terminal and a synchronized node | Chain, plus the profile (`delegation_grants`) and the saved grant request next to it |
-| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] [--early [--manifest SHA256] \| --binary-only] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] [-Early [-Manifest SHA256] \| -BinaryOnly] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign. `--early` and `--binary-only` require gate format 2 or 3 ([Release tiers](USER-GUIDE.md#release-tiers)). Windows refuses `-BinaryOnly` | No. Writes one file |
-| `updater.sh set-level [node.json] --level manual\|critical\|no-consensus\|all --out FILE` | `updater.ps1 set-level [Config] -Level manual\|critical\|no-consensus\|all -OutputFile FILE` (also 0-3) | Writes an unsigned `setLevel` group for B: the automatic upgrade level. Requires gate format 2 or 3 | No. Writes one file |
-| `updater.sh decline-release [node.json] --target SHA256 --out FILE` | `updater.ps1 decline-release [Config] -TargetDigest SHA256 -OutputFile FILE` | Writes an unsigned `setLevel` call for B that keeps the level and declines one binary. Requires gate format 2 or 3 | No. Writes one file |
-| `updater.sh releases [node.json] [--all] [--json]` | `updater.ps1 releases [Config] [-All] [-Json]` | Lists this platform's release proposals from the local node: version, digest, flags, state, and the booking command. Without `--all`, only versions newer than the installed one. Requires gate format 2 or 3 | No |
+| `updater.sh booking-request [node.json] --target SHA256 --expiry ROUND [--window UNIX_HOUR \| --priority] [--early [--manifest SHA256] \| --binary-only] --out FILE` | `updater.ps1 booking-request [Config] -TargetDigest SHA256 -ExpiryRound N [-Window UNIX_HOUR \| -Priority] [-Early [-Manifest SHA256] \| -BinaryOnly] -OutputFile FILE` | Writes an unsigned booking for the delegate (B) to sign. `--early` and `--binary-only` require gate format 2 or newer ([Release tiers](USER-GUIDE.md#release-tiers)). Windows refuses `-BinaryOnly` | No. Writes one file |
+| `updater.sh set-level [node.json] --level manual\|critical\|no-consensus\|all --out FILE` | `updater.ps1 set-level [Config] -Level manual\|critical\|no-consensus\|all -OutputFile FILE` (also 0-3) | Writes an unsigned `setLevel` group for B: the automatic upgrade level. Requires gate format 2 or newer | No. Writes one file |
+| `updater.sh decline-release [node.json] --target SHA256 --out FILE` | `updater.ps1 decline-release [Config] -TargetDigest SHA256 -OutputFile FILE` | Writes an unsigned `setLevel` call for B that keeps the level and declines one binary. Requires gate format 2 or newer | No. Writes one file |
+| `updater.sh releases [node.json] [--all] [--json]` | `updater.ps1 releases [Config] [-All] [-Json]` | Lists this platform's release proposals from the local node: version, digest, flags, state, and the booking command. Without `--all`, only versions newer than the installed one. Requires gate format 2 or newer | No |
 | `updater.sh revoke-delegation node.json request.json` | `updater.ps1 revoke-delegation Config -Request FILE` | Revokes a grant. Needs an interactive terminal | Chain only |
 | `updater.sh refund-delegation node.json request.json` | `updater.ps1 refund-delegation Config -Request FILE` | Refunds a grant payment after its settlement window | Chain only |
 | `updater.sh revoke-delegation\|refund-delegation --data-dir PEER_DATA request.json` | none | Same, from another host with an AVM 13 `goal` and node | Chain only |
@@ -58,36 +58,34 @@ Helper scripts:
 
 ## Installer options
 
-The nup.run one-liners already pass the testnet gate (app `781362887`), its creator, the mirror `https://nup.run/m`, `--version 0.5.8` and a release base pinned to v0.5.8. The verified dispatcher pins these values and the archive digest.
-
-From gate format 5 the install scripts can come from the gate itself, boxes `install.sh` and `install.ps1` ([README](../README.md#next-the-install-script-from-the-gate), [Set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)). They pin the same values. On Unix the script passes your options first and its pinned values after them, so the pinned gate and release win.
+The install scripts come from the gate itself, boxes `install.sh` and `install.ps1` ([README](../README.md#install-copy-and-paste), [Set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)). They pin the mainnet gate (app `3814814814`), its creator, the mirror `https://nup.run/m`, version 0.5.14, its release URL and the archive SHA-256. On Unix the script passes your options first and its pinned values after them, so the pinned gate and release win.
 
 | Command | Where options go |
 |---|---|
-| `goal app box info --app-id 781362887 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
-| `iex (-join ((& $env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first, split on spaces. `-AppId`, `-Creator`, `-Mirror`, `-Version`, `-ReleaseBase` and `-ArchiveSha256` are pinned: naming one again fails |
+| `goal app box info --app-id 3814814814 -n str:install.sh \| sed -n 's/^Value: str://p' \| sudo bash` | `... \| sudo bash -s -- --plan` |
+| `iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))` | `$env:NUP_OPTIONS='-Plan'` first, split on spaces. `-AppId`, `-Creator`, `-Mirror`, `-Version`, `-ReleaseBase` and `-ArchiveSha256` are pinned: naming one again fails |
 
 | Unix | Windows | Default | Effect |
 |---|---|---|---|
-| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. In 0.5.6 and older it installs them with APT or Homebrew. Add `--yes` to skip the setup prompt. Windows `-Plan` asks nothing |
+| `--plan` | `-Plan` | off | Checks the node and prints the plan. Installs nothing: if `jq` or `curl` is missing it stops with `--plan installs nothing`. A missing `gpgv` is only named. Add `--yes` to skip the setup prompt. Windows `-Plan` asks nothing |
 | `--yes`, `-y` | `-Yes` | off | Automated setup without the first prompt |
-| `--uninstall` | `-Uninstall` | off | [Remove a standard one-line installation](#uninstall-nodeup). Available after 0.5.8 |
+| `--uninstall` | `-Uninstall` | off | [Remove a standard one-line installation](#uninstall-nodeup). |
 | `--nodekit PATH` | none | off | Linux DEB with `algorand.service`. Supply the absolute path of a root-owned NodeKit executable |
 | `--custom` | `-Custom` | off | Asks about telemetry, delegate type and expiry |
 | `--telemetry on\|off` | `-Telemetry on\|off` | `on` | `off` skips enabling Nodely telemetry. It does not turn off telemetry that is already on |
 | `--public-name NAME` | `-PublicName NAME` | `anon` | Telemetry name `@NAME`, up to 254 characters |
 | `--delegate ed25519\|falcon\|ADDRESS` | `-Delegate ...` | `ed25519` | New Ed25519 key (25 words for Pera), new Falcon-1024 key, or an existing delegate address |
 | `--expiry ROUND\|7776000r\|31536000r\|63072000r` | `-Expiry ...` | `31536000r` | Last round of the grant. See the preset table below |
-| `--app-id ID` | `-AppId ID` | nup.run: `781362887` | Gate application ID |
-| `--creator ADDRESS` | `-Creator ADDRESS` | nup.run: testnet gate creator | Gate creator address |
+| `--app-id ID` | `-AppId ID` | `3814814814` from the gate script | Gate application ID |
+| `--creator ADDRESS` | `-Creator ADDRESS` | Mainnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
-| `--version X.Y.Z` | `-Version X.Y.Z` | nup.run: `0.5.8` | Refuses any other NodeUp release |
+| `--version X.Y.Z` | `-Version X.Y.Z` | `0.5.14` from the gate script | Refuses any other NodeUp release |
 | `--archive-sha256 HEX` | `-ArchiveSha256 HEX` | Required | Lowercase archive SHA-256 baked into the approved dispatcher |
-| `--release-base URL` | `-ReleaseBase URL` | nup.run: GitHub v0.5.8 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
+| `--release-base URL` | `-ReleaseBase URL` | GitHub v0.5.14 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
 
-An `r` suffix means rounds added to the current round. A bare number is an absolute end round. Calendar duration depends on block time. The round labels replace the time labels after 0.5.8. For compatibility across versions use an absolute round.
+An `r` suffix means rounds added to the current round. A bare number is an absolute end round. Calendar duration depends on block time.
 
 | Preset | Rounds added |
 |---|---|
@@ -95,25 +93,14 @@ An `r` suffix means rounds added to the current round. A bare number is an absol
 | `31536000r` | 31,536,000 |
 | `63072000r` | 63,072,000 |
 
-How to pass options through the protected one-liner ([README](../README.md#install-copy-and-paste)) or its `check.sh` / `check.ps1` files:
-
-| Platform | Command |
-|---|---|
-| Linux and macOS, files | `bash ./check.sh --plan` |
-| Windows FUNC, files | `.\check.ps1 -Plan` |
-| Linux and macOS, one-liner | Add a space and the options after its last word `nodeup` |
-| Windows FUNC, one-liner | Add a space and the options after its closing `}` |
-
-The dispatcher pins the gate and release parameters.
-
 ### Uninstall NodeUp
 
-For standard one-line installations, use a verified installer newer than 0.5.8. To end delegate authority, [revoke the grant](USER-GUIDE.md#renew-revoke-or-refund-a-grant) **before** uninstalling. The grant stays valid on chain until revoked or expired.
+For standard installations made with the install command. To end delegate authority, [revoke the grant](USER-GUIDE.md#renew-revoke-or-refund-a-grant) **before** uninstalling. The grant stays valid on chain until revoked or expired.
 
 | Platform | Preview | Remove |
 |---|---|---|
-| Linux and macOS | `bash ./check.sh --uninstall --plan` | `bash ./check.sh --uninstall` |
-| Windows FUNC (Administrator) | `.\check.ps1 -Uninstall -Plan` | `.\check.ps1 -Uninstall` |
+| Linux and macOS | End the install command with `sudo bash -s -- --uninstall --plan` | End it with `sudo bash -s -- --uninstall` |
+| Windows FUNC (Administrator) | `$env:NUP_OPTIONS='-Uninstall -Plan'`, then the install command | `$env:NUP_OPTIONS='-Uninstall'`, then the install command |
 
 Preview prints the intended changes. Removal downloads the signed release to run its removal helpers, so keep GnuPG installed. If `transaction.json` exists, use the installed updater's `apply` to complete recovery first.
 
@@ -250,8 +237,8 @@ On unattended nodes, alert on:
 
 - NodeKit is used only to stop and start the node. NodeUp never runs `nodekit upgrade`, and upgrading `algod` does not upgrade NodeKit.
 - Windows FUNC builds that report `dev` are accepted only when the daemon's SHA-256 equals the one in the published stable archive or in NodeUp's own install record.
-- The only real-network run so far (testnet, 2026-12-09) installed NodeUp and a grant, with no node upgrade: [testnet](../tests/results/testnet-2026-12-09.md).
-- Every node upgrade in the test record ran on a private test ledger. Intel Macs were tested only under Rosetta. ARM64 Linux was tested only under emulation.
+- Booked upgrades on a public network (testnet, 5.0.5 to 5.1.1): [Linux DEB](../tests/results/linux-installer-2026-12-12.md), [macOS](../tests/results/macos-testnet-upgrade-2026-12-12.md) and [Windows FUNC](../tests/results/windows-testnet-upgrade-2026-12-12.md). None on mainnet yet.
+- Intel Macs were tested only under Rosetta. ARM64 Linux was tested only under emulation.
 
 Refused or unsupported:
 
@@ -265,7 +252,7 @@ Refused or unsupported:
 | 32-bit PowerShell | Refused: `Use native 64-bit PowerShell` |
 | Linux one-liner on a non-Debian distro or without systemd 247+ | Refused. Use the manual guide for RPM hosts |
 | Source builds, shared multi-service prefixes | Not supported |
-| Node of another network than the one-liner's gate | Refused before any change: `this installer targets another network` |
+| Node of another network than the install command's gate | Refused before any change: `this installer targets another network` |
 
 ### Required host tools
 
@@ -357,7 +344,7 @@ Each poll runs these checks in order. The node keeps running until the stop step
 
 - DEB: the package's maintainer script starts `algorand.service` itself. When that unit is the profile's controller (systemd `algorand.service`, or NodeKit), the start step waits up to 60 s for the unit's main process to write `algod.pid` and hold the data lock, then adopts it instead of starting the node again. Any other process running the configured `algod` still stops the run (`another algod is running` or `another process shares algod`).
 - Step 8a works the same on Linux, macOS and Windows. Both previews check that the proposal lists the booked digest. If a verified manifest is cached, they also compare its version to the proposal. A mismatch stops the preview with `release proposal mismatch`.
-- Testnet gate 781362887 uses proposals. The older gate 781261064 runs the `v0.5.2-approval-program` pin and skips step 8a. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
+- The mainnet gate and testnet gate 781362887 use proposals. The older gate 781261064 runs the `v0.5.2-approval-program` pin and skips step 8a. Proposals: [Propose a release](GOVERNANCE.md#propose-a-release).
 - In mainnet recovery mode both public endpoints must also agree on the gate program and on the pending upgrades (`mainnet recovery endpoints disagree on the gate program at round N`, `... on pending upgrades at round N`). For gate formats 2 and 3 they must also agree on the early record (reported as `... on validator authorization at round N`) and the level record (`... on the level record at round N`; Windows: `Mainnet recovery endpoints disagree on the level record at round N`).
 
 ### Contract programs
@@ -388,7 +375,7 @@ flowchart TD
 | no pin | What an executed upgrade installed | Format path |
 | `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
 
-- NodeUp 0.5.8 accepts gate format 2. This checkout accepts 2, 3, 4 and 5. Testnet gate 781362887 launched with format 2. See [Interface number](GOVERNANCE.md#interface-number).
+- NodeUp 0.5.14 accepts gate formats 2, 3, 4 and 5. The mainnet gate runs format 5, testnet gate 781362887 format 3. See [Interface number](GOVERNANCE.md#interface-number).
 - The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
 - An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
 - NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.
@@ -549,7 +536,7 @@ To verify a release yourself:
 
 5. For a Git checkout, import the key once with `gpg --import updater-release.asc`. Then run `git verify-tag vX.Y.Z` and check that the signer fingerprint is `B13C 12D9 898E 128C 1136 B022 931A B1B1 1249 1E63`.
 
-To replace NodeUp by hand, see [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup). Cutting and signing a release is in [Publish a NodeUp release](GOVERNANCE.md#publish-a-nodeup-release).
+To replace NodeUp by hand, see [Update or remove NodeUp](USER-GUIDE.md#update-or-remove-nodeup). Cutting and signing a release is in [Release attestation](RELEASE-ATTESTATION.md).
 
 ## Telemetry events
 

@@ -8,38 +8,43 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **testnet**. The [protected one-liner](../../README.md#install-copy-and-paste) targets testnet gate 781362887 and installs NodeUp v0.5.8. It checks the installer hash against testnet installer registry 781436871. No mainnet gate or registry is deployed yet; mainnet is pending independent admins.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - FUNC node updates are set to manual or notify. No **Voi Node** service shares the FUNC installation.
 - You open **Windows PowerShell as Administrator** (version 5.1 or newer). The install shows secret words and QR codes and waits for your payment.
 
 ### Run it
 
-Use the verified bootstrap files described in the [installer approval guide](../../contract/installer/README.md#validator-bootstrap).
-The testnet installer registry is 781436871; mainnet is pending independent admins. The [protected one-liner](../../README.md#install-copy-and-paste) runs the same check and takes the same options at its end. Install GnuPG first. A missing registry or an unapproved download stops installation.
+Your own synced node reads the script the admins voted into the gate. Install GnuPG first. The first two lines are the usual FUNC paths; change them if yours differ. If the command finds no script it runs nothing.
 
 1. Check the node without installing NodeUp (Windows PowerShell, as Administrator):
 
    ```powershell
-   .\check.ps1 -Plan
+   $env:NUP_GOAL = "$env:ProgramData\func\bin\goal.exe"
+   $env:ALGORAND_DATA = "$env:ProgramData\func\algorand"
+   $env:NUP_OPTIONS = '-Plan'
+   iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
    ```
 
 2. Install (Windows PowerShell, as Administrator):
 
    ```powershell
-   .\check.ps1
+   $env:NUP_OPTIONS = ''
+   iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.8 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
 ### Common options
 
-Append the enrollment options to the verified command.
+Put the options in `NUP_OPTIONS`, then run the same command. Clear it afterwards.
 
 ```powershell
-.\check.ps1 -Telemetry off -Expiry 63072000r
+$env:NUP_OPTIONS = '-Telemetry off -Expiry 63072000r'
+iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
+$env:NUP_OPTIONS = ''
 ```
 
 | Option | Effect |
@@ -51,9 +56,9 @@ Append the enrollment options to the verified command.
 | `-PublicName NAME` | Shows the node as `@NAME` in Nodely telemetry instead of `anon`. |
 | `-Delegate falcon` | Creates a Falcon-1024 delegate instead of Ed25519. `-Delegate ADDRESS` uses an account you already have. |
 | `-Expiry 7776000r`, `31536000r`, `63072000r` or a round | Last round of the grant. Default `31536000r`. |
-| Release and gate options | The verified dispatcher fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
+| Release and gate options | The script in the gate fixes the version, archive SHA-256, download URL, gate, creator and mirror. |
 
-Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. The new labels apply after 0.5.8. A bare number specifies an absolute round in all versions.
+Presets ending in `r` add that many rounds to the current round. Calendar duration depends on block time. A bare number is an absolute round.
 
 All options: [installer options](../REFERENCE.md#installer-options).
 
@@ -116,7 +121,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
 2. Download the NodeUp release and compare its SHA-256 with the line in `SHA256SUMS` (Windows PowerShell, as Administrator). Use GnuPG to check `SHA256SUMS.asc` with the [NodeUp release key](../REFERENCE.md#signing-keys).
 
    ```powershell
-   $v = '0.5.8'
+   $v = '0.5.14'
    $base = "https://github.com/AlgoNode/nodely-updater/releases/download/v$v"
    Set-Location (New-Item -ItemType Directory -Force -Path (Join-Path $env:TEMP 'nodeup-release'))
    Invoke-WebRequest -UseBasicParsing "$base/nodely-updater-$v.tar.gz" -OutFile "nodely-updater-$v.tar.gz"
@@ -128,7 +133,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
    Set-Location "nodely-updater-$v"
    ```
 
-3. Create the folders and copy the scripts (Windows PowerShell, as Administrator). These commands are for a fresh installation; if the folders already exist, use the one-liner to reinstall. The script folder inherits the protected Program Files permissions. The profile folder is limited to SYSTEM and Administrators.
+3. Create the folders and copy the scripts (Windows PowerShell, as Administrator). These commands are for a fresh installation; if the folders already exist, use the install command to reinstall. The script folder inherits the protected Program Files permissions. The profile folder is limited to SYSTEM and Administrators.
 
    ```powershell
    $scripts = Join-Path $env:ProgramFiles 'Nodely Updater'
@@ -143,14 +148,16 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
    if ($LASTEXITCODE) { throw 'Could not set the profile directory owner' }
    ```
 
-4. Set the gate values. These are the testnet values the one-liner uses (Windows PowerShell, as Administrator):
+4. Set the gate values. These are the mainnet values the install command uses (Windows PowerShell, as Administrator):
 
    ```powershell
-   $appId = 781362887
-   $creator = 'COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E'
-   $genesisHash = 'SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='
+   $appId = 3814814814
+   $creator = 'BYWHDDCKY5QTP3ZAKF4LIHICZXOP5LR6FBLDUJ4NQG6BQZZYITWVGSEKVA'
+   $genesisHash = 'wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8='
    $mirror = 'https://nup.run/m'
    ```
+
+   On testnet use `$appId = 781362887`, `$creator = 'COOP4HTKFJZCEZBDXCTCQBVIGOQXLBPNMBASVT3MYUCSDRZVYRVHFR6P2E'`, `$genesisHash = 'SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI='` instead. The mirror stays the same.
 
 5. Write and check the profile (Windows PowerShell, as Administrator). Keep the node's admin token in its data directory. Preview must show your node and your accounts.
 
@@ -175,7 +182,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $register -Updater $updater -Config $config -RemoteSigned
    ```
 
-   `-ExecutionPolicy RemoteSigned` lets this window run the scripts under the default policy. The `-RemoteSigned` switch at the end does the same for the SYSTEM task; the one-liner always uses it.
+   `-ExecutionPolicy RemoteSigned` lets this window run the scripts under the default policy. The `-RemoteSigned` switch at the end does the same for the SYSTEM task; the installer always uses it.
 
 More on the task settings and relocated installations: [SCHEDULING.md](../SCHEDULING.md).
 
@@ -213,11 +220,11 @@ Remote progress needs Nodely telemetry on a mainnet or testnet node with a valid
 
 | Task | Command (Windows PowerShell, as Administrator) |
 |---|---|
-| Reinstall or update NodeUp | Run the protected one-liner or `.\check.ps1` again. It replaces `C:\Program Files\Nodely Updater`. |
+| Reinstall or update NodeUp | Run the [install command](#run-it) again. It replaces `C:\Program Files\Nodely Updater`. |
 | Refresh the task after a script or profile change | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Config "$env:ProgramData\Nodely Updater\node.json" -Refresh` (retains the registered policy) |
 | Remove the task | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File 'C:\Program Files\Nodely Updater\examples\windows\register.ps1' -Uninstall` |
 
-With a verified installer newer than 0.5.8, `.\check.ps1 -Uninstall` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
+The install command with `$env:NUP_OPTIONS='-Uninstall'` [removes the job and archives the installation](../REFERENCE.md#uninstall-nodeup). Revoke the grant first if you want to end it.
 
 On the scheduler helper, `-Uninstall` removes only the task and saves an XML copy of it under `C:\Program Files\Nodely Updater\scheduler-backups`. Scripts, profile, state and log stay.
 

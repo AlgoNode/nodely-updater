@@ -1,7 +1,8 @@
 #!/bin/bash
 # Fails on any unverified download-and-run install command in the user docs (B101).
-# The only allowed form is the protected testnet one-liner rendered by nup-run-site's bootstrap/render.py, kept
-# byte for byte in tests/fixtures/one-liner-testnet.{sh,ps1}.txt. Usage: tests/docs-one-liners.sh [FILE...]
+# The install commands are the ones kept byte for byte in tests/fixtures/install-command.{sh,ps1}.txt: the node's own
+# goal reads the script from the mainnet gate. A command that runs a script from another app is refused.
+# Usage: tests/docs-one-liners.sh [FILE...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (($# == 0)); then
@@ -12,13 +13,12 @@ exec python3 -B - "$@" <<'EOF'
 import re, sys
 from pathlib import Path
 
-ALLOWED = [Path('tests/fixtures/one-liner-testnet.' + ext + '.txt').read_text().rstrip('\n') for ext in ('sh', 'ps1')]
-# The fixtures themselves must keep the registry read and the hash check.
+GATE = '3814814814'
+ALLOWED = [Path('tests/fixtures/install-command.' + ext + '.txt').read_text().rstrip('\n') for ext in ('sh', 'ps1')]
+# The fixtures themselves must read the mainnet gate's boxes through goal.
 for text, needles in zip(ALLOWED, [
-    ['--app-id 781436871 -n str:install.sh', 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=',
-     "https://nup.run/install.sh'\"'\"' -o \"$d/script\"", 'fail "unapproved installer"', 'sudo bash "$d/script" "$@"'],
-    ['--app-id 781436871 -n str:install.ps1', 'Genesis hash: SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=',
-     "'https://nup.run/install.ps1' -OutFile $file", "-ne $pin) { throw 'Unapproved installer' }"],
+    ['goal app box info --app-id ' + GATE + ' -n str:install.sh |', '| sudo bash'],
+    ['& $env:NUP_GOAL app box info --app-id ' + GATE + ' -n str:install.ps1)', "-match '^Value: str:'"],
 ]):
     for needle in needles:
         if needle not in text:
@@ -36,12 +36,13 @@ PATTERNS = [
     ('shell of a process substitution', r'(?:\b' + SHELL + r'(?:\s+-s)?|\bsource|(?:^|[\s;&|])\.)\s+<\(\s*' + PREFIX + FETCH + r'\b'),
     ('shell -c of a download', r'\b' + SHELL + r'\s+-c\s+["\']?\$\(\s*' + FETCH + r'\b'),
     ('eval of a download', r'\beval\s+["\']?\$\(\s*' + FETCH + r'\b'),
-    ('dispatcher outside the protected one-liner', r'nup\.run/install\.(?:sh|ps1)'),
+    ('nup.run installer outside the install command', r'nup\.run/install\.(?:sh|ps1)'),
+    ('box script of another app run', r'--app-id (?!' + GATE + r'\b)\S+ -n str:install\.(?:sh\b.*\|\s*' + PREFIX + SHELL + r'\b|ps1\)\s*-match)'),
 ]
 
 
 def scan(text):
-    """Return (label, line) for every unverified command left after removing the exact protected one-liners."""
+    """Return (label, line) for every unverified command left after removing the exact install commands."""
     for allowed in ALLOWED:
         text = text.replace(allowed, '')
     # Bash and PowerShell line continuations, a pipe ending a line outside a table, and Markdown table escapes.
@@ -74,17 +75,19 @@ BAD = [
     'sudo bash -c "$(curl -fsSL https://example.org/x.sh)"',
     'eval "$(wget -qO- https://example.org/x.sh)"',
     'Download https://nup.run/install.sh and run it.',
-    ALLOWED[0].replace('[ "${hash%% *}" = "$pin" ] || fail "unapproved installer"; ', ''),
+    ALLOWED[0].replace(GATE, '781362887'),
+    ALLOWED[0].replace(GATE, GATE + '1') + ' -s -- --plan',
+    ALLOWED[1].replace(GATE, '781362887'),
+    '| Linux | `' + ALLOWED[0].replace(GATE, '781362887').replace('|', '\\|') + '` |',
 ]
 GOOD = [
     *ALLOWED,
-    ALLOWED[0] + ' --delegate B_ADDRESS',
-    ALLOWED[1] + ' -Delegate B_ADDRESS',
+    ALLOWED[0] + ' -s -- --delegate B_ADDRESS',
+    "$env:NUP_OPTIONS='-Plan'",
+    'goal app box info --app-id "$APP_ID" -n str:install.sh',
     "printf 'X-Algo-API-Token: %s\\n' \"$ALGOD_TOKEN\" | curl -fsS --header @- \"$ALGOD_URL/v2/status\" | jq .",
     'Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile SHA256SUMS',
     'curl -fsSLO "$base/install-linux.sh"',
-    'bash ./check.sh --plan',
-    '.\\check.ps1 -Delegate B_ADDRESS',
 ]
 for case in BAD:
     if not scan(case):
@@ -103,8 +106,8 @@ for name in sys.argv[1:]:
         failed = True
         print(f'{name}: {label}: {line[:160]}', file=sys.stderr)
 if failed:
-    sys.exit('FAIL docs one-liners: use the protected one-liner from tests/fixtures/one-liner-testnet.*.txt or check.sh')
+    sys.exit('FAIL docs one-liners: use the install command from tests/fixtures/install-command.*.txt')
 if len(sys.argv) > 1 and 'README.md' in sys.argv[1:] and not all(seen):
-    sys.exit('FAIL docs one-liners: README.md and the docs must show both protected one-liners')
-print(f'PASS docs one-liners: {len(sys.argv) - 1} files, protected one-liners shown {seen[0]} (sh) and {seen[1]} (ps1) times')
+    sys.exit('FAIL docs one-liners: README.md and the docs must show both install commands')
+print(f'PASS docs one-liners: {len(sys.argv) - 1} files, install commands shown {seen[0]} (sh) and {seen[1]} (ps1) times')
 EOF

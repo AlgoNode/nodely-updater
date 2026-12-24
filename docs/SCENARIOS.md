@@ -71,7 +71,7 @@ flowchart TD
 | Local inventory | Cannot read or validate the required local participation-key inventory | Refuse | — | — |
 | Snapshot | Decision reads cross a round boundary | Retry local snapshot; refuse if exhausted | — | — |
 | Contract | Wrong application ID or creator, or invalid required state | Refuse | — | — |
-| Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; the testnet gate) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | — |
+| Contract | Approval program is a legacy pin (v0.5.0 to v0.5.2, fixed-reserve calendar; testnet gate 781261064) with the pinned clear program | Continue with that program's rules; no upgrade state is read | — | — |
 | Contract | Legacy pin with another clear program | Refuse (`unrecognized contract`) | — | — |
 | Contract | Any other approval program (the current pin or one installed by an upgrade) whose `format` is a number this NodeUp knows (2) | Continue with the current rules | — | — |
 | Contract | Any other approval program with `format` missing, not an integer, or unknown, including 1 (the never-deployed upgradable gate without release tiers) | Refuse before any other state is read (`unrecognized contract`; Windows `Unrecognized application code`) | — | — |
@@ -93,8 +93,8 @@ flowchart TD
 | Governance | Fewer than a majority of the current admin seats (2 of 3, 3 of 5, 4 of 7, 5 of 9, 6 of 11) voted for that approval, plus one per reject with five or more seats (current program) | No new approval | — | — |
 | Governance | Another seat holds the release digest (current program) | No new approval until the hold ends; an approval already in place still counts | — | — |
 | Governance | Seats abstain, check in or attest; a seat or automated attester proposes a release | No change | — | — |
-| Governance | Next gate: an automated attester vouches; a seat or attester raises a concern; a seat holds; a seat proposes a binary-only release; the majority removes a release or changes the attesters | No change by itself. Changes what an early booking may install (Release tier rows) | — | — |
-| Governance | Next gate: the delegate sets, lowers or clears the automatic level, or declines a binary | A lower level, level 0 or a decline deletes a pending automatic booking it no longer covers: no booking for this node | — | — |
+| Governance | An automated attester vouches; a seat or attester raises a concern; a seat holds; a seat proposes a binary-only release; the majority removes a release or changes the attesters | No change by itself. Changes what an early booking may install (Release tier rows) | — | — |
+| Governance | The delegate sets, lowers or clears the automatic level, or declines a binary | A lower level, level 0 or a decline deletes a pending automatic booking it no longer covers: no booking for this node | — | — |
 | Governance | Admins vote to approve a daemon digest that the manifest's proposal does not list (current program) | Contract refuses the vote (`release not proposed`); no new approval | — | — |
 | Governance | Guardian or one current admin pauses, including during staging before the final check | No new install | — | — |
 | Governance | Majority resumes, but validator consent comes from an earlier generation | Skip account | — | — |
@@ -126,8 +126,8 @@ flowchart TD
 | Release | Missing platform, wrong digest or channel, downgrade, or same version with different bytes | Refuse before stop | — | — |
 | Release proposal | Gate runs the current program; the manifest's proposal lists the booked daemon digest and its version equals this platform's manifest entry | Continue | — | — |
 | Release proposal | Gate runs the current program; proposal missing, of the wrong length, not listing the booked digest, or naming another version | Refuse before stop (`release proposal mismatch`). `check` stops the same way. The preview stops on a missing, malformed or unlisted proposal; on another version only where it has the manifest (Bash with a cached manifest, never on Windows) | — | — |
-| Release proposal | Gate runs an older pinned program (the testnet gate runs 0.5.2) | No proposal check | — | — |
-| Release tier | Next gate. Normal booking (kind 0) of a release without the binary-only flag, or automatic booking (kind 3) of any approved release | Continue | — | — |
+| Release proposal | Gate runs an older pinned program (testnet gate 781261064 runs 0.5.2) | No proposal check | — | — |
+| Release tier | Normal booking (kind 0) of a release without the binary-only flag, or automatic booking (kind 3) of any approved release | Continue | — | — |
 | Release tier | Normal booking (kind 0) of a binary-only release | Skip account (`Booking skipped: binary-only release booked without acknowledgement.`) | — | — |
 | Release tier | Acknowledged booking (kind 2) of a binary-only release, on Linux or macOS with `gpgv` and the pinned keyring | Continue; pinned signature required before staging | — | — |
 | Release tier | Acknowledged booking (kind 2) of a release that is not binary-only | Skip account | — | — |
@@ -185,4 +185,4 @@ A diagnostic preview compares network, round, block hash, registration, gate pro
 
 ## How many nodes can start at once
 
-Format 3 opens a five-minute window immediately below 30,000 online ALGO. At or above that floor the calendars limit scheduled starts. Overlapping native rosters share a reservation limit for each participation account. The limits and their reasoning are in [Upgrade calendar policy](GOVERNANCE.md#upgrade-calendar-policy).
+The gate opens a five-minute window immediately below 30,000 online ALGO. At or above that floor the calendars limit scheduled starts. Overlapping native rosters share a reservation limit for each participation account. The limits and their reasoning are in [Upgrade calendar policy](GOVERNANCE.md#upgrade-calendar-policy).

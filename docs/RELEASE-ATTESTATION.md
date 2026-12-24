@@ -47,7 +47,7 @@ monitors.
    gh release edit "v$version" --repo AlgoNode/nodely-updater --draft=false
    ```
 
-5. Continue with the site pin and the admins' checks ([GOVERNANCE.md](GOVERNANCE.md#publish-a-nodeup-release), step 3).
+5. Pin the release on nup.run, then have the admins vote its install scripts into the gate ([set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)).
 
 ## If the check fails
 

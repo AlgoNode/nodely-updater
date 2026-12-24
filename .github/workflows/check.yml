@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # A pull request that changes only documentation (*.md, docs/, tests/results/, the one-liner fixtures) skips the
+  # A pull request that changes only documentation (*.md, docs/, tests/results/, the install command fixtures) skips the
   # offline, early-upgrade, macos and windows jobs; the docs job still checks it. Pushes always run everything.
   changes:
     runs-on: ubuntu-24.04
@@ -28,7 +28,7 @@ jobs:
             [[ -z $files ]] || docs_only=true
             while IFS= read -r file; do
               case $file in
-                *.md|docs/*|tests/results/*|tests/fixtures/one-liner-*) echo "docs: $file";;
+                *.md|docs/*|tests/results/*|tests/fixtures/install-command.*) echo "docs: $file";;
                 *) echo "code: $file"; docs_only=false;;
               esac
             done <<<"$files"

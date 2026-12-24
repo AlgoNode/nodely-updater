@@ -1179,7 +1179,7 @@ With a Falcon-1024 key, add `--out` and sign as in [Sign with Falcon-1024](#sign
 
 ## Set the bootstrap scripts
 
-From format 5 the gate holds the install scripts that validators run with `goal` ([README](../README.md#next-the-install-script-from-the-gate)). One majority vote sets all three boxes.
+From format 5 the gate holds the install scripts that validators run with `goal` ([README](../README.md#install-copy-and-paste)). One majority vote sets all three boxes.
 
 | Box | Value | Who reads it |
 |---|---|---|
