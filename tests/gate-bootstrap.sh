@@ -190,11 +190,11 @@ replace() {
 unix_command() { printf "goal app box info --app-id %s -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash" "$1"; }
 windows_command() { printf "iex (-join ((& \$env:NUP_GOAL app box info --app-id %s -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))" "$1"; }
 documented() {
-    grep -qF "$(unix_command 781362887)" "$root/README.md"
-    grep -qF "$(windows_command 781362887)" "$root/README.md"
+    grep -qF "$(unix_command 3814814814)" "$root/README.md"
+    grep -qF "$(windows_command 3814814814)" "$root/README.md"
     # The guide's table escapes the pipes.
-    grep -qF "$(unix_command 781362887 | sed 's/|/\\|/g')" "$root/docs/USER-GUIDE.md"
-    grep -qF "$(windows_command 781362887)" "$root/docs/USER-GUIDE.md"
+    grep -qF "$(unix_command 3814814814 | sed 's/|/\\|/g')" "$root/docs/USER-GUIDE.md"
+    grep -qF "$(windows_command 3814814814)" "$root/docs/USER-GUIDE.md"
 }
 
 # The exact Unix command runs the box script with the options after "bash -s --"; sudo is a pass-through here.
