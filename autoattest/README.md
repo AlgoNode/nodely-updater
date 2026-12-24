@@ -5,7 +5,7 @@ The service that proposes each new upstream release on the gate, so the version 
 - It reads the latest stable release on GitHub, builds the manifest with [release-version.sh](../release-version.sh), publishes it, and checks the mirror serves the exact bytes.
 - Then it calls `proposeRelease` as an automated attester: the version, the `algod` digests, their platform masks and the release flags (`AUTOATTEST_FLAGS`, default 2: consensus upgrade) go on-chain. Admins still vote on each digest.
 - By default it only proposes. Optional passes vouch for a published build, raise concerns, and book majority-approved releases using a separate fee payer. It never signs an admin approval.
-- Status: built and tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). Not deployed. Testnet gate 781362887 (NodeUp 0.5.8) has `proposeRelease` with flags and masks. The mirror exists: `https://nup.run/m/<sha256>.json` is served from a storage bucket that holds no manifest yet, and [`publish-s3.sh`](publish-s3.sh) uploads to it.
+- Status: running for the mainnet gate 3814814814 and testnet gate 781362887. Tested on a private ledger ([results](../tests/results/autoattest-2026-12-10.md)). It proposed 5.1.2 on mainnet on 2026-12-19. Manifests are served from `https://nup.run/m/<sha256>.json`; [`publish-s3.sh`](publish-s3.sh) uploads them.
 
 ## Release tiers
 

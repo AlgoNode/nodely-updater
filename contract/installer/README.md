@@ -1,5 +1,7 @@
 # Installer hash approvals
 
+> **Not used on mainnet.** The mainnet gate 3814814814 holds the install scripts itself ([set the bootstrap scripts](../../docs/GOVERNANCE.md#set-the-bootstrap-scripts)). This page describes the separate registry that testnet used.
+
 Deploy one immutable registry per network. The creator must be the independently checked admin majority multisig. The app checks the sender, so a single-key deployment would have single-key control. Reject that deployment. Keep the multisig unrekeyed. Compare the creator, genesis hash, app ID and both compiled programs independently before pinning the ID in the signed site network file.
 
 Use a trusted local goal installation and the corresponding synced node. With three admin public keys in an agreed order, each participant registers the same account locally and verifies its address.
@@ -40,6 +42,9 @@ Old bootstrap commands still trust the old registry. A replacement cannot disabl
 
 ## Validator bootstrap
 
-The testnet registry is application `781436871`, pinned in the signed site tag `site-testnet-2026-12-13`. Mainnet has no registry yet: it is pending independent admins, and no protected mainnet one-liner exists until then. Use a reviewed, signed site tag and confirm its network and registry ID. In that checkout, run `python3 bootstrap/render.py testnet` (Windows `py -3 bootstrap/render.py testnet`) to create local `check.sh` and `check.ps1`. Run `bash ./check.sh --plan` or `.\check.ps1 -Plan` before installing. The page's copy buttons and the one-liners in NodeUp's README contain the same checks; `tests/docs-one-liners.sh` keeps the README copy byte for byte.
+- **Mainnet:** use the [install command](../../README.md#install-copy-and-paste). It reads the script from the gate, so there is no registry to check.
+- **Testnet:** the registry is application `781436871`, pinned in the signed site tags `site-testnet-*`. nup.run now serves the mainnet installers, so checks made from those tags stop with `unapproved installer`. Install by hand instead ([testnet](../../README.md#testnet)).
+
+A site that serves installers for a registry renders the checks from its signed tag with `python3 bootstrap/render.py NETWORK` (Windows `py -3`). That creates `check.sh` and `check.ps1`.
 
 Select the synchronized node with `ALGORAND_DATA` as the invoking user. Use `NUP_GOAL` for the path to FUNC's goal binary or `NUP_CONTAINER` on Unix for a NodeKit container with goal on its PATH. Only the verified dispatcher needs sudo. Windows needs an elevated native PowerShell session. If no local goal is available, set `NUP_REST=1` explicitly to require two public endpoints to agree on the network and digest with fresh blocks. Unix REST mode needs jq. A local failure never triggers a fallback.

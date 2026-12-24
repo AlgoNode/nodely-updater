@@ -9,8 +9,8 @@ There is no one-line installer for WSL. Use the [manual installation](#manual-in
 
 | Command | What it does under WSL |
 |---|---|
-| `bash ./check.sh` | Runs only in an Ubuntu or Debian distro with systemd. It installs the in-distro timer only, which runs only while the distro is running. It does not register the Windows tasks that keep the distro up. |
-| `.\check.ps1` | Not for WSL. It needs the native Windows **Algorand Node** FUNC service. |
+| The Linux [install command](../../README.md#install-copy-and-paste) | Runs only in an Ubuntu or Debian distro with systemd. It installs the in-distro timer only, which runs only while the distro is running. It does not register the Windows tasks that keep the distro up. |
+| The Windows install command | Not for WSL. It needs the native Windows **Algorand Node** FUNC service. |
 
 The manual flow runs the Linux updater inside the distro and uses Windows Task Scheduler to wake the distro and keep it running:
 
@@ -36,11 +36,11 @@ Both tasks run under the Windows account that registered them.
 
 ## Manual installation
 
-WSL2 was tested only on December 4–5, before v0.5.0, with Ubuntu 24.04 (DEB), AlmaLinux 9 (RPM), a standalone archive and a Linux FUNC layout. No later release, v0.5.8 included, has been tested under WSL, and a full upgrade started from a cold Windows task is unverified ([test results](../TESTING.md#wsl2-on-the-windows-11-x64-host)). The steps below use a DEB node managed by `algorand.service` in a distro with systemd.
+WSL2 was tested only on December 4–5, before v0.5.0, with Ubuntu 24.04 (DEB), AlmaLinux 9 (RPM), a standalone archive and a Linux FUNC layout. No later release, v0.5.14 included, has been tested under WSL, and a full upgrade started from a cold Windows task is unverified ([test results](../TESTING.md#wsl2-on-the-windows-11-x64-host)). The steps below use a DEB node managed by `algorand.service` in a distro with systemd.
 
 1. In the distro, do steps 1 to 7 of the [Ubuntu and Debian manual installation](ubuntu-debian.md#manual-installation). Stop after a clean preview. Skip the `dpkg-query` and APT steps if the node is not a DEB package.
 
-2. If the NodeUp systemd timer is installed in the distro (for example by the Linux one-liner), remove it (Linux, in the distro):
+2. If the NodeUp systemd timer is installed in the distro (for example by the Linux install command), remove it (Linux, in the distro):
 
    ```bash
    sudo /opt/nodely-updater/install-scheduler.sh --uninstall

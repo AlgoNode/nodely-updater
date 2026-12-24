@@ -10,14 +10,14 @@ try {
     Set-Content -LiteralPath (Join-Path $work 'goal.cmd') -Encoding ASCII -Value "@echo %*> `"$work\args.txt`"`r`n@type `"$fixture`""
     $env:NUP_GOAL=Join-Path $work 'goal.cmd'
     $env:NUP_TEST_OUT=Join-Path $work 'ran.txt'
-    # The command exactly as README.md shows it for the testnet gate.
+    # The command exactly as README.md shows it.
     $readme=Get-Content -LiteralPath (Join-Path $root 'README.md') -Raw
-    $documented="iex (-join ((& `$env:NUP_GOAL app box info --app-id 781362887 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))"
+    $documented="iex (-join ((& `$env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))"
     if (-not $readme.Contains($documented)) { throw 'README.md lacks the Windows bootstrap command' }
     Invoke-Expression $documented
     if (-not (Test-Path -LiteralPath $env:NUP_TEST_OUT)) { throw 'the box script did not run' }
     if ((Get-Content -LiteralPath $env:NUP_TEST_OUT -Raw).Trim() -ne 'bootstrap ran') { throw 'unexpected box script output' }
-    if ((Get-Content -LiteralPath (Join-Path $work 'args.txt') -Raw).Trim() -ne 'app box info --app-id 781362887 -n str:install.ps1') { throw 'goal got other arguments' }
+    if ((Get-Content -LiteralPath (Join-Path $work 'args.txt') -Raw).Trim() -ne 'app box info --app-id 3814814814 -n str:install.ps1') { throw 'goal got other arguments' }
     # A value goal prints as b64: (not one printable line) runs nothing.
     Set-Content -LiteralPath (Join-Path $work 'b64.txt') -Value @('Name:  str:install.ps1','Value: b64:SGVsbG8K')
     Set-Content -LiteralPath $env:NUP_GOAL -Encoding ASCII -Value "@type `"$work\b64.txt`""
