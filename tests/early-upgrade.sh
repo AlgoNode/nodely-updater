@@ -145,13 +145,15 @@ prepare_native "$owner"
 jq --arg g "$grants_hex" '.delegation_grants=[$g]' "$lab/config" > "$lab/config.tmp" && mv "$lab/config.tmp" "$lab/config"
 PATH=$run_path "$updater" releases "$lab/config" > "$lab/releases"
 grep -F -- "--early --manifest $manifest_hex" "$lab/releases"
-# The window is the next free five minutes; leave a minute before it so a concern can land first.
-while (( 300 - $(date +%s) % 300 < 75 )); do sleep 5; done
+# The window is the next free five minutes after the latest block's time, which runs behind this host's clock: wait
+# until both are in the same five minutes, with a minute left so a concern can land first.
+block_time() { api "/v2/blocks/$(api /v2/status | jq -er '."last-round"')" | jq -er .block.ts; }
+while now=$(date +%s); latest=$(block_time) || exit 1; (( latest / 300 != now / 300 || 300 - now % 300 < 75 )); do sleep 5; done
 expiry=$(( $(api /v2/status | jq -er '."last-round"') + 5000 ))
 PATH=$run_path "$updater" booking-request "$lab/config" --target "$target_hex" --early --manifest "$manifest_hex" --expiry "$expiry" \
     --out "$lab/early.txn" > "$lab/request" 2>&1 || { cat "$lab/request" >&2; exit 1; }
 cat "$lab/request"
-grep -Fq 'BINARY ONLY' "$lab/request" && exit 1
+grep -Eq 'BINARY ONLY|Command failed|Broken pipe' "$lab/request" && exit 1
 goal clerk sign -i "$lab/early.txn" -o "$lab/early.stxn" >/dev/null
 goal clerk rawsend -f "$lab/early.stxn" > "$lab/booked"
 grep -F 'committed in round' "$lab/booked"
