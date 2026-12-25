@@ -94,3 +94,31 @@ echo 'PASS start_if_needed: no "Command failed" when the package-start probe dec
     fi
 )
 echo 'PASS health: no "Command failed" for a retried probe, a dead daemon still fails'
+
+# An early release skips the release channel: the unread channel list must not end in a broken pipe.
+(
+    eval "$(awk '/^official_record\(\) \{$/,/^}$/' "$root/lib/sources.sh")"
+    check_source_urls() { :; }
+    release=https://github.com/algorand/go-algorand/releases/download/v5.1.1-stable/node.tar.gz
+    channel=https://algorand-releases.s3.us-east-1.amazonaws.com/channel/stable
+    fetch_release_record() {
+        jq -n --arg u "$release" --arg s "$digest" \
+            '{tag_name:"v5.1.1-stable",draft:false,prerelease:false,assets:[{state:"uploaded",browser_download_url:$u,digest:("sha256:"+$s)}]}' > "$2"
+    }
+    download_file() { echo "$1" >> "$t/downloads"; return 1; }
+    digest=$(printf 'b%.0s' {1..64})
+    jq -n --arg c "$channel" '{channel:$c,api:"https://api.github.com/x",id:"algorand",tag:"v5.1.1-stable"}' > "$tmp/paths"
+    jq -n --arg s "$digest" --arg c "$channel/node.tar.gz" --arg u "$release" '{sha256:$s,urls:[$c,$u],signature:null}' > "$tmp/item"
+    # The list's writer runs in the background: wait for its message before reading the output.
+    early_record() { trap '' PIPE; official_record github; sleep 1; }
+    run early_record
+    ((rc == 0)) || { echo 'FAIL official_record for an early release'; cat "$t/out" >&2; exit 1; }
+    if grep -Eq 'Command failed|Broken pipe' "$t/out" || [[ -e $t/downloads ]]; then
+        echo 'FAIL official_record logged a broken pipe or read the channel for an early release'; cat "$t/out" >&2; exit 1
+    fi
+    # A normal release still tries the channel first.
+    rm -rf "$state/official-records-v1"
+    run official_record
+    ((rc == 0)) && grep -Fxq "$channel/node.tar.gz" "$t/downloads" || { echo 'FAIL official_record skipped the release channel'; cat "$t/out" >&2; exit 1; }
+)
+echo 'PASS official_record: no "Command failed" for an early release, a normal release still reads the channel'

@@ -50,7 +50,7 @@ official_record() {
         limit=$(jq -r .limit <<< "$blob")
         github_urls=$(jq -c --arg c "$channel" '[.urls[]|select(startswith($c)|not)]' <<< "$blob")
         [[ -z $github_only || $github_urls != '[]' ]] || die 'early release needs the GitHub release record'
-        while [[ -z $github_only ]] && IFS= read -r channel_url; do
+        while IFS= read -r channel_url; do
             name=$(printf '%s' "$channel_url" | openssl dgst -sha256 -r | cut -d' ' -f1)
             mkdir -p "$state/official-channel-v1" "$state/cache"
             marker="$state/official-channel-v1/$name"
@@ -63,7 +63,7 @@ official_record() {
                 printf '%s\n' "$digest" > "$marker.tmp"; mv -f "$marker.tmp" "$marker"
                 continue 2
             fi
-        done < <(jq -r --arg c "$channel" '.urls[]|select(startswith($c))' <<< "$blob")
+        done < <(jq -r --arg c "$channel" --arg only "$github_only" '.urls[]|select($only=="" and startswith($c))' <<< "$blob")
         [[ $github_urls != '[]' ]] || die "release channel could not verify $digest"
         jq --arg s "$digest" --argjson u "$github_urls" '.+[{sha256:$s,urls:$u}]' "$tmp/repository-blobs" > "$tmp/next-blobs"
         mv "$tmp/next-blobs" "$tmp/repository-blobs"
