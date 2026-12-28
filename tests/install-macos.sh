@@ -519,6 +519,9 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
     fixture_plan() { # adapter, initial telemetry, answers, [gate app], [creator]
         eval "$(grep -E '^(say|die|step)\(\) \{.*\}$' "$installer")"
         eval "$(installer_functions show_plan ask customize api_get probe_node discover_node decide_node check_gate expiry_round binary_only_releases algod_telemetry_on telemetry_state)"
+        # shellcheck disable=SC2034 # read by the plan code
+        local system_path=/usr/bin:/bin:/usr/sbin:/sbin
+        root_tool_dir() { return 1; }
         local tmp=$scratch/probe FUNC_DATA_DIR=$scratch/func fixture_data=$data
         setup=auto no_prompt=false plan_only=true telemetry=$2 delegate=ed25519 expiry_spec=31536000r
         local prompt_fd=3 app_id=${4:-123} creator=${5:-$creator} node_port='' gpgv_dir=''
@@ -532,7 +535,6 @@ if python3 -c '' >/dev/null 2>&1 && command -v jq >/dev/null && command -v curl 
             [[ $* == *' --prefix algorandfoundation/node/algorand' ]] || return 1
             printf '%s\n' "$scratch/brew"
         }
-        root_owned_tool() { return 1; }
         dscacheutil() { printf 'dir: %s\n' "$scratch"; }
         eval "$plan_body"
         echo 'FAIL missing plan exit'; exit 1
@@ -594,12 +596,93 @@ echo 'PASS installer step "Binary-only releases" reports gpgv or the package to 
 # A root job's PATH gets only a root-owned gpgv: the user-owned one above is refused (Homebrew's belongs to the
 # Homebrew user); on macOS the system's root-owned /usr/bin/true, with only /usr/lib libraries, passes.
 (
-    eval "$(awk '/^root_owned_tool\(\) \{$/,/^}$/; /^root_owned_chain\(\) \{$/,/^}$/' "$installer")"
+    eval "$(installer_functions resolved_tool root_owned_tool root_owned_chain)"
     if root_owned_tool "$scratch/step-bin/gpgv"; then echo 'FAIL a user-owned gpgv passed as root-owned'; exit 1; fi
     if [[ $(uname -s) == Darwin ]] && command -v otool >/dev/null; then root_owned_tool /usr/bin/true || { echo 'FAIL /usr/bin/true refused'; exit 1; }; fi
 ) || exit 1
 grep -qF 'is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs' "$installer" || { echo 'FAIL no warning for a gpgv a root job cannot use'; exit 1; }
 echo 'PASS a root job (FUNC) gets only a root-owned gpgv on its PATH'
+
+# The folders and tools a root job may use, on every platform with stand-ins for stat and otool: everything under a
+# folder named brewuser belongs to the Homebrew user, the rest to root; a tool's libraries are listed in FILE.libs.
+rj=$(cd -P "$scratch" && pwd)/rootjob
+mkdir -p "$rj"/{sys,emptysys,safe,brewuser/bin,brewuser/lib}
+printf '#!/bin/sh\n' | tee "$rj/sys/jq" "$rj/safe/jq" "$rj/safe/gpgv" "$rj/brewuser/bin/jq" "$rj/brewuser/bin/gpgv" >/dev/null
+chmod 755 "$rj"/sys/jq "$rj"/safe/{jq,gpgv} "$rj"/brewuser/bin/{jq,gpgv}
+touch "$rj/brewuser/lib/libonig.5.dylib"
+mkdir "$rj/copied" "$rj/brewuser/links" "$rj/unread"
+cp "$rj/safe/jq" "$rj/copied/jq"; cp "$rj/safe/jq" "$rj/unread/jq"
+ln -s "$rj/safe/jq" "$rj/brewuser/links/jq"; ln -s "$rj/safe/gpgv" "$rj/brewuser/links/gpgv"
+echo /usr/lib/libSystem.B.dylib | tee "$rj/safe/jq.libs" "$rj/safe/gpgv.libs" "$rj/brewuser/bin/jq.libs" "$rj/brewuser/bin/gpgv.libs" >/dev/null
+printf '%s\n' /usr/lib/libSystem.B.dylib "$rj/brewuser/lib/libonig.5.dylib" > "$rj/copied/jq.libs"
+rootjob_stubs() {
+    stat() { case $2:${*: -1} in %u:*/brewuser*) echo 501;; %u:*) echo 0;; *) echo 755;; esac; }
+    otool() { [[ -f $2.libs ]] || return 1; echo "$2:"; sed 's/$/ (compatibility version 1.0.0)/' "$2.libs"; }
+    uname() { echo Darwin; }
+}
+root_block=$(awk '/^if \[\[ \$scheduled_uid == 0 \]\]; then$/ {p=1} p {print} p && /job_path=\$job_path:\$gpgv_dir/ {exit}' "$installer")
+[[ $root_block == *'job_path=$job_path:$gpgv_dir; fi'* ]] || { echo 'FAIL the root job PATH block was not found'; exit 1; }
+installer_path() ( # $1 job uid, $2 system folders, $3 other folders on the installer's PATH, $4 gpgv folder
+    eval "$(installer_functions resolved_tool root_owned_tool root_owned_chain root_tool_dir)"
+    rootjob_stubs
+    say() { echo "SAY $2" >&2; }; die() { echo "DIE $*"; exit 1; }
+    install() { :; }
+    # shellcheck disable=SC2034 # read by the installer block
+    scheduled_uid=$1 system_path=$2 gpgv_dir=${4:-} adapter=func brew_bin=$rj/brewuser/bin/brew job_path=''
+    PATH=$2:$3:$PATH
+    # The machine running this test has its own jq; the block must see only the fixture's.
+    type() { local out d IFS=:; out=''; for d in $PATH; do case $d in "$rj"/*) [[ ! -x $d/jq ]] || { echo "$d/jq"; out=1; [[ $1 == -aP ]] || break; };; esac; done; [[ -n $out ]]; }
+    eval "$root_block"
+    echo "$job_path"
+)
+expect_path() { # name, wanted, arguments of installer_path
+    local got
+    got=$(installer_path "${@:3}" 2>"$scratch/rootjob-said") || :
+    # shellcheck disable=SC2053 # the wanted value is a pattern
+    [[ $got == $2 ]] || { echo "FAIL root job PATH, $1: got '$got', wanted '$2'"; exit 1; }
+}
+expect_path 'the system jq wins over Homebrew' "$rj/sys" 0 "$rj/sys" "$rj/brewuser/bin"
+expect_path "Homebrew's jq is refused" 'DIE *needs a jq that only root can change*' 0 "$rj/emptysys" "$rj/brewuser/bin"
+expect_path "a root-owned copy of Homebrew's jq still loads a user's library" 'DIE *needs a jq*' 0 "$rj/emptysys" "$rj/copied"
+expect_path 'a jq whose libraries cannot be read is refused' 'DIE *needs a jq*' 0 "$rj/emptysys" "$rj/unread"
+expect_path "a user's link to a root-owned jq gives the real folder" "$rj/emptysys:$rj/safe" 0 "$rj/emptysys" "$rj/brewuser/links"
+expect_path 'a later root-owned jq is found behind Homebrew' "$rj/emptysys:$rj/safe" 0 "$rj/emptysys" "$rj/brewuser/bin:$rj/safe"
+expect_path "a user's gpgv is left out" "$rj/sys" 0 "$rj/sys" "$rj/brewuser/bin" "$rj/brewuser/bin"
+grep -qF 'is not root-owned: this root job will refuse' "$scratch/rootjob-said" || { echo 'FAIL no warning for the refused gpgv'; exit 1; }
+expect_path "a user's link to a root-owned gpgv gives the real folder" "$rj/sys:$rj/safe" 0 "$rj/sys" "$rj/brewuser/bin" "$rj/brewuser/links"
+expect_path "a node owner's job looks in the system folders first" "$rj/sys:/usr/local/bin" 501 "$rj/sys" "$rj/brewuser/bin"
+! grep -q 'install .*/usr/local/bin' "$installer" || { echo 'FAIL the installer writes into /usr/local/bin'; exit 1; }
+echo 'PASS a root job gets only root-owned folders and a jq with root-owned libraries'
+
+# Homebrew never comes before the system folders while the installer runs as root.
+brew_order=$(
+    eval "$(installer_functions find_brew | sed "s#/opt/homebrew/bin/brew#$rj/brewuser/bin/brew#")"
+    printf '#!/bin/sh\n' > "$rj/brewuser/bin/brew"; chmod 755 "$rj/brewuser/bin/brew"
+    stat() { echo alice; }
+    PATH=/usr/bin:/bin; find_brew; echo "$PATH"
+)
+[[ $brew_order == "/usr/bin:/bin:$rj/brewuser/bin" ]] || { echo "FAIL Homebrew precedes the system folders: $brew_order"; exit 1; }
+grep -qF 'PATH=$system_path${PATH:+:$PATH}' "$installer" || { echo 'FAIL the installer trusts the order of the PATH it was given'; exit 1; }
+echo 'PASS the installer looks in the system folders before Homebrew'
+
+# register.sh applies the same rule to every root job it registers or refreshes, prepared plists included.
+job_problem() (
+    # shellcheck source=lib/sources.sh
+    source "$root/lib/sources.sh"
+    rootjob_stubs
+    root_job_path_problem "$1"
+)
+find "$rj" -type d -exec chmod 755 {} +  # whatever the umask
+mkdir -m 1777 "$rj/sticky"
+for job_case in "$rj/safe:$rj/sticky|*can be changed by another user" "$rj/safe:$rj/sticky/absent|*can be changed by another user" "$rj/safe|" "$rj/safe:$rj/absent|" "$rj/safe:$rj/brewuser/bin|*can be changed by another user" \
+    "$rj/safe:$rj/brewuser/absent|*can be changed by another user" "$rj/safe:bin|*is not an absolute folder" "$rj/safe::$rj/sys|*is not an absolute folder" \
+    "$rj/copied|*or a library it loads can be changed by another user" "$rj/emptysys|no jq in it"; do
+    got=$(job_problem "${job_case%%|*}")
+    # shellcheck disable=SC2053 # the wanted value is a pattern
+    [[ $got == ${job_case#*|} ]] || { echo "FAIL root job PATH ${job_case%%|*}: '$got'"; exit 1; }
+done
+[[ $(grep -c 'root_job_path_problem "$job_path"' "$root/examples/launchd/register.sh") == 1 ]] || { echo 'FAIL register.sh does not check the PATH of a root job'; exit 1; }
+echo 'PASS register.sh refuses a root job PATH that another user can change'
 
 # The updater's own rule (lib/sources.sh) agrees: a root job refuses a gpgv it does not own for the pinned keys.
 # On a macOS runner the copy is Homebrew's gpgv, checked with stat -f and otool; elsewhere the system's.
@@ -728,6 +811,8 @@ without_jq() {
     if (( EUID != 0 )); then sudo -n env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1
     else env "PATH=$farm" /bin/bash "$installer" "$@" 2>&1; fi
 }
+# The installer adds the system folders to its PATH, so jq can be missing only on a macOS without its own.
+if [[ ! -x /usr/bin/jq ]]; then
 # --plan installs nothing: with jq missing it stops and names what setup would do, and no jq appears.
 jq_copies() { ls -l /opt/homebrew/bin/jq /usr/local/bin/jq 2>/dev/null || :; }
 before=$(jq_copies)
@@ -739,6 +824,7 @@ grep -qF 'missing jq: --plan installs nothing; setup would install the missing t
     { echo 'FAIL plan without jq stopped for another reason'; printf '%s\n' "$out" >&2; exit 1; }
 [[ $(jq_copies) == "$before" ]] || { echo 'FAIL plan without jq installed jq'; exit 1; }
 echo 'PASS installer plan installs nothing'
+else echo 'SKIP a missing jq: this macOS has /usr/bin/jq'; fi
 
 out=$(plan on) || true
 if grep -q -- '--plan installs nothing' <<< "$out"; then
@@ -749,15 +835,17 @@ if grep -q 'no running algod' <<< "$out"; then
     echo 'SKIP no running node; start one and rerun for the plan scenarios'
     exit 0
 fi
-# A plan with jq outside the system directories must not copy it onto the root job PATH. Only a job that runs
-# as root (the FUNC layout) gets that copy, so the check counts on that layout only.
-ln -s "$(command -v jq)" "$farm/jq"
-out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid) ||
-    { echo 'FAIL plan with jq outside the system directories'; printf '%s\n' "$out" >&2; exit 1; }
-[[ $(jq_copies) == "$before" ]] || { echo 'FAIL plan placed jq on the root job PATH'; exit 1; }
-unlink "$farm/jq"
-if grep -q 'Plan only: func' <<< "$out"; then echo 'PASS installer plan leaves the root job PATH alone'
-else echo 'SKIP the root job PATH check needs the FUNC layout'; fi
+# With jq outside the system directories a job that runs as root (the FUNC layout) refuses one that is not
+# root-owned; the installer never copies it. A node owner's job takes it.
+if [[ ! -x /usr/bin/jq ]]; then
+    ln -s "$(command -v jq)" "$farm/jq"
+    out=$(without_jq --yes --plan --telemetry on --delegate ed25519 --mirror https://mirror.invalid) ||
+        grep -qF 'needs a jq that only root can change' <<< "$out" ||
+        { echo 'FAIL plan with jq outside the system directories'; printf '%s\n' "$out" >&2; exit 1; }
+    [[ $(jq_copies) == "$before" ]] || { echo 'FAIL plan copied jq'; exit 1; }
+    unlink "$farm/jq"
+    echo 'PASS installer plan with jq outside the system directories'
+fi
 
 for telemetry in on off; do
     out=$(plan "$telemetry") || { echo "FAIL plan with telemetry $telemetry"; printf '%s\n' "$out" >&2; exit 1; }

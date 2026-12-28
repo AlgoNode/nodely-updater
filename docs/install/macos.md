@@ -10,7 +10,7 @@
 - Your node is running, synchronized, and has an active participation key registered on chain.
 - Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
-- Homebrew is installed if your Mac lacks `jq`. Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
+- Homebrew is installed if your Mac lacks `jq`. FUNC only: the job runs as root and needs a `jq` that only root can change. Use a macOS that has `/usr/bin/jq`; Homebrew's `jq` is refused ([a root job's tools](#a-root-jobs-tools)). Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
 - Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
 - FUNC only: FUNC node updates are set to manual or notify.
 - You run the command in Terminal. The install shows secret words and QR codes and waits for your payment.
@@ -61,7 +61,7 @@ All options: [installer options](../REFERENCE.md#installer-options).
 ## What the installer does
 
 1. Shows its plan and asks `Automated setup [A] or custom [C]?`.
-2. Installs missing `jq` with Homebrew as the Homebrew owner. Checks that `/usr/bin/shasum` has SHA-512/256.
+2. Installs missing `jq` with Homebrew as the Homebrew owner. On FUNC the installer then stops, because a root job cannot use that one ([a root job's tools](#a-root-jobs-tools)). Checks that `/usr/bin/shasum` has SHA-512/256.
    - Step "Binary-only releases": finds `gpgv` or offers `gnupg` from Homebrew. On FUNC, a `gpgv` that is not root-owned is left out of the job's PATH, with the warning `gpgv in DIR is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv`.
 3. Finds the running `algod` and checks that it is synced. At least one local participation key must be effective at the current round and match the registered vote and selection keys of an online account.
 4. Detects the installation and picks how to stop and start the node:
@@ -179,7 +179,18 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    sudo /opt/nodely-updater/examples/launchd/register.sh
    ```
 
-   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), add `jq`'s folder to its `EnvironmentVariables.PATH` (and the folder of a root-owned `gpgv`, for binary-only releases), then pass its absolute path to `register.sh`. Or use the install command, which does this for you.
+   For a node without a grant, register a prepared plist instead. Copy [the plist template](../../examples/launchd/org.nodely.updater.plist), add the folder of a root-owned `jq` to its `EnvironmentVariables.PATH` if your macOS has no `/usr/bin/jq` (and the folder of a root-owned `gpgv`, for binary-only releases), then pass its absolute path to `register.sh`. It refuses a root job whose PATH another user can change. Or use the install command, which does this for you.
+
+### A root job's tools
+
+A FUNC job runs as root every five minutes. Any user who can change a program it runs, a library of that program or a folder on its PATH becomes root. So the installer and `register.sh` accept only:
+
+- folders that belong to root, as does every folder above them, and that nobody else can write to;
+- `/usr/bin/jq`, or another `jq` that belongs to root together with every library it loads.
+
+Homebrew's folders belong to the Homebrew user, on an Intel Mac `/usr/local/bin` too. If your macOS has no `/usr/bin/jq`, put the official binary from jqlang.org in a folder such as `/opt/nodeup-tools`, owned by root with mode 755, install Apple's command line tools (`xcode-select --install`), and run the installer with that folder on the PATH.
+
+A FUNC install made by NodeUp 0.5.14 or earlier has `/usr/local/bin` first on its job's PATH and may use a copy of Homebrew's `jq` there. Rerun the install command of a later release to replace the job. The old `/usr/local/bin/jq` stays; NodeUp no longer uses it, so remove it if nothing else does.
 
 ### Homebrew or NodeKit node
 

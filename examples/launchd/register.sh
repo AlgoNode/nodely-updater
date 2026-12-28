@@ -3,6 +3,8 @@
 set -euo pipefail
 export LC_ALL=C
 [[ $EUID == 0 && $(uname -s) == Darwin ]] || { echo 'Run as root on macOS' >&2; exit 1; }
+# sudo keeps the caller's PATH, where Homebrew's user-owned tools can come first: root uses the system's own.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}; export PATH
 mode=install suffix=''
 while (( $# )); do
     case $1 in
@@ -43,6 +45,9 @@ dest=/Library/LaunchDaemons/$label.plist
 managed='/Library/Application Support/Nodely Updater/scheduler'$suffix
 trusted_path "$root/lib/scheduler-files.sh"
 source "$root/lib/scheduler-files.sh"
+trusted_path "$root/lib/sources.sh"
+# shellcheck source=/dev/null
+source "$root/lib/sources.sh"
 if [[ -e $managed || -L $managed ]]; then trusted_path "$managed"; fi
 if [[ $mode == uninstall ]]; then
     [[ $# == 0 && -f $managed/base.plist ]] || die 'no managed launch daemon to uninstall'
@@ -102,7 +107,8 @@ else
         launchd_set_log "$plist" "$log_path"
         if ! PATH=$job_path command -v jq >/dev/null; then
             jq_path=$(command -v jq)
-            if [[ ${uid:-0} == 0 ]]; then trusted_path "$jq_path"; fi
+            # The PATH of a root job is checked below, for prepared and saved plists too.
+            if [[ ${uid:-0} == 0 ]]; then jq_path=$(resolved_tool "$jq_path"); fi
             job_path=$job_path:${jq_path%/*}
         fi
         plutil -replace EnvironmentVariables.PATH -string "$job_path" "$plist"
@@ -137,6 +143,10 @@ for saved in '/Library/Application Support/Nodely Updater/scheduler'{,-*}/base.p
 done
 user=$(entry UserName 2>/dev/null || echo root)
 job_path=$(entry EnvironmentVariables:PATH)
+if [[ $(id -u "$user") == 0 ]]; then
+    problem=$(root_job_path_problem "$job_path")
+    [[ -z $problem ]] || die "a root job cannot use PATH $job_path: $problem. Rerun the install command, or prepare a plist with root-owned folders only"
+fi
 sudo -n -H -u "$user" env PATH="$job_path" "$root/updater.sh" scheduler-preflight --onboard "$cfg" ${force[@]+"${force[@]}"}
 if ! cmp -s "$plist" "$dest"; then
     if launchctl print "system/$label" >/dev/null 2>&1; then

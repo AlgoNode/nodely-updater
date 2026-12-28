@@ -9,7 +9,7 @@ tmp=$(mktemp -d /tmp/nodeup-scheduler.XXXXXXXX); tmp=$(cd -P "$tmp" && pwd); chm
 dest=$tmp/src
 mkdir -p "$dest/lib" "$dest/examples" "$tmp/data"
 cp -R "$src/examples/systemd" "$src/examples/launchd" "$dest/examples/"
-cp "$src/lib/scheduler-files.sh" "$src/lib/terminal.sh" "$dest/lib/"
+cp "$src/lib/scheduler-files.sh" "$src/lib/terminal.sh" "$src/lib/sources.sh" "$dest/lib/"
 cp "$src/install-scheduler.sh" "$dest/"
 # Isolate only node selection and preflight; use the actual registrar and OS scheduler.
 sed '/^set -Eeuo/,$d' "$src/updater.sh" > "$dest/updater.sh"

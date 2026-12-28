@@ -479,6 +479,7 @@ With gate formats 2 and 3, NodeUp uses these keys for binary-only releases on Li
 | Check | `gpgv --status-fd 1 --keyring lib/algorand-keys.gpg FILE.sig FILE`, with `gpgv` or `gpgv2`. Exactly one `VALIDSIG` whose primary fingerprint is pinned (the RPM key for `.rpm`, the release key otherwise), and no `BADSIG`, `ERRSIG`, `EXPSIG`, `EXPKEYSIG`, `REVKEYSIG` or `NO_PUBKEY` |
 | RPM packages | On the pinned path only the `rpm` fingerprints are tried and imported into a scratch RPM database, exported with `export-minimal` |
 | Root jobs | Only a root-owned `gpgv`: the resolved file and every folder above it owned by root and not writable by others; on macOS also every library from `otool -L` outside `/usr/lib` and `/System`. NodeUp runs the resolved file, not the link. Homebrew's `gpgv` fails this. Checks with the profile's own keyring are not affected |
+| Root job PATH (macOS) | Every folder on it meets the same rule, and so does its `jq` with the libraries, unless macOS supplies it in `/usr/bin`. The installer and `register.sh` refuse any other PATH ([details](install/macos.md#a-root-jobs-tools)) |
 | Never | Fetches a key. Uses `release_keyring` from the profile |
 | Unsigned builds | Windows (GalaxyPay) and the per-architecture macOS archives have no Algorand signature. Binary-only releases there: Windows refuses; macOS needs the `darwin-universal` archive |
 
