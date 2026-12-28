@@ -196,7 +196,8 @@ root_job_path_problem() {
         root_owned_chain "${dir%/}" && [[ -z $(find "$dir" -prune \( -perm -020 -o -perm -002 \) 2>&1) ]] ||
             { echo "$dir can be changed by another user"; return; }
     done
-    tool=$(PATH=$1 type -P jq) || { echo 'no jq in it'; return; }
+    # Bash 3.2 (macOS) answers with the jq it ran last and ignores a PATH given to one lookup: forget it first.
+    tool=$(PATH=$1; hash -r; type -P jq) || { echo 'no jq in it'; return; }
     case $tool in /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) return;; esac
     root_owned_tool "$tool" || echo "$tool or a library it loads can be changed by another user"
 }

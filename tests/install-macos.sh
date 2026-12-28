@@ -670,6 +670,8 @@ job_problem() (
     # shellcheck source=lib/sources.sh
     source "$root/lib/sources.sh"
     rootjob_stubs
+    # The caller has already run another jq, which Bash 3.2 would find again on any PATH.
+    PATH=$rj/brewuser/bin:$PATH; jq
     root_job_path_problem "$1"
 )
 find "$rj" -type d -exec chmod 755 {} +  # whatever the umask

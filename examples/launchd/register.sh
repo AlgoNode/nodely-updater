@@ -105,7 +105,8 @@ else
             fi
         fi
         launchd_set_log "$plist" "$log_path"
-        if ! PATH=$job_path command -v jq >/dev/null; then
+        # hash -r: Bash 3.2 answers with the jq it ran last and ignores a PATH given to one lookup.
+        if ! (PATH=$job_path; hash -r; command -v jq) >/dev/null; then
             jq_path=$(command -v jq)
             # The PATH of a root job is checked below, for prepared and saved plists too.
             if [[ ${uid:-0} == 0 ]]; then jq_path=$(resolved_tool "$jq_path"); fi

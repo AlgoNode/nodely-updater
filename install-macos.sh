@@ -753,7 +753,8 @@ if [[ $scheduled_uid == 0 ]]; then
         say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
         gpgv_dir=''
     fi
-    if ! PATH=$job_path type -P jq >/dev/null; then
+    # hash -r: Bash 3.2 answers with the jq it ran last and ignores a PATH given to one lookup.
+    if ! (PATH=$job_path; hash -r; type -P jq) >/dev/null; then
         jq_dir=''
         while read -r jq_path; do
             if jq_dir=$(root_tool_dir "$jq_path"); then break; fi
