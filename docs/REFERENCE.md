@@ -1,6 +1,6 @@
 # NodeUp reference
 
-These tables cover NodeUp 0.5.14. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
+These tables cover NodeUp 0.5.15. For tasks, read the [user guide](USER-GUIDE.md). For admins, the guardian and release publishers, read [governance](GOVERNANCE.md).
 
 Paths in the examples are the ones the one-line installers create:
 
@@ -17,7 +17,7 @@ Run `updater.sh` on Linux, macOS and WSL. Run `updater.ps1` in 64-bit Windows Po
 | Unix | Windows | What it does | Changes the node? |
 |---|---|---|---|
 | `updater.sh help` | `updater.ps1 help` | Prints usage | No |
-| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.14`) | No |
+| `updater.sh version` | `updater.ps1 version` | Prints the NodeUp version (`0.5.15`) | No |
 | `updater.sh configure ...` | `updater.ps1 configure ...` | Checks the running node and prints a profile on standard output. See [Profile (node.json)](#profile-nodejson) | No |
 | `updater.sh select-node` | `updater.ps1 select-node` | Lists running nodes and matching profiles, prints the chosen profile path | No |
 | `updater.sh preview [node.json]` (also `apply --dry`, `upgrade --dry`, `--dry`) | `updater.ps1 preview [Config]` (also `apply -Dry`, `upgrade -Dry`) | Dry upgrade report. Same as `dry-upgrade.sh` | No |
@@ -58,7 +58,7 @@ Helper scripts:
 
 ## Installer options
 
-The install scripts come from the gate itself, boxes `install.sh` and `install.ps1` ([README](../README.md#install-copy-and-paste), [Set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)). They pin the mainnet gate (app `3814814814`), its creator, the mirror `https://nup.run/m`, version 0.5.14, its release URL and the archive SHA-256. On Unix the script passes your options first and its pinned values after them, so the pinned gate and release win.
+The install scripts come from the gate itself, boxes `install.sh` and `install.ps1` ([README](../README.md#install-copy-and-paste), [Set the bootstrap scripts](GOVERNANCE.md#set-the-bootstrap-scripts)). They pin the mainnet gate (app `3814814814`), its creator, the mirror `https://nup.run/m`, version 0.5.15, its release URL and the archive SHA-256. On Unix the script passes your options first and its pinned values after them, so the pinned gate and release win.
 
 | Command | Where options go |
 |---|---|
@@ -79,9 +79,9 @@ The install scripts come from the gate itself, boxes `install.sh` and `install.p
 | `--app-id ID` | `-AppId ID` | `3814814814` from the gate script | Gate application ID |
 | `--creator ADDRESS` | `-Creator ADDRESS` | Mainnet gate creator | Gate creator address |
 | `--mirror HTTPS_URL` | `-Mirror HTTPS_URL` | nup.run: `https://nup.run/m` | Manifest mirror written to the profile |
-| `--version X.Y.Z` | `-Version X.Y.Z` | `0.5.14` from the gate script | Refuses any other NodeUp release |
+| `--version X.Y.Z` | `-Version X.Y.Z` | `0.5.15` from the gate script | Refuses any other NodeUp release |
 | `--archive-sha256 HEX` | `-ArchiveSha256 HEX` | Required | Lowercase archive SHA-256 baked into the approved dispatcher |
-| `--release-base URL` | `-ReleaseBase URL` | GitHub v0.5.14 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
+| `--release-base URL` | `-ReleaseBase URL` | GitHub v0.5.15 release | Where to download NodeUp. Unix installers accept HTTPS only (plain HTTP only for `127.0.0.1` or `localhost`). The Windows installer does not check the scheme: use HTTPS there too |
 | `--token HEX` | `-Token HEX` | none | Ignored. Kept for older command lines |
 | `-h`, `--help` | none | | Prints usage |
 
@@ -375,7 +375,7 @@ flowchart TD
 | no pin | What an executed upgrade installed | Format path |
 | `clear-state-program` | The 4-byte clear program | Compared on the legacy path only |
 
-- NodeUp 0.5.14 accepts gate formats 2, 3, 4 and 5. The mainnet gate and testnet gate 781362887 run format 5. See [Interface number](GOVERNANCE.md#interface-number).
+- NodeUp 0.5.15 accepts gate formats 2, 3, 4 and 5. The mainnet gate and testnet gate 781362887 run format 5. See [Interface number](GOVERNANCE.md#interface-number).
 - The trust anchor on the format path is the application ID and creator in your profile, not the program bytes. The gate's own upgrade process decides the program, and NodeUp follows it while `format` is a number it knows.
 - An unknown or missing `format` stops the poll with `unrecognized contract` before any other state is read. The daemon is not touched.
 - NodeUp does not recompute the SHA-512/256 program hashes. The pending-upgrade lines print the hash stored on-chain.

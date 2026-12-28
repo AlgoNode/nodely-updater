@@ -2,7 +2,7 @@
 
 NodeUp keeps the `algod` on your Algorand validator node up to date. It installs only an official build that a majority of community admins approved on-chain and that your own delegate booked for your node.
 
-> **Status:** v0.5.14 · live on **Algorand mainnet**: gate application `3814814814`, 7 admin seats, 4 votes approve a release · booked upgrades of real nodes are tested on testnet (Linux, macOS, Windows); on mainnet nobody has booked one yet (checked 2026-12-24) · scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)).
+> **Status:** v0.5.15 · live on **Algorand mainnet**: gate application `3814814814`, 7 admin seats, 4 votes approve a release · booked upgrades of real nodes are tested on testnet (Linux, macOS, Windows); on mainnet nobody has booked one yet (checked 2026-12-24) · scanning the QR codes with a phone wallet is not yet tested end to end ([what was tested](docs/TESTING.md)).
 
 ## Key features
 
@@ -68,7 +68,7 @@ flowchart LR
 
 Use the **verified command**. Your own synced node reads the install script from the gate, where an admin majority voted it in. No web server is involved in that step.
 
-- It installs the signed NodeUp release v0.5.14 for mainnet gate `3814814814`.
+- It installs the signed NodeUp release v0.5.15 for mainnet gate `3814814814`.
 - Run it as the node owner. Only the script read from the gate runs with `sudo`. Windows: elevated Windows PowerShell.
 - Set `ALGORAND_DATA` to your node's data directory first.
 - `goal` not found (FUNC)? Write the full path of its `goal` in place of `goal`.
@@ -111,7 +111,7 @@ The gate also pins the local copy of the nup.run app: compare `sha256sum nup-loc
 
 ### Testnet
 
-On a testnet node use the same commands with the testnet gate ID `781362887` in place of `3814814814`. That gate holds its own install scripts for NodeUp v0.5.14.
+On a testnet node use the same commands with the testnet gate ID `781362887` in place of `3814814814`. That gate holds its own install scripts for NodeUp v0.5.15.
 
 - Not yet run on a real testnet node (2026-12-24).
 - [nup.run](https://nup.run) serves mainnet only. Older testnet commands that download from it stop with `unapproved installer`.

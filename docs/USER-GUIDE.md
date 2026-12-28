@@ -1,6 +1,6 @@
 # NodeUp user guide
 
-This guide is for validators who run NodeUp 0.5.14 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
+This guide is for validators who run NodeUp 0.5.15 or plan to install it. The [README](../README.md) has the short install. Every command, option, file and message is listed in the [reference](REFERENCE.md), and admin topics are in [governance](GOVERNANCE.md).
 
 ## Words used in this guide
 
@@ -100,7 +100,7 @@ You still trust the upstream maintainers, GitHub's release records, and whoever 
 
 Current status:
 
-- The verified commands install NodeUp v0.5.14 for **Algorand mainnet**, gate application 3814814814.
+- The verified commands install NodeUp v0.5.15 for **Algorand mainnet**, gate application 3814814814.
 - On a node of another network the installer stops with `this installer targets another network` and changes nothing.
 - Testnet: the same commands with gate ID 781362887 ([README](../README.md#testnet)).
 - Nobody has booked an upgrade on mainnet yet (checked 2026-12-24). Booked upgrades were tested on testnet ([testing](TESTING.md)).
