@@ -172,15 +172,34 @@ resolved_tool() {
     printf '%s\n' "$p"
 }
 root_owned_tool() {
-    local p lib
+    local p lib libs
     p=$(resolved_tool "$1")
     root_owned_chain "$p" || return 1
     [[ $(uname -s) == Darwin ]] || return 0
-    type -P otool >/dev/null || return 1
+    # Without the command line tools otool exists but fails: an unread library list is a refusal.
+    libs=$(otool -L "$p" 2>/dev/null | awk 'NR>1 {print $1}' || :)
+    [[ -n $libs ]] || return 1
     while read -r lib; do
         case $lib in /usr/lib/*|/System/*) continue;; esac
         root_owned_chain "$lib" || return 1
-    done < <(otool -L "$p" | awk 'NR>1 {print $1}')
+    done <<< "$libs"
+}
+# A root job's PATH (macOS): every folder on it, or the nearest existing parent of a missing one, belongs to root, and
+# so does the jq it finds with its libraries. Prints what is wrong, or nothing.
+root_job_path_problem() {
+    local rest=$1: dir tool
+    while [[ -n $rest ]]; do
+        dir=${rest%%:*}; rest=${rest#*:}
+        [[ $dir == /* ]] || { echo "'$dir' is not an absolute folder"; return; }
+        while [[ ! -e $dir && ! -L $dir ]]; do dir=${dir%/*}; dir=${dir:-/}; done
+        # The chain rule allows a sticky folder such as /private/tmp, where anyone can still add a program.
+        root_owned_chain "${dir%/}" && [[ -z $(find "$dir" -prune \( -perm -020 -o -perm -002 \) 2>&1) ]] ||
+            { echo "$dir can be changed by another user"; return; }
+    done
+    # Bash 3.2 (macOS) answers with the jq it ran last and ignores a PATH given to one lookup: forget it first.
+    tool=$(PATH=$1; hash -r; type -P jq) || { echo 'no jq in it'; return; }
+    case $tool in /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) return;; esac
+    root_owned_tool "$tool" || echo "$tool or a library it loads can be changed by another user"
 }
 # gpgv for a profile keyring (require_signature or --keyring): any executable gpgv or gpgv2, as before release tiers.
 signature_verifier() {

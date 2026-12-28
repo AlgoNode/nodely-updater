@@ -746,8 +746,11 @@ def eligible(level, release, target, cycle):
 def booking(g, key, level, target):
     registry = g.state[b"delegation"]
     grants = chunks(level[99:])
-    if not 1 <= len(grants) <= 5:
-        raise ValueError("invalid level")
+    # Anyone can publish a level record, and only its own delegate can remove it. One that cannot be
+    # booked is skipped here; it must never stop the pass for the other validators.
+    if (len(level) - 99) % 32 or not 1 <= len(grants) <= 5:
+        print("keeper skipping level: unsupported grant list", key.hex())
+        return None
     access = ["--access", "--foreign-app", str(registry)] + refs(
         key, b"b" + key, b"calendar", b"l" + key, b"t" + target
     )
@@ -765,8 +768,10 @@ def booking(g, key, level, target):
     validator = node = 0
     if key[:1] == b"n":
         members = b"".join(owners)
-        if key[1:] != sha(members).digest():
-            raise ValueError("native membership changed")
+        # setLevel stores unsorted or repeated members; bookAuto refuses them.
+        if key[1:] != sha(members).digest() or owners != sorted(set(owners)):
+            print("keeper skipping level: unsupported members", key.hex())
+            return None
         accounts = owners
         markers = [b"m" + pk for pk in accounts]
     elif key[:1] == b"r" and len(key) == 17:
@@ -788,7 +793,8 @@ def booking(g, key, level, target):
         members = b""
         markers = [b"m" + key]
     else:
-        raise ValueError("unknown validator key")
+        print("keeper skipping level: unknown validator key", key.hex())
+        return None
     for pk in accounts:
         access += ["--app-account", address(pk)]
     commands = []
@@ -883,9 +889,8 @@ def keeper(g):
                 continue
             result = g.simulate(group(30 * g.fee))
             if error := result.get("failure-message"):
+                # A refusal is this validator's own: a smaller one may still fit the calendar.
                 print("keeper simulation declined", key.hex(), error[:150])
-                if "calendar full" in error or "hourly capacity" in error:
-                    break
                 continue
             inners = sum(inner_count(r["txn-result"]) for r in result["txn-results"])
             commands = group((2 + inners) * g.fee)

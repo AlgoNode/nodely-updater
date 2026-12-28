@@ -93,6 +93,9 @@ esac
 
 [[ $(uname -s) == Darwin ]] || die 'this installer is for macOS'
 (( EUID == 0 )) || die 'run the verified bootstrap command with sudo available'
+# Root uses the system's own tools first. Homebrew's folders, /usr/local/bin on an Intel Mac included, belong to its user.
+system_path=/usr/bin:/bin:/usr/sbin:/sbin
+PATH=$system_path${PATH:+:$PATH}; export PATH; hash -r
 
 prompt_fd=''
 if [[ -t 0 ]]; then prompt_fd=0
@@ -151,7 +154,7 @@ find_brew() {
     [[ $brew_owner != root ]] || return 1
     case ":$PATH:" in
         *":$(dirname "$brew_bin"):"*) ;;
-        *) PATH="$(dirname "$brew_bin"):$PATH"; export PATH; hash -r;;
+        *) PATH="$PATH:$(dirname "$brew_bin")"; export PATH; hash -r;;
     esac
     return 0
 }
@@ -167,17 +170,32 @@ ensure_sha512_256() {
         die '/usr/bin/shasum has no SHA-512/256'
 }
 
+# A tool's path with every symlink followed.
+resolved_tool() {
+    local p=$1 dir
+    while [[ -L $p ]]; do dir=$(cd -P "$(dirname "$p")" && pwd); p=$(readlink "$p"); [[ $p == /* ]] || p=$dir/$p; done
+    printf '%s\n' "$p"
+}
 # A tool a root job may run: its resolved path and every directory above it are root-owned and not writable by
 # others, and so is every library it loads outside /usr/lib and /System.
 root_owned_tool() {
-    local p=$1 dir lib
-    while [[ -L $p ]]; do dir=$(cd -P "$(dirname "$p")" && pwd); p=$(readlink "$p"); [[ $p == /* ]] || p=$dir/$p; done
+    local p lib libs
+    p=$(resolved_tool "$1")
     root_owned_chain "$p" || return 1
-    command -v otool >/dev/null 2>&1 || return 1
+    # Without the command line tools otool exists but fails: an unread library list is a refusal.
+    libs=$(otool -L "$p" 2>/dev/null | awk 'NR>1 {print $1}' || :)
+    [[ -n $libs ]] || return 1
     while read -r lib; do
         case $lib in /usr/lib/*|/System/*) continue;; esac
         root_owned_chain "$lib" || return 1
-    done < <(otool -L "$p" | awk 'NR>1 {print $1}')
+    done <<< "$libs"
+}
+# The folder a root job finds this tool in: the file's own, not that of a link someone else could repoint.
+root_tool_dir() {
+    local p
+    p=$(resolved_tool "$1")
+    [[ ${p##*/} == "${1##*/}" ]] && root_owned_tool "$p" || return 1
+    printf '%s\n' "${p%/*}"
 }
 root_owned_chain() {
     local p=$1
@@ -725,28 +743,36 @@ discover_node
 decide_node
 port=$node_port
 check_gate
-job_path=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-[[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
-# A root job runs only a root-owned gpgv: Homebrew's belongs to the Homebrew user, who could fake its verdict.
-if [[ -n ${gpgv_dir:-} && $scheduled_uid == 0 ]] && ! root_owned_tool "$gpgv_dir/gpgv"; then
-    say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
-    gpgv_dir=''
+if [[ $scheduled_uid == 0 ]]; then
+    # A root job's PATH holds only folders that belong to root: a user who can write to one of them, or to a library
+    # of a tool in it, runs code as root at the next poll. Homebrew's gpgv could also fake its verdict.
+    job_path=$system_path
+    if [[ -z ${gpgv_dir:-} ]]; then :
+    elif tool_dir=$(root_tool_dir "$gpgv_dir/gpgv"); then gpgv_dir=$tool_dir
+    else
+        say '⚠️ ' "gpgv in $gpgv_dir is not root-owned: this root job will refuse binary-only releases and early releases that Algorand signs; install the GnuPG for macOS package (gnupg.org) for a root-owned gpgv"
+        gpgv_dir=''
+    fi
+    # hash -r: Bash 3.2 answers with the jq it ran last and ignores a PATH given to one lookup.
+    if ! (PATH=$job_path; hash -r; type -P jq) >/dev/null; then
+        jq_dir=''
+        while read -r jq_path; do
+            if jq_dir=$(root_tool_dir "$jq_path"); then break; fi
+        done <<< "$(type -aP jq)"
+        [[ -n $jq_dir ]] || die 'the job for this node runs as root and needs a jq that only root can change (Homebrew'"'"'s is not): update to a macOS that has /usr/bin/jq, or put the official jq binary (jqlang.org) in a folder where it and every parent belong to root, install Apple'"'"'s command line tools (xcode-select --install) so that its libraries can be checked, add that folder to PATH and rerun'
+        job_path=$job_path:$jq_dir
+    fi
+else
+    job_path=$system_path:/usr/local/bin
+    [[ $adapter != brew ]] || job_path="$job_path:$(dirname "$brew_bin")"
 fi
-case ":$job_path:" in *":${gpgv_dir:-/usr/bin}:"*) ;; *) job_path="$job_path:$gpgv_dir";; esac
+if [[ -n ${gpgv_dir:-} && ":$job_path:" != *":$gpgv_dir:"* ]]; then job_path=$job_path:$gpgv_dir; fi
 job_home=$(dscacheutil -q user -a uid "$scheduled_uid" | awk '/^dir: /{sub(/^dir: /,""); print; exit}')
 [[ $job_home == /* ]] || die "cannot read the home directory of $scheduled_user"
 
 if [[ $plan_only == true ]]; then
     say '🧭' "Plan only: $adapter / $controller, telemetry $(telemetry_state), delegate $delegate, expiry $(expiry_round)"
     exit 0
-fi
-
-if [[ $scheduled_uid == 0 ]]; then
-    jq_path=$(command -v jq) || die 'jq is missing'
-    case $jq_path in
-        /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) ;;
-        *) install -m 755 -o root -g wheel "$jq_path" /usr/local/bin/jq || die 'cannot place jq on the root job PATH';;
-    esac
 fi
 
 [[ $app_id =~ ^[1-9][0-9]*$ ]] || die 'supply --app-id from the deployment operator'
