@@ -12,6 +12,38 @@ from unittest.mock import Mock, patch
 from autoattest import tiers
 
 
+class KeeperGate:
+    """One approved release and native level records; simulate() refuses each group for the given reason."""
+
+    fee, round, sender, app = 1000, 100, "keeper", 1
+
+    def __init__(self, data, levels, refusal):
+        self.data, self.levels, self.refusal = data, levels, refusal
+        self.state = {b"cycle": 0, b"delegation": 2, b"registry": 3, b"format": 5}
+        self.reached = []
+
+    def signer(self, _role):
+        return b"k" * 32
+
+    def get(self, _route):
+        return {"amount": 10**9, "min-balance": 10**5}
+
+    def boxes(self, prefix):
+        release = b"a" * 64 + bytes([1]) + tiers.version_bytes("1.0.0") + tiers.u64(1)
+        return {b"l": self.levels.items(), b"t": [(b"T" * 32, release)]}[prefix]
+
+    def box(self, name, app=None):
+        # A grant ID here is its owner's key reversed.
+        return name[::-1] + b"d" * 64 + tiers.u64(10**9) + b"\1" if app == 2 else None
+
+    def method(self, name, args, _refs, _fee):
+        return args[-1] if name.startswith("bookAuto") else None
+
+    def simulate(self, commands):
+        self.reached.append(commands[-1])
+        return {"failure-message": self.refusal(len(self.reached))}
+
+
 class Gate:
     def __init__(self):
         self.approved = []
@@ -388,6 +420,42 @@ class ReleaseTests(unittest.TestCase):
                     + bytes([flags & 4])
                 )
                 self.assertFalse(tiers.eligible(attempted, release, self.target, 0))
+
+    def keeper_run(self, extra, refusal=lambda _n: "declined"):
+        def level(owners):
+            grants = b"".join(o[::-1] for o in owners)
+            return b"n" + tiers.sha(b"".join(owners)).digest(), bytes([3, 0]) + bytes(
+                97
+            ) + grants
+
+        healthy = [[bytes([i]) + b"o" * 31] for i in range(20)]
+        levels = dict(level(owners) for owners in healthy + extra)
+        gate = KeeperGate(self.root, levels, refusal)
+        with patch.dict(os.environ, AUTOATTEST_STATE=str(self.root)):
+            tiers.keeper(gate)
+        self.assertLessEqual({owners[0] for owners in healthy}, set(gate.reached))
+        return gate.reached
+
+    def test_a_level_record_nobody_can_book_does_not_stop_the_keeper(self):
+        # setLevel accepts any number of grants, also one account's grant repeated.
+        one, two = b"p" * 32, b"q" * 32
+        distinct = [bytes([200 + i]) * 32 for i in range(6)]
+        for owners in ([one] * 6, distinct, [one, one], [two, one]):
+            with self.subTest(owners=len(owners)):
+                self.assertNotIn(b"".join(owners), self.keeper_run([owners]))
+        self.assertIn(b"".join(distinct[:5]), self.keeper_run([distinct[:5]]))
+
+    def test_one_refused_validator_does_not_end_the_release(self):
+        for reason in ("node exceeds hourly capacity", "calendar full"):
+            with self.subTest(reason):
+                self.keeper_run([], lambda n, r=reason: r if n == 3 else "declined")
+
+    def test_a_node_error_still_fails_the_keeper(self):
+        def broken(_n):
+            raise RuntimeError("goal clerk failed")
+
+        with self.assertRaisesRegex(RuntimeError, "goal clerk failed"):
+            self.keeper_run([], broken)
 
 
 if __name__ == "__main__":

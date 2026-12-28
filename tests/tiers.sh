@@ -654,11 +654,24 @@ if [[ ${TEST_KEEPER:-0} == 1 ]]; then
     five_key=$node_key
     setup_reti_level
     reti_key=$node_key
+    # Records that bookAuto can never book: one account and its one grant, twice and six times. The gate stores them.
+    X=$(member)
+    for copies in 2 6; do
+        repeated=()
+        for ((i=0;i<copies;i++)); do repeated+=("$X"); done
+        level_only=1 prepare_native "${repeated[@]}"
+        unique_refs refs
+        goal app method --from "$delegate" --app-id "$app" --method "$level_abi" --arg 0 --arg 0 --arg "$zero24" --arg "$(json_bytes "$members_hex")" \
+            --arg "$(json_bytes "$grants_hex")" --arg 3 --arg 0 --arg "$none" "${refs[@]}" --box "b64:$(key_b64 6c)" --fee 30000 --out "$lab/book" >/dev/null
+        send_booking "$delegate" "$(($(level_rent "$copies") + $(native_permit_rent "$copies")))"
+        [[ $(level_hex | wc -c) -ge $((2 * (99 + 32 * copies))) ]]
+    done
+    echo "PASS the gate stores level records with one grant repeated 2 and 6 times"
     algokey generate -f "$lab/keeper.key" -p "$lab/keeper.pub" >/dev/null
     worker=$(cat "$lab/keeper.pub")
     goal clerk send -f "$parent" -t "$worker" -a 1000000 >/dev/null
     export AUTOATTEST_STATE=$lab/state AUTOATTEST_APP_ID=$app AUTOATTEST_KEEPER_KEYFILE=$lab/keeper.key
-    pass() { python3 "$root/autoattest/tiers.py" keeper; }
+    pass() { python3 "${TEST_KEEPER_PROGRAM:-$root/autoattest/tiers.py}" keeper; }
     before=$(funds "$worker")
     AUTOATTEST_KEEPER_MAX_FEES=1 pass
     [[ -z $(permit_hex) && $(funds "$worker") == "$before" ]]
