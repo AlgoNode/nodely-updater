@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.15. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - You run the command in a terminal you can type into. The install shows secret words and QR codes and waits for your payment.
 
@@ -28,7 +28,7 @@ Your own synced node reads the script the admins voted into the gate. Install Gn
    goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.15 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -119,8 +119,8 @@ Use this for a DEB node when you want to run every step yourself. You need a tru
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.14
-   git verify-tag v0.5.14
+   git checkout v0.5.15
+   git verify-tag v0.5.15
    ```
 
 3. Copy the scripts and create the private directories (Linux):

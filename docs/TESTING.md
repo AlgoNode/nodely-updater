@@ -4,7 +4,7 @@ This file is mainly for contributors and reviewers. If you run a validator and w
 
 ## Status at a glance
 
-- Current NodeUp version: 0.5.14. The mainnet gate 3814814814 is live.
+- Current NodeUp version: 0.5.15. The mainnet gate 3814814814 is live.
 - Booked upgrades 5.0.5 → 5.1.1 on **public testnet**: [macOS](../tests/results/macos-testnet-upgrade-2026-12-12.md) and [Windows FUNC](../tests/results/windows-testnet-upgrade-2026-12-12.md) passed; [Linux DEB](../tests/results/linux-installer-2026-12-12.md) upgraded with defects that later releases fixed.
 - No node has been upgraded on mainnet yet. The other upgrades below ran on a **private test ledger**.
 - The upgrade exercised everywhere is algod 5.0.5 → 5.1.1. Compatible rollback 5.0.5 → 5.0.4 works. Rollback 5.1.1 → 5.0.5 fails because 5.1.1 migrates the participation database. The updater then keeps its journal and the node stays stopped.

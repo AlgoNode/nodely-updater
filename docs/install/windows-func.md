@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.15. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - FUNC node updates are set to manual or notify. No **Voi Node** service shares the FUNC installation.
 - You open **Windows PowerShell as Administrator** (version 5.1 or newer). The install shows secret words and QR codes and waits for your payment.
@@ -33,7 +33,7 @@ Your own synced node reads the script the admins voted into the gate. Install Gn
    iex (-join ((& $env:NUP_GOAL app box info --app-id 3814814814 -n str:install.ps1) -match '^Value: str:' -replace '^Value: str:'))
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.15 is installed.`
 
 On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -121,7 +121,7 @@ This assumes a dedicated FUNC installation with a synchronized **Algorand Node**
 2. Download the NodeUp release and compare its SHA-256 with the line in `SHA256SUMS` (Windows PowerShell, as Administrator). Use GnuPG to check `SHA256SUMS.asc` with the [NodeUp release key](../REFERENCE.md#signing-keys).
 
    ```powershell
-   $v = '0.5.14'
+   $v = '0.5.15'
    $base = "https://github.com/AlgoNode/nodely-updater/releases/download/v$v"
    Set-Location (New-Item -ItemType Directory -Force -Path (Join-Path $env:TEMP 'nodeup-release'))
    Invoke-WebRequest -UseBasicParsing "$base/nodely-updater-$v.tar.gz" -OutFile "nodely-updater-$v.tar.gz"

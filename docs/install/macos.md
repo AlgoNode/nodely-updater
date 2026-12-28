@@ -8,7 +8,7 @@
 ### Before you run it
 
 - Your node is running, synchronized, and has an active participation key registered on chain.
-- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.14. For testnet use the [manual installation](#manual-installation) with the testnet values.
+- Your node is on Algorand **mainnet**. The [verified command](../../README.md#install-copy-and-paste) reads the install script from mainnet gate 3814814814 and installs NodeUp v0.5.15. For testnet use the [manual installation](#manual-installation) with the testnet values.
 - You have Pera Wallet with your owner wallet (A). You pay about 3.28 ALGO from it during the install, once for each participation account the node runs ([what it costs](../USER-GUIDE.md#what-it-costs)).
 - Homebrew is installed if your Mac lacks `jq`. FUNC only: the job runs as root and needs a `jq` that only root can change. Use a macOS that has `/usr/bin/jq`; Homebrew's `jq` is refused ([a root job's tools](#a-root-jobs-tools)). Keep `/usr/bin` on the administrator's PATH for the system tools `curl`, `tar` and `shasum`. The installer uses `/usr/bin/shasum` for SHA-512/256.
 - Optional, for binary-only releases: `gpgv`. The installer offers `gnupg` from Homebrew. FUNC only: the job runs as root and uses only a root-owned `gpgv`, so install the GnuPG for macOS package from gnupg.org instead ([book a binary-only release](../USER-GUIDE.md#book-a-binary-only-release)).
@@ -31,7 +31,7 @@ Your own synced node reads the script the admins voted into the gate. Install Gn
    goal app box info --app-id 3814814814 -n str:install.sh | sed -n 's/^Value: str://p' | sudo bash
    ```
 
-3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.14 is installed.`
+3. Answer `A` (automated) or `C` (custom) at the first question. Follow the screen until it prints `NodeUp 0.5.15 is installed.`
 
 The same command serves Linux and macOS. On a node of another network the installer stops with `this installer targets another network` and does not install NodeUp.
 
@@ -130,8 +130,8 @@ This assumes a dedicated FUNC node that is running and synchronized, FUNC update
    ```bash
    git clone https://github.com/AlgoNode/nodely-updater.git
    cd nodely-updater
-   git checkout v0.5.14
-   git verify-tag v0.5.14
+   git checkout v0.5.15
+   git verify-tag v0.5.15
    ```
 
 3. Copy the scripts and create the private directories (macOS):
@@ -190,7 +190,7 @@ A FUNC job runs as root every five minutes. Any user who can change a program it
 
 Homebrew's folders belong to the Homebrew user, on an Intel Mac `/usr/local/bin` too. If your macOS has no `/usr/bin/jq`, put the official binary from jqlang.org in a folder such as `/opt/nodeup-tools`, owned by root with mode 755, install Apple's command line tools (`xcode-select --install`), and run the installer with that folder on the PATH.
 
-A FUNC install made by NodeUp 0.5.14 or earlier has `/usr/local/bin` first on its job's PATH and may use a copy of Homebrew's `jq` there. Rerun the install command of a later release to replace the job. The old `/usr/local/bin/jq` stays; NodeUp no longer uses it, so remove it if nothing else does.
+A FUNC install made by NodeUp 0.5.14 or earlier has `/usr/local/bin` first on its job's PATH and may use a copy of Homebrew's `jq` there. Rerun the install command of 0.5.15 or later to replace the job. The old `/usr/local/bin/jq` stays; NodeUp no longer uses it, so remove it if nothing else does.
 
 ### Homebrew or NodeKit node
 
